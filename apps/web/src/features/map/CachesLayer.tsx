@@ -233,6 +233,8 @@ export interface CachesLayerProps {
    * the drop reason (no separate popup competes for the gray "×" marker).
    */
   droppedById?: ReadonlyMap<number, Tours.DroppedCache>;
+  /** During an ad-hoc walk: the popup offers "Go here next" (FR-T18). */
+  onGoHereNext?: (cacheId: number) => void;
 }
 
 export function CachesLayer({
@@ -244,6 +246,7 @@ export function CachesLayer({
   onParkingSelect,
   online = true,
   droppedById,
+  onGoHereNext,
 }: CachesLayerProps): null {
   const { map, ready } = useMap();
   const queryClient = useQueryClient();
@@ -255,6 +258,8 @@ export function CachesLayer({
   // the live drop-reason map through a ref instead of rebinding the layer.
   const droppedByIdRef = useRef(droppedById);
   droppedByIdRef.current = droppedById;
+  const onGoHereNextRef = useRef(onGoHereNext);
+  onGoHereNextRef.current = onGoHereNext;
 
   // Latest rendered caches, for the popup's Adventure-Lab completion rollup
   // (FR-I19) — the click handler can't see `renderCaches`'s local `caches`.
@@ -858,6 +863,14 @@ export function CachesLayer({
             dropReason={drop?.reason ?? null}
             neededBudgetMeters={drop?.neededBudgetMeters ?? null}
             neededMinutes={drop?.neededMinutes ?? null}
+            onGoHereNext={
+              onGoHereNextRef.current
+                ? () => {
+                    onGoHereNextRef.current?.(id);
+                    popup.remove();
+                  }
+                : undefined
+            }
             onToggleFound={async () => {
               if (!onlineRef.current) return;
               try {
