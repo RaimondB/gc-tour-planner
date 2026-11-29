@@ -805,6 +805,39 @@ body,
   gap: 0.5rem;
 }
 
+.import-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.import-results > li {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 0.4rem 0.55rem;
+}
+
+.import-results__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+.import-results details ul {
+  margin: 0.25rem 0 0 1rem;
+  padding: 0;
+}
+
+.upload__pq-link {
+  margin-top: 0;
+}
+
 /* --- MapLibre popups --------------------------------------------------- */
 
 .maplibregl-popup {

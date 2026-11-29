@@ -84,3 +84,15 @@ See [design/frontend.md](../design/frontend.md) and
   to the phone's maps app (gctp is not a turn-by-turn engine). Geolocation is
   opt-in, battery-aware (paused while the tab is hidden), works offline, and
   degrades cleanly when permission is denied/unavailable.
+- **FR-W6 (import freshness reminder).** When a logged-in user **opens the app**
+  on a planner route and their **latest import** (most recent successfully parsed
+  GPX upload) is **more than 7 days old**, a dialog says how old it is ("Your
+  last import was 9 days ago (PQ generated 20 Nov)") and offers **Open Pocket
+  Queries ↗** (geocaching.com, new tab), **Upload**, and **Not now**. It shows
+  once per app session (Not now closes it until the next open). It isn't shown
+  to a user with no uploads, on public pages (`/welcome`, `/shared/:slug`), or
+  when the freshness lookup fails (unknown is not old). Backed by owner-scoped
+  `GET /gpx/freshness` → `{ lastUploadedAt, lastExportedAt, lastFilename }` or
+  `null`. Any parsed upload counts, including My Finds. The 7-day threshold is
+  fixed.
+
