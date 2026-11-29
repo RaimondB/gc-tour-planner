@@ -2137,7 +2137,10 @@ export default function App(): JSX.Element {
             onBasemapError={recheckConnectivity}
           >
             <LanduseLayer params={params} />
-            <SavedToursLayer enabled={planSettings.showSavedTours} />
+            <SavedToursLayer
+              enabled={planSettings.showSavedTours}
+              editingTourId={editingTour?.id ?? null}
+            />
             <OsmParkingLayer
               access={planSettings.osmParkingAccessFilter}
               fee={planSettings.osmParkingFeeFilter}
