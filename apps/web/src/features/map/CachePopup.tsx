@@ -10,11 +10,12 @@ import { AttributeChips } from "../caches/AttributeChips.js";
 /**
  * Human copy for why a cache was left out of the current tour. `null` when the
  * cache is in the tour (no block rendered). The budget hint is only meaningful
- * for `budget`/`outlier`, where `neededBudgetMeters` is set.
+ * for `budget`/`outlier` (`neededBudgetMeters`) and `time` (`neededMinutes`).
  */
-function dropReasonCopy(
+export function dropReasonCopy(
   reason: Tours.DropReason,
   neededBudgetMeters?: number | null,
+  neededMinutes?: number | null,
 ): string {
   const bump =
     neededBudgetMeters != null && neededBudgetMeters > 0
@@ -23,6 +24,12 @@ function dropReasonCopy(
   switch (reason) {
     case "budget":
       return `Skipped to stay within your distance budget${bump}.`;
+    case "time":
+      return `Skipped to fit your time available${
+        neededMinutes != null && neededMinutes > 0
+          ? ` (~${Math.round(neededMinutes)} min more would fit it)`
+          : ""
+      }.`;
     case "outlier":
       return `Skipped — a long detour on foot (behind a barrier)${bump}.`;
     case "fringe":
@@ -103,6 +110,8 @@ export interface CachePopupProps {
   dropReason?: Tours.DropReason | null;
   /** Extra walking metres this cache adds — budget hint for `budget`/`outlier`. */
   neededBudgetMeters?: number | null;
+  /** Extra minutes this cache adds — time hint for `time`. */
+  neededMinutes?: number | null;
 }
 
 export function CachePopup({
@@ -128,6 +137,7 @@ export function CachePopup({
   online = true,
   dropReason = null,
   neededBudgetMeters = null,
+  neededMinutes = null,
 }: CachePopupProps): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [clearingSolved, setClearingSolved] = useState(false);
@@ -186,7 +196,7 @@ export function CachePopup({
       </div>
       {dropReason && (
         <div className="cache-popup__meta cache-popup__drop-reason">
-          {dropReasonCopy(dropReason, neededBudgetMeters)}
+          {dropReasonCopy(dropReason, neededBudgetMeters, neededMinutes)}
         </div>
       )}
       {solved && (

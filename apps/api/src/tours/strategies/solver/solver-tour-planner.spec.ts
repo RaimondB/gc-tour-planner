@@ -258,6 +258,16 @@ describe("SolverTourPlanner — determinism", () => {
     });
     expect(res.orderedCacheIds).not.toContain(103);
     expect(res.droppedCacheIds).toContain(103);
+    // Regression: the drop must name the time budget, not the distance budget
+    // that still has room — with a minutes hint instead of a metres one.
+    const drop = res.droppedCaches.find((d) => d.id === 103);
+    expect(drop?.reason).toBe("time");
+    expect(drop?.neededBudgetMeters).toBeUndefined();
+    expect(drop?.neededMinutes).toBeGreaterThan(0);
+    expect(res.scoreBreakdown.timeBudgetSlackMinutes).toBeDefined();
+    expect(() =>
+      ToursSchema.PlanResult.parse(JSON.parse(JSON.stringify(res))),
+    ).not.toThrow();
   });
 
   it("never emits a non-finite number when a null-leg cache is trimmed", async () => {

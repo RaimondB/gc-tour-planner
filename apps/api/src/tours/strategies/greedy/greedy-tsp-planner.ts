@@ -652,10 +652,16 @@ export class GreedyTspPlanner implements Tours.TourPlannerStrategy {
           id,
           reason: d.reason,
           // Null-leg drops carry an infinite marginal — omit the hint rather
-          // than emit Infinity (→ JSON null → fails PlanResult.parse).
-          ...(Number.isFinite(d.marginalMeters)
-            ? { neededBudgetMeters: round2(d.marginalMeters) }
-            : {}),
+          // than emit Infinity (→ JSON null → fails PlanResult.parse). A time
+          // drop gets a minutes hint instead: more distance wouldn't help.
+          ...(d.reason === "time"
+            ? d.marginalSeconds !== undefined &&
+              Number.isFinite(d.marginalSeconds)
+              ? { neededMinutes: Math.ceil(d.marginalSeconds / 60) }
+              : {}
+            : Number.isFinite(d.marginalMeters)
+              ? { neededBudgetMeters: round2(d.marginalMeters) }
+              : {}),
         })),
       ),
       ...postTrimDropped.flatMap((d) =>
@@ -717,6 +723,18 @@ export class GreedyTspPlanner implements Tours.TourPlannerStrategy {
         tspLoopMeters: round2(meters),
         parkingDetourMeters: round2(parkingDetourMeters),
         budgetSlackMeters: round2(input.distanceBudgetMeters - meters),
+        // Time budget slack in the trim's own time model (metres at the user's
+        // pace + visit time), so it agrees with which caches were cut for time.
+        ...(timeBudget
+          ? {
+              timeBudgetSlackMinutes: round2(
+                (timeBudget.budgetSeconds -
+                  meters * timeBudget.secondsPerMeter -
+                  visitMinutes * 60) /
+                  60,
+              ),
+            }
+          : {}),
         marginalTrimDroppedCount: droppedExpanded.length,
         marginalTrimSavedMeters: Number.isFinite(trim.savedMeters)
           ? round2(trim.savedMeters)

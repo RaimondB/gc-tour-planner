@@ -133,7 +133,7 @@ export interface MarginalTrimInput {
 }
 
 /** Why the marginal trim removed a given cache. */
-export type MarginalDropReason = "budget" | "outlier";
+export type MarginalDropReason = "budget" | "time" | "outlier";
 
 export interface MarginalDrop {
   id: number;
@@ -141,10 +141,16 @@ export interface MarginalDrop {
   marginalMeters: number;
   /**
    * `budget` when the loop was over the distance budget and this cache was cut
-   * to fit; `outlier` when the loop was already within budget (or legacy
+   * to fit; `time` when it fitted the distance budget but not the time budget;
+   * `outlier` when the loop was already within budget (or legacy
    * fixed-threshold mode) and the cache was a behind-barrier outlier.
    */
   reason: MarginalDropReason;
+  /**
+   * `time` drops only: the seconds this cache added to the loop — its marginal
+   * walking at the time budget's pace plus its own visit time.
+   */
+  marginalSeconds?: number;
 }
 
 export interface MarginalTrimResult {
@@ -374,7 +380,9 @@ export async function trimMarginalCaches(
         // loop is irreducibly long — stop rather than spin). Over time, any drop
         // helps: it saves at least that cache's visit time.
         shouldDrop = over === "time" || worstMarginal > 0;
-        reason = "budget";
+        // Tag which budget forced the cut: a time-only overrun must not read
+        // as "over your distance budget" when the distance still fits.
+        reason = over === "time" ? "time" : "budget";
       } else {
         // Within budget: keep normal caches, only cut genuine outliers.
         shouldDrop = worstMarginal > outlierThreshold;
@@ -388,7 +396,18 @@ export async function trimMarginalCaches(
 
     const droppedId = surviving[worstIdx]!;
     droppedIds.push(droppedId);
-    drops.push({ id: droppedId, marginalMeters: worstMarginal, reason });
+    drops.push({
+      id: droppedId,
+      marginalMeters: worstMarginal,
+      reason,
+      ...(reason === "time" && timeBudget
+        ? {
+            marginalSeconds:
+              Math.max(0, worstMarginal) * timeBudget.secondsPerMeter +
+              timeBudget.visitSeconds(droppedId),
+          }
+        : {}),
+    });
     savedMeters += worstMarginal;
     surviving = surviving.filter((_, i) => i !== worstIdx);
 
