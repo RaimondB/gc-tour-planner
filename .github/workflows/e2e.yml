@@ -1,9 +1,8 @@
 # Copyright (C) 2026 Raimond Brookman and contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Playwright e2e on every PR push (ADR-0041): the full app — PostGIS, Valkey,
-# real OSRM on a small cached extract, the API, and the Vite dev server with
-# the e2e helpers + dev-login bypass. A newer push cancels the running job, but
+# Playwright e2e on every PR push (ADR-0041): PostGIS, Valkey, a fake OSRM,
+# the API, and the Vite dev server with the e2e helpers + dev-login bypass. A newer push cancels the running job, but
 # each push still costs a full run: batch commits and run `pnpm test:e2e`
 # locally before pushing (docs/sdlc/testing.md).
 
@@ -73,7 +72,6 @@ jobs:
       AUTH_SESSION_SECRET: ci-e2e-insecure-session-secret
       TOUR_PLANNER: greedy
       UPLOADS_DIR: /tmp/gctp-e2e-uploads
-      OSRM_IMAGE: ghcr.io/project-osrm/osrm-backend:latest
     steps:
       - uses: actions/checkout@v4
 
@@ -90,54 +88,18 @@ jobs:
 
       - run: pnpm --filter @gctp/db --filter @gctp/shared --filter @gctp/api build
 
-      # The routing graph is keyed on the OSRM image, the foot profile and the
-      # extract script (which holds the fixture boxes), so a change to any of
-      # them rebuilds it; otherwise it's restored in seconds.
-      - name: Resolve OSRM image
-        id: osrm
+      # Fake OSRM (ADR-0041): straight-line routes in OSRM's wire format, so the
+      # API's real OSRM client runs unchanged. Routing quality is covered by
+      # unit/integration tests; e2e checks the flow.
+      - name: Start fake OSRM
         run: |
-          docker pull -q "$OSRM_IMAGE"
-          echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$OSRM_IMAGE" | cut -d@ -f2)" >> "$GITHUB_OUTPUT"
-
-      - name: Restore the OSRM graph
-        id: osrm-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: .osrm-e2e
-          key: osrm-e2e-${{ steps.osrm.outputs.digest }}-${{ hashFiles('infra/ci/osrm-e2e-extract.sh', 'infra/osrm/foot-gctp.lua', 'infra/osrm/bootstrap.sh') }}
-
-      - name: Build the e2e OSM extract (cache miss only)
-        run: |
-          if [ ! -f .osrm-e2e/gctp-e2e-latest.osm.pbf ]; then
-            sudo apt-get update -qq
-            sudo apt-get install -y -qq osmium-tool
-            infra/ci/osrm-e2e-extract.sh .osrm-e2e
-          fi
-
-      # Same bootstrap as the compose stack: builds the graph when missing or
-      # stale, then serves it on :5000.
-      - name: Start OSRM
-        run: |
-          docker run -d --name osrm -p 5000:5000 -e OSRM_REGION=gctp-e2e \
-            -v "$PWD/.osrm-e2e:/data" \
-            -v "$PWD/infra/osrm/bootstrap.sh:/srv/bootstrap.sh:ro" \
-            -v "$PWD/infra/osrm/foot-gctp.lua:/opt/foot-gctp.lua:ro" \
-            --entrypoint /bin/sh "$OSRM_IMAGE" /srv/bootstrap.sh
-          for _ in $(seq 1 100); do
+          PORT=5000 nohup node infra/ci/fake-osrm.mjs > "$RUNNER_TEMP/osrm.log" 2>&1 &
+          for _ in $(seq 1 30); do
             curl -sf "$OSRM_URL/nearest/v1/foot/5.1214,52.0907" >/dev/null && exit 0
-            sleep 3
+            sleep 1
           done
-          docker logs osrm
+          cat "$RUNNER_TEMP/osrm.log"
           exit 1
-
-      # Saved as soon as OSRM serves the graph, so a later failure in this job
-      # doesn't throw a fresh build away.
-      - name: Save the OSRM graph (cache miss only)
-        if: steps.osrm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: .osrm-e2e
-          key: ${{ steps.osrm-cache.outputs.cache-primary-key }}
 
       - run: pnpm --filter @gctp/db migrate:up
 
@@ -175,8 +137,7 @@ jobs:
       - if: failure()
         run: |
           mkdir -p apps/web/test-results
-          cp "$RUNNER_TEMP/api.log" "$RUNNER_TEMP/web.log" apps/web/test-results/ 2>/dev/null || true
-          docker logs osrm > apps/web/test-results/osrm.log 2>&1 || true
+          cp "$RUNNER_TEMP"/*.log apps/web/test-results/ 2>/dev/null || true
 
       - if: failure()
         uses: actions/upload-artifact@v4

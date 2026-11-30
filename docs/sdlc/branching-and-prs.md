@@ -70,6 +70,6 @@ One check is **advisory** (runs on every PR, but deliberately **not** in branch 
 
 - **`docs-links`** — lychee, run **offline**: flags relative links and in-page `#anchor`s between Markdown files that don't resolve to a real path/heading. It goes red on a broken link as a visible signal, but a stale doc link shouldn't block shipping code — fix it in-PR or in follow-up. External URLs are intentionally **not** checked (non-deterministic). This is the integrity check for our heavily cross-linked docs/ADRs now that Prettier no longer touches Markdown.
 
-`pnpm test:e2e` (Playwright) runs locally before every push and in the `e2e` workflow on every PR push ([ADR-0041](../adr/0041-e2e-in-ci-with-clipped-osrm.md)); it is path-filtered, so it is not a required check (a PR that skips it would never report). Treat red e2e as blocking anyway. Red CI on a **required** check blocks merge; a red `docs-links` does not.
+`pnpm test:e2e` (Playwright) runs locally before every push and in the `e2e` workflow on every PR push ([ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)); it is path-filtered, so it is not a required check (a PR that skips it would never report). Treat red e2e as blocking anyway. Red CI on a **required** check blocks merge; a red `docs-links` does not.
 
 > To promote `docs-links` from advisory to blocking later, add it to branch protection's required-status-checks list (a GitHub repo setting).

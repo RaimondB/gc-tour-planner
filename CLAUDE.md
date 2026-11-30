@@ -49,7 +49,7 @@ These reflect deliberate decisions. Do not "improve" without an ADR.
 - **Tests:**
   - Unit tests for pure functions (GPX parser, TSP, clustering, filter SQL builder).
   - Integration tests with real PostGIS via **Testcontainers** — do **not** mock the DB. Mocked DBs gave us bad migrations in past projects.
-  - E2E via Playwright against the dev stack (`VITE_E2E=1`, dev-login bypass). CI runs it on every PR push ([ADR-0041](docs/adr/0041-e2e-in-ci-with-clipped-osrm.md)); **run `pnpm test:e2e` locally before every push** and batch commits — no push-fix-push loops on an open PR.
+  - E2E via Playwright against the dev stack (`VITE_E2E=1`, dev-login bypass). CI runs it on every PR push ([ADR-0041](docs/adr/0041-e2e-in-ci-with-fake-osrm.md)); **run `pnpm test:e2e` locally before every push** and batch commits — no push-fix-push loops on an open PR.
   - **Bugs: reproduce first.** Every bug gets an automated repro test *before* the fix, seen failing on the reported symptom, then kept as its regression test (exploratory scripts get ported into the suite). See [docs/sdlc/testing.md](docs/sdlc/testing.md#bugs-reproduce-first-then-fix) and the `test-levels` skill.
 - **Comments:** only when the _why_ is non-obvious. Don't restate code in prose.
 - **GPLv3 header** on every TS/JS/SQL source file:
