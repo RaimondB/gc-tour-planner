@@ -119,7 +119,10 @@ function UploadSummary({ result }: { result: UploadGpxResult }): JSX.Element {
   if (stats.total === 0)
     return (
       <div className="dropzone__success">
-        <strong>{waypointsInserted} waypoints</strong> added to your caches.
+        <strong>
+          {waypointsInserted} waypoint{waypointsInserted === 1 ? "" : "s"}
+        </strong>{" "}
+        added to your caches.
         <Warnings warnings={warnings} />
       </div>
     );

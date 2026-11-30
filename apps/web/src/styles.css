@@ -829,6 +829,30 @@ body,
   overflow-wrap: anywhere;
 }
 
+/* Share review dialog (FR-I21): capped to the screen; the header, options and
+   actions stay put and only the file list scrolls, so Import is always
+   reachable however many files were picked. */
+.share-import {
+  width: min(28rem, 94vw);
+  max-height: calc(100dvh - 2 * var(--space-2));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.share-import > .import-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.share-import__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
 .import-results details ul {
   margin: 0.25rem 0 0 1rem;
   padding: 0;

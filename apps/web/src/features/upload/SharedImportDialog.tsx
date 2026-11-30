@@ -194,7 +194,7 @@ export function SharedImportDialog(): JSX.Element | null {
                       ? `${f.reason ?? "Not a geocaching file"} — won't be imported.`
                       : `${formatSize(f.blob.size)}${
                           f.kind === "caches"
-                            ? ` · ~${f.cacheCount} caches`
+                            ? ` · ~${f.cacheCount} cache${f.cacheCount === 1 ? "" : "s"}`
                             : ""
                         }`}
                   </div>

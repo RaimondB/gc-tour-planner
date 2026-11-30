@@ -17,7 +17,7 @@ const CACHES = readFileSync(
  * FR-I21 — a Pocket Query arrives as a zip holding `<id>.gpx` (caches) and
  * `<id>-wpts.gpx` (additional waypoints). The browser unzips it, uploads the
  * caches file first and the waypoints file second, and reports per file. The
- * waypoints only attach if their parent caches exist, so "1 waypoints" proves
+ * waypoints only attach if their parent caches exist, so "1 waypoint" proves
  * the order end-to-end. Both files get a run-unique comment so the FR-I12
  * duplicate skip never short-circuits a re-run against a warm dev DB.
  */
@@ -51,6 +51,6 @@ ${stamp}
   await expect(rows.nth(0)).toContainText("9999.gpx");
   await expect(rows.nth(0)).toContainText("3 caches", { timeout: 15_000 });
   await expect(rows.nth(1)).toContainText("9999-wpts.gpx");
-  await expect(rows.nth(1)).toContainText("1 waypoints", { timeout: 15_000 });
+  await expect(rows.nth(1)).toContainText("1 waypoint", { timeout: 15_000 });
   await expect(rows.nth(2)).toContainText("Not a GPX file");
 });
