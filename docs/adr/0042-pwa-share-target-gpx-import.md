@@ -1,4 +1,4 @@
-# ADR-0041 — PWA share-target import of GPX / Pocket Query zips
+# ADR-0042 — PWA share-target import of GPX / Pocket Query zips
 
 - **Status:** Accepted
 - **Date:** 2026-11-29

@@ -352,7 +352,18 @@ describe("M5-α tour planner integration (PostGIS via Testcontainers)", () => {
     expect(timed.orderedCacheIds.length).toBeLessThan(clusterCacheIds.length);
     expect(timed.orderedCacheIds.length).toBeGreaterThanOrEqual(2);
     expect(timed.totals.visitMinutes).toBeLessThanOrEqual(70);
-    expect(timed.droppedCaches.every((d) => d.reason === "budget")).toBe(true);
+    // The default 8 km distance budget has room, so every cut is a time cut —
+    // tagged `time` with a minutes hint, never `budget` with a metres one.
+    expect(timed.droppedCaches.length).toBeGreaterThan(0);
+    for (const d of timed.droppedCaches) {
+      expect(d.reason).toBe("time");
+      expect(d.neededBudgetMeters).toBeUndefined();
+      expect(d.neededMinutes).toBeGreaterThan(0);
+    }
+    expect(timed.scoreBreakdown.timeBudgetSlackMinutes).toBeGreaterThanOrEqual(
+      0,
+    );
+    expect(full.scoreBreakdown.timeBudgetSlackMinutes).toBeUndefined();
   });
 
   it("planLoop honors user-supplied start point", async () => {

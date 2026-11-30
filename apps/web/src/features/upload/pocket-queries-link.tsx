@@ -4,7 +4,7 @@
 import type { JSX, ReactNode } from "react";
 
 /**
- * The user's Pocket Queries page on geocaching.com (ADR-0041 §4). A plain link
+ * The user's Pocket Queries page on geocaching.com (ADR-0042 §4). A plain link
  * the user taps; GCTP never fetches anything from geocaching.com itself.
  */
 export const POCKET_QUERIES_URL = "https://www.geocaching.com/pocket/";

@@ -857,6 +857,7 @@ export function CachesLayer({
             online={onlineRef.current}
             dropReason={drop?.reason ?? null}
             neededBudgetMeters={drop?.neededBudgetMeters ?? null}
+            neededMinutes={drop?.neededMinutes ?? null}
             onToggleFound={async () => {
               if (!onlineRef.current) return;
               try {

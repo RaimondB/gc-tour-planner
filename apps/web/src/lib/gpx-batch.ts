@@ -4,7 +4,7 @@
 import { unzipSync } from "fflate";
 
 /**
- * FR-I21 / ADR-0041 — turn whatever the user dropped or shared (any mix of
+ * FR-I21 / ADR-0042 — turn whatever the user dropped or shared (any mix of
  * `.gpx`, `.xml` and `.zip`) into an ordered list of GPX files to upload one
  * by one. Classification only drives the UI and the upload order; the server
  * parser stays the authority on what a file contains.

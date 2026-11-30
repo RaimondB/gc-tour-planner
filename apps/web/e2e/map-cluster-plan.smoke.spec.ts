@@ -92,7 +92,7 @@ test("upload → discover clusters → focus → plan a loop", async ({ page }) 
   // The fixture has only 3 caches, but min-cluster-size defaults to 8 — nothing
   // would cluster. Open Advanced settings and drop the slider to its min (2) via
   // Home. The three caches sit ~700 m apart, inside the 1500 m default link gap.
-  await sidebar.getByText("Advanced cluster settings").click();
+  await sidebar.getByRole("button", { name: "Advanced settings" }).click();
   await sidebar
     .getByRole("slider", { name: /Min caches per cluster/ })
     .press("Home");
