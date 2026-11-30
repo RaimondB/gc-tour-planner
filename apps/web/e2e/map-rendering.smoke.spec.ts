@@ -111,7 +111,7 @@ test("map renders caches, then cluster centroids + emphasis rings, with no MapLi
   await expect(clustersChip).toBeEnabled({ timeout: 15_000 });
   await clustersChip.click();
   const sidebar = page.locator(".command-panel__body");
-  await sidebar.getByText("Advanced cluster settings").click();
+  await sidebar.getByRole("button", { name: "Advanced settings" }).click();
   await sidebar
     .getByRole("slider", { name: /Min caches per cluster/ })
     .press("Home");
