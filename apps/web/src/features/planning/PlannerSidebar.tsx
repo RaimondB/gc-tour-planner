@@ -750,6 +750,14 @@ export function PlanResultPanel({
           details.
         </div>
       )}
+      {result.droppedCaches.some((d) => d.reason === "time") && (
+        <div className="plan-warning">
+          {result.droppedCaches.filter((d) => d.reason === "time").length}{" "}
+          cache(s) were left out to fit your time available — the distance
+          budget still had room. Allow more time (or a smaller buffer) to
+          include them.
+        </div>
+      )}
       {adventureCompletion.length > 0 && (
         <div className="plan-adventures">
           <h4>Adventure Labs in this tour</h4>

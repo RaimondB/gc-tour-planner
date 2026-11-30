@@ -348,6 +348,7 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
       id: number;
       reason: Tours.DropReason;
       neededBudgetMeters?: number;
+      neededMinutes?: number;
     }[] = trim.drops.map((d) => ({
       id: d.id,
       reason: d.reason,
@@ -494,17 +495,17 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
           ? Number.POSITIVE_INFINITY
           : v;
       };
-      const fitsTimeBudget = (order: readonly number[]): boolean =>
-        timeBudgetSeconds === null ||
+      const loopSeconds = (order: readonly number[]): number =>
         closedLoopMeters(order, secondsAt, parkToSeconds, toParkSeconds) +
-          order.reduce((sum, id) => sum + repVisitSeconds(id), 0) <=
-          timeBudgetSeconds;
+        order.reduce((sum, id) => sum + repVisitSeconds(id), 0);
+      const fitsTimeBudget = (order: readonly number[]): boolean =>
+        timeBudgetSeconds === null || loopSeconds(order) <= timeBudgetSeconds;
 
       // Group dropped reps into atomic units (whole adventure, or one non-AL
       // rep). A unit is eligible only if every dropped rep in it is reclaimable.
       const dropReasonById = new Map(repDrops.map((d) => [d.id, d.reason]));
       const reclaimable = (r: Tours.DropReason): boolean =>
-        r === "budget" || r === "adventure-incomplete";
+        r === "budget" || r === "time" || r === "adventure-incomplete";
       const unitOf = (id: number): string => {
         const a = advOf(id);
         return a ? `adv:${a}` : `cache:${id}`;
@@ -524,6 +525,10 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
       eligibleUnits.sort((x, y) => nearestToLoop(x) - nearestToLoop(y));
 
       const reAdded = new Set<number>();
+      // Units the re-add rejected on time alone (distance fitted): relabel
+      // their `budget` drops as `time`, with the minutes they'd add, so the UI
+      // doesn't blame a distance budget that has room to spare.
+      const timeOnly = new Map<number, number>();
       for (const members of eligibleUnits) {
         const candidate = [...current, ...members];
         const subDist = candidate.map((a) =>
@@ -534,14 +539,25 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
         );
         const { order } = Tsp.solveTwoOpt(subDist, 0);
         const reordered = order.map((i) => candidate[i]!);
-        if (
+        const fitsDistance =
           closedLoopMeters(reordered, distAt, parkTo, toPark) <=
-            input.distanceBudgetMeters &&
-          fitsTimeBudget(reordered)
-        ) {
+          input.distanceBudgetMeters;
+        if (fitsDistance && fitsTimeBudget(reordered)) {
           current = reordered;
           for (const id of members) reAdded.add(id);
+        } else if (fitsDistance) {
+          const addedSeconds = loopSeconds(reordered) - loopSeconds(current);
+          for (const id of members) timeOnly.set(id, addedSeconds);
         }
+      }
+      for (const d of repDrops) {
+        const added = timeOnly.get(d.id);
+        if (added === undefined || d.reason !== "budget" || reAdded.has(d.id))
+          continue;
+        d.reason = "time";
+        delete d.neededBudgetMeters;
+        if (Number.isFinite(added))
+          d.neededMinutes = Math.ceil(Math.max(0, added) / 60);
       }
 
       if (reAdded.size > 0) {
@@ -673,6 +689,9 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
           ...(d.neededBudgetMeters != null
             ? { neededBudgetMeters: d.neededBudgetMeters }
             : {}),
+          ...(d.neededMinutes != null
+            ? { neededMinutes: d.neededMinutes }
+            : {}),
         })),
       ),
       ...capTruncatedIds.map((id) => ({
@@ -733,6 +752,17 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
         tspLoopMeters: round2(meters),
         parkingDetourMeters: round2(parkingDetourMeters),
         budgetSlackMeters: round2(input.distanceBudgetMeters - meters),
+        // Same time model the solver and the re-add gate use.
+        ...(timeBudgetSeconds !== null
+          ? {
+              timeBudgetSlackMinutes: round2(
+                (timeBudgetSeconds -
+                  meters * secondsPerMeter -
+                  visitMinutes * 60) /
+                  60,
+              ),
+            }
+          : {}),
         visitedCount: response.visitedCount,
         marginalTrimDroppedCount: droppedExpanded.length,
         // savedMeters can be Infinity when a null-leg cache was trimmed; keep the

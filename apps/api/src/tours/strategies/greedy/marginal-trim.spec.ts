@@ -427,7 +427,7 @@ describe("trimMarginalCaches — time budget (ADR-0039)", () => {
     expect(res.orderedIds).toHaveLength(4);
   });
 
-  it("drops caches until walking + visits fit, tagged `budget`", async () => {
+  it("drops caches until walking + visits fit, tagged `time`", async () => {
     // With 15 min per cache: 4 caches = 84 min, 3 = 1500·0.72 s + 45 min = 63 min,
     // 2 = 1000·0.72 s + 30 min = 42 min. A 45 min budget keeps 2.
     const res = await trimMarginalCaches({
@@ -435,7 +435,9 @@ describe("trimMarginalCaches — time budget (ADR-0039)", () => {
       timeBudget: timeBudget(45, 15),
     });
     expect(res.orderedIds).toHaveLength(2);
-    expect(res.drops.every((x) => x.reason === "budget")).toBe(true);
+    expect(res.drops.every((x) => x.reason === "time")).toBe(true);
+    // Each drop saves its 500 m marginal at 0.72 s/m plus its 15 min visit.
+    expect(res.drops[0]!.marginalSeconds).toBeCloseTo(500 * 0.72 + 15 * 60);
   });
 
   it("applies the tighter of distance and time", async () => {
@@ -445,5 +447,30 @@ describe("trimMarginalCaches — time budget (ADR-0039)", () => {
       timeBudget: timeBudget(45, 15),
     });
     expect(res.orderedIds).toHaveLength(2);
+  });
+
+  // Regression: a roomy distance budget with a tight time budget used to tag
+  // every time cut `budget`, so the UI said "stay within your distance budget
+  // (raise it by ~173 m)" while ~11 km of distance budget was unused.
+  it("tags time-only cuts `time`, never `budget`, when distance has room", async () => {
+    const res = await trimMarginalCaches({
+      ...base,
+      budgetMeters: 14_000,
+      timeBudget: timeBudget(45, 15),
+    });
+    expect(res.drops.length).toBeGreaterThan(0);
+    expect(res.drops.map((x) => x.reason)).toEqual(res.drops.map(() => "time"));
+  });
+
+  it("keeps `budget` (no seconds hint) when the distance budget is what's over", async () => {
+    // 2000 m loop vs a 1600 m budget; the time budget is generous.
+    const res = await trimMarginalCaches({
+      ...base,
+      budgetMeters: 1_600,
+      timeBudget: timeBudget(600, 5),
+    });
+    expect(res.drops.length).toBeGreaterThan(0);
+    expect(res.drops.every((x) => x.reason === "budget")).toBe(true);
+    expect(res.drops.every((x) => x.marginalSeconds === undefined)).toBe(true);
   });
 });

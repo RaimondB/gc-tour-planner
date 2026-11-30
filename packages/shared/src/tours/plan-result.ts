@@ -91,6 +91,9 @@ export type PlanLeg = z.infer<typeof PlanLeg>;
  *  - `budget`               — over the distance budget, or (solver) the solver
  *                             chose not to visit it in the count-vs-length
  *                             trade-off. Carries `neededBudgetMeters`.
+ *  - `time`                 — over the time budget (time available minus
+ *                             buffer) while the distance still fitted. Carries
+ *                             `neededMinutes`; a distance bump wouldn't help.
  *  - `outlier`              — behind-barrier detour dropped even within budget
  *                             (marginal-trim outlier floor). Carries the marginal.
  *  - `fringe`               — out-and-back spur the route already passes
@@ -109,6 +112,7 @@ export type PlanLeg = z.infer<typeof PlanLeg>;
  */
 export const DropReason = z.enum([
   "budget",
+  "time",
   "outlier",
   "fringe",
   "unreachable",
@@ -126,6 +130,11 @@ export const DroppedCache = z.object({
    * reasons where a budget bump wouldn't help (unreachable, candidate-cap, …).
    */
   neededBudgetMeters: z.number().finite().nonnegative().optional(),
+  /**
+   * For `time`: the extra minutes this cache adds (walking at the user's pace
+   * plus its visit time). Lets the UI suggest "~X min more would fit it".
+   */
+  neededMinutes: z.number().finite().nonnegative().optional(),
 });
 export type DroppedCache = z.infer<typeof DroppedCache>;
 
