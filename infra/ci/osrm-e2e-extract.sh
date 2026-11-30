@@ -35,7 +35,10 @@ for entry in ${BOXES}; do
   region="${entry%%:*}"
   bbox="${entry#*:}"
   echo "[e2e-osm] ${region}: download + clip to ${bbox}"
-  curl --fail --location --retry 5 --retry-delay 5 --silent --show-error \
+  # --retry-all-errors: plain --retry skips refused/failed connections, which
+  # is how a busy Geofabrik answers CI runners.
+  curl --fail --location --retry 6 --retry-delay 10 --retry-all-errors \
+    --silent --show-error \
     -o "${WORK}/${region}.osm.pbf" \
     "https://download.geofabrik.de/europe/netherlands/${region}-latest.osm.pbf"
   # complete_ways keeps every way that touches the box whole, so paths that

@@ -99,7 +99,9 @@ jobs:
           docker pull -q "$OSRM_IMAGE"
           echo "digest=$(docker inspect --format '{{index .RepoDigests 0}}' "$OSRM_IMAGE" | cut -d@ -f2)" >> "$GITHUB_OUTPUT"
 
-      - uses: actions/cache@v4
+      - name: Restore the OSRM graph
+        id: osrm-cache
+        uses: actions/cache/restore@v4
         with:
           path: .osrm-e2e
           key: osrm-e2e-${{ steps.osrm.outputs.digest }}-${{ hashFiles('infra/ci/osrm-e2e-extract.sh', 'infra/osrm/foot-gctp.lua', 'infra/osrm/bootstrap.sh') }}
@@ -127,6 +129,15 @@ jobs:
           done
           docker logs osrm
           exit 1
+
+      # Saved as soon as OSRM serves the graph, so a later failure in this job
+      # doesn't throw a fresh build away.
+      - name: Save the OSRM graph (cache miss only)
+        if: steps.osrm-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .osrm-e2e
+          key: ${{ steps.osrm-cache.outputs.cache-primary-key }}
 
       - run: pnpm --filter @gctp/db migrate:up
 

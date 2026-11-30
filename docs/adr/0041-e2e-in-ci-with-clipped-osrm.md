@@ -35,7 +35,10 @@ and 5–6 GiB peak. That is too heavy per PR.
 3. **Cached.** The extract and built graph (~55 MB) live in `actions/cache`,
    keyed on the OSRM image digest and the hashes of the extract script (which
    holds the boxes), the foot profile and the bootstrap. A miss downloads
-   ~300 MB from Geofabrik and rebuilds (~3 min); a hit restores in seconds.
+   ~300 MB from Geofabrik (patient retries — Geofabrik sometimes refuses CI
+   connections) and rebuilds (~3 min); a hit restores in seconds. The cache is
+   saved right after OSRM serves the graph, not at job end, so a later test
+   failure doesn't discard a fresh build.
 4. **Runs as the dev user.** The job sets `AUTH_DEV_BYPASS=1` (never
    `NODE_ENV=production`, where the API refuses it) and serves the web app with
    Vite in dev mode, the only mode with the `window.__gctp` helpers.
