@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gpx xmlns="http://www.topografix.com/GPX/1/0"
+     xmlns:groundspeak="http://www.groundspeak.com/cache/1/0/1">
+  <name>GCTP Replan Repro</name>
+  <time>2026-11-30T06:00:00Z</time>
+  <!-- Synthetic caches (invented codes, shifted coordinates) shaped like the
+       owner-reported tour: five stops strung ~1.3 km along one dyke, so a
+       one-hour time limit trims the loop and the skipped caches sit on the
+       saved tour's own route. Needs OSRM coverage of the Netherlands. -->
+  <wpt lat="51.95032" lon="5.91492">
+    <name>GCE2RP1</name>
+    <groundspeak:cache id="9101" available="True" archived="False">
+      <groundspeak:name>Replan Repro One</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="51.94880" lon="5.91497">
+    <name>GCE2RP2</name>
+    <groundspeak:cache id="9102" available="True" archived="False">
+      <groundspeak:name>Replan Repro Two</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="51.95097" lon="5.91777">
+    <name>GCE2RP3</name>
+    <groundspeak:cache id="9103" available="True" archived="False">
+      <groundspeak:name>Replan Repro Three</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="51.95143" lon="5.92443">
+    <name>GCE2RP4</name>
+    <groundspeak:cache id="9104" available="True" archived="False">
+      <groundspeak:name>Replan Repro Four</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="51.94932" lon="5.93267">
+    <name>GCE2RP5</name>
+    <groundspeak:cache id="9105" available="True" archived="False">
+      <groundspeak:name>Replan Repro Five</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+</gpx>

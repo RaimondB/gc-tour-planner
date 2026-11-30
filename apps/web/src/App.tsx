@@ -102,6 +102,7 @@ import {
   type PlanSettings,
 } from "./features/planning/PlannerSidebar.js";
 import { ClusterCarousel } from "./features/planning/ClusterCarousel.js";
+import { replanCacheIds } from "./features/planning/replan-cache-ids.js";
 import {
   haloRadiusMeters,
   mergeCachesById,
@@ -1158,9 +1159,19 @@ export default function App(): JSX.Element {
     clusters.length > 0 &&
     discoveredInputKey !== null &&
     discoverInputKey(params, planSettings) !== discoveredInputKey;
+  // Replan the live cluster when there is one; otherwise (an opened saved tour,
+  // or after a reload — discovered clusters are session-only) replan the
+  // current plan's own candidate set, so Replan never depends on discovery.
+  const fallbackReplanIds = useMemo(
+    () => (planResult ? replanCacheIds(planResult) : []),
+    [planResult],
+  );
+  const canReplan = chosenCluster !== null || fallbackReplanIds.length >= 2;
   const replan = useCallback(() => {
     if (chosenCluster) planCluster(chosenCluster);
-  }, [chosenCluster, planCluster]);
+    else if (online && fallbackReplanIds.length >= 2)
+      planMutation.mutate({ clusterId: "manual", cacheIds: fallbackReplanIds });
+  }, [chosenCluster, planCluster, online, fallbackReplanIds, planMutation]);
 
   // "Find clusters →" on the Find step: navigate straight to the carousel when
   // clusters already exist and are fresh (no recompute); otherwise discover.
@@ -1583,7 +1594,7 @@ export default function App(): JSX.Element {
                 <span className="badge badge--stale">settings changed</span>
               )}
             </span>
-            {chosenCluster && (
+            {canReplan && (
               <button
                 type="button"
                 className="primary"
@@ -2126,7 +2137,10 @@ export default function App(): JSX.Element {
             onBasemapError={recheckConnectivity}
           >
             <LanduseLayer params={params} />
-            <SavedToursLayer enabled={planSettings.showSavedTours} />
+            <SavedToursLayer
+              enabled={planSettings.showSavedTours}
+              editingTourId={editingTour?.id ?? null}
+            />
             <OsmParkingLayer
               access={planSettings.osmParkingAccessFilter}
               fee={planSettings.osmParkingFeeFilter}

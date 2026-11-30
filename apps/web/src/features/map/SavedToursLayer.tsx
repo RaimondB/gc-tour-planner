@@ -13,6 +13,25 @@ import { useMap } from "./MapContext.js";
 const SOURCE = "gctp-saved-tours";
 const LINE_LAYER = "gctp-saved-tours-line";
 const HIT_LAYER = "gctp-saved-tours-hit";
+/**
+ * Layers with their own click handlers. MapLibre fires every layer's click
+ * handler under the pointer regardless of z-order, so a tap on a cache or stop
+ * sitting on a footprint would ALSO open that saved tour — replacing the plan
+ * on screen (e.g. a replanned edit of that very tour) with the stored one.
+ */
+const MARKER_LAYERS = [
+  "gctp-caches-hit",
+  "gctp-al-adventure-circle",
+  "gctp-parking-circle",
+  "gctp-tour-hit",
+  "gctp-tour-stops-circle",
+  "gctp-tour-stops-collapsed-circle",
+  "gctp-tour-dropped-circle",
+  "gctp-parking-preview-hit",
+  "gctp-cluster-centroids-circle",
+  "gctp-osm-parking-fill",
+  "gctp-osm-parking-point",
+];
 
 /**
  * Faint dashed footprints of the user's saved tours, drawn as background
@@ -22,14 +41,22 @@ const HIT_LAYER = "gctp-saved-tours-hit";
  *
  * Online-only enrichment: when offline we render nothing (the *open* tour has
  * its own durable IndexedDB path in {@link TourSessionProvider}; these
- * background loops are disposable). The currently-open tour is excluded so its
- * bright route in {@link TourLayer} doesn't ghost a dim line underneath.
+ * background loops are disposable). The currently-open tour — and the saved
+ * tour being edited (`editingTourId`: a replan of it closes the session but
+ * still stands for it) — is excluded so its bright route in {@link TourLayer}
+ * doesn't ghost a dim, clickable line underneath.
  *
  * Z-order: declared low in {@link MAP_LAYER_ORDER} (below cluster previews and
  * caches), so it reads as a background hint. Clicks on the footprint line where
  * nothing else sits still register on the wide invisible hit layer.
  */
-export function SavedToursLayer({ enabled }: { enabled: boolean }): null {
+export function SavedToursLayer({
+  enabled,
+  editingTourId = null,
+}: {
+  enabled: boolean;
+  editingTourId?: string | null;
+}): null {
   const { map, ready } = useMap();
   const online = useOnline();
   const { openTourId, openTour } = useTourSession();
@@ -56,7 +83,7 @@ export function SavedToursLayer({ enabled }: { enabled: boolean }): null {
       { id: string; name: string }
     >[] = footprints
       // Don't double-draw the open tour — TourLayer owns its bright route.
-      .filter((f) => f.id !== openTourId)
+      .filter((f) => f.id !== openTourId && f.id !== editingTourId)
       .map((f) => ({
         type: "Feature",
         geometry: f.geometry,
@@ -93,7 +120,7 @@ export function SavedToursLayer({ enabled }: { enabled: boolean }): null {
       });
     }
     applyLayerOrder(map);
-  }, [map, ready, enabled, footprints, openTourId]);
+  }, [map, ready, enabled, footprints, openTourId, editingTourId]);
 
   // --- Click → open the tour; pointer cursor on hover --------------------
   useEffect(() => {
@@ -103,7 +130,7 @@ export function SavedToursLayer({ enabled }: { enabled: boolean }): null {
         features?: maplibregl.MapGeoJSONFeature[];
       },
     ) => {
-      const id = (e.features?.[0]?.properties as { id?: string })?.id;
+      const id = footprintTourToOpen(map, e);
       if (id) openTour(id);
     };
     const enter = () => {
@@ -130,6 +157,27 @@ export function SavedToursLayer({ enabled }: { enabled: boolean }): null {
   }, [map, ready]);
 
   return null;
+}
+
+/**
+ * The saved tour a footprint click should open, or null when the tap landed on
+ * a marker that handles it (see {@link MARKER_LAYERS}).
+ */
+export function footprintTourToOpen(
+  map: Pick<maplibregl.Map, "getLayer" | "queryRenderedFeatures">,
+  e: Pick<maplibregl.MapMouseEvent, "point"> & {
+    features?: { properties: unknown }[];
+  },
+): string | null {
+  const markers = MARKER_LAYERS.filter((l) => map.getLayer(l));
+  if (
+    markers.length > 0 &&
+    map.queryRenderedFeatures(e.point, { layers: markers }).length > 0
+  )
+    return null;
+  return (
+    (e.features?.[0]?.properties as { id?: string } | undefined)?.id ?? null
+  );
 }
 
 function removeLayers(map: maplibregl.Map): void {
