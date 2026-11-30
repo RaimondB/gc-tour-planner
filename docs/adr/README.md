@@ -50,4 +50,4 @@ We use lightweight ADRs (Michael Nygard style) to record decisions whose _why_ i
 | [0038](0038-exclude-saved-tour-caches-from-discovery.md)      | Exclude saved-tour caches from cluster discovery (default on)  | Accepted                                      |
 | [0039](0039-route-profiles.md)                               | Route profiles (saved, server-side planning presets)           | Accepted                                      |
 | [0040](0040-ad-hoc-walk-planning.md)                         | Ad-hoc walk planning: open path, deadline, rolling replan       | Accepted                                      |
-| [0041](0041-e2e-in-ci-with-fake-osrm.md) | E2E on every PR push, against a fake OSRM | Accepted |
+| [0041](0041-e2e-in-ci-with-fake-osrm.md) | E2E in CI for interface and deployment changes, against a fake OSRM | Accepted |

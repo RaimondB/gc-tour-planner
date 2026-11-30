@@ -1,4 +1,4 @@
-# ADR-0041 — E2E on every PR push, against a fake OSRM
+# ADR-0041 — E2E in CI for interface and deployment changes, against a fake OSRM
 
 - **Status:** Accepted
 - **Date:** 2026-11-30
@@ -26,8 +26,18 @@ refused connections from GitHub runners on most attempts, even with retries.
 ## Decision
 
 1. **A separate `e2e` workflow** (`.github/workflows/e2e.yml`) runs the full
-   suite on **every push to a PR** into `main` that touches `apps/`,
-   `packages/`, `infra/` or the workspace manifests, and on pushes to `main`.
+   suite on pushes to a PR into `main` (and to `main`) **only when an interface
+   between components or the deployment changes** — the workflow's path list:
+   - web ↔ api: `packages/shared/**` (wire schemas), `apps/web/src/lib/api.ts`,
+     the `/health` connectivity probe;
+   - api endpoints and request handling: `*.controller.ts`, `main.ts`,
+     `app.module.ts`, `auth/**`;
+   - api ↔ db / routing: `packages/db/migrations/**`, the OSRM HTTP client;
+   - deployment: `infra/**`, `apps/web/vite.config.ts`, `pnpm-lock.yaml`;
+   - the suite itself: `apps/web/e2e/**`, Playwright config, test helpers.
+
+   Everything else (component internals, UI, planner logic) is left to the
+   unit and integration levels, which should already catch it.
    `concurrency: cancel-in-progress` cancels a stale run when a newer push
    lands. The job is pinned to `ubuntu-24.04` (Playwright 1.60 can't install
    Chromium on 26.04).
@@ -50,7 +60,10 @@ refused connections from GitHub runners on most attempts, even with retries.
 
 ## Consequences
 
-- E2E regressions show up on the PR that causes them; no external downloads,
+- E2E regressions at component boundaries show up on the PR that causes
+  them; a change inside one component (e.g. a map layer) doesn't run e2e in
+  CI, so its bugs need unit/integration tests — the local `pnpm test:e2e`
+  before every push still exercises the flows. No external downloads,
   no data cache, deterministic routes. A run is install + build + Chromium +
   suite, in parallel with `build`.
 - A bug that only reproduces with real road geometry can't be an e2e test in
@@ -73,6 +86,8 @@ refused connections from GitHub runners on most attempts, even with retries.
   rebuild on every miss. Rejected for weight.
 - **An env switch to an in-process fake inside the API:** puts test code in the
   production app and bypasses the real HTTP client. Rejected.
-- **Run only on ready-for-review or with an `e2e` label:** fewer runs, but
-  drafts get no signal and labels get forgotten. Rejected in favour of every
-  push plus the local-first rule.
+- **Run on every PR push touching `apps/`/`packages/`/`infra/`** (the first
+  version): broad, but most changes are component-internal and already
+  covered lower down. Narrowed to interfaces + deployment.
+- **Run only on ready-for-review or with an `e2e` label:** drafts get no
+  signal and labels get forgotten. Rejected.

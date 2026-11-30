@@ -32,8 +32,10 @@ more deterministic, more precise about the cause. Don't climb a level for
    see? → **E2E (Playwright).**
    - `apps/web/e2e/`, against the dev stack (`pnpm dev`, dev-login bypass,
      `VITE_E2E=1`). Run `pnpm test:e2e` locally before every push; CI's `e2e`
-     workflow re-runs it on each PR push against a fake OSRM (straight lines,
-     ADR-0041) — so assert the flow, never real-road routing details.
+     workflow re-runs it when a PR changes component interfaces or deployment,
+     against a fake OSRM (straight lines, ADR-0041) — so assert the flow, never
+     real-road routing details. A bug inside one component also needs a
+     unit/integration test: CI won't run e2e for it.
    - Slow + flaky-prone. Last resort. To read map/React internals, build with
      `VITE_E2E=1` and use `window.__gctp` (see below) — don't add ad-hoc hooks.
 
