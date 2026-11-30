@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState, type JSX } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import { expandBatch, type BatchFile } from "../../lib/gpx-batch.js";
 import {
+  SHARED_STAGED_EVENT,
   deleteSharedBatch,
   sweepSharedBatches,
   type SharedBatch,
@@ -34,9 +35,10 @@ function formatSize(bytes: number): string {
 
 /**
  * FR-I21 / ADR-0042 — review + import of files shared to GCTP from the
- * Android share sheet. The SW stages them in Cache Storage and redirects to
- * `/?share=<id>`; we also pick up batches staged while logged out or before a
- * reload, so the URL param is only a hint.
+ * Android share sheet, or picked on the "back from geocaching.com" card. The
+ * SW stages shares in Cache Storage and redirects to `/?share=<id>`; we also
+ * pick up batches staged while logged out or before a reload, so the URL
+ * param is only a hint.
  */
 export function SharedImportDialog(): JSX.Element | null {
   const navigate = useNavigate();
@@ -85,6 +87,18 @@ export function SharedImportDialog(): JSX.Element | null {
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Files picked in the app (PqReturnCard) are staged like a share. If the
+  // dialog is busy, `close()` picks them up next.
+  const idleRef = useRef(true);
+  idleRef.current = state.kind === "idle";
+  useEffect(() => {
+    const onStaged = () => {
+      if (idleRef.current) void loadNext();
+    };
+    window.addEventListener(SHARED_STAGED_EVENT, onStaged);
+    return () => window.removeEventListener(SHARED_STAGED_EVENT, onStaged);
+  }, [loadNext]);
 
   const startImport = useCallback(async () => {
     if (state.kind !== "review") return;

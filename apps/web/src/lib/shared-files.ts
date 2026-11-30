@@ -60,6 +60,38 @@ export async function listSharedBatches(): Promise<SharedBatch[]> {
     .sort((a, b) => a.sharedAt - b.sharedAt);
 }
 
+/** Fired on `window` after files were staged from inside the app. */
+export const SHARED_STAGED_EVENT = "gctp:shared-staged";
+
+/**
+ * Stage files picked inside the app (the "back from geocaching.com" card) the
+ * same way the SW stages a share, so both reach the same review dialog.
+ * Returns false when Cache Storage isn't available.
+ */
+export async function stageSharedFiles(
+  files: readonly File[],
+  now = Date.now(),
+): Promise<boolean> {
+  if (!available() || files.length === 0) return false;
+  const id = `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+  const cache = await caches.open(SHARED_CACHE);
+  await Promise.all(
+    files.map((f, i) =>
+      cache.put(
+        `/_shared/${id}/${i}/${encodeURIComponent(f.name || `file-${i}`)}`,
+        new Response(f, {
+          headers: {
+            "Content-Type": f.type || "application/octet-stream",
+            [SHARED_AT_HEADER]: String(now),
+          },
+        }),
+      ),
+    ),
+  );
+  window.dispatchEvent(new Event(SHARED_STAGED_EVENT));
+  return true;
+}
+
 export async function deleteSharedBatch(id: string): Promise<void> {
   if (!available()) return;
   const cache = await caches.open(SHARED_CACHE);

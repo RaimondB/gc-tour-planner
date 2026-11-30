@@ -7,6 +7,7 @@ import { useOnline } from "../shell/ConnectivityProvider.js";
 import { expandBatch } from "../../lib/gpx-batch.js";
 import { ImportResults } from "./ImportResults.js";
 import { PocketQueriesLink } from "./pocket-queries-link.js";
+import { isStandaloneApp } from "./pq-return.js";
 import { useSkipShareReview } from "./share-review-pref.js";
 import { useImportBatch } from "./use-import-batch.js";
 
@@ -134,8 +135,10 @@ export function UploadDropzone(): JSX.Element {
         disabled={busy || !online}
       />
       <div className="dropzone__hint upload__pq-link">
-        <PocketQueriesLink /> — download a Pocket Query there, then drop the zip
-        here (or share it to GCTP on Android).
+        <PocketQueriesLink /> —{" "}
+        {isStandaloneApp()
+          ? "download it, then tap ✕ (top left) to come back and import it."
+          : "download it, then come back to this tab to import it."}
       </div>
     </div>
   );

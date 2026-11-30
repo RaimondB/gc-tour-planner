@@ -838,6 +838,19 @@ body,
   margin-top: 0;
 }
 
+/* "Back from geocaching.com" card (FR-I21): the update-toast look, but text
+   wraps — it's a sentence, not a two-word label. */
+.pq-return-card {
+  border-radius: var(--radius-2);
+  max-width: min(32rem, calc(100vw - 2 * var(--space-3)));
+}
+
+.pq-return-card__error {
+  display: block;
+  margin-top: var(--space-1);
+  color: #fecaca;
+}
+
 /* --- MapLibre popups --------------------------------------------------- */
 
 .maplibregl-popup {

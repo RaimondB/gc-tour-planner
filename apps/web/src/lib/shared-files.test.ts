@@ -7,8 +7,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeCacheStorage } from "./fake-cache-storage.js";
 import {
   SHARED_CACHE,
+  SHARED_STAGED_EVENT,
   deleteSharedBatch,
   listSharedBatches,
+  stageSharedFiles,
   sweepSharedBatches,
 } from "./shared-files.js";
 
@@ -62,6 +64,22 @@ describe("shared files", () => {
     const left = await sweepSharedBatches(10_000, 5000);
     expect(left.map((b) => b.id)).toEqual(["new"]);
     expect((await listSharedBatches()).map((b) => b.id)).toEqual(["new"]);
+  });
+
+  it("stages in-app picked files in the share layout and announces them", async () => {
+    const win = new EventTarget();
+    const heard = vi.fn();
+    win.addEventListener(SHARED_STAGED_EVENT, heard);
+    vi.stubGlobal("window", win);
+    const ok = await stageSharedFiles(
+      [new File(["zip"], "PQ 1.zip"), new File(["gpx"], "a.gpx")],
+      5000,
+    );
+    expect(ok).toBe(true);
+    expect(heard).toHaveBeenCalledTimes(1);
+    const [batch] = await listSharedBatches();
+    expect(batch?.sharedAt).toBe(5000);
+    expect(batch?.files.map((f) => f.name)).toEqual(["PQ 1.zip", "a.gpx"]);
   });
 
   it("returns nothing when Cache Storage is unavailable", async () => {

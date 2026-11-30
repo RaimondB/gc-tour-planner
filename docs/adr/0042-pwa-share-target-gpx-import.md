@@ -114,6 +114,25 @@ The upload screen and the freshness reminder (FR-W6) link to
 GCTP doesn't access geocaching.com. From there the PQ downloads, and the user
 shares it back. The URL lives in one shared constant.
 
+In the installed Android app the link opens an in-app Chrome tab whose only
+way back is the ✕ (the back button walks the geocaching.com history first), and
+a web app can't see the Downloads folder. So the round trip is made explicit
+instead of automatic:
+
+- The link text says what happens ("download it, then tap ✕ to come back" in
+  the installed app).
+- Tapping it stores a timestamp (localStorage, so it survives Android killing
+  the app meanwhile). When the page goes hidden and visible again within
+  30 minutes, or the app starts within that window, a **"Back from
+  geocaching.com?"** card offers **Choose file** / **Not now**.
+- **Choose file** opens the system picker (Android starts in Recent/Downloads,
+  so the fresh zip is on top). The picked files are staged in the same
+  `shared-files` cache as a share and announced with a window event, so they go
+  through the same review dialog and skip-review setting.
+
+Rejected: forcing the full Chrome app with an Android `intent://` link (the user
+then switches apps via recents, and the URL scheme is Android-only and brittle).
+
 ## Consequences
 
 - **Platform support:** a Chrome-installed WebAPK on Android (and ChromeOS).

@@ -27,6 +27,7 @@ vi.mock("../../lib/api.js", async (orig) => ({
   uploadGpx: (...a: unknown[]) => uploadGpx(...a),
 }));
 vi.mock("../../lib/shared-files.js", () => ({
+  SHARED_STAGED_EVENT: "gctp:shared-staged",
   sweepSharedBatches: () => sweep(),
   deleteSharedBatch: (id: string) => del(id),
 }));
@@ -148,6 +149,17 @@ describe("SharedImportDialog", () => {
     renderDialog();
     await screen.findByText(/didn't reach GCTP/);
     expect(sweep).not.toHaveBeenCalled();
+  });
+
+  it("opens the review when files are staged from inside the app", async () => {
+    sweep.mockReset().mockResolvedValueOnce([]).mockResolvedValueOnce([BATCH]);
+    renderDialog();
+    await waitFor(() => expect(sweep).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    act(() => {
+      window.dispatchEvent(new Event("gctp:shared-staged"));
+    });
+    await screen.findByText("123.gpx");
   });
 
   it("renders nothing when no share is pending", async () => {
