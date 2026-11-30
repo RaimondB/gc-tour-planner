@@ -10,10 +10,11 @@ import type { ReactNode } from "react";
 
 import type { BatchFile } from "../../lib/gpx-batch.js";
 import type { UploadGpxResult } from "../../lib/api.js";
+import type * as ApiModule from "../../lib/api.js";
 
 const uploadGpx = vi.fn();
 vi.mock("../../lib/api.js", async (orig) => ({
-  ...(await orig<typeof import("../../lib/api.js")>()),
+  ...(await orig<typeof ApiModule>()),
   uploadGpx: (...args: unknown[]) => uploadGpx(...args),
 }));
 

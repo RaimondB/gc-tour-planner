@@ -5,6 +5,11 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
 import { appIdentity, resolveAppEnv } from "./src/lib/app-identity.js";
+import {
+  NAVIGATE_FALLBACK_DENYLIST,
+  SHARE_TARGET,
+  SHARE_TARGET_SW,
+} from "./src/lib/pwa-config.js";
 
 // Per-environment identity (UAT carries a "(UAT)" name + badged icons). Resolved
 // at build time from VITE_APP_ENV (default "uat"). BUMP `v` ON EVERY ICON BYTE
@@ -80,9 +85,15 @@ export default defineConfig({
             purpose: "maskable",
           },
         ],
+        // FR-I21 / ADR-0042 — "Share → GCTP" for Pocket Query zips and GPX.
+        // The POST is answered by public/share-target-sw.js (importScripts
+        // below), which stages the files and redirects to `/?share=<id>`.
+        share_target: SHARE_TARGET,
       },
       workbox: {
         globPatterns: ["**/*.{js,css,html,svg,png,ico,webp,woff2}"],
+        // Loaded into the generated SW; handles only POST /share-target.
+        importScripts: [SHARE_TARGET_SW],
         // Take control of the open page as soon as a new SW activates. Without
         // this, clicking "Reload" on the update toast posts SKIP_WAITING and the
         // new worker activates, but never controls the current tab — so the
@@ -103,7 +114,9 @@ export default defineConfig({
         //  - /_gpx/*      → the SW-mediated GPX download (see below). It's a
         //    navigation, so without this denylist entry the navigateFallback
         //    would answer it with the SPA shell instead of the file.
-        navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//, /^\/_gpx\//],
+        //  - /share-target → the share POST is handled by share-target-sw.js;
+        //    any GET of it must reach nginx's "share failed" redirect.
+        navigateFallbackDenylist: NAVIGATE_FALLBACK_DENYLIST,
         runtimeCaching: [
           {
             // SW-mediated download. In-page anchor/blob `download` is silently

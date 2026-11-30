@@ -7,6 +7,7 @@ import { useOnline } from "../shell/ConnectivityProvider.js";
 import { expandBatch } from "../../lib/gpx-batch.js";
 import { ImportResults } from "./ImportResults.js";
 import { PocketQueriesLink } from "./pocket-queries-link.js";
+import { useSkipShareReview } from "./share-review-pref.js";
 import { useImportBatch } from "./use-import-batch.js";
 
 /**
@@ -22,6 +23,7 @@ export function UploadDropzone(): JSX.Element {
   const [readError, setReadError] = useState<string | null>(null);
   const batch = useImportBatch();
   const busy = reading || batch.running;
+  const [skipShareReview, setSkipShareReview] = useSkipShareReview();
 
   const accept = async (list: FileList | null | undefined) => {
     const files = Array.from(list ?? []);
@@ -63,6 +65,14 @@ export function UploadDropzone(): JSX.Element {
             Query re-upload won&rsquo;t overwrite the solved location.
           </small>
         )}
+        <label className="checkbox" style={{ marginTop: 8 }}>
+          <input
+            type="checkbox"
+            checked={!skipShareReview}
+            onChange={(e) => setSkipShareReview(!e.target.checked)}
+          />
+          Review shared files before importing
+        </label>
       </AdvancedSection>
       <div
         className={`dropzone${dragging ? " dropzone--active" : ""}${

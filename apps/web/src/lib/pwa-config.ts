@@ -1,0 +1,51 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+/**
+ * Service-worker / manifest config shared by vite.config.ts and its tests.
+ * SW and WebAPK behaviour isn't reachable in jsdom, so the config itself is
+ * what the tests lock (skill frontend-pwa-offline).
+ */
+
+/**
+ * Navigations the SW must never answer with the SPA shell: paths the origin,
+ * the edge or the SW itself own (ADR-0029 rule 1). Add any new one here.
+ */
+export const NAVIGATE_FALLBACK_DENYLIST: RegExp[] = [
+  /^\/api\//,
+  /^\/cdn-cgi\//,
+  /^\/_gpx\//,
+  /^\/share-target(\/|$)/,
+];
+
+/** Loaded into the generated SW via `workbox.importScripts`. */
+export const SHARE_TARGET_SW = "/share-target-sw.js";
+
+/**
+ * FR-I21 / ADR-0042 — Web Share Target. Android shows GCTP in the share sheet
+ * for these types/extensions; the files arrive as the `files` form field.
+ */
+export const SHARE_TARGET: {
+  action: string;
+  method: "POST";
+  enctype: string;
+  params: { files: { name: string; accept: string[] }[] };
+} = {
+  action: "/share-target",
+  method: "POST",
+  enctype: "multipart/form-data",
+  params: {
+    files: [
+      {
+        name: "files",
+        accept: [
+          ".gpx",
+          ".zip",
+          "application/gpx+xml",
+          "application/zip",
+          "application/x-zip-compressed",
+        ],
+      },
+    ],
+  },
+};

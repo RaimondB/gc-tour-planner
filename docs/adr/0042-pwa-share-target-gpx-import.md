@@ -70,19 +70,23 @@ code path. A server-side zip endpoint stays possible if a machine client
   small plain-JS `share-target-sw.js`. Its `fetch` listener handles only
   `POST /share-target`: it reads the `formData()`, puts each file in the
   **`shared-files`** Cache under `/_shared/<batchId>/<i>/<name>` and answers
-  `303 → /upload?share=<batchId>`. Workbox's router never matches a POST, so the
+  `303 → /?share=<batchId>`. Workbox's router never matches a POST, so the
   two don't conflict. Migrating to `injectManifest` would mean re-implementing the
   offline caching and the `navigateFallback` denylist by hand, which is exactly
   the incident surface ADR-0029 warns about.
-- The upload screen loads the staged batch and shows a **review screen**: one
-  row per file (name, kind, size, rough cache count), the batch options,
+- The planner (`/`) opens a **review dialog** for the staged batch: one row per
+  file (name, kind, size, rough cache count), the batch options,
   **Import** / **Cancel**, and a **"Skip this review next time"** checkbox. With
-  skip on (stored per device), shares import straight away with default options.
-  A toggle under Upload options turns the review back on.
-- Staged files live in Cache Storage, so a share made **offline** or while
-  **logged out** isn't lost: the screen waits for connectivity or login, then
-  continues. Import or Cancel deletes the batch; batches older than 24 h are swept
-  on app start.
+  skip on (stored per device), shares import straight away with default options;
+  the dialog then only shows the results. A toggle under Upload options turns the
+  review back on. Ticking "skip" on the review screen applies to the next share,
+  not the one on screen.
+- The dialog looks in Cache Storage on every planner load, not only when
+  `?share=` is present, so a share made while **logged out** (the auth redirect
+  drops the query string) or before a reload isn't lost. A share made
+  **offline** waits for connectivity. Import-then-Done or Cancel deletes the
+  batch; if a file failed, "Try again" keeps it. Batches older than 24 h are
+  swept on load.
 - Normal auth and CSRF apply, because the upload is an ordinary in-app fetch. The
   share POST never reaches the API.
 
@@ -90,13 +94,18 @@ code path. A server-side zip endpoint stays possible if a machine client
 
 - **SW not controlling** (first launch after install, or a SW unregistered by a
   reconnect flow): the POST reaches the web server. nginx answers
-  `location = /share-target` with `303 → /upload?share=failed`, and the app
-  explains "open the app once, then share again".
+  `location = /share-target` with a relative `303 → /?share=failed`, and the app
+  explains "open the app once, then share again". `/share-target` is also on the
+  SW `navigateFallbackDenylist`, so a GET of it reaches that fallback too.
 - `share-target-sw.js` is a stable-named asset: served `no-cache`, never
   `immutable`. Browsers byte-check imported scripts on SW update, so a stable
   name is fine.
 - Any flow that clears caches must keep `shared-files`, or it drops a pending
-  share.
+  share. (The Access reconnect gate only unregisters the SW; Cache Storage
+  survives that.)
+- The config (manifest `share_target`, denylist, `importScripts` name) lives in
+  `src/lib/pwa-config.ts` so tests lock it alongside the nginx locations; the SW
+  script itself is tested by running it in a fake SW global.
 
 ### 4. Pocket Queries deeplink
 

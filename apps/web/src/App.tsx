@@ -108,6 +108,7 @@ import {
   mergeCachesById,
 } from "./features/planning/halo-caches.js";
 import { UploadDropzone } from "./features/upload/UploadDropzone.js";
+import { SharedImportDialog } from "./features/upload/SharedImportDialog.js";
 import {
   Crosshair,
   Download,
@@ -2354,6 +2355,7 @@ export default function App(): JSX.Element {
       )}
 
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
+      <SharedImportDialog />
 
       <footer className="app-footer">
         Map data &copy;{" "}

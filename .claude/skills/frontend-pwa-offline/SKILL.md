@@ -43,6 +43,21 @@ Each rule below is a real incident that cost UAT round-trips.
   anchor path
   (`download-text.ts`, with its **deferred** `revokeObjectURL` — never revoke
   synchronously) survives only as the no-SW fallback.
+- **Share → GCTP is SW-staged too ([ADR-0042]).** The manifest `share_target`,
+  the denylist and the `importScripts` name live in `src/lib/pwa-config.ts`
+  (tests lock them with the nginx locations). `public/share-target-sw.js` is the
+  ONLY place a share POST is answered: it stages files in the **`shared-files`**
+  Cache (`/_shared/<batchId>/<i>/<name>`, layout shared with
+  `lib/shared-files.ts` — change both together) and 303s to `/?share=<id>`.
+  Traps: (1) the script has a stable name → nginx `no-cache`, never `immutable`;
+  (2) no SW controlling (first launch, reconnect gate just unregistered it) → the
+  POST hits nginx, which 303s to `/?share=failed` — keep that location;
+  (3) the logged-out redirect drops `?share=`, so the dialog reads the cache on
+  every planner load, never only from the URL; (4) never `caches.delete()` all
+  caches in a reset/reconnect flow — it drops pending shares; (5) an installed
+  WebAPK only learns a changed `share_target` on Chrome's periodic manifest
+  update — reinstall to test quickly. Works only in a Chrome WebAPK (Android/
+  ChromeOS); not iOS, not Edge-Android (shortcut install), not desktop.
 - **Offline only works in a production build.** `devOptions.enabled:false` keeps
   the SW out of `pnpm dev`. Verify with `pnpm --filter @gctp/web build` then
   preview, DevTools → Network → Offline. After deploy, a stale SW persists

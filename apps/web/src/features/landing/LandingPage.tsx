@@ -66,7 +66,7 @@ const STEPS: readonly Step[] = [
 const FEATURES: readonly { title: string; body: string }[] = [
   {
     title: "GPX import, kept private",
-    body: "Bring your own Groundspeak Pocket Queries. Uploaded caches are isolated per user — visible only to you.",
+    body: "Bring your own Groundspeak Pocket Queries: drop the PQ zip as it downloads, or on Android share it straight to the app. Uploaded caches are isolated per user — visible only to you.",
   },
   {
     title: "Type, rating & attribute filters",
