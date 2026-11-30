@@ -49,7 +49,8 @@ These reflect deliberate decisions. Do not "improve" without an ADR.
 - **Tests:**
   - Unit tests for pure functions (GPX parser, TSP, clustering, filter SQL builder).
   - Integration tests with real PostGIS via **Testcontainers** — do **not** mock the DB. Mocked DBs gave us bad migrations in past projects.
-  - E2E via Playwright against the full docker-compose stack.
+  - E2E via Playwright against the dev stack (`VITE_E2E=1`, dev-login bypass); not in CI — run it locally.
+  - **Bugs: reproduce first.** Every bug gets an automated repro test *before* the fix, seen failing on the reported symptom, then kept as its regression test (exploratory scripts get ported into the suite). See [docs/sdlc/testing.md](docs/sdlc/testing.md#bugs-reproduce-first-then-fix) and the `test-levels` skill.
 - **Comments:** only when the _why_ is non-obvious. Don't restate code in prose.
 - **GPLv3 header** on every TS/JS/SQL source file:
   ```

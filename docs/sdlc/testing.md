@@ -27,15 +27,29 @@ For anything that touches SQL, PostGIS spatial fragments, or the routing/route_l
 For the actual user flow: GPX upload → filter → plan → save.
 
 - Location: `apps/web/e2e/`.
-- Stack: a real `docker compose up` (Postgres, Valkey, OSRM, api, web, jobs).
-- Run locally: `pnpm test:e2e`. CI runs them on every PR that touches the API ↔ web boundary.
+- Stack: the **dev stack** (`pnpm dev`: web :5173 → api :3030, dev Postgres/Valkey, UAT's OSRM) with the dev-login bypass and `VITE_E2E=1` — see [E2E test helpers](#e2e-test-helpers-vite_e2e). Point elsewhere with `E2E_BASE_URL`.
+- Run locally: `pnpm test:e2e`. **Not in CI** (needs OSRM + a seeded DB) — run it before the PR when touching the API ↔ web boundary, and for any e2e regression test the PR adds; say so in the PR.
 - Slow: ~minutes. Don't write E2E tests for things a unit or integration test could cover instead.
 
-## Regression tests for bug fixes
+## Bugs: reproduce first, then fix
 
-**Every bug fix ships with a test that fails before the fix and passes after.**
-No exceptions for "obvious" one-liners — the test is what stops the bug from
-silently coming back, and writing it is how you prove you understood the cause.
+**Every bug gets an automated reproduction *before* the fix, and that
+reproduction is committed as its regression test.** No exceptions for
+"obvious" one-liners — the test is what stops the bug from silently coming
+back, and watching it fail is how you prove you understood the cause.
+
+1. **Reproduce.** Write the repro as a real test at the lowest level that
+   captures the bug (below) and run it on the unfixed code: it must fail *for
+   the reported reason* (assert the symptom the user saw, not a proxy). Use the
+   reporter's own data shape where it matters — e.g. copy the affected tour /
+   caches into the dev DB — and fold that shape into the test's fixture.
+2. **Fix**, then run the same test green. No fix lands without a red run first.
+3. **Keep it.** The repro *is* the regression test: never a throwaway script.
+   An exploratory Playwright/curl session that found the cause gets ported into
+   `apps/web/e2e/` (or down to a unit/integration test) before the fix merges.
+4. **Fixed first by accident?** Prove the test bites with a negative control:
+   revert just the fix locally, watch the test fail, restore.
+5. **PR:** name the repro test and paste its red (pre-fix) failure line.
 
 - **Reproduce at the lowest level that captures the bug.** A logic bug → a unit
   test on the (often newly-extracted) pure function. A SQL/spatial bug → an
