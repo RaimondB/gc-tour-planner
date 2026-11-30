@@ -11,7 +11,11 @@ export default defineConfig({
   // mid-assertion). The whole map suite runs in ~10s serially anyway.
   fullyParallel: false,
   workers: 1,
-  reporter: [["list"]],
+  // CI: one retry (the trace captures it) and an HTML report for the artifact.
+  retries: process.env.CI ? 1 : 0,
+  reporter: process.env.CI
+    ? [["list"], ["html", { open: "never" }]]
+    : [["list"]],
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:5173",
     trace: "on-first-retry",

@@ -35,7 +35,7 @@ Docs and code change together — see [docs/sdlc/docs-policy.md](../docs/sdlc/do
 - [ ] `pnpm lint` passes
 - [ ] `pnpm typecheck` passes
 - [ ] `pnpm test` passes
-- [ ] `pnpm test:e2e` passes (when touching the API ↔ web boundary) — run locally, not in CI
+- [ ] `pnpm test:e2e` passed locally before pushing (CI's `e2e` workflow re-runs it when interfaces / deployment change)
 - [ ] Bug fix: the repro test was written first and seen failing on the pre-fix code (name it + paste the failure line below)
 - [ ] `pnpm licenses:check` passes
 - [ ] No Groundspeak icons added; OSM attribution preserved on any map view changed

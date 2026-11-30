@@ -1,0 +1,180 @@
+# Copyright (C) 2026 Raimond Brookman and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Playwright e2e (ADR-0041) on PR pushes that change an interface between
+# components or the deployment: PostGIS, Valkey, a fake OSRM, the API, and the
+# Vite dev server with the e2e helpers + dev-login bypass. A newer push cancels the running job, but
+# each push still costs a full run: batch commits and run `pnpm test:e2e`
+# locally before pushing (docs/sdlc/testing.md).
+
+name: e2e
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      # Interfaces between components (ADR-0041). Changes elsewhere are left to
+      # the unit / integration levels.
+      # web ↔ api: wire schemas, the HTTP client, the connectivity probe
+      - "packages/shared/**"
+      - "apps/web/src/lib/api.ts"
+      - "apps/web/src/lib/use-connectivity.ts"
+      # api endpoints + cross-cutting request handling (auth, CSRF, guards)
+      - "apps/api/src/**/*.controller.ts"
+      - "apps/api/src/main.ts"
+      - "apps/api/src/app.module.ts"
+      - "apps/api/src/auth/**"
+      # api ↔ db / routing
+      - "packages/db/migrations/**"
+      - "apps/api/src/routing/osrm.client.ts"
+      # deployment: build, serve, proxy, runtime deps
+      - "infra/**"
+      - "apps/web/vite.config.ts"
+      - "pnpm-lock.yaml"
+      # the e2e suite itself
+      - "apps/web/e2e/**"
+      - "apps/web/playwright.config.ts"
+      - "apps/web/src/lib/test-helpers.ts"
+      - ".github/workflows/e2e.yml"
+  push:
+    branches: [main]
+    paths:
+      # Interfaces between components (ADR-0041). Changes elsewhere are left to
+      # the unit / integration levels.
+      # web ↔ api: wire schemas, the HTTP client, the connectivity probe
+      - "packages/shared/**"
+      - "apps/web/src/lib/api.ts"
+      - "apps/web/src/lib/use-connectivity.ts"
+      # api endpoints + cross-cutting request handling (auth, CSRF, guards)
+      - "apps/api/src/**/*.controller.ts"
+      - "apps/api/src/main.ts"
+      - "apps/api/src/app.module.ts"
+      - "apps/api/src/auth/**"
+      # api ↔ db / routing
+      - "packages/db/migrations/**"
+      - "apps/api/src/routing/osrm.client.ts"
+      # deployment: build, serve, proxy, runtime deps
+      - "infra/**"
+      - "apps/web/vite.config.ts"
+      - "pnpm-lock.yaml"
+      # the e2e suite itself
+      - "apps/web/e2e/**"
+      - "apps/web/playwright.config.ts"
+      - "apps/web/src/lib/test-helpers.ts"
+      - ".github/workflows/e2e.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  e2e:
+    # Pinned: ubuntu-latest is 26.04, where Playwright 1.60 refuses to install
+    # Chromium ("does not support chromium on ubuntu26.04-x64"). Move to latest
+    # once a Playwright bump supports it.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: gctp
+          POSTGRES_PASSWORD: gctp-e2e
+          POSTGRES_DB: gctp_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U gctp -d gctp_e2e"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      valkey:
+        image: valkey/valkey:8
+        ports: ["6379:6379"]
+    env:
+      DATABASE_URL: postgresql://gctp:gctp-e2e@localhost:5432/gctp_e2e
+      VALKEY_URL: redis://localhost:6379
+      OSRM_URL: http://localhost:5000
+      API_PORT: "3030"
+      # Dev-login bypass: the suite runs as dev@gctp.local. The API refuses it
+      # under NODE_ENV=production, which this job never sets.
+      AUTH_DEV_BYPASS: "1"
+      AUTH_SESSION_SECRET: ci-e2e-insecure-session-secret
+      TOUR_PLANNER: greedy
+      UPLOADS_DIR: /tmp/gctp-e2e-uploads
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile=false
+
+      - run: pnpm --filter @gctp/db --filter @gctp/shared --filter @gctp/api build
+
+      # Fake OSRM (ADR-0041): straight-line routes in OSRM's wire format, so the
+      # API's real OSRM client runs unchanged. Routing quality is covered by
+      # unit/integration tests; e2e checks the flow.
+      - name: Start fake OSRM
+        run: |
+          PORT=5000 nohup node infra/ci/fake-osrm.mjs > "$RUNNER_TEMP/osrm.log" 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -sf "$OSRM_URL/nearest/v1/foot/5.1214,52.0907" >/dev/null && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/osrm.log"
+          exit 1
+
+      - run: pnpm --filter @gctp/db migrate:up
+
+      - name: Start API
+        working-directory: apps/api
+        run: |
+          mkdir -p "$UPLOADS_DIR"
+          nohup node dist/main.js > "$RUNNER_TEMP/api.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf "http://localhost:$API_PORT/health" >/dev/null && exit 0
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/api.log"
+          exit 1
+
+      - name: Install Playwright Chromium
+        run: pnpm --filter @gctp/web exec playwright install --with-deps chromium
+
+      # The e2e helpers (window.__gctp) exist only in a dev-mode build.
+      - name: Start web (Vite dev, e2e helpers on)
+        env:
+          VITE_API_URL: http://localhost:3030
+          VITE_E2E: "1"
+        run: |
+          nohup pnpm --filter @gctp/web dev > "$RUNNER_TEMP/web.log" 2>&1 &
+          for _ in $(seq 1 60); do
+            curl -sf http://localhost:5173/ >/dev/null && exit 0
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/web.log"
+          exit 1
+
+      - run: pnpm --filter @gctp/web exec playwright test
+
+      - if: failure()
+        run: |
+          mkdir -p apps/web/test-results
+          cp "$RUNNER_TEMP"/*.log apps/web/test-results/ 2>/dev/null || true
+
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: |
+            apps/web/test-results
+            apps/web/playwright-report
+          retention-days: 7
