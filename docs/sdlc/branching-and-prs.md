@@ -13,7 +13,7 @@ The path for any change, from idea to running in prod:
 1. **Branch** off `main` (`<area>/<slug>`). `main` is protected — you can't push to it directly.
 2. **Build and self-validate on dev.** Iterate with `pnpm dev` — the isolated `gctp-dev` compose project on shifted ports (see [release-and-deploy.md](release-and-deploy.md)); run unit / integration / e2e ([testing.md](testing.md)).
 3. **Deploy the branch to UAT for owner acceptance.** UAT runs the in-flight feature branch (check it out + `docker compose up --build -d`); the owner validates the real, container-shape app **before** the PR.
-4. **Open a PR** into `main`. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links).
+4. **Push + open a PR** into `main` — only after lint / typecheck / unit tests **and `pnpm test:e2e`** pass locally. Batch commits; every push to an open PR re-runs the full CI including e2e, so no push-fix-push loops. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
 5. **Merge** once CI is green (branch protection enforces a PR + passing checks — see Merge policy).
 6. **Promote to prod.** prod tracks `main` on a **separate host**; after the merge, pull `main` + redeploy there — manual (see [release-and-deploy.md](release-and-deploy.md)).
 
@@ -70,6 +70,6 @@ One check is **advisory** (runs on every PR, but deliberately **not** in branch 
 
 - **`docs-links`** — lychee, run **offline**: flags relative links and in-page `#anchor`s between Markdown files that don't resolve to a real path/heading. It goes red on a broken link as a visible signal, but a stale doc link shouldn't block shipping code — fix it in-PR or in follow-up. External URLs are intentionally **not** checked (non-deterministic). This is the integrity check for our heavily cross-linked docs/ADRs now that Prettier no longer touches Markdown.
 
-`pnpm test:e2e` (Playwright) is run when touching the API ↔ web boundary. Red CI on a **required** check blocks merge; a red `docs-links` does not.
+`pnpm test:e2e` (Playwright) runs locally before every push and in the `e2e` workflow on every PR push ([ADR-0041](../adr/0041-e2e-in-ci-with-clipped-osrm.md)); it is path-filtered, so it is not a required check (a PR that skips it would never report). Treat red e2e as blocking anyway. Red CI on a **required** check blocks merge; a red `docs-links` does not.
 
 > To promote `docs-links` from advisory to blocking later, add it to branch protection's required-status-checks list (a GitHub repo setting).

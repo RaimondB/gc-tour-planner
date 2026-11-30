@@ -28,7 +28,9 @@ For the actual user flow: GPX upload → filter → plan → save.
 
 - Location: `apps/web/e2e/`.
 - Stack: the **dev stack** (`pnpm dev`: web :5173 → api :3030, dev Postgres/Valkey, UAT's OSRM) with the dev-login bypass and `VITE_E2E=1` — see [E2E test helpers](#e2e-test-helpers-vite_e2e). Point elsewhere with `E2E_BASE_URL`.
-- Run locally: `pnpm test:e2e`. **Not in CI** (needs OSRM + a seeded DB) — run it before the PR when touching the API ↔ web boundary, and for any e2e regression test the PR adds; say so in the PR.
+- **CI:** the `e2e` workflow runs the whole suite on **every push to a PR** touching `apps/`, `packages/`, `infra/` or the workspace manifests, against a fresh PostGIS + Valkey and real OSRM on a small cached extract ([ADR-0041](../adr/0041-e2e-in-ci-with-clipped-osrm.md)). A newer push cancels the running job.
+- **Locally before every push — required.** Run `pnpm test:e2e` against your dev stack and push only when it's green; batch commits instead of push-fix-push loops on an open PR (each push costs a full CI run). If CI's e2e fails, reproduce it locally before pushing a fix.
+- **Fixture location:** CI routes only inside the boxes in `infra/ci/osrm-e2e-extract.sh` (Utrecht centre, Huissen). A fixture elsewhere needs a new box there.
 - Slow: ~minutes. Don't write E2E tests for things a unit or integration test could cover instead.
 
 ## Bugs: reproduce first, then fix
