@@ -3,7 +3,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { ApiError, uploadGpx, type UploadGpxResult } from "../../lib/api.js";
+import type { GpxZipMemberResult } from "@gctp/shared/gpx";
+import {
+  ApiError,
+  uploadGpx,
+  uploadGpxZip,
+  type UploadGpxResult,
+} from "../../lib/api.js";
 import { orderBatch, type BatchFile } from "../../lib/gpx-batch.js";
 
 export type ImportItemStatus =
@@ -84,6 +90,41 @@ export function useImportBatch(): ImportBatch {
     }
   };
 
+  /** One request for all of a zip's importable members (FR-I21). */
+  const uploadZip = async (
+    unit: Extract<Unit, { zip: Blob }>,
+    ordered: readonly BatchFile[],
+  ): Promise<boolean> => {
+    for (const i of unit.indices)
+      patch(i, { status: "uploading", error: null });
+    let files: GpxZipMemberResult[];
+    try {
+      ({ files } = await uploadGpxZip(unit.zip, unit.zipName, {
+        solvedCoordinates: optsRef.current.solvedCoordinates,
+      }));
+    } catch (e) {
+      for (const i of unit.indices)
+        patch(i, { status: "error", error: errorText(e) });
+      return false;
+    }
+    let wrote = false;
+    const unmatched = [...files];
+    for (const i of unit.indices) {
+      const at = unmatched.findIndex((f) => f.name === ordered[i]!.name);
+      const member = at === -1 ? null : unmatched.splice(at, 1)[0]!;
+      if (member?.status === "done" && member.result) {
+        patch(i, { status: "done", result: member.result });
+        if (!member.result.duplicate) wrote = true;
+      } else {
+        patch(i, {
+          status: "error",
+          error: member?.message ?? "The server didn't process this file",
+        });
+      }
+    }
+    return wrote;
+  };
+
   const run = useCallback(
     async (files: readonly BatchFile[], opts: ImportOptions) => {
       optsRef.current = opts;
@@ -98,10 +139,13 @@ export function useImportBatch(): ImportBatch {
       );
       setRunning(true);
       let wrote = false;
-      for (const [i, file] of ordered.entries()) {
+      for (const unit of uploadUnits(ordered)) {
         if (!mounted.current) return;
-        if (file.kind === "rejected") continue;
-        if (await uploadOne(file, i, false)) wrote = true;
+        const changed =
+          "zip" in unit
+            ? await uploadZip(unit, ordered)
+            : await uploadOne(ordered[unit.index]!, unit.index, false);
+        if (changed) wrote = true;
       }
       if (wrote) void queryClient.invalidateQueries({ queryKey: ["caches"] });
       if (mounted.current) setRunning(false);
@@ -126,4 +170,48 @@ export function useImportBatch(): ImportBatch {
   const reset = useCallback(() => setItems([]), []);
 
   return { items, running, run, force, reset };
+}
+
+type Unit =
+  | { zip: Blob; zipName: string; indices: number[] }
+  | { index: number };
+
+/**
+ * What to send, in order. A zip goes up as itself (the server orders its
+ * members); loose files go one by one. Units holding a cache file go first so
+ * a waypoints file finds its parent caches — the server orders within a zip,
+ * this orders across the batch. Stable otherwise.
+ */
+export function uploadUnits(ordered: readonly BatchFile[]): Unit[] {
+  const units: { unit: Unit; caches: boolean; first: number }[] = [];
+  const byZip = new Map<Blob, (typeof units)[number]>();
+  ordered.forEach((file, index) => {
+    if (file.kind === "rejected") return;
+    const caches = file.kind === "caches";
+    if (!file.zip) {
+      units.push({ unit: { index }, caches, first: index });
+      return;
+    }
+    const existing = byZip.get(file.zip);
+    if (existing && "zip" in existing.unit) {
+      existing.unit.indices.push(index);
+      existing.caches ||= caches;
+      existing.first = Math.min(existing.first, index);
+      return;
+    }
+    const entry = {
+      unit: {
+        zip: file.zip,
+        zipName: file.fromZip ?? "upload.zip",
+        indices: [index],
+      },
+      caches,
+      first: index,
+    };
+    byZip.set(file.zip, entry);
+    units.push(entry);
+  });
+  return units
+    .sort((a, b) => Number(b.caches) - Number(a.caches) || a.first - b.first)
+    .map(({ unit }) => unit);
 }

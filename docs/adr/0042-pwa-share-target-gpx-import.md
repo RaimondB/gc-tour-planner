@@ -26,36 +26,51 @@ installed PWA can join that sheet with the
 
 ## Decision
 
-### 1. Import batches, unzipped in the browser
+### 1. Import batches; zips travel compressed
 
 One **import batch** is any mix of `.gpx`/`.xml` files and `.zip` files, from
-the dropzone (now `multiple`) or a share. The client:
+the dropzone (now `multiple`) or a share. The zip, classification and order
+logic lives once in `@gctp/shared/gpx` (`batch.ts`, using
+[fflate](https://github.com/101arrowz/fflate), MIT) and runs in both the
+browser and the API:
 
-1. **Expands** each zip with [fflate](https://github.com/101arrowz/fflate)
-   (MIT), keeping only `*.gpx` members and skipping directories and `__MACOSX/`.
-   Zip-bomb limits: ≤ 20 members, each ≤ 64 MB uncompressed (the server's
-   upload cap), ≤ 128 MB per batch, checked on both the declared size and the
-   real output length.
-2. **Classifies** each file by sniffing its first ~64 KB: *cache file*
+1. **Zip members**: only `*.gpx`, skipping directories and `__MACOSX/`.
+   Zip-bomb limits on the *declared* sizes, before anything is inflated:
+   ≤ 20 members, each ≤ 64 MB uncompressed (the per-GPX upload cap),
+   ≤ 128 MB per zip (and per browser batch). Members over a limit are reported
+   as rejected, not silently dropped.
+2. **Classification** by sniffing the first ~64 KB: *cache file*
    (`<groundspeak:cache`; Lab2Gpx Adventure Lab files are a cache file with the
    `lab2gpx` extension), *waypoint file* (a `<gpx>` with `<wpt>` but no cache
    elements, e.g. a PQ's `-wpts.gpx`), or *rejected* (not GPX, or no `<wpt>`).
-   This only drives the UI (labels, order, an early "not a geocaching file"); the
-   server parser stays the authority.
-3. **Orders** cache files before waypoint files (by class; the `-wpts` name is
+   UX only; the parser stays the authority.
+3. **Order**: cache files before waypoint files (by class; the `-wpts` name is
    only a tie-breaker). The server resolves a waypoint's parent against caches
    the user already owns, so caches-first means a fresh PQ's waypoints always
    find their parents.
-4. **Uploads sequentially** through the existing `POST /gpx/upload`, one
-   transaction per file, so FR-I3 upsert, FR-I10 staleness, FR-I12 dedup and
-   FR-I4 owner isolation are unchanged. A failed file doesn't stop the batch;
-   each file gets its own result row.
 
-Unzipping in the browser rather than on the server keeps the API surface, its
-limits and the multer path unchanged, keeps zip-bomb handling off the
-memory-capped API container, and gives the dropzone and the share target one
-code path. A server-side zip endpoint stays possible if a machine client
-([ADR-0033](0033-machine-ingestion-api.md)) ever needs one.
+The browser opens a zip only to show its files (review screen, result rows).
+It **uploads the original zip** to `POST /gpx/upload-zip`, which ingests each
+member through the unchanged `GpxService.ingest` — own upload row, FR-I9 raw
+storage, FR-I12 dedup, FR-I10 staleness, FR-I4 owner isolation — in the order
+above, and answers one result per member. It inflates one member at a time
+(twice: once to classify, once to ingest), so peak memory on the memory-capped
+API container is one member, not the zip. Loose `.gpx` files still go one by
+one through `POST /gpx/upload`. Across the batch, units holding a cache file
+(a zip or a loose file) go before waypoint-only units. A failed member or file
+doesn't stop the batch.
+
+*Revised 2026-12-02.* The first cut unzipped in the browser and uploaded each
+member as plain GPX. PQ XML compresses ~5–10×, so on mobile data that
+multiplied the transfer; sending the zip keeps the compressed bytes on the
+wire. Parallel uploads were considered and rejected: the API parses on one
+thread, overlapping PQs would contend for the same cache rows in concurrent
+transactions (deadlock → a failed file), and on a phone they share one uplink.
+
+**Timing.** Each ingest logs one line with its phases
+(`gpx ingest file=… hash= dedup= store= parse= upsert= finish= total=`, and
+`gpx zip … unzip= members= total=` per zip); nginx logs `rt` (whole request)
+and `urt` (api time) per request, so `rt − urt` is the upload transfer.
 
 ### 2. Web Share Target, staged by the service worker
 
@@ -141,14 +156,22 @@ then switches apps via recents, and the URL scheme is Android-only and brittle).
   the dropzone, which gains multi-file and zip support.
 - An installed WebAPK picks up the new `share_target` only after Chrome's
   periodic manifest update; reinstalling is faster.
-- New runtime dependency `fflate` (MIT, small; only the unzip subset is used),
-  loaded only by the import path.
-- Upload order now matters on the client; the server contract doesn't change.
+- New runtime dependency `fflate` (MIT, small; only the unzip subset is used)
+  in `@gctp/shared`, so both the web bundle and the API carry it.
+- One new authenticated endpoint, `POST /gpx/upload-zip`; `POST /gpx/upload`
+  is unchanged. The API now has a decompression surface, bounded by the shared
+  limits on declared sizes plus fflate never inflating past a member's declared
+  size.
+- `GpxUploadResult` / `GpxZipUploadResult` are zod schemas in
+  `@gctp/shared/gpx` (they were hand-copied in the api and web before).
 
 ## Alternatives considered
 
-- **Server-side zip upload.** Rejected for now: adds a decompression surface to
-  the API and duplicates the limit logic; the client already has the files.
+- **Unzip in the browser, upload plain GPX** (the first cut). Replaced: it
+  multiplied the mobile upload by the zip's compression ratio.
+- **gzip each GPX in the browser** (`Content-Encoding` or `.gpx.gz`). Same
+  transfer win, but the user's files are already zips; sending them as-is
+  needs no re-compression on the phone.
 - **`injectManifest` with a TypeScript SW.** Rejected: ADR-0032's reasoning
   still holds; the share handler is ~40 lines and fits `importScripts`.
 - **Share POST straight to the API.** Rejected: an OS-initiated POST

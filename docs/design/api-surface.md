@@ -133,6 +133,43 @@ Side effects:
 - **FR-I12**: the uncompressed XML is SHA-256-hashed and matched against this owner's existing `status='parsed'` uploads (`raw_sha256`). On a match, processing is skipped — no second file stored, no re-parse — and the response is `duplicate: true` with `uploadId` = the existing upload and all counts/stats zero. `force=true` re-processes the existing stored upload instead of skipping. Dedup is per-owner.
 - **FR-I13** (`solvedCoordinates=true`): every cache in the file is marked `solved` and its `location` set to the file's coord; `published_location` (the posted coord) is preserved, and a solved upload never overwrites it (nor does a later normal PQ overwrite a solved `location`). Bypasses the FR-I10 staleness guard. Because the coordinate moved, the upsert deletes those caches' `route_legs` + `cache_landuse` in-transaction and the walking-precompute re-warm recomputes them.
 
+Each ingest (and reprocess) logs one timing line, e.g.
+`gpx ingest file="123.gpx" chars=… caches=812 waypoints=0 hash=4ms dedup=2ms store=95ms parse=640ms upsert=1180ms finish=12ms total=1933ms`
+(a duplicate stops after `dedup`). nginx's access log adds `rt=` (whole
+request) and `urt=` (api time); `rt − urt` ≈ the client's upload.
+
+## `POST /gpx/upload-zip` (FR-I21, ADR-0042)
+
+Multipart `file` = a zip (a Pocket Query download: `<id>.gpx` caches +
+`<id>-wpts.gpx` waypoints, or any zip of `*.gpx`), plus optional `markAsFound`
+and `solvedCoordinates` (applied to every member; no `force` — re-send a single
+member through `POST /gpx/upload` for that). 400 if the file isn't a zip or
+can't be opened. Limits (shared with the browser, `@gctp/shared/gpx`): only
+`*.gpx` members (not directories or `__MACOSX/`), ≤ 20, each ≤ 64 MB and
+together ≤ 128 MB uncompressed, checked on the declared sizes before inflating;
+members over a limit come back `rejected`.
+
+Each member goes through `GpxService.ingest` unchanged — so every side effect
+of `POST /gpx/upload` applies per member (own `gpx_uploads` row named after the
+member, FR-I9 raw storage, FR-I10 staleness, FR-I12 dedup) — **cache files
+before waypoint files**, so a `-wpts.gpx` finds its parent caches. A failing
+member doesn't stop the rest. Returns:
+
+```ts
+type GpxZipUploadResult = {
+  files: {
+    name: string; // member base name
+    kind: "caches" | "waypoints" | "rejected";
+    status: "done" | "error" | "rejected";
+    result: UploadGpxResult | null; // when done
+    message: string | null; // why error / rejected
+  }[]; // processed members in ingest order, then rejected ones
+};
+```
+
+Logs `gpx zip file=… bytes=… members=… rejected=… unzip=… members=… total=…`
+plus one `gpx ingest` line per member.
+
 ## `POST /ingest/gpx` (FR-I14, ADR-0033)
 
 Machine ingestion for trusted non-browser clients (scripts, scheduled jobs, future external source adapters) to upload GPX cache files programmatically. Identical multipart contract, flags, response shape (`UploadGpxResult`), and side effects as [`POST /gpx/upload`](#post-gpxupload) — it reuses `GpxService.ingest()` unchanged. The only difference is authentication:

@@ -13,12 +13,14 @@ import type { UploadGpxResult } from "../../lib/api.js";
 import type * as ApiModule from "../../lib/api.js";
 
 const uploadGpx = vi.fn();
+const uploadGpxZip = vi.fn();
 vi.mock("../../lib/api.js", async (orig) => ({
   ...(await orig<typeof ApiModule>()),
   uploadGpx: (...args: unknown[]) => uploadGpx(...args),
+  uploadGpxZip: (...args: unknown[]) => uploadGpxZip(...args),
 }));
 
-const { useImportBatch } = await import("./use-import-batch.js");
+const { useImportBatch, uploadUnits } = await import("./use-import-batch.js");
 
 const result = (over: Partial<UploadGpxResult> = {}): UploadGpxResult => ({
   uploadId: "u",
@@ -41,11 +43,16 @@ const result = (over: Partial<UploadGpxResult> = {}): UploadGpxResult => ({
   ...over,
 });
 
-const bf = (name: string, kind: BatchFile["kind"]): BatchFile => ({
+const bf = (
+  name: string,
+  kind: BatchFile["kind"],
+  zip: { name: string; blob: Blob } | null = null,
+): BatchFile => ({
   name,
   kind,
   blob: new Blob(["<gpx/>"]),
-  fromZip: null,
+  fromZip: zip?.name ?? null,
+  zip: zip?.blob ?? null,
   adventureLab: false,
   cacheCount: 0,
   reason: kind === "rejected" ? "Not a GPX file" : null,
@@ -60,8 +67,90 @@ function setup() {
   return { invalidate, ...renderHook(() => useImportBatch(), { wrapper }) };
 }
 
+describe("uploadUnits", () => {
+  const pq = { name: "123.zip", blob: new Blob(["zip-a"]) };
+  const wptsOnly = { name: "w.zip", blob: new Blob(["zip-b"]) };
+
+  it("sends a zip once, units holding caches first", () => {
+    const units = uploadUnits([
+      bf("w-wpts.gpx", "waypoints", wptsOnly),
+      bf("123-wpts.gpx", "waypoints", pq),
+      bf("123.gpx", "caches", pq),
+      bf("junk.gpx", "rejected", pq),
+      bf("view.gpx", "caches"),
+      bf("loose-wpts.gpx", "waypoints"),
+    ]);
+    expect(units).toEqual([
+      { zip: pq.blob, zipName: "123.zip", indices: [1, 2] },
+      { index: 4 },
+      { zip: wptsOnly.blob, zipName: "w.zip", indices: [0] },
+      { index: 5 },
+    ]);
+  });
+});
+
 describe("useImportBatch", () => {
-  beforeEach(() => uploadGpx.mockReset());
+  beforeEach(() => {
+    uploadGpx.mockReset();
+    uploadGpxZip.mockReset();
+  });
+
+  it("uploads a zip as one request and maps its members back to rows", async () => {
+    const pq = { name: "123.zip", blob: new Blob(["zip"]) };
+    uploadGpxZip.mockResolvedValue({
+      files: [
+        {
+          name: "123.gpx",
+          kind: "caches",
+          status: "done",
+          result: result(),
+          message: null,
+        },
+        {
+          name: "123-wpts.gpx",
+          kind: "waypoints",
+          status: "error",
+          result: null,
+          message: "Failed to parse GPX: boom",
+        },
+      ],
+    });
+    const { result: hook, invalidate } = setup();
+    await act(() =>
+      hook.current.run(
+        [bf("123-wpts.gpx", "waypoints", pq), bf("123.gpx", "caches", pq)],
+        { solvedCoordinates: true },
+      ),
+    );
+    expect(uploadGpxZip).toHaveBeenCalledTimes(1);
+    expect(uploadGpxZip).toHaveBeenCalledWith(pq.blob, "123.zip", {
+      solvedCoordinates: true,
+    });
+    expect(uploadGpx).not.toHaveBeenCalled();
+    const byName = Object.fromEntries(
+      hook.current.items.map((i) => [i.file.name, i]),
+    );
+    expect(byName["123.gpx"]!.status).toBe("done");
+    expect(byName["123-wpts.gpx"]).toMatchObject({
+      status: "error",
+      error: "Failed to parse GPX: boom",
+    });
+    expect(invalidate).toHaveBeenCalledTimes(1);
+  });
+
+  it("marks every member of a zip failed when its request fails", async () => {
+    const pq = { name: "123.zip", blob: new Blob(["zip"]) };
+    uploadGpxZip.mockRejectedValue(new Error("offline"));
+    const { result: hook } = setup();
+    await act(() =>
+      hook.current.run(
+        [bf("123.gpx", "caches", pq), bf("123-wpts.gpx", "waypoints", pq)],
+        { solvedCoordinates: false },
+      ),
+    );
+    expect(hook.current.items.map((i) => i.status)).toEqual(["error", "error"]);
+    expect(hook.current.running).toBe(false);
+  });
 
   it("uploads cache files before waypoint files and skips rejected ones", async () => {
     uploadGpx.mockResolvedValue(result());

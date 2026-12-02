@@ -114,6 +114,48 @@ export const UploadStats = z.object({
 });
 export type UploadStats = z.infer<typeof UploadStats>;
 
+/** Response of `POST /gpx/upload` (and per member of a zip upload). */
+export const GpxUploadResult = z.object({
+  uploadId: z.string(),
+  /** New + updated (excludes stale). */
+  cachesUpserted: z.number().int().nonnegative(),
+  waypointsInserted: z.number().int().nonnegative(),
+  findsRecorded: z.number().int().nonnegative(),
+  warnings: z.array(z.string()),
+  /** FR-I11 — drives the "what just happened" summary. */
+  stats: UploadStats,
+  /** Auto-detected Groundspeak "My Finds" PQ (FR-I7). */
+  myFinds: z.boolean(),
+  /**
+   * FR-I12 — this byte-identical file was already uploaded by the same owner
+   * and processing was skipped; `uploadId` points at the existing upload and
+   * all counts are zero. Re-submit with `force` to process it anyway.
+   */
+  duplicate: z.boolean(),
+});
+export type GpxUploadResult = z.infer<typeof GpxUploadResult>;
+
+/**
+ * One GPX member of a `POST /gpx/upload-zip` (FR-I21), in the order the
+ * server processed it: cache files first, then waypoint files.
+ */
+export const GpxZipMemberResult = z.object({
+  /** Base name inside the zip; also the stored upload's filename. */
+  name: z.string(),
+  kind: z.enum(["caches", "waypoints", "rejected"]),
+  status: z.enum(["done", "error", "rejected"]),
+  /** Set when `status` is `done`. */
+  result: GpxUploadResult.nullable(),
+  /** Why it failed (`error`) or wasn't imported (`rejected`). */
+  message: z.string().nullable(),
+});
+export type GpxZipMemberResult = z.infer<typeof GpxZipMemberResult>;
+
+export const GpxZipUploadResult = z.object({
+  files: z.array(GpxZipMemberResult),
+});
+export type GpxZipUploadResult = z.infer<typeof GpxZipUploadResult>;
+
 export const ParsedGpx = z.object({
   caches: z.array(ParsedCache),
   waypoints: z.array(ParsedWaypoint),

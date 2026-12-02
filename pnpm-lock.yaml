@@ -146,6 +146,9 @@ importers:
       eslint:
         specifier: 9.39.4
         version: 9.39.4
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       supertest:
         specifier: 7.0.0
         version: 7.0.0
@@ -295,6 +298,9 @@ importers:
       fast-xml-parser:
         specifier: 5.8.0
         version: 5.8.0
+      fflate:
+        specifier: ^0.8.3
+        version: 0.8.3
       zod:
         specifier: 4.4.3
         version: 4.4.3
