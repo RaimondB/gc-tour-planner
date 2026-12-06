@@ -27,7 +27,7 @@ Research (2026-12-06, Garmin's Connect IQ documentation, developer agreement and
 
 ### 1. One Connect IQ *device app* — "GCTP" — for watches and outdoor handhelds
 
-A device app (not a widget or data field: only device apps can record activities and take input). Targets current watches (API 5.2+) and the GPSMAP 67/67i (API 3.2) behind capability checks; minimum API 3.2.
+A device app (not a widget or data field: only device apps can record activities and take input). **Target devices, in priority order: Fenix 8, GPSMAP 67i, Vivoactive 4.** Newer-API features sit behind capability checks; the minimum API level is set by the oldest target (stage 0 confirms the exact levels and memory budgets).
 
 **Repository split, for a clean licence position.** Everything that uses or depends on Garmin-licensed material lives in a **separate, private repository**, outside this GPL project: the Connect IQ watch app and the FIT course service (§6). This public repository keeps what is ours to publish under GPL — device pairing, the device API, GPX courses and the geocache GPX (§3–§5) — and talks to the private service only over HTTP. Nothing under Garmin's licences enters this repository, its dependencies, or its images.
 
@@ -68,6 +68,15 @@ New controller under **`/device/v1/*`**, separate from the browser API:
 - `POST /device/v1/finds` — queued Found/DNF from (A).
 
 Responses target **≤ 8 KB** (asserted in tests). The path is versioned because installed watch apps update slowly; `v1` stays backward-compatible until the store build moves on.
+
+**Wire format: compact JSON, not gRPC or protobuf.** A Connect IQ app can only ask the phone's Garmin Connect app to make an HTTPS request (`makeWebRequest`); there is no socket, HTTP/2 or gRPC on the device, raw-byte responses need API 6.0.3 (not on the GPSMAP 67i), and Monkey C has no protobuf library. For JSON, the phone parses the response and sends the device Garmin's compact binary object form, so what crosses Bluetooth scales with the number of objects, keys and strings, not with JSON syntax. The device API therefore shapes payloads for that:
+
+- flat arrays instead of lists of objects (`[[id, latE6, lngE6, etaMin], …]`), short keys, integers (micro-degrees, minutes);
+- the route as one **encoded-polyline string**;
+- static data once, then deltas: cache names and positions come with the tour; a walk replan returns only the new order and times by id;
+- one request in flight, finds batched, and an "unchanged" answer when nothing moved (if the relay passes it through).
+
+Stage 0 measures today's JSON against this shape on the target devices (bytes, seconds over Bluetooth, memory) before the format is fixed.
 
 ### 6. FIT courses from a private service using Garmin's FIT SDK
 
