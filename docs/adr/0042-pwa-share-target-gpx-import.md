@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-29
 - **Deciders:** Raimond Brookman (owner)
-- **Related:** [ADR-0028](0028-pwa-installability-offline-and-native-share.md) (PWA install), [ADR-0029](0029-frontend-offline-resilience-caching-and-state.md) (SW/offline/caching rules), [ADR-0032](0032-service-worker-mediated-gpx-download.md) (SW-staged Cache Storage pattern), skill [`frontend-pwa-offline`](../../.claude/skills/frontend-pwa-offline/SKILL.md), [FR-I21](../requirements/ingest.md), [FR-W6](../requirements/web-app.md)
+- **Related:** [ADR-0028](0028-pwa-installability-offline-and-native-share.md) (PWA install), [ADR-0029](0029-frontend-offline-resilience-caching-and-state.md) (SW/offline/caching rules), [ADR-0032](0032-service-worker-mediated-gpx-download.md) (SW-staged Cache Storage pattern), skill [`frontend-pwa-offline`](../../.claude/skills/frontend-pwa-offline/SKILL.md), [FR-I21](../requirements/ingest.md), [FR-W7](../requirements/web-app.md)
 
 ## Context
 
@@ -124,7 +124,7 @@ and `urt` (api time) per request, so `rt − urt` is the upload transfer.
 
 ### 4. Pocket Queries deeplink
 
-The upload screen and the freshness reminder (FR-W6) link to
+The upload screen and the freshness reminder (FR-W7) link to
 `https://www.geocaching.com/pocket/` (new tab). It's a plain link the user taps;
 GCTP doesn't access geocaching.com. From there the PQ downloads, and the user
 shares it back. The URL lives in one shared constant.

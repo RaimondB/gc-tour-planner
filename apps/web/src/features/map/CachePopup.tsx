@@ -112,6 +112,8 @@ export interface CachePopupProps {
   neededBudgetMeters?: number | null;
   /** Extra minutes this cache adds — time hint for `time`. */
   neededMinutes?: number | null;
+  /** During an ad-hoc walk: make this the next stop (FR-T18). */
+  onGoHereNext?: () => void;
 }
 
 export function CachePopup({
@@ -138,6 +140,7 @@ export function CachePopup({
   dropReason = null,
   neededBudgetMeters = null,
   neededMinutes = null,
+  onGoHereNext,
 }: CachePopupProps): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [clearingSolved, setClearingSolved] = useState(false);
@@ -265,6 +268,17 @@ export function CachePopup({
         >
           Full details on geocaching.com ↗
         </a>
+      )}
+      {onGoHereNext && !foundByMe && (
+        <button
+          type="button"
+          className="cache-popup__btn"
+          onClick={onGoHereNext}
+          disabled={!online}
+          title={online ? undefined : "Changing the route needs a connection."}
+        >
+          Go here next
+        </button>
       )}
       <button
         type="button"
