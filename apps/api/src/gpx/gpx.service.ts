@@ -9,40 +9,28 @@ import {
   Logger,
   NotFoundException,
 } from "@nestjs/common";
-import { parseGpx, type ParsedGpx, type UploadStats } from "@gctp/shared/gpx";
+import {
+  classifyGpxText,
+  GPX_SNIFF_BYTES,
+  listZipGpxMembers,
+  orderGpxFiles,
+  parseGpx,
+  readZipMember,
+  type GpxFileKind,
+  type GpxUploadResult,
+  type GpxZipMemberResult,
+  type GpxZipUploadResult,
+  type ParsedGpx,
+  type UploadStats,
+} from "@gctp/shared/gpx";
 import type { Queue } from "bullmq";
 import type { WalkingPrecomputeJobData } from "../jobs/walking-precompute/walking-precompute.types.js";
 import { QUEUE_WALKING_PRECOMPUTE } from "../queues/queue.tokens.js";
 import { GpxRepository } from "./gpx.repository.js";
 import { GpxStorageService } from "./gpx-storage.service.js";
+import { PhaseTimer } from "./phase-timer.js";
 
-export interface GpxUploadResult {
-  uploadId: string;
-  cachesUpserted: number;
-  waypointsInserted: number;
-  findsRecorded: number;
-  warnings: string[];
-  /**
-   * FR-I11 — per-upload summary. Drives the dropzone's "what just
-   * happened" block (per-type counts, disabled/archived breakdown,
-   * new vs updated vs stale).
-   */
-  stats: UploadStats;
-  /**
-   * True when the upload was auto-detected as a Groundspeak "My Finds"
-   * Pocket Query (top-level `<gpx><name>`), which triggers the automatic
-   * mark-as-found. The dropzone surfaces this so the detection is visible.
-   */
-  myFinds: boolean;
-  /**
-   * FR-I12 — true when this byte-identical file was already uploaded by
-   * the same owner and processing was skipped (no re-store, no re-parse,
-   * no re-upsert). `uploadId` points at the existing upload and all the
-   * count/stats fields are zero. The dropzone offers "upload anyway"
-   * (which re-submits with `force`). False on every processed upload.
-   */
-  duplicate: boolean;
-}
+export type { GpxUploadResult } from "@gctp/shared/gpx";
 
 export interface IngestOptions {
   /**
@@ -88,6 +76,19 @@ export class GpxService {
     xml: string,
     opts: IngestOptions = {},
   ): Promise<GpxUploadResult> {
+    const timer = new PhaseTimer();
+    const result = await this.ingestTimed(ownerId, filename, xml, opts, timer);
+    this.logTiming("ingest", filename, xml, result, timer);
+    return result;
+  }
+
+  private async ingestTimed(
+    ownerId: string,
+    filename: string,
+    xml: string,
+    opts: IngestOptions,
+    timer: PhaseTimer,
+  ): Promise<GpxUploadResult> {
     // FR-I12 — hash the bytes once up front. If this owner already has a
     // successfully-parsed upload of the same bytes, skip the work: don't
     // store a second copy, don't re-parse, don't re-upsert. `force`
@@ -95,10 +96,12 @@ export class GpxService {
     const sha256 = createHash("sha256")
       .update(Buffer.from(xml, "utf8"))
       .digest("hex");
+    timer.mark("hash");
     const existing = await this.repo.findParsedUploadByHash(ownerId, sha256);
+    timer.mark("dedup");
     if (existing) {
       if (!opts.force) return duplicateResult(existing);
-      return this.parseAndUpsert(ownerId, existing.id, xml, opts);
+      return this.parseAndUpsert(ownerId, existing.id, xml, opts, timer);
     }
 
     // Insert the upload row first so we have a stable id to name the
@@ -116,8 +119,86 @@ export class GpxService {
     // so the bytes aren't re-hashed.
     const { sizeBytes } = await this.storage.save(uploadId, xml, sha256);
     await this.repo.markRawStored(uploadId, sizeBytes, sha256);
+    timer.mark("store");
 
-    return this.parseAndUpsert(ownerId, uploadId, xml, opts);
+    return this.parseAndUpsert(ownerId, uploadId, xml, opts, timer);
+  }
+
+  /**
+   * FR-I21 — a Pocket Query zip (`<id>.gpx` caches + `<id>-wpts.gpx`
+   * waypoints, or any set of `*.gpx`). Each member goes through `ingest`
+   * unchanged (own upload row, dedup, raw storage), cache files before
+   * waypoint files so waypoints find their parent caches. Members are
+   * inflated one at a time — twice: once to classify, once to ingest — so
+   * the peak is one member, not the whole zip. A failing member doesn't stop
+   * the rest. Throws `BadRequestException` for a corrupt zip.
+   */
+  async ingestZip(
+    ownerId: string,
+    zipName: string,
+    zip: Uint8Array,
+    opts: IngestOptions = {},
+  ): Promise<GpxZipUploadResult> {
+    const timer = new PhaseTimer();
+    const decoder = new TextDecoder();
+    let listing: ReturnType<typeof listZipGpxMembers>;
+    try {
+      listing = listZipGpxMembers(zip);
+    } catch (err) {
+      throw new BadRequestException(
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+    const classified: { path: string; name: string; kind: GpxFileKind }[] = [];
+    const files: GpxZipMemberResult[] = listing.rejected.map((r) => ({
+      name: r.name,
+      kind: "rejected",
+      status: "rejected",
+      result: null,
+      message: r.reason,
+    }));
+    for (const m of listing.members) {
+      try {
+        const head = decoder.decode(
+          readZipMember(zip, m.path).subarray(0, GPX_SNIFF_BYTES),
+        );
+        const c = classifyGpxText(head);
+        if (c.kind === "rejected")
+          files.push({
+            name: m.name,
+            kind: "rejected",
+            status: "rejected",
+            result: null,
+            message: c.reason,
+          });
+        else classified.push({ path: m.path, name: m.name, kind: c.kind });
+      } catch (err) {
+        files.push(memberError(m.name, "rejected", err));
+      }
+    }
+    timer.mark("unzip");
+
+    const processed: GpxZipMemberResult[] = [];
+    for (const m of orderGpxFiles(classified)) {
+      try {
+        const xml = decoder.decode(readZipMember(zip, m.path));
+        processed.push({
+          name: m.name,
+          kind: m.kind,
+          status: "done",
+          result: await this.ingest(ownerId, m.name, xml, opts),
+          message: null,
+        });
+      } catch (err) {
+        processed.push(memberError(m.name, m.kind, err));
+      }
+    }
+    timer.mark("members");
+    this.logger.log(
+      `gpx zip file="${zipName}" bytes=${zip.byteLength} members=${listing.members.length} ` +
+        `rejected=${files.length} ${timer.format()}`,
+    );
+    return { files: [...processed, ...files] };
   }
 
   /**
@@ -157,7 +238,32 @@ export class GpxService {
         `Raw file for upload ${uploadId} missing on disk: ${message}`,
       );
     }
-    return this.parseAndUpsert(ownerId, uploadId, xml, opts);
+    const timer = new PhaseTimer();
+    timer.mark("read");
+    const result = await this.parseAndUpsert(
+      ownerId,
+      uploadId,
+      xml,
+      opts,
+      timer,
+    );
+    this.logTiming("reprocess", meta.filename, xml, result, timer);
+    return result;
+  }
+
+  private logTiming(
+    op: "ingest" | "reprocess",
+    filename: string,
+    xml: string,
+    result: GpxUploadResult,
+    timer: PhaseTimer,
+  ): void {
+    const outcome = result.duplicate
+      ? "duplicate"
+      : `caches=${result.stats.total} waypoints=${result.waypointsInserted}`;
+    this.logger.log(
+      `gpx ${op} file="${filename}" chars=${xml.length} ${outcome} ${timer.format()}`,
+    );
   }
 
   /**
@@ -169,6 +275,7 @@ export class GpxService {
     uploadId: string,
     xml: string,
     opts: IngestOptions,
+    timer: PhaseTimer,
   ): Promise<GpxUploadResult> {
     let parsed: ParsedGpx;
     try {
@@ -178,6 +285,7 @@ export class GpxService {
       await this.repo.markFailed(uploadId, message);
       throw new BadRequestException(`Failed to parse GPX: ${message}`);
     }
+    timer.mark("parse");
 
     const exportedAtDate =
       parsed.exportedAt !== null ? new Date(parsed.exportedAt) : null;
@@ -189,6 +297,7 @@ export class GpxService {
         exportedAtDate,
         { markSolved: opts.solvedCoordinates === true },
       );
+    timer.mark("upsert");
 
     // Auto-detected "My Finds" PQ marks finds without the user asking;
     // `opts.markAsFound` is the manual override for a regular PQ.
@@ -204,6 +313,7 @@ export class GpxService {
 
     await this.repo.markParsed(uploadId, insertedOrUpdated, exportedAtDate);
     const stats = buildUploadStats(parsed, outcome);
+    timer.mark("finish");
 
     // Fire-and-forget enqueue. The job IDs are not surfaced to the upload
     // response because the user shouldn't wait for them — the bull-board
@@ -333,5 +443,20 @@ function buildUploadStats(
     updated: upd,
     stale,
     exportedAt: parsed.exportedAt,
+  };
+}
+
+function memberError(
+  name: string,
+  kind: GpxFileKind,
+  err: unknown,
+): GpxZipMemberResult {
+  const message = err instanceof Error ? err.message : String(err);
+  return {
+    name,
+    kind,
+    status: kind === "rejected" ? "rejected" : "error",
+    result: null,
+    message,
   };
 }

@@ -805,6 +805,76 @@ body,
   gap: 0.5rem;
 }
 
+.import-results {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  font-size: 0.8rem;
+}
+
+.import-results > li {
+  border: 1px solid #e5e7eb;
+  border-radius: 6px;
+  padding: 0.4rem 0.55rem;
+}
+
+.import-results__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+
+/* Share review dialog (FR-I21): capped to the screen; the header, options and
+   actions stay put and only the file list scrolls, so Import is always
+   reachable however many files were picked. */
+.share-import {
+  width: min(28rem, 94vw);
+  max-height: calc(100dvh - 2 * var(--space-2));
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.share-import > .import-results {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.share-import__actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.import-results details ul {
+  margin: 0.25rem 0 0 1rem;
+  padding: 0;
+}
+
+.upload__pq-link {
+  margin-top: 0;
+}
+
+/* "Back from geocaching.com" card (FR-I21): the update-toast look, but text
+   wraps — it's a sentence, not a two-word label. */
+.pq-return-card {
+  border-radius: var(--radius-2);
+  max-width: min(32rem, calc(100vw - 2 * var(--space-3)));
+}
+
+.pq-return-card__error {
+  display: block;
+  margin-top: var(--space-1);
+  color: #fecaca;
+}
+
 /* --- MapLibre popups --------------------------------------------------- */
 
 .maplibregl-popup {

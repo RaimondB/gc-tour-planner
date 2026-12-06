@@ -29,6 +29,7 @@ import {
   type CachesQuery,
 } from "@gctp/shared/caches";
 import type { BoundingBox } from "@gctp/shared/geo";
+import { GpxZipUploadResult, type GpxUploadResult } from "@gctp/shared/gpx";
 import { LanduseResponse, type LanduseKind } from "@gctp/shared/landuse";
 import { LanduseProfilesResponse } from "@gctp/shared/landuse-profiles";
 import { WalkReplanResult, type WalkReplanInput } from "@gctp/shared/walks";
@@ -308,32 +309,7 @@ export async function replanWalk(
   return WalkReplanResult.parse(raw);
 }
 
-export interface UploadGpxResult {
-  uploadId: string;
-  cachesUpserted: number;
-  waypointsInserted: number;
-  findsRecorded: number;
-  warnings: string[];
-  /** FR-I11 — per-upload summary. */
-  stats: {
-    total: number;
-    byType: Record<string, number>;
-    disabled: number;
-    archived: number;
-    new: number;
-    updated: number;
-    stale: number;
-    exportedAt: string | null;
-  };
-  /** Auto-detected as a Groundspeak "My Finds" Pocket Query. */
-  myFinds: boolean;
-  /**
-   * FR-I12 — true when this byte-identical file was already uploaded and
-   * processing was skipped (counts are all zero, `uploadId` points at the
-   * existing upload). Re-call with `force: true` to process it anyway.
-   */
-  duplicate: boolean;
-}
+export type UploadGpxResult = GpxUploadResult;
 
 export interface UploadGpxOptions {
   /** When true, every cache in the upload is also marked as found. */
@@ -361,6 +337,27 @@ export async function uploadGpx(
     method: "POST",
     body: form,
   });
+}
+
+/**
+ * FR-I21 — upload a Pocket Query zip as-is; the server ingests its GPX
+ * members (caches first) and reports per member. `force` isn't offered: a
+ * duplicate member is re-sent on its own through `uploadGpx`.
+ */
+export async function uploadGpxZip(
+  zip: Blob,
+  filename: string,
+  opts: Pick<UploadGpxOptions, "markAsFound" | "solvedCoordinates"> = {},
+): Promise<GpxZipUploadResult> {
+  const form = new FormData();
+  form.append("file", zip, filename);
+  if (opts.markAsFound) form.append("markAsFound", "true");
+  if (opts.solvedCoordinates) form.append("solvedCoordinates", "true");
+  const raw = await request<unknown>("/gpx/upload-zip", {
+    method: "POST",
+    body: form,
+  });
+  return GpxZipUploadResult.parse(raw);
 }
 
 export function markCacheFound(cacheId: number): Promise<{ created: boolean }> {

@@ -19,6 +19,7 @@ import {
 } from "@nestjs/swagger";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthUser } from "../auth/auth.types.js";
+import { isZipBytes, type GpxZipUploadResult } from "@gctp/shared/gpx";
 import { GpxService, type GpxUploadResult } from "./gpx.service.js";
 
 /**
@@ -94,6 +95,56 @@ export class GpxController {
       markAsFound,
       force,
       solvedCoordinates,
+    });
+  }
+
+  @Post("upload-zip")
+  @ApiOperation({
+    summary:
+      "Upload a Pocket Query zip (or any zip of GPX files) — FR-I21, ADR-0042",
+    description:
+      "Each `*.gpx` member is ingested exactly like POST /gpx/upload (own upload row, dedup, raw storage), cache files before waypoint files so a PQ's `-wpts.gpx` attaches to its caches. One result per member; a failing member doesn't stop the rest. Limits: ≤ 20 GPX members, each ≤ 64 MB and together ≤ 128 MB uncompressed.",
+  })
+  @ApiConsumes("multipart/form-data")
+  @ApiBody({
+    schema: {
+      type: "object",
+      properties: {
+        file: { type: "string", format: "binary" },
+        markAsFound: { type: "string", enum: ["true", "false"] },
+        solvedCoordinates: { type: "string", enum: ["true", "false"] },
+      },
+      required: ["file"],
+    },
+  })
+  @ApiResponse({
+    status: 201,
+    description:
+      "`{ files: [{ name, kind, status: done|error|rejected, result, message }] }` — `result` has the POST /gpx/upload shape.",
+  })
+  @ApiResponse({ status: 400, description: "Not a zip, or a corrupt zip." })
+  @UseInterceptors(
+    FileInterceptor("file", { limits: { fileSize: MAX_GPX_BYTES } }),
+  )
+  async uploadZip(
+    @CurrentUser() user: AuthUser,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @Body("markAsFound") markAsFoundRaw?: string,
+    @Body("solvedCoordinates") solvedCoordinatesRaw?: string,
+  ): Promise<GpxZipUploadResult> {
+    if (!file)
+      throw new BadRequestException('Multipart field "file" is required');
+    const bytes = new Uint8Array(
+      file.buffer.buffer,
+      file.buffer.byteOffset,
+      file.buffer.byteLength,
+    );
+    if (!isZipBytes(bytes))
+      throw new BadRequestException("The uploaded file is not a zip");
+    return this.service.ingestZip(user.id, file.originalname, bytes, {
+      markAsFound: markAsFoundRaw === "true" || markAsFoundRaw === "1",
+      solvedCoordinates:
+        solvedCoordinatesRaw === "true" || solvedCoordinatesRaw === "1",
     });
   }
 }

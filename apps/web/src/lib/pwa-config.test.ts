@@ -1,0 +1,71 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// @vitest-environment node
+
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import {
+  NAVIGATE_FALLBACK_DENYLIST,
+  SHARE_TARGET,
+  SHARE_TARGET_SW,
+} from "./pwa-config.js";
+
+const denied = (path: string) =>
+  NAVIGATE_FALLBACK_DENYLIST.some((re) => re.test(path));
+
+const NGINX = readFileSync(
+  new URL("../../../../infra/nginx.conf", import.meta.url),
+  "utf8",
+);
+
+describe("SW navigateFallback denylist", () => {
+  it.each([
+    "/api/auth/google",
+    "/cdn-cgi/access/authorized",
+    "/_gpx/x/a.gpx",
+    "/share-target",
+  ])("never serves the SPA shell for %s", (path) =>
+    expect(denied(path)).toBe(true),
+  );
+
+  it.each(["/", "/tours", "/shared/abc", "/share-targets-page"])(
+    "still serves the SPA shell for %s",
+    (path) => expect(denied(path)).toBe(false),
+  );
+});
+
+describe("Web Share Target (FR-I21)", () => {
+  it("posts multipart files to /share-target", () => {
+    expect(SHARE_TARGET).toMatchObject({
+      action: "/share-target",
+      method: "POST",
+      enctype: "multipart/form-data",
+    });
+    expect(SHARE_TARGET.params.files[0]!.name).toBe("files");
+  });
+
+  it("accepts GPX and zip by extension and MIME", () => {
+    expect(SHARE_TARGET.params.files[0]!.accept).toEqual(
+      expect.arrayContaining([
+        ".gpx",
+        ".zip",
+        "application/gpx+xml",
+        "application/zip",
+      ]),
+    );
+  });
+
+  it("imports the share handler the nginx config keeps revalidating", () => {
+    expect(SHARE_TARGET_SW).toBe("/share-target-sw.js");
+    expect(NGINX).toMatch(
+      /location = \/share-target-sw\.js \{\s*add_header Cache-Control "no-cache";/,
+    );
+  });
+
+  it("has an nginx fallback for a share POST no SW answered", () => {
+    expect(NGINX).toMatch(
+      /location = \/share-target \{[^}]*return 303 \/\?share=failed;/,
+    );
+  });
+});
