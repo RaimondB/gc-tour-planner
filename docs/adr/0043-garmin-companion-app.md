@@ -18,7 +18,7 @@ The owner wants, for **every** tour (planned, saved, or an ad-hoc walk), a Komoo
 Research (2026-12-06, Garmin's Connect IQ documentation, developer agreement and forums) established:
 
 - **Licensing.** The Connect IQ Developer Agreement places no restriction on the licence of the app's own source; GPL-3.0 apps are on the Connect IQ Store with public source. Garmin's *Program Materials* (SDK, compiler, device files, simulator, SDK samples/templates) may not be redistributed or hosted — never in the repo or a pushed image. Store submission grants Garmin a broad, irrevocable, royalty-free licence to the app (fine for code the owner holds; third-party contributions to the watch app need an inbound licence). Garmin's official sample apps are Apache-2.0 and reusable.
-- **The FIT SDK licence is GPL-incompatible** ("internal business purposes", no distribution under source-disclosing licences, protocol docs are "Confidential Information"). It may not be used here. Its grant to "use the FIT protocol in any software created by Licensee" suggests an independent encoder is allowed; whether the licence still reaches one is an open question for the owner (Decision 6).
+- **The FIT SDK licence is GPL-incompatible.** It covers the SDK and its documentation (including the bundled TypeScript declarations of `@garmin/fitsdk`), grants use only "for Licensee's internal business purposes, including to use the FIT protocol in any software created by Licensee", forbids distributing the SDK or derivatives under a source-disclosing licence, and makes the SDK Garmin "Confidential Information". It says nothing about FIT files produced, or about independent implementations — so even an own encoder in this GPL repo would rest on an untested reading.
 - **A Connect IQ app can create native courses.** `Communications.makeWebRequest` with response type FIT (watches) or GPX (outdoor devices) makes the device "download and parse … and store the contained data"; the course appears in the native Courses menu and `System.exitTo(course.toIntent())` starts native navigation. No Garmin approval is needed. Once native navigation starts, our app is no longer running.
 - **Garmin's Courses API** (how Komoot/Strava auto-sync) needs approval through the Garmin Connect Developer Program; new applications were paused for most of 2026 and approval remains uncertain.
 - **Device constraints.** Web requests are relayed by the Garmin Connect phone app over Bluetooth at roughly 400–800 bytes/s; response-size limits are undocumented and device-dependent (≈8–32 KB reported); one request in flight is the safe pattern. GPS survives the app going inactive only while it records an activity. On iOS the Garmin Connect app must stay alive in the background. Watch apps get 512–768 KB on current watches; the GPSMAP 67/67i 2304 KB at API 3.2.
@@ -27,7 +27,9 @@ Research (2026-12-06, Garmin's Connect IQ documentation, developer agreement and
 
 ### 1. One Connect IQ *device app* — "GCTP" — for watches and outdoor handhelds
 
-A device app (not a widget or data field: only device apps can record activities and take input). Targets current watches (API 5.2+) and the GPSMAP 67/67i (API 3.2) behind capability checks; minimum API 3.2. Lives in this monorepo as **`apps/watch`** (Monkey C), outside the pnpm/turbo graph like `infra/solver`.
+A device app (not a widget or data field: only device apps can record activities and take input). Targets current watches (API 5.2+) and the GPSMAP 67/67i (API 3.2) behind capability checks; minimum API 3.2.
+
+**Repository split, for a clean licence position.** Everything that uses or depends on Garmin-licensed material lives in a **separate, private repository**, outside this GPL project: the Connect IQ watch app and the FIT course service (§6). This public repository keeps what is ours to publish under GPL — device pairing, the device API, GPX courses and the geocache GPX (§3–§5) — and talks to the private service only over HTTP. Nothing under Garmin's licences enters this repository, its dependencies, or its images.
 
 ### 2. Two navigation modes per tour (the Komoot model)
 
@@ -67,9 +69,12 @@ New controller under **`/device/v1/*`**, separate from the browser API:
 
 Responses target **≤ 8 KB** (asserted in tests). The path is versioned because installed watch apps update slowly; `v1` stays backward-compatible until the store build moves on.
 
-### 6. Own FIT course encoder
+### 6. FIT courses from a private service using Garmin's FIT SDK
 
-A small TypeScript encoder in `packages/shared` (or the API), written against the public FIT protocol description: `file_id` (course) → `course` → `lap` → `event` (timer start) → `record`s → `course_point`s → `event` (stop). **No Garmin FIT SDK code or files.** **Open question (owner):** accept the residual risk that the FIT licence reaches an independent encoder. If not, or if it ever must go, mode (B) is limited to devices that take GPX courses, and watches use (A).
+FIT course files are produced by a small **course service in the private repository**, using Garmin's official FIT SDK (`@garmin/fitsdk`, typed) as a licensee: it runs on our own server for our own service and is never distributed — squarely the SDK's internal use, and outside the GPL, which doesn't reach a separate program reached over HTTP.
+
+- **Contract (owned by this repo):** the API posts `{ name, points: [lng, lat, distanceM][], coursePoints: [{ name, lng, lat, distanceM }] }` and gets `application/vnd.ant.fit` bytes back; messages `file_id` (course) → `course` → `lap` → `event` (timer start) → `record`s → `course_point`s (type `checkpoint`, GC code as name) → `event` (stop).
+- **Optional:** the API proxies `GET /device/v1/tours/:id/course.fit` to the service named by an env knob (e.g. `FIT_COURSE_SERVICE_URL`). Unset (any deployment without the private component, including self-hosters of the public repo) → `404`, and the watch app offers mode (A) only; GPX courses (outdoor devices) and everything else keep working.
 
 ### 7. Edge access
 
@@ -77,9 +82,9 @@ The device routes must reach the API without a browser login, and a device can't
 
 ### 8. Build and test
 
-- `apps/watch` holds **only our code**. Garmin's SDK, device files and the developer signing key stay out of the repo and out of any published image.
-- The server side (pairing, device API, encoders, size budgets) is tested like everything else: unit + integration in CI, and an e2e/contract test of the device endpoints (an interface change under ADR-0041).
-- The watch app builds and its Run No Evil unit tests run on a **self-hosted runner** with the SDK installed under the owner's account, triggered only by `apps/watch/**`. Device behaviour (memory, Bluetooth limits) is validated on the owner's watch and GPSMAP; the simulator doesn't enforce device limits.
+- **This repository:** pairing, device API, GPX courses, geocache GPX and the course-service client are tested like everything else: unit + integration in CI, and an e2e/contract test of the device endpoints (an interface change under ADR-0041) with a fake course service.
+- **Private repository:** the watch app and the course service. Garmin's SDKs, device files and the developer signing key stay out of every repository and image. The watch app builds and its Run No Evil tests run on a **self-hosted runner** with the Connect IQ SDK installed under the owner's account; the course service is tested against the contract above.
+- Device behaviour (memory, Bluetooth limits) is validated on the owner's watch and GPSMAP; the simulator doesn't enforce device limits.
 - Distribution starts as a **sideloaded** build; Connect IQ Store publication (with privacy policy, opt-in location, no Groundspeak/Garmin marks) is a later decision.
 
 ## Consequences
@@ -97,13 +102,16 @@ The device routes must reach the API without a browser login, and a device can't
 - iOS needs the Garmin Connect app alive; handheld web-request support must be proven on the GPSMAP 67i before it's promised (its manual names both Garmin Explore and Garmin Connect as the phone app, and Connect IQ requests need a paired phone, not Wi-Fi).
 - Real geocaches reach the GPSMAP only by USB until a wireless path is proven.
 - In mode (B) our app isn't running: no live Found/DNF or replans.
-- An independent FIT encoder carries a small residual licence question.
+- A private component: deployments without it get no FIT courses (watches fall back to mode A); the device API contract is owned here and must stay backward-compatible for the private watch app.
+- Two repositories to keep in step; the contract tests on both sides are what keep them honest.
 
 ## Alternatives considered
 
 - **Garmin Connect Developer Program Courses API** (true auto-sync): approval-gated and paused for much of 2026. Not a dependency; revisit if access opens.
 - **Keep the PWA and improve battery** (dark pocket view, coarser GPS, Wake Lock): helps, but a web page can't navigate with the screen off. Still worth doing for phone-only walks; separate change.
 - **Download + Garmin Explore import** (the "To watch" route): works, but too many steps per change — the problem this ADR solves. Kept only as a fallback for devices without the app.
-- **A separate repository for the watch app:** no licence reason forces it; the API and the app change together, and `infra/solver` sets the precedent for a non-TypeScript component here.
+- **Watch app and an own FIT encoder in this public repository:** the Connect IQ agreement would allow a public GPL watch app, but an own encoder would still rest on the FIT licence's silence about independent implementations. The owner chose a clean licence position over keeping everything in one public repository.
 - **Connect IQ OAuth** (`Authentication.makeOAuthRequest`): would need an OAuth authorization server in GCTP; the device-code flow is smaller and fits the existing session login.
-- **Garmin's FIT SDK:** licence forbids use in a GPL project.
+- **Garmin's FIT SDK inside this repository:** its licence forbids distribution under GPL — even its TypeScript declarations carry the FIT licence.
+- **A third-party MIT FIT encoder** (e.g. `@markw65/fit-file-writer`): its message tables are generated from Garmin's SDK, so it carries the same question.
+- **No FIT at all:** watches would get mode (A) only; kept as the fallback when the course service is absent.
