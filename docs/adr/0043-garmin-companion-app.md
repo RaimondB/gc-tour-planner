@@ -1,0 +1,109 @@
+# ADR-0043 — Garmin companion app: tours on the watch and the GPSMAP
+
+- **Status:** Proposed
+- **Date:** 2026-12-06
+- **Deciders:** Raimond Brookman (owner)
+- **Related:** [ADR-0033](0033-machine-ingestion-api.md) (machine auth, PAT seam — extended here), [ADR-0021](0021-auth-and-session-strategy.md) (auth contract), [ADR-0015](0015-isolated-network-dedicated-cloudflare-tunnel.md) / [ADR-0023](0023-staged-cloudflare-access-tunnel-removal.md) (edge access gate), [ADR-0037](0037-location-awareness-and-follow-mode.md) (follow mode), [ADR-0040](0040-ad-hoc-walk-planning.md) (ad-hoc walk), [ADR-0041](0041-e2e-in-ci-with-fake-osrm.md) (e2e in CI); [FR-T18](../requirements/tour-planning.md), [FR-W6](../requirements/web-app.md).
+
+## Context
+
+The owner navigates tours with a Garmin watch and a GPSMAP 67i handheld. Today the phone does all of it:
+
+- **Battery.** A PWA only gets GPS while the screen is on (`LocationProvider` stops on `visibilitychange`; browsers give web pages no background location). A walk therefore runs screen-on, high-accuracy GPS, a WebGL map, a 15 s tick and replans every few minutes. A phone died during a walk.
+- **Getting a tour onto a device takes too many steps.** Chrome's Web Share rejects `.gpx`, so the app downloads a file that the user opens in Garmin Explore and syncs, again after every change. Garmin Explore has no import API.
+- **Geocaches arrive as plain waypoints.** Exports use `<wpt>` + `<sym>Geocache</sym>`, which the GPSMAP treats as ordinary waypoints, so its geocache list and approach alerts don't work for our caches.
+
+The owner wants, for **every** tour (planned, saved, or an ad-hoc walk), a Komoot-like choice: navigate inside GCTP on the device, or put the route on the device and navigate with Garmin's own course navigation — and on the GPSMAP, the caches as real geocaches.
+
+Research (2026-12-06, Garmin's Connect IQ documentation, developer agreement and forums) established:
+
+- **Licensing.** The Connect IQ Developer Agreement places no restriction on the licence of the app's own source; GPL-3.0 apps are on the Connect IQ Store with public source. Garmin's *Program Materials* (SDK, compiler, device files, simulator, SDK samples/templates) may not be redistributed or hosted — never in the repo or a pushed image. Store submission grants Garmin a broad, irrevocable, royalty-free licence to the app (fine for code the owner holds; third-party contributions to the watch app need an inbound licence). Garmin's official sample apps are Apache-2.0 and reusable.
+- **The FIT SDK licence is GPL-incompatible** ("internal business purposes", no distribution under source-disclosing licences, protocol docs are "Confidential Information"). It may not be used here. Its grant to "use the FIT protocol in any software created by Licensee" suggests an independent encoder is allowed; whether the licence still reaches one is an open question for the owner (Decision 6).
+- **A Connect IQ app can create native courses.** `Communications.makeWebRequest` with response type FIT (watches) or GPX (outdoor devices) makes the device "download and parse … and store the contained data"; the course appears in the native Courses menu and `System.exitTo(course.toIntent())` starts native navigation. No Garmin approval is needed. Once native navigation starts, our app is no longer running.
+- **Garmin's Courses API** (how Komoot/Strava auto-sync) needs approval through the Garmin Connect Developer Program; new applications were paused for most of 2026 and approval remains uncertain.
+- **Device constraints.** Web requests are relayed by the Garmin Connect phone app over Bluetooth at roughly 400–800 bytes/s; response-size limits are undocumented and device-dependent (≈8–32 KB reported); one request in flight is the safe pattern. GPS survives the app going inactive only while it records an activity. On iOS the Garmin Connect app must stay alive in the background. Watch apps get 512–768 KB on current watches; the GPSMAP 67/67i 2304 KB at API 3.2.
+
+## Decision
+
+### 1. One Connect IQ *device app* — "GCTP" — for watches and outdoor handhelds
+
+A device app (not a widget or data field: only device apps can record activities and take input). Targets current watches (API 5.2+) and the GPSMAP 67/67i (API 3.2) behind capability checks; minimum API 3.2. Lives in this monorepo as **`apps/watch`** (Monkey C), outside the pnpm/turbo graph like `infra/solver`.
+
+### 2. Two navigation modes per tour (the Komoot model)
+
+The app lists the user's saved tours, the open plan and a running ad-hoc walk; per item the user picks:
+
+- **(A) Navigate in GCTP.** The app records a Walk/Hike activity (keeps GPS alive, lands in Garmin Connect), shows bearing and distance to the next cache, the stop list, Found / DNF / Skip, and vibrates on arrival. For an ad-hoc walk it also shows the deadline guard and replans via `POST /device/walks/replan`. Found/DNF/Skip are queued on the device and sent when the phone link is up.
+- **(B) Navigate natively.** The app downloads the tour as a native course — **FIT** on watches, **GPX** on outdoor devices — and hands over to Garmin's course navigation (`exitTo(toIntent())`). Caches are course points (FIT `course_point` type `checkpoint`, named with the GC code), so the device's "Up Ahead" / approach alerts fire per cache. Our app is not running during (B); logging finds happens afterwards in GCTP.
+
+### 3. Geocache-compatible export for the GPSMAP
+
+The GPSMAP 67 series treats "GPX geocache files" in `Garmin/GPX` as geocaches: they appear in its Geocaching list, take hints and logging, and trigger **Setup → Geocaching → Proximity Alarm** ("an alert … when you are within a specified range of a geocache"). Plain waypoints get none of that. GGZ is not listed for the 67 — GPX only.
+
+- **Format:** a Pocket-Query-shaped GPX — GPX 1.0 with the `groundspeak:cache` 1.0.1 extension, one `<wpt>` per tour cache (`name` = GC code, `sym` = `Geocache`, `type` = `Geocache|<type>`). For caches that came from an uploaded Pocket Query, the `<wpt>` element is **copied verbatim from the latest stored upload** containing it (hints, descriptions, attributes, logs — exactly what the device expects). Caches without a stored PQ record (Adventure Lab stages, hand-added) get a generated minimal record (name, type, container, difficulty, terrain, available/archived, and hints where known). This only returns to the user the data they uploaded.
+- **Delivery:** "**GPX for GPSMAP (geocaches)**" on a tour downloads that file; it is copied over USB into `Garmin/GPX`. This is the only path Garmin documents for real geocaches.
+- **Wireless paths are unproven:** Garmin Explore is documented to sync waypoints, courses and collections (not geocaches), and Connect IQ can't create geocaches (`PersistedContent` has no geocache type; it can only save waypoints). Both likely flatten caches to waypoints. Tested on the owner's 67i before anything is promised (plan stage 0). The route itself still goes wirelessly as a course (mode B, GPX on outdoor devices).
+- **Later:** the GPSMAP writes offline logs to `Garmin/geocache_visits.txt`; importing that back to cross off Found/DNF is a possible follow-up.
+
+### 4. Device pairing: device-code flow, per-device tokens
+
+Following RFC 8628 (device authorization grant), not Connect IQ OAuth:
+
+1. The app calls `POST /device/pair` → `{ userCode, deviceCode, expiresIn }` and shows the short `userCode`.
+2. The user enters it on the **Account → Devices** page (signed-in session) and approves; the page names the device.
+3. The app polls `POST /device/token` with `deviceCode` → a random bearer token, scoped to the device routes, stored in `Application.Storage`.
+
+This is the per-user token store ADR-0033 deferred: tokens are stored **hashed** (a verifier, like passwords — consistent with the "no auth tokens in the DB" rule as ADR-0033 §5 clarifies), listed and **revocable** per device on the Account page, and scoped (`device:tours:read`, `device:walk`). Routes use `@MachineAuth()` with a device-token guard and join the machine-auth inventory test. Sideloaded apps keep the token in unencrypted storage (Connect IQ encrypts only store-signed apps); revocation and narrow scope bound the damage.
+
+### 5. Compact device API, versioned
+
+New controller under **`/device/v1/*`**, separate from the browser API:
+
+- `GET /device/v1/tours` — `[{ id, name, km, caches }]`.
+- `GET /device/v1/tours/:id` — compact stops (short keys), path as an encoded polyline, decimated.
+- `GET /device/v1/tours/:id/course.fit`, `…/course.gpx` — native course for (B).
+- `POST /device/v1/walks/replan` — the stateless ad-hoc walk replan (ADR-0040) with a compact response.
+- `POST /device/v1/finds` — queued Found/DNF from (A).
+
+Responses target **≤ 8 KB** (asserted in tests). The path is versioned because installed watch apps update slowly; `v1` stays backward-compatible until the store build moves on.
+
+### 6. Own FIT course encoder
+
+A small TypeScript encoder in `packages/shared` (or the API), written against the public FIT protocol description: `file_id` (course) → `course` → `lap` → `event` (timer start) → `record`s → `course_point`s → `event` (stop). **No Garmin FIT SDK code or files.** **Open question (owner):** accept the residual risk that the FIT licence reaches an independent encoder. If not, or if it ever must go, mode (B) is limited to devices that take GPX courses, and watches use (A).
+
+### 7. Edge access
+
+The device routes must reach the API without a browser login, and a device can't complete one or hold an edge credential. The edge access gate in front of the deployments therefore needs a **path bypass** for `/api/device/*`; the app's bearer guard is the authentication there. The concrete edge configuration lives in the private ops runbook, not here.
+
+### 8. Build and test
+
+- `apps/watch` holds **only our code**. Garmin's SDK, device files and the developer signing key stay out of the repo and out of any published image.
+- The server side (pairing, device API, encoders, size budgets) is tested like everything else: unit + integration in CI, and an e2e/contract test of the device endpoints (an interface change under ADR-0041).
+- The watch app builds and its Run No Evil unit tests run on a **self-hosted runner** with the SDK installed under the owner's account, triggered only by `apps/watch/**`. Device behaviour (memory, Bluetooth limits) is validated on the owner's watch and GPSMAP; the simulator doesn't enforce device limits.
+- Distribution starts as a **sideloaded** build; Connect IQ Store publication (with privacy policy, opt-in location, no Groundspeak/Garmin marks) is a later decision.
+
+## Consequences
+
+**Good**
+- The phone stays in the pocket with the screen off in both modes; GPS and display move to devices built for hours of navigation.
+- No manual sync: tours and courses arrive through the app; replans reach the watch automatically.
+- Komoot-like choice per tour, without Garmin's partner approval.
+- Builds on existing seams: stateless walk replan (ADR-0040), machine auth (ADR-0033).
+
+**Costs and risks**
+- A new language and toolchain (Monkey C) and a self-hosted build runner.
+- New authenticated surface (pairing + device API) — security review and the machine-auth inventory apply.
+- Undocumented response-size limits and the slow link force compact payloads and real-device testing.
+- iOS needs the Garmin Connect app alive; handheld web-request support must be proven on the GPSMAP 67i before it's promised (its manual names both Garmin Explore and Garmin Connect as the phone app, and Connect IQ requests need a paired phone, not Wi-Fi).
+- Real geocaches reach the GPSMAP only by USB until a wireless path is proven.
+- In mode (B) our app isn't running: no live Found/DNF or replans.
+- An independent FIT encoder carries a small residual licence question.
+
+## Alternatives considered
+
+- **Garmin Connect Developer Program Courses API** (true auto-sync): approval-gated and paused for much of 2026. Not a dependency; revisit if access opens.
+- **Keep the PWA and improve battery** (dark pocket view, coarser GPS, Wake Lock): helps, but a web page can't navigate with the screen off. Still worth doing for phone-only walks; separate change.
+- **Download + Garmin Explore import** (the "To watch" route): works, but too many steps per change — the problem this ADR solves. Kept only as a fallback for devices without the app.
+- **A separate repository for the watch app:** no licence reason forces it; the API and the app change together, and `infra/solver` sets the precedent for a non-TypeScript component here.
+- **Connect IQ OAuth** (`Authentication.makeOAuthRequest`): would need an OAuth authorization server in GCTP; the device-code flow is smaller and fits the existing session login.
+- **Garmin's FIT SDK:** licence forbids use in a GPL project.
