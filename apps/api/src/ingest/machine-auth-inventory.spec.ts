@@ -28,6 +28,9 @@ import { LanduseProfilesController } from "../landuse-profiles/landuse-profiles.
 import { AdminUploadsController } from "../admin/uploads/admin-uploads.controller.js";
 import { AdminPrecomputeController } from "../admin/precompute/admin-precompute.controller.js";
 import { AdminLanduseController } from "../admin/landuse/admin-landuse.controller.js";
+import { DevicePairingController } from "../devices/device-pairing.controller.js";
+import { DevicesController } from "../devices/devices.controller.js";
+import { DeviceApiController } from "../devices/device-api.controller.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Ctor = new (...args: any[]) => object;
@@ -46,10 +49,18 @@ const CONTROLLERS: Ctor[] = [
   AdminUploadsController,
   AdminPrecomputeController,
   AdminLanduseController,
+  DevicePairingController,
+  DevicesController,
+  DeviceApiController,
 ];
 
-/** The only route reachable without a browser session (bearer-protected). */
-const EXPECTED_MACHINE = new Set<string>(["POST /ingest/gpx"]);
+/** Routes reachable without a browser session, each behind a bearer guard. */
+const EXPECTED_MACHINE = new Set<string>([
+  "POST /ingest/gpx",
+  // Device API (FR-D2, ADR-0043): DeviceAuthGuard, per-device hashed tokens.
+  "GET /device/v1/tours",
+  "GET /device/v1/tours/:id/course.fit",
+]);
 
 const METHOD_NAME: Record<number, string> = {
   [RequestMethod.GET]: "GET",

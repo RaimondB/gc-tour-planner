@@ -10,6 +10,7 @@ Source-of-truth for what gc-tour-planner must do. Changes here are normative; de
 - [Persistence + sharing](persistence-sharing.md) — saved tours, sharing links, auth (FR-P\*) — M6
 - [Map UI](map-ui.md) — MapLibre map, sidebar, attribution (FR-M\*)
 - [Web app / PWA](web-app.md) — installability, native share, offline saved tours, map snapshots (FR-W\*)
+- [Garmin devices](devices.md) — device pairing, saved tours as native courses on a watch or handheld (FR-D\*)
 - [Non-functional](non-functional.md) — performance, determinism, license, ownership (NFR-\*)
 - [Out of scope](out-of-scope.md) — what we explicitly are not building (MVP)
 - [Roadmap](roadmap.md) — milestones M1–M8 with status

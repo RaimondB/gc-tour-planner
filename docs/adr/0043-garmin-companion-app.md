@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-06
 - **Deciders:** Raimond Brookman (owner)
+- **Requirements:** [FR-D1, FR-D2](../requirements/devices.md); design: [design/devices.md](../design/devices.md).
 - **Related:** [ADR-0033](0033-machine-ingestion-api.md) (machine auth, PAT seam — extended here), [ADR-0021](0021-auth-and-session-strategy.md) (auth contract), [ADR-0015](0015-isolated-network-dedicated-cloudflare-tunnel.md) / [ADR-0023](0023-staged-cloudflare-access-tunnel-removal.md) (edge access gate), [ADR-0037](0037-location-awareness-and-follow-mode.md) (follow mode), [ADR-0040](0040-ad-hoc-walk-planning.md) (ad-hoc walk), [ADR-0041](0041-e2e-in-ci-with-fake-osrm.md) (e2e in CI); [FR-T18](../requirements/tour-planning.md), [FR-W6](../requirements/web-app.md).
 
 ## Context
@@ -27,7 +28,7 @@ Research (2026-12-06, Garmin's Connect IQ documentation, developer agreement and
 
 ### 1. One Connect IQ *device app* — "GCTP" — for watches and outdoor handhelds
 
-A device app (not a widget or data field: only device apps can record activities and take input). **Target devices, in priority order: Fenix 8, GPSMAP 67i, Vivoactive 4.** Newer-API features sit behind capability checks; the minimum API level is set by the oldest target (stage 0 confirms the exact levels and memory budgets).
+A device app (not a widget or data field: only device apps can record activities and take input). **Target devices, in priority order: Fenix 8, GPSMAP 67i** (Vivoactive 4 later). The minimum API level is 3.2.0 (the GPSMAP 67i); newer-API features sit behind capability checks. Stage 0 measured both devices (see *Stage 0 results*).
 
 **Repository split, for a clean licence position.** Everything that uses or depends on Garmin-licensed material lives in a **separate, private repository**, outside this GPL project: the Connect IQ watch app and the FIT course service (§6). This public repository keeps what is ours to publish under GPL — device pairing, the device API, GPX courses and the geocache GPX (§3–§5) — and talks to the private service only over HTTP. Nothing under Garmin's licences enters this repository, its dependencies, or its images.
 
@@ -36,9 +37,12 @@ A device app (not a widget or data field: only device apps can record activities
 The app lists the user's saved tours, the open plan and a running ad-hoc walk; per item the user picks:
 
 - **(A) Navigate in GCTP.** The app records a Walk/Hike activity (keeps GPS alive, lands in Garmin Connect), shows bearing and distance to the next cache, the stop list, Found / DNF / Skip, and vibrates on arrival. For an ad-hoc walk it also shows the deadline guard and replans via `POST /device/walks/replan`. Found/DNF/Skip are queued on the device and sent when the phone link is up.
-- **(B) Navigate natively.** The app downloads the tour as a native course — **FIT** on watches, **GPX** on outdoor devices — and hands over to Garmin's course navigation (`exitTo(toIntent())`). Caches are course points (FIT `course_point` type `checkpoint`, named with the GC code), so the device's "Up Ahead" / approach alerts fire per cache. Our app is not running during (B); logging finds happens afterwards in GCTP.
+- **(B) Navigate natively.** The app downloads the tour as a native course — **FIT on both the watch and the GPSMAP 67i** (stage 0: both turn a FIT download into a native course; a GPX download crashed the app on the Fenix 8 and became a plain track + waypoints on the GPSMAP) — and hands over to Garmin's course navigation (`exitTo(toIntent())`). Caches are course points (FIT `course_point` type `checkpoint`, named with the GC code), so the device's "Up Ahead" / approach alerts fire per cache. Our app is not running during (B); logging finds happens afterwards in GCTP.
 
-### 3. Geocache-compatible export for the GPSMAP
+### 3. Geocache-compatible export for the GPSMAP — deferred
+
+**Stage 0 outcome:** a Pocket-Query-shaped GPX copied into `Garmin/GPX` on the owner's GPSMAP 67i **broke its Geocaching Live downloads** until the file was removed — the device's Live cache store and GPX geocache files don't mix. The owner's GPSMAP gets its caches from Geocaching Live, so the export below is **not built**: the GPSMAP gets the route from GCTP (mode B, FIT) and its geocaches from Live. A Connect IQ app also can't read the device's geocaches (`PersistedContent` has courses, routes, tracks, waypoints and workouts — no geocaches). The original plan is kept for the record:
+
 
 The GPSMAP 67 series treats "GPX geocache files" in `Garmin/GPX` as geocaches: they appear in its Geocaching list, take hints and logging, and trigger **Setup → Geocaching → Proximity Alarm** ("an alert … when you are within a specified range of a geocache"). Plain waypoints get none of that. GGZ is not listed for the 67 — GPX only.
 
@@ -51,11 +55,11 @@ The GPSMAP 67 series treats "GPX geocache files" in `Garmin/GPX` as geocaches: t
 
 Following RFC 8628 (device authorization grant), not Connect IQ OAuth:
 
-1. The app calls `POST /device/pair` → `{ userCode, deviceCode, expiresIn }` and shows the short `userCode`.
+1. The app calls `POST /device/v1/pair` → `{ userCode, deviceCode, expiresIn, interval }` and shows the short `userCode`.
 2. The user enters it on the **Account → Devices** page (signed-in session) and approves; the page names the device.
-3. The app polls `POST /device/token` with `deviceCode` → a random bearer token, scoped to the device routes, stored in `Application.Storage`.
+3. The app polls `POST /device/v1/token` with `deviceCode` → a random bearer token, scoped to the device routes, stored in `Application.Storage`. Poll answers are HTTP 200 with a `status` (`pending` / `expired` / `ok`): the phone relay doesn't reliably pass an error response's body to the app.
 
-This is the per-user token store ADR-0033 deferred: tokens are stored **hashed** (a verifier, like passwords — consistent with the "no auth tokens in the DB" rule as ADR-0033 §5 clarifies), listed and **revocable** per device on the Account page, and scoped (`device:tours:read`, `device:walk`). Routes use `@MachineAuth()` with a device-token guard and join the machine-auth inventory test. Sideloaded apps keep the token in unencrypted storage (Connect IQ encrypts only store-signed apps); revocation and narrow scope bound the damage.
+This is the per-user token store ADR-0033 deferred: tokens are stored **hashed** (a verifier, like passwords — consistent with the "no auth tokens in the DB" rule as ADR-0033 §5 clarifies), listed and **revocable** per device on the Account page, and scoped (`device:tours:read` now; `device:walk` with mode A). Routes use `@MachineAuth()` with a device-token guard and join the machine-auth inventory test. Sideloaded apps keep the token in unencrypted storage (Connect IQ encrypts only store-signed apps); revocation and narrow scope bound the damage.
 
 ### 5. Compact device API, versioned
 
@@ -67,7 +71,7 @@ New controller under **`/device/v1/*`**, separate from the browser API:
 - `POST /device/v1/walks/replan` — the stateless ad-hoc walk replan (ADR-0040) with a compact response.
 - `POST /device/v1/finds` — queued Found/DNF from (A).
 
-Responses target **≤ 8 KB** (asserted in tests). The path is versioned because installed watch apps update slowly; `v1` stays backward-compatible until the store build moves on.
+Responses target **≤ 8 KB**; stage 0 found a hard relay limit between 16 KB (fine) and 24 KB (`-402`) on both devices, independent of free memory. The MVP ships `tours` and `course.fit` (mode B); the rest come with mode A. The path is versioned because installed watch apps update slowly; `v1` stays backward-compatible until the store build moves on.
 
 **Wire format: compact JSON, not gRPC or protobuf.** A Connect IQ app can only ask the phone's Garmin Connect app to make an HTTPS request (`makeWebRequest`); there is no socket, HTTP/2 or gRPC on the device, raw-byte responses need API 6.0.3 (not on the GPSMAP 67i), and Monkey C has no protobuf library. For JSON, the phone parses the response and sends the device Garmin's compact binary object form, so what crosses Bluetooth scales with the number of objects, keys and strings, not with JSON syntax. The device API therefore shapes payloads for that:
 
@@ -82,7 +86,7 @@ Stage 0 measures today's JSON against this shape on the target devices (bytes, s
 
 FIT course files are produced by a small **course service in the private repository**, using Garmin's official FIT SDK (`@garmin/fitsdk`, typed) as a licensee: it runs on our own server for our own service and is never distributed — squarely the SDK's internal use, and outside the GPL, which doesn't reach a separate program reached over HTTP.
 
-- **Contract (owned by this repo):** the API posts `{ name, points: [lng, lat, distanceM][], coursePoints: [{ name, lng, lat, distanceM }] }` and gets `application/vnd.ant.fit` bytes back; messages `file_id` (course) → `course` → `lap` → `event` (timer start) → `record`s → `course_point`s (type `checkpoint`, GC code as name) → `event` (stop).
+- **Contract (owned by this repo, [design/devices.md §4](../design/devices.md#4-course-contract-fit-course-service)):** the API posts `{ name, points: [lng, lat, distanceM][] (≤ 600), coursePoints: [{ name, lng, lat, distanceM }] }` and gets `application/vnd.ant.fit` bytes back; messages `file_id` (course) → `course` → `lap` → `event` (timer start) → `record`s → `course_point`s (type `checkpoint`, GC code as name) → `event` (stop).
 - **Optional:** the API proxies `GET /device/v1/tours/:id/course.fit` to the service named by an env knob (e.g. `FIT_COURSE_SERVICE_URL`). Unset (any deployment without the private component, including self-hosters of the public repo) → `404`, and the watch app offers mode (A) only; GPX courses (outdoor devices) and everything else keep working.
 
 ### 7. Edge access
@@ -92,9 +96,28 @@ The device routes must reach the API without a browser login, and a device can't
 ### 8. Build and test
 
 - **This repository:** pairing, device API, GPX courses, geocache GPX and the course-service client are tested like everything else: unit + integration in CI, and an e2e/contract test of the device endpoints (an interface change under ADR-0041) with a fake course service.
-- **Private repository:** the watch app and the course service. Garmin's SDKs, device files and the developer signing key stay out of every repository and image. The watch app builds and its Run No Evil tests run on a **self-hosted runner** with the Connect IQ SDK installed under the owner's account; the course service is tested against the contract above.
-- Device behaviour (memory, Bluetooth limits) is validated on the owner's watch and GPSMAP; the simulator doesn't enforce device limits.
+- **Private repository:** the watch app and the course service. Garmin's SDKs, device files and the developer signing key stay out of every repository and image. The watch app is built, and driven in Garmin's **simulator** (run headless in a local container with the SDK, device files and fonts mounted, never baked into an image), on the owner's machine; a self-hosted CI runner can come later. The course service is tested against the contract above.
+- Device behaviour (memory, Bluetooth limits, GPS, native navigation) is validated on the owner's watch and GPSMAP; the simulator makes real HTTP requests but doesn't reproduce the relay's limits.
 - Distribution starts as a **sideloaded** build; Connect IQ Store publication (with privacy policy, opt-in location, no Groundspeak/Garmin marks) is a later decision.
+
+## Stage 0 results (2026-12-06)
+
+Measured with a throwaway sideloaded app on the owner's devices (Fenix 8, firmware 24.20; GPSMAP 67i, firmware 9.51) against temporary endpoints on the test deployment.
+
+| Question | Fenix 8 | GPSMAP 67i | Consequence |
+| --- | --- | --- | --- |
+| Web requests via the phone relay | yes, ~0.3 s ping | yes, ~0.3 s ping | Both devices use the device API |
+| Response size limit | 16 KB ok, 24 KB `-402` | same (2.3 MB free) | A relay limit, not memory: keep responses small |
+| Walk-replan JSON, verbose (5.4 KB) vs compact (0.5 KB) | same latency; 13 KB vs 1.4 KB device memory | same | Compact shapes (§5) |
+| FIT course download | native course | native course | One format: FIT for both |
+| GPX course download | app crashes (request never sent) | track + plain waypoints | No GPX courses |
+| Download iterator | the new course | **all** courses on the device | Find the downloaded course by name |
+| `exitTo(course.toIntent())` | "Launch Course?" prompt | same | Call once, from a settled view; a second call while pending throws |
+| Course names | ~30 chars shown | ~24 chars shown | Short, distinct names (≤ 16) |
+| UI | — | system menu focus hard to see; `WatchUi.CustomMenu` crashes at launch; up/down arrive only as keys | Plain hand-drawn views; handle `KEY_UP`/`KEY_DOWN` |
+| Geocache GPX in `Garmin/GPX` | — | broke Geocaching Live downloads | §3 deferred |
+
+Not yet measured: alerts at course points while walking, GPS + recording with the app inactive, battery.
 
 ## Consequences
 
@@ -109,7 +132,7 @@ The device routes must reach the API without a browser login, and a device can't
 - New authenticated surface (pairing + device API) — security review and the machine-auth inventory apply.
 - Undocumented response-size limits and the slow link force compact payloads and real-device testing.
 - iOS needs the Garmin Connect app alive; handheld web-request support must be proven on the GPSMAP 67i before it's promised (its manual names both Garmin Explore and Garmin Connect as the phone app, and Connect IQ requests need a paired phone, not Wi-Fi).
-- Real geocaches reach the GPSMAP only by USB until a wireless path is proven.
+- The GPSMAP's geocaches keep coming from Geocaching Live; GCTP supplies the route (§3).
 - In mode (B) our app isn't running: no live Found/DNF or replans.
 - A private component: deployments without it get no FIT courses (watches fall back to mode A); the device API contract is owned here and must stay backward-compatible for the private watch app.
 - Two repositories to keep in step; the contract tests on both sides are what keep them honest.

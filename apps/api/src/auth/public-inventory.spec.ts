@@ -24,6 +24,9 @@ import { LanduseProfilesController } from "../landuse-profiles/landuse-profiles.
 import { AdminUploadsController } from "../admin/uploads/admin-uploads.controller.js";
 import { AdminPrecomputeController } from "../admin/precompute/admin-precompute.controller.js";
 import { AdminLanduseController } from "../admin/landuse/admin-landuse.controller.js";
+import { DevicePairingController } from "../devices/device-pairing.controller.js";
+import { DevicesController } from "../devices/devices.controller.js";
+import { DeviceApiController } from "../devices/device-api.controller.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Ctor = new (...args: any[]) => object;
@@ -43,6 +46,9 @@ const CONTROLLERS: Ctor[] = [
   AdminUploadsController,
   AdminPrecomputeController,
   AdminLanduseController,
+  DevicePairingController,
+  DevicesController,
+  DeviceApiController,
 ];
 
 /**
@@ -58,6 +64,9 @@ const EXPECTED_PUBLIC = new Set<string>([
   "GET /auth/google/callback",
   "GET /health",
   "GET /shared/:slug",
+  // Device pairing (FR-D1, ADR-0043 §4): pre-auth by nature (RFC 8628).
+  "POST /device/v1/pair",
+  "POST /device/v1/token",
 ]);
 
 const METHOD_NAME: Record<number, string> = {

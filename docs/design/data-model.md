@@ -332,6 +332,38 @@ CREATE INDEX cache_finds_user_idx ON cache_finds (user_id);
 
 A separate table (not a `found` column on `caches`) so that public-source rows in M7+ — where `owner_id IS NULL` — can still carry per-user finds without ambiguity.
 
+### Device tokens and pairings (FR-D1)
+
+Garmin companion pairing ([design/devices.md](devices.md), ADR-0043). Hashes only — neither the bearer token nor the device code is ever stored.
+
+```sql
+CREATE TABLE device_tokens (                                   -- 1788000000000
+  id            UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name          TEXT NOT NULL,                  -- user-chosen ("Fenix 8")
+  token_hash    TEXT NOT NULL UNIQUE,           -- SHA-256 hex of the bearer; guard lookup
+  scopes        TEXT[] NOT NULL,                -- {device:tours:read}
+  created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+  last_used_at  TIMESTAMPTZ,                    -- stamped at most once a minute
+  revoked_at    TIMESTAMPTZ                     -- set on revoke; row kept
+);
+CREATE INDEX device_tokens_user_active_idx ON device_tokens (user_id) WHERE revoked_at IS NULL;
+
+CREATE TABLE device_pairings (                                 -- 1788000000001
+  id                UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  device_code_hash  TEXT NOT NULL UNIQUE,       -- SHA-256 of the device's poll secret
+  user_code         TEXT NOT NULL UNIQUE,       -- XXXX-XXXX shown on the device
+  device_model      TEXT,
+  expires_at        TIMESTAMPTZ NOT NULL,       -- created + 10 min
+  approved_by       UUID REFERENCES users(id) ON DELETE CASCADE,
+  device_name       TEXT,
+  created_at        TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX device_pairings_expires_idx ON device_pairings (expires_at);
+```
+
+A pairing row lives until the device collects its token (deleted in the same transaction that inserts the token) or expires (deleted when the next pairing starts).
+
 ## Spatial helpers
 
 - Radius search: `ST_DWithin(location, ST_MakePoint(:lng, :lat)::geography, :meters)` — uses the GIST index.

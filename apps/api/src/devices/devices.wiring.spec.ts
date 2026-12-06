@@ -1,0 +1,94 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { ConfigModule } from "@nestjs/config";
+import { Test } from "@nestjs/testing";
+import { ThrottlerModule } from "@nestjs/throttler";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { DatabaseModule } from "../database/database.module.js";
+import { KYSELY } from "../database/database.tokens.js";
+import { SavedToursRepository } from "../tours/saved-tours.repository.js";
+import { COURSE_SERVICE, type CourseService } from "./course-service.client.js";
+import { DeviceApiController } from "./device-api.controller.js";
+import { DeviceAuthGuard } from "./device-auth.guard.js";
+import { DevicePairingController } from "./device-pairing.controller.js";
+import { DevicePairingService } from "./device-pairing.service.js";
+import { DeviceToursService } from "./device-tours.service.js";
+import { DevicesController } from "./devices.controller.js";
+import { DevicesRepository } from "./devices.repository.js";
+import { courseServiceProvider } from "./course-service.client.js";
+
+/**
+ * DI-wiring guard for the device slice (the integration spec builds these by
+ * hand and never exercises the DI graph — see saved-tours.wiring.spec.ts for
+ * the boot failure this class of test exists for). Compiles the DevicesModule
+ * providers + controllers against the real DatabaseModule (KYSELY stubbed) and
+ * checks FIT_COURSE_SERVICE_URL drives the course-service switch.
+ */
+describe("devices DI wiring", () => {
+  const prev = {
+    db: process.env.DATABASE_URL,
+    fit: process.env.FIT_COURSE_SERVICE_URL,
+  };
+
+  beforeAll(() => {
+    process.env.DATABASE_URL = "postgres://stub";
+  });
+
+  afterAll(() => {
+    for (const [k, v] of [
+      ["DATABASE_URL", prev.db],
+      ["FIT_COURSE_SERVICE_URL", prev.fit],
+    ] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  });
+
+  async function compile(fitUrl: string | undefined) {
+    if (fitUrl === undefined) delete process.env.FIT_COURSE_SERVICE_URL;
+    else process.env.FIT_COURSE_SERVICE_URL = fitUrl;
+    return Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        DatabaseModule,
+        // The app registers this globally (Valkey storage); in-memory here.
+        ThrottlerModule.forRoot([{ limit: 10, ttl: 60_000 }]),
+      ],
+      controllers: [
+        DevicePairingController,
+        DevicesController,
+        DeviceApiController,
+      ],
+      providers: [
+        DevicesRepository,
+        DevicePairingService,
+        DeviceAuthGuard,
+        DeviceToursService,
+        courseServiceProvider,
+        SavedToursRepository,
+      ],
+    })
+      .overrideProvider(KYSELY)
+      .useValue({})
+      .compile();
+  }
+
+  it("resolves the controllers, services and guard", async () => {
+    const ref = await compile(undefined);
+    expect(ref.get(DeviceApiController)).toBeInstanceOf(DeviceApiController);
+    expect(ref.get(DevicesController)).toBeInstanceOf(DevicesController);
+    expect(ref.get(DevicePairingController)).toBeInstanceOf(
+      DevicePairingController,
+    );
+    expect(ref.get(DeviceAuthGuard)).toBeInstanceOf(DeviceAuthGuard);
+    expect(ref.get<CourseService>(COURSE_SERVICE).enabled).toBe(false);
+    await ref.close();
+  });
+
+  it("enables FIT courses only when FIT_COURSE_SERVICE_URL is set", async () => {
+    const ref = await compile("http://fit-courses.example:8080/");
+    expect(ref.get<CourseService>(COURSE_SERVICE).enabled).toBe(true);
+    await ref.close();
+  });
+});

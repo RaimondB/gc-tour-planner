@@ -1,0 +1,153 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { Devices, Tours } from "@gctp/shared";
+import { SavedToursRepository } from "../tours/saved-tours.repository.js";
+import { buildCourse } from "./course-geometry.js";
+import {
+  COURSE_SERVICE,
+  CourseServiceError,
+  type CourseService,
+} from "./course-service.client.js";
+
+/**
+ * Course files cross the phone relay, which refused 24 KB responses on both
+ * target devices in stage 0. A FIT record is ~17 bytes: 600 points ≈ 10 KB.
+ */
+export const COURSE_MAX_POINTS = 600;
+
+const PLACE_MAX = 11;
+
+/** "6.2k" under 10 km, "12k" from 10 km. */
+function kmLabel(meters: number): string {
+  const km = meters / 1000;
+  return km < 9.95 ? `${km.toFixed(1)}k` : `${Math.round(km)}k`;
+}
+
+/**
+ * The part of a tour name that tells tours apart: stats (distance, cache
+ * counts) and separators removed — they come back as one compact distance.
+ * `Wageningen — 8.3 km · 12 caches` → `Wageningen`; `ede-14c-6km` → `ede`.
+ */
+export function placePart(name: string): string {
+  return name
+    .replace(/\d+(?:[.,]\d+)?\s*km\b/gi, " ")
+    .replace(/\b\d+\s*(?:caches|cache|cal|c)\b/gi, " ")
+    .replace(/[—–·•|_,/]+|\s-\s|-/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Cut the middle so both ends survive: `Bospark noordoost` → `Bospa…doost`. */
+function middleCut(s: string, max: number): string {
+  if (s.length <= max) return s;
+  const head = Math.ceil((max - 1) / 2);
+  const tail = max - 1 - head;
+  return `${s.slice(0, head).trimEnd()}…${s.slice(s.length - tail).trimStart()}`;
+}
+
+/**
+ * Short, distinct device names (≤ DEVICE_NAME_MAX) for a user's tours, keyed by
+ * id: `<place> <km>`, and `·2`, `·3`… on newer tours that would otherwise
+ * collide. Input oldest first so an existing tour keeps its name.
+ */
+export function deviceNames(
+  tours: readonly { id: string; name: string; meters: number }[],
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const seen = new Map<string, number>();
+  for (const t of tours) {
+    const base =
+      `${middleCut(placePart(t.name), PLACE_MAX)} ${kmLabel(t.meters)}`.trim();
+    const n = (seen.get(base) ?? 0) + 1;
+    seen.set(base, n);
+    out.set(t.id, n === 1 ? base : `${base}·${n}`);
+  }
+  return out;
+}
+
+/** The device API's view of the user's saved tours (FR-D2). Owner-scoped. */
+@Injectable()
+export class DeviceToursService {
+  private readonly log = new Logger(DeviceToursService.name);
+
+  constructor(
+    private readonly tours: SavedToursRepository,
+    @Inject(COURSE_SERVICE) private readonly courses: CourseService,
+  ) {}
+
+  async list(userId: string): Promise<Devices.DeviceTourList> {
+    const rows = await this.tours.list(userId); // newest first
+    const names = await this.names(userId, rows);
+    return {
+      v: 1,
+      t: rows
+        .slice(0, Devices.DEVICE_TOUR_LIMIT)
+        .map((r) => [
+          r.id,
+          names.get(r.id)!,
+          Math.round(Number(r.total_meters)),
+          r.cache_count,
+        ]),
+    };
+  }
+
+  /** Device names over ALL the user's tours, so a name never changes with the list cut. */
+  private async names(
+    userId: string,
+    rows?: Awaited<ReturnType<SavedToursRepository["list"]>>,
+  ): Promise<Map<string, string>> {
+    const all = rows ?? (await this.tours.list(userId));
+    return deviceNames(
+      [...all].reverse().map((r) => ({
+        id: r.id,
+        name: r.name,
+        meters: Number(r.total_meters),
+      })),
+    );
+  }
+
+  /** The tour as a native FIT course: path + one course point per cache (GC code). */
+  async courseFit(userId: string, tourId: string): Promise<Buffer> {
+    if (!this.courses.enabled)
+      throw new NotFoundException("FIT courses are not available here");
+    const row = await this.tours.findById(userId, tourId);
+    if (!row) throw new NotFoundException("Tour not found");
+    const plan = Tours.StoredPlan.parse(row.plan);
+
+    const byId = new Map(plan.caches.map((c) => [c.id, c]));
+    const legInto = new Map(plan.legs.map((l) => [l.toCacheId, l.meters]));
+    const stops = plan.orderedCacheIds.flatMap((id) => {
+      const c = byId.get(id);
+      if (!c) return [];
+      return [
+        {
+          code: c.code,
+          at: c.location.coordinates,
+          legMeters: legInto.get(id),
+        },
+      ];
+    });
+    const legsTotal = plan.legs.reduce((sum, l) => sum + l.meters, 0);
+    const name = (await this.names(userId)).get(tourId) ?? placePart(row.name);
+    const req = buildCourse(
+      name,
+      plan.polyline.coordinates,
+      stops,
+      COURSE_MAX_POINTS,
+      legsTotal,
+    );
+    try {
+      return await this.courses.fit(req);
+    } catch (err) {
+      if (err instanceof CourseServiceError) {
+        this.log.warn(
+          `course service failed for tour ${tourId}: ${err.message}`,
+        );
+        throw new NotFoundException("Course could not be built");
+      }
+      throw err;
+    }
+  }
+}

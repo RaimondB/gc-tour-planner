@@ -1,0 +1,295 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Garmin companion (FR-D1/FR-D2, ADR-0043): device-code pairing, per-device
+// hashed tokens, the device guard, and the owner-scoped device tour API —
+// against real PostGIS.
+
+import {
+  NotFoundException,
+  UnauthorizedException,
+  type ExecutionContext,
+} from "@nestjs/common";
+import { Devices, Tours } from "@gctp/shared";
+import { sql } from "kysely";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { CachesRepository } from "../../src/caches/caches.repository.js";
+import type { CourseRequest } from "../../src/devices/course-geometry.js";
+import type { CourseService } from "../../src/devices/course-service.client.js";
+import { DeviceAuthGuard } from "../../src/devices/device-auth.guard.js";
+import {
+  DevicePairingService,
+  hashSecret,
+} from "../../src/devices/device-pairing.service.js";
+import { DeviceToursService } from "../../src/devices/device-tours.service.js";
+import { DevicesRepository } from "../../src/devices/devices.repository.js";
+import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
+import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import {
+  type PostgresFixture,
+  startPostgres,
+  stopPostgres,
+} from "./postgres-fixture.js";
+
+class FakeCourseService implements CourseService {
+  requests: CourseRequest[] = [];
+  constructor(public enabled: boolean) {}
+  async fit(req: CourseRequest): Promise<Buffer> {
+    this.requests.push(req);
+    return Buffer.from("FIT");
+  }
+}
+
+function contextWith(authorization?: string): {
+  ctx: ExecutionContext;
+  req: { headers: Record<string, string>; deviceActor?: unknown };
+} {
+  const req = { headers: authorization ? { authorization } : {} } as {
+    headers: Record<string, string>;
+    deviceActor?: unknown;
+  };
+  const ctx = {
+    switchToHttp: () => ({ getRequest: () => req }),
+  } as unknown as ExecutionContext;
+  return { ctx, req };
+}
+
+describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)", () => {
+  let pg: PostgresFixture;
+  let repo: DevicesRepository;
+  let pairing: DevicePairingService;
+  let guard: DeviceAuthGuard;
+  let ownerId: string;
+  let otherId: string;
+  let tourId: string;
+
+  beforeAll(async () => {
+    pg = await startPostgres();
+    ownerId = (
+      await pg.db
+        .insertInto("users")
+        .values({ email: "dev@gctp.local", display_name: "Device Owner" })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    otherId = (
+      await pg.db
+        .insertInto("users")
+        .values({ email: "dev-other@gctp.local", display_name: "Other" })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    const cacheIds: number[] = [];
+    for (const [code, lng, lat] of [
+      ["GCDEV1", 5.9, 51.9005],
+      ["GCDEV2", 5.902, 51.901],
+    ] as const) {
+      const row = await pg.db
+        .insertInto("caches")
+        .values({
+          owner_id: ownerId,
+          source: "gpx",
+          source_id: code,
+          code,
+          type: "Traditional",
+          name: `${code} test`,
+          location: sql<string>`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography`,
+          raw: { test: true },
+        })
+        .returning("id")
+        .executeTakeFirstOrThrow();
+      cacheIds.push(Number(row.id));
+    }
+    const plan: Tours.PlanResult = {
+      orderedCacheIds: cacheIds,
+      droppedCacheIds: [],
+      polyline: {
+        type: "LineString",
+        coordinates: [
+          [5.9, 51.9],
+          [5.9, 51.901],
+          [5.902, 51.901],
+          [5.902, 51.9],
+          [5.9, 51.9],
+        ],
+      },
+      totals: { meters: 600, seconds: 600, visitMinutes: 10 },
+      parking: {
+        type: "user",
+        point: { type: "Point", coordinates: [5.9, 51.9] },
+        reason: "test",
+        fallback: false,
+      },
+      scoreBreakdown: {},
+      legs: [],
+    };
+    const saved = await new SavedToursService(
+      new SavedToursRepository(pg.db),
+      new CachesRepository(pg.db),
+    ).save(ownerId, {
+      name: "A rather long tour name for a small screen",
+      plan,
+    });
+    tourId = saved.id;
+
+    repo = new DevicesRepository(pg.db);
+    pairing = new DevicePairingService(repo);
+    guard = new DeviceAuthGuard(repo);
+  }, 120_000);
+
+  afterAll(async () => {
+    await stopPostgres(pg);
+  });
+
+  async function pairDevice(userId: string, name: string): Promise<string> {
+    const p = await pairing.start({ model: "006-B4536-00" });
+    await pairing.approve(userId, { userCode: p.userCode, name });
+    const t = await pairing.poll({ deviceCode: p.deviceCode });
+    if (t.status !== "ok") throw new Error(`pairing failed: ${t.status}`);
+    return t.token;
+  }
+
+  it("pairs: pending until approved, then a token exactly once", async () => {
+    const p = await pairing.start({ model: "006-B4536-00" });
+    expect(p.userCode).toMatch(Devices.USER_CODE_PATTERN);
+    expect(p.interval).toBe(5);
+    expect(await pairing.poll({ deviceCode: p.deviceCode })).toEqual({
+      status: "pending",
+    });
+
+    // Typed loosely by a person: lower case, no dash.
+    await pairing.approve(ownerId, {
+      userCode: p.userCode.toLowerCase().replace("-", ""),
+      name: "Fenix 8",
+    });
+    const t = await pairing.poll({ deviceCode: p.deviceCode });
+    expect(t.status).toBe("ok");
+    // Spent: the same device code never yields a second token.
+    expect(await pairing.poll({ deviceCode: p.deviceCode })).toEqual({
+      status: "expired",
+    });
+
+    // Stored as a SHA-256 verifier, never the token itself.
+    const stored = await pg.db
+      .selectFrom("device_tokens")
+      .select(["token_hash", "name", "scopes"])
+      .where("user_id", "=", ownerId)
+      .execute();
+    const token = (t as { token: string }).token;
+    expect(stored.map((r) => r.token_hash)).toContain(hashSecret(token));
+    expect(stored.some((r) => r.token_hash === token)).toBe(false);
+    expect(
+      stored.find((r) => r.token_hash === hashSecret(token)),
+    ).toMatchObject({
+      name: "Fenix 8",
+      scopes: ["device:tours:read"],
+    });
+  });
+
+  it("refuses unknown, already approved and expired codes", async () => {
+    await expect(
+      pairing.approve(ownerId, { userCode: "BBBB-BBBB", name: "x" }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    const p = await pairing.start({});
+    await pairing.approve(ownerId, { userCode: p.userCode, name: "first" });
+    // Someone else can't take over an approved code.
+    await expect(
+      pairing.approve(otherId, { userCode: p.userCode, name: "second" }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+
+    const late = await pairing.start({});
+    const afterExpiry = new Date(Date.now() + 11 * 60_000);
+    await expect(
+      pairing.approve(
+        ownerId,
+        { userCode: late.userCode, name: "late" },
+        afterExpiry,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(
+      await pairing.poll({ deviceCode: late.deviceCode }, afterExpiry),
+    ).toEqual({
+      status: "expired",
+    });
+    expect(await pairing.poll({ deviceCode: "x".repeat(43) })).toEqual({
+      status: "expired",
+    });
+  });
+
+  it("the guard accepts an active token, then refuses it once revoked", async () => {
+    const token = await pairDevice(ownerId, "GPSMAP 67i");
+    const ok = contextWith(`Bearer ${token}`);
+    expect(await guard.canActivate(ok.ctx)).toBe(true);
+    expect(ok.req.deviceActor).toMatchObject({
+      userId: ownerId,
+      scopes: ["device:tours:read"],
+    });
+
+    await expect(guard.canActivate(contextWith().ctx)).rejects.toBeInstanceOf(
+      UnauthorizedException,
+    );
+    await expect(
+      guard.canActivate(contextWith("Bearer nope").ctx),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+
+    const devices = await pairing.list(ownerId);
+    const gpsmap = devices.find((d) => d.name === "GPSMAP 67i")!;
+    expect(gpsmap.lastUsedAt).not.toBeNull();
+    // Another user can't revoke it.
+    await expect(pairing.revoke(otherId, gpsmap.id)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await pairing.revoke(ownerId, gpsmap.id);
+    await expect(
+      guard.canActivate(contextWith(`Bearer ${token}`).ctx),
+    ).rejects.toBeInstanceOf(UnauthorizedException);
+    expect((await pairing.list(ownerId)).some((d) => d.id === gpsmap.id)).toBe(
+      false,
+    );
+  });
+
+  it("lists only the device owner's tours, compact and with short names", async () => {
+    const tours = new DeviceToursService(
+      new SavedToursRepository(pg.db),
+      new FakeCourseService(true),
+    );
+    const mine = await tours.list(ownerId);
+    expect(mine.v).toBe(1);
+    expect(mine.t).toHaveLength(1);
+    const [id, name, meters, caches] = mine.t[0]!;
+    expect(id).toBe(tourId);
+    expect(name.length).toBeLessThanOrEqual(Devices.DEVICE_NAME_MAX);
+    expect(name).toBe("A rat…creen 0.6k");
+    expect(meters).toBe(600);
+    expect(caches).toBe(2);
+    expect((await tours.list(otherId)).t).toEqual([]);
+  });
+
+  it("builds a FIT course with one course point per cache, in tour order", async () => {
+    const fake = new FakeCourseService(true);
+    const tours = new DeviceToursService(new SavedToursRepository(pg.db), fake);
+    expect((await tours.courseFit(ownerId, tourId)).toString()).toBe("FIT");
+    const req = fake.requests[0]!;
+    expect(req.coursePoints.map((c) => c.name)).toEqual(["GCDEV1", "GCDEV2"]);
+    expect(req.coursePoints[0]!.distanceM).toBeLessThan(
+      req.coursePoints[1]!.distanceM,
+    );
+    expect(req.points[0]).toEqual([5.9, 51.9, 0]);
+
+    // Owner-scoped: someone else's tour id is simply not found.
+    await expect(tours.courseFit(otherId, tourId)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it("answers 404 for FIT when no course service is configured", async () => {
+    const tours = new DeviceToursService(
+      new SavedToursRepository(pg.db),
+      new FakeCourseService(false),
+    );
+    await expect(tours.courseFit(ownerId, tourId)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+});

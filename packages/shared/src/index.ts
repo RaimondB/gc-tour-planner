@@ -5,6 +5,7 @@ export * as Admin from "./admin/index.js";
 export * as AdventureLabs from "./adventure-labs/index.js";
 export * as Auth from "./auth/index.js";
 export * as Caches from "./caches/index.js";
+export * as Devices from "./devices/index.js";
 export * as Geo from "./geo/index.js";
 export * as Gpx from "./gpx/index.js";
 export * as Landuse from "./landuse/index.js";
