@@ -4,6 +4,8 @@
 import type { Provider } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Privacy } from "@gctp/shared";
+import { AUTH_CONFIG, type AuthConfig } from "../auth/auth.config.js";
+import { loadAdventureLabConfig } from "../sources/adventure-lab/al.config.js";
 
 export const PRIVACY_CONFIG = Symbol.for("@gctp/api/privacy/PRIVACY_CONFIG");
 
@@ -20,6 +22,10 @@ export interface PrivacyConfig {
   hosting: string | null;
   logRetentionDays: number;
   backupRetentionDays: number;
+  /** Lab2Gpx host when Adventure Lab enrichment is on (it receives the user's GC GUID). */
+  adventureLabsHost: string | null;
+  /** "Continue with Google" is configured. */
+  googleSignIn: boolean;
 }
 
 function text(raw: string | undefined): string | null {
@@ -37,8 +43,15 @@ function days(name: string, raw: string | undefined, fallback: number): number {
   return n;
 }
 
-export function loadPrivacyConfig(config: ConfigService): PrivacyConfig {
+export function loadPrivacyConfig(
+  config: ConfigService,
+  auth?: Pick<AuthConfig, "google">,
+): PrivacyConfig {
+  // Same loader the enrichment itself uses, so the policy names what it calls.
+  const labs = loadAdventureLabConfig(config);
   return {
+    adventureLabsHost: labs.enabled ? new URL(labs.apiBaseUrl).host : null,
+    googleSignIn: auth?.google != null,
     controller: text(config.get<string>("PRIVACY_CONTROLLER")),
     contact: text(config.get<string>("PRIVACY_CONTACT")),
     hosting: text(config.get<string>("PRIVACY_HOSTING")),
@@ -57,6 +70,7 @@ export function loadPrivacyConfig(config: ConfigService): PrivacyConfig {
 
 export const privacyConfigProvider: Provider = {
   provide: PRIVACY_CONFIG,
-  inject: [ConfigService],
-  useFactory: loadPrivacyConfig,
+  inject: [ConfigService, AUTH_CONFIG],
+  useFactory: (config: ConfigService, auth: AuthConfig) =>
+    loadPrivacyConfig(config, auth),
 };

@@ -197,7 +197,9 @@ export function AccountPage(): JSX.Element {
           Adventure Labs are imported, completed stages are crossed off — fully
           done adventures drop out of clustering (like any found cache), and a
           partly-done one keeps its remaining stages. Find the GUID in your
-          geocaching.com profile page URL.
+          geocaching.com profile page URL. It is sent to Lab2Gpx (the Adventure
+          Lab source) only to look up your progress — see the{" "}
+          <Link to="/privacy">privacy policy</Link>.
         </p>
 
         {gcDone && (

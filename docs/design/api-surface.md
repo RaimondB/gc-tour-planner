@@ -488,7 +488,7 @@ Session + CSRF on every route except the public `GET /privacy/policy`; the polic
 
 | Method + path | Body → response |
 | --- | --- |
-| `GET /privacy/policy` (**public**) | → `{ version, controller, contact, hosting, logRetentionDays, backupRetentionDays }` — the deployment's facts and enforced retention |
+| `GET /privacy/policy` (**public**) | → `{ version, controller, contact, hosting, logRetentionDays, backupRetentionDays, services: { adventureLabs: host|null, googleSignIn } }` — the deployment's facts, enforced retention and configured outside services |
 | `GET /privacy/status` | → `{ policyVersion, seenVersion, consents: [{ purpose, granted, policyVersion, grantedAt }] }` |
 | `POST /privacy/seen` | `{ version }` (must be the current one) → `204` |
 | `POST /privacy/consents/:purpose` | → `201` consent list (idempotent while granted) |

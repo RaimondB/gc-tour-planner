@@ -16,6 +16,15 @@ export function analyticsEnabled(
   );
 }
 
+/** Registration's human check (Cloudflare Turnstile) is enabled for this build. */
+export function turnstileEnabled(
+  env: ImportMetaEnv = import.meta.env,
+): boolean {
+  return Boolean(
+    env.VITE_TURNSTILE_SITE_KEY && env.VITE_TURNSTILE_SITE_KEY.trim(),
+  );
+}
+
 /** True when the details a policy must name are all present. */
 export function operatorComplete(facts: PolicyFacts): boolean {
   return Boolean(facts.controller && facts.contact && facts.hosting);

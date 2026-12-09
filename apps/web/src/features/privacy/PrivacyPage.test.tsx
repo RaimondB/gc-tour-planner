@@ -33,13 +33,19 @@ const facts: PolicyFacts = {
   hosting: "a rented server in the EU",
   logRetentionDays: 30,
   backupRetentionDays: 90,
+  services: { adventureLabs: "labs.example.org", googleSignIn: true },
+};
+const browser = {
+  analytics: false,
+  turnstile: false,
+  mapHosts: ["tile.example.org"],
 };
 
 afterEach(cleanup);
 
 describe("privacy policy page (FR-P13)", () => {
   it("shows the operator, the version, the enforced retention, and where each right is exercised", () => {
-    render(<PrivacyPolicy facts={facts} analytics={false} />);
+    render(<PrivacyPolicy facts={facts} browser={browser} />);
     expect(screen.getByText(`Version ${PRIVACY_VERSION}`)).toBeTruthy();
     expect(screen.getByText(/is run by Example Operator/)).toBeTruthy();
     expect(
@@ -59,7 +65,7 @@ describe("privacy policy page (FR-P13)", () => {
     render(
       <PrivacyPolicy
         facts={{ ...facts, controller: null, hosting: null }}
-        analytics={false}
+        browser={browser}
       />,
     );
     expect(screen.getByRole("note").textContent).toMatch(/missing/);
@@ -69,8 +75,42 @@ describe("privacy policy page (FR-P13)", () => {
   });
 
   it("mentions analytics when the build enables it", () => {
-    render(<PrivacyPolicy facts={facts} analytics />);
+    render(
+      <PrivacyPolicy facts={facts} browser={{ ...browser, analytics: true }} />,
+    );
     expect(screen.getByText(/Page statistics/)).toBeTruthy();
+  });
+});
+
+describe("other services in the policy follow the configuration", () => {
+  it("names the map servers, Lab2Gpx with the GUID it receives, Google, and Garmin", () => {
+    render(<PrivacyPolicy facts={facts} browser={browser} />);
+    expect(
+      screen.getByText(/loads map images and labels from/).textContent,
+    ).toContain("tile.example.org");
+    expect(screen.getByText(/sent to labs\.example\.org/)).toBeTruthy();
+    expect(
+      screen.getByText(/your Geocaching account GUID, so Lab2Gpx/),
+    ).toBeTruthy();
+    expect(screen.getByText(/Sign in with Google:/)).toBeTruthy();
+    expect(screen.getByText(/through the Garmin Connect app/)).toBeTruthy();
+    expect(screen.queryByText(/Sign-up check:/)).toBeNull();
+  });
+
+  it("leaves out services this deployment doesn't use", () => {
+    render(
+      <PrivacyPolicy
+        facts={{
+          ...facts,
+          services: { adventureLabs: null, googleSignIn: false },
+        }}
+        browser={{ ...browser, turnstile: true }}
+      />,
+    );
+    expect(screen.queryByText(/Lab2Gpx/)).toBeNull();
+    expect(screen.queryByText(/\(it is sent to/)).toBeNull();
+    expect(screen.queryByText(/Sign in with Google:/)).toBeNull();
+    expect(screen.getByText(/Sign-up check:/)).toBeTruthy();
   });
 });
 

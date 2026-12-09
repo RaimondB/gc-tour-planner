@@ -219,6 +219,8 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
         hosting: "EU",
         logRetentionDays: 30,
         backupRetentionDays: 90,
+        adventureLabsHost: "labs.example.org",
+        googleSignIn: false,
       },
     );
   }, 120_000);
@@ -400,6 +402,7 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       version: Privacy.PRIVACY_VERSION,
       logRetentionDays: 30,
       backupRetentionDays: 90,
+      services: { adventureLabs: "labs.example.org", googleSignIn: false },
     });
   });
 });

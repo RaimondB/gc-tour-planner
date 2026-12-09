@@ -7,6 +7,7 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&ur
 import "maplibre-gl/dist/maplibre-gl.css";
 import { MapContext, isMapStyleLive, type MapApi } from "./MapContext.js";
 import { exposeMapForE2E } from "../../lib/test-helpers.js";
+import { mapStyleSource } from "../../lib/map-style.js";
 
 // maplibre-gl 6 is ESM-only and derives its worker URL from `import.meta.url` at
 // runtime, which the bundler can't see: without this the production build has no
@@ -34,27 +35,6 @@ const MAP_DEBUG: boolean = (() => {
     return false;
   }
 })();
-
-const FALLBACK_STYLE: maplibregl.StyleSpecification = {
-  version: 8,
-  // Without `glyphs`, MapLibre silently drops every `symbol` layer's
-  // text-field — that's why the parking "P" label and the tour visit-order
-  // numbers / direction arrows would refuse to render. Demotiles serves
-  // Open Sans glyph PBFs free for development; production deployments
-  // should set VITE_MAP_STYLE_URL to a hosted style that bundles its own
-  // glyphs.
-  glyphs: "https://demotiles.maplibre.org/font/{fontstack}/{range}.pbf",
-  sources: {
-    osm: {
-      type: "raster",
-      tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
-      tileSize: 256,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
-    },
-  },
-  layers: [{ id: "osm", type: "raster", source: "osm" }],
-};
 
 export interface MapViewProps {
   /** Initial center; the map is uncontrolled afterwards (user pans/zooms freely). */
@@ -148,11 +128,7 @@ export function MapView({
     // build args into the bundle as empty strings rather than `undefined`,
     // so nullish-coalescing would let an empty URL through and MapLibre
     // would try to fetch it as a style.json (silent fail, no `load`).
-    const styleEnv = import.meta.env.VITE_MAP_STYLE_URL as string | undefined;
-    const styleSource =
-      typeof styleEnv === "string" && styleEnv.length > 0
-        ? styleEnv
-        : FALLBACK_STYLE;
+    const styleSource = mapStyleSource();
     // A recreate (recreateKey bump) reopens at the last camera, not the prop
     // defaults — so a context-loss recovery doesn't jump the user elsewhere.
     const startCamera = cameraRef.current;

@@ -63,6 +63,10 @@ export class PrivacyService {
       hosting: this.cfg.hosting,
       logRetentionDays: this.cfg.logRetentionDays,
       backupRetentionDays: this.cfg.backupRetentionDays,
+      services: {
+        adventureLabs: this.cfg.adventureLabsHost,
+        googleSignIn: this.cfg.googleSignIn,
+      },
     };
   }
 

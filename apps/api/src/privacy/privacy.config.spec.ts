@@ -16,6 +16,8 @@ describe("privacy config (ADR-0045)", () => {
       hosting: null,
       logRetentionDays: 30,
       backupRetentionDays: 90,
+      adventureLabsHost: null,
+      googleSignIn: false,
     });
   });
 
@@ -34,5 +36,27 @@ describe("privacy config (ADR-0045)", () => {
     expect(() =>
       loadPrivacyConfig(cfg({ PRIVACY_BACKUP_RETENTION_DAYS: "0" })),
     ).toThrow(/between 1/);
+  });
+
+  it("names the outside services this deployment actually uses", () => {
+    const on = loadPrivacyConfig(
+      cfg({
+        ADVENTURE_LAB_ENRICHMENT_ENABLED: "1",
+        ADVENTURE_LAB_API_URL: "https://labs.example.org/v1",
+      }),
+      { google: {} as never },
+    );
+    expect(on).toMatchObject({
+      adventureLabsHost: "labs.example.org",
+      googleSignIn: true,
+    });
+    expect(
+      loadPrivacyConfig(
+        cfg({ ADVENTURE_LAB_API_URL: "https://labs.example.org" }),
+      ),
+    ).toMatchObject({
+      adventureLabsHost: null,
+      googleSignIn: false,
+    });
   });
 });

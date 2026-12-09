@@ -6,9 +6,11 @@ import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { PRIVACY_VERSION, type PolicyFacts } from "@gctp/shared/privacy";
 import { fetchPrivacyPolicy } from "../../lib/api.js";
+import { mapHosts } from "../../lib/map-style.js";
 import {
   analyticsEnabled,
   operatorComplete,
+  turnstileEnabled,
 } from "../../lib/privacy-config.js";
 
 function Fact({
@@ -44,8 +46,18 @@ export function PrivacyPage(): JSX.Element {
     queryFn: fetchPrivacyPolicy,
     retry: 1,
   });
-  if (facts.data)
-    return <PrivacyPolicy facts={facts.data} analytics={analyticsEnabled()} />;
+  if (facts.data) {
+    return (
+      <PrivacyPolicy
+        facts={facts.data}
+        browser={{
+          analytics: analyticsEnabled(),
+          turnstile: turnstileEnabled(),
+          mapHosts: mapHosts(),
+        }}
+      />
+    );
+  }
   return (
     <div className="privacy-page">
       <h1>Privacy policy</h1>
@@ -62,13 +74,22 @@ export function PrivacyPage(): JSX.Element {
  * The policy text. Keep it true: a PR that stores a new kind of personal data
  * updates this text and bumps PRIVACY_VERSION.
  */
+/** What this build makes the browser contact (from the build's own config). */
+export interface BrowserServices {
+  analytics: boolean;
+  turnstile: boolean;
+  mapHosts: string[];
+}
+
 export function PrivacyPolicy({
   facts,
-  analytics,
+  browser,
 }: {
   facts: PolicyFacts;
-  analytics: boolean;
+  browser: BrowserServices;
 }): JSX.Element {
+  const analytics = browser.analytics;
+  const labs = facts.services.adventureLabs;
   const notSet = "not filled in by the operator of this site yet";
   return (
     <div className="privacy-page">
@@ -103,8 +124,11 @@ export function PrivacyPolicy({
         <li>
           <strong>Your account:</strong> email address, display name, and either
           your password — stored only as a one-way hash — or your Google account
-          id if you sign in with Google; optionally your Geocaching account GUID
-          (for Adventure Lab progress). <em>Why:</em> to run your account.
+          id if you sign in with Google; optionally your Geocaching account
+          GUID, used only to look up your Adventure Lab progress
+          {labs ? (
+            <> (it is sent to {labs} for that — see below)</>
+          ) : null}. <em>Why:</em> to run your account.
         </li>
         <li>
           <strong>What you upload and make:</strong> your Pocket Query / GPX
@@ -157,9 +181,51 @@ export function PrivacyPolicy({
         On servers run for this site (
         <Fact value={facts.hosting} missing={notSet} />
         ). Your data is not sold, not used for advertising and not shared with
-        anyone. Geocache data comes only from your own uploads and is never
+        anyone beyond the services listed below, each only for what is described
+        there. Geocache data comes only from your own uploads and is never
         passed on.
       </p>
+      <h2>Other services involved</h2>
+      <ul>
+        <li>
+          <strong>Map:</strong> your browser loads map images and labels from{" "}
+          {browser.mapHosts.length > 0
+            ? browser.mapHosts.join(", ")
+            : "the map provider"}
+          . That server sees your IP address and which part of the map you are
+          looking at, under its own privacy terms.
+        </li>
+        {labs && (
+          <li>
+            <strong>Adventure Labs:</strong> when you import Adventure Labs or
+            include them in a plan, this site asks {labs} (Lab2Gpx) for the labs
+            around that area. It sends the area's centre and radius and — if you
+            entered it on the Account page — your Geocaching account GUID, so
+            Lab2Gpx can report which stages you completed. The request comes
+            from this site's server, not from your device. Remove the GUID on
+            the Account page to stop sending it.
+          </li>
+        )}
+        {facts.services.googleSignIn && (
+          <li>
+            <strong>Sign in with Google:</strong> only if you choose it. Google
+            then knows you signed in to this site; this site receives your email
+            address, name and Google account id.
+          </li>
+        )}
+        {browser.turnstile && (
+          <li>
+            <strong>Sign-up check:</strong> the registration page uses
+            Cloudflare Turnstile to tell people from bots; it runs in your
+            browser and Cloudflare sees that visit.
+          </li>
+        )}
+        <li>
+          <strong>Garmin devices:</strong> the GCTP device app reaches this site
+          through the Garmin Connect app on your phone and Garmin's servers, so
+          Garmin can see those requests (which tours a device fetches).
+        </li>
+      </ul>
 
       <h2>How long</h2>
       <p>

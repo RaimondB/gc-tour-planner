@@ -55,6 +55,16 @@ export const PolicyFacts = z.object({
   hosting: z.string().nullable(),
   logRetentionDays: z.number().int().positive(),
   backupRetentionDays: z.number().int().positive(),
+  /**
+   * Outside services the server talks to on the user's behalf, from the live
+   * configuration (so the policy only lists what this deployment uses).
+   */
+  services: z.object({
+    /** Host of the Adventure Lab source (Lab2Gpx) when enrichment is enabled. */
+    adventureLabs: z.string().nullable(),
+    /** "Continue with Google" is configured. */
+    googleSignIn: z.boolean(),
+  }),
 });
 export type PolicyFacts = z.infer<typeof PolicyFacts>;
 
