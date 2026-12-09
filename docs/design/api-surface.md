@@ -484,10 +484,11 @@ type WalkReplanResult = {
 
 ## Privacy (FR-P13–FR-P16, ADR-0045)
 
-Session + CSRF on every route; the policy itself is the client route `/privacy` (no API). Design: [privacy.md](privacy.md).
+Session + CSRF on every route except the public `GET /privacy/policy`; the policy text is the client route `/privacy`. Design: [privacy.md](privacy.md).
 
 | Method + path | Body → response |
 | --- | --- |
+| `GET /privacy/policy` (**public**) | → `{ version, controller, contact, hosting, logRetentionDays, backupRetentionDays }` — the deployment's facts and enforced retention |
 | `GET /privacy/status` | → `{ policyVersion, seenVersion, consents: [{ purpose, granted, policyVersion, grantedAt }] }` |
 | `POST /privacy/seen` | `{ version }` (must be the current one) → `204` |
 | `POST /privacy/consents/:purpose` | → `201` consent list (idempotent while granted) |

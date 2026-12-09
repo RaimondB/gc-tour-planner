@@ -69,6 +69,8 @@ const EXPECTED_PUBLIC = new Set<string>([
   // Device pairing (FR-D1, ADR-0043 §4): pre-auth by nature (RFC 8628).
   "POST /device/v1/pair",
   "POST /device/v1/token",
+  // The deployment's privacy facts for the public policy page (FR-P13).
+  "GET /privacy/policy",
 ]);
 
 const METHOD_NAME: Record<number, string> = {

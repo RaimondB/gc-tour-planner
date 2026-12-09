@@ -3,6 +3,7 @@
 
 import {
   BadRequestException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -15,6 +16,7 @@ import { PasswordService } from "../auth/password.service.js";
 import { SessionService } from "../auth/session.service.js";
 import { UsersRepository } from "../auth/users.repository.js";
 import { GpxStorageService } from "../gpx/gpx-storage.service.js";
+import { PRIVACY_CONFIG, type PrivacyConfig } from "./privacy.config.js";
 import { PrivacyRepository } from "./privacy.repository.js";
 
 type Purge = (userId: string, trx: Transaction<Database>) => Promise<void>;
@@ -49,7 +51,20 @@ export class PrivacyService {
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
     private readonly gpxFiles: GpxStorageService,
+    @Inject(PRIVACY_CONFIG) private readonly cfg: PrivacyConfig,
   ) {}
+
+  /** The deployment's facts for the public policy page — the enforced values. */
+  policy(): Privacy.PolicyFacts {
+    return {
+      version: Privacy.PRIVACY_VERSION,
+      controller: this.cfg.controller,
+      contact: this.cfg.contact,
+      hosting: this.cfg.hosting,
+      logRetentionDays: this.cfg.logRetentionDays,
+      backupRetentionDays: this.cfg.backupRetentionDays,
+    };
+  }
 
   async consents(userId: string): Promise<Privacy.ConsentList> {
     const active = new Map(
@@ -129,7 +144,7 @@ export class PrivacyService {
     }
 
     const uploads = await this.repo.uploadIds(userId);
-    await this.repo.deleteUser(userId);
+    await this.repo.deleteUser(userId, this.cfg.backupRetentionDays);
     // After the rows are gone: files and sessions can't be recreated by the user any more.
     for (const id of uploads) await this.gpxFiles.delete(id);
     const sessions = await this.sessions.destroyAllForUser(userId);

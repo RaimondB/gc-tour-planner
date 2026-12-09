@@ -32,7 +32,7 @@ A public page **`/privacy`** (a client route, no API), linked from the landing p
 - **cookies:** only the session and CSRF cookies (strictly necessary);
 - **the user's rights:** see and download their data, delete their account, withdraw consent, complain to the supervisory authority — and where each is done in the app.
 
-Operator-specific facts — controller name, contact address, hosting and edge provider, analytics provider, log retention — come from **deployment configuration** (build-time `VITE_PRIVACY_*` values set by the operator outside the repository). Unset → the page says these details are missing, and the operator must set them before opening registration. The policy has a **version** (its date) in code; a change in purposes or data bumps it.
+Operator-specific facts — controller name, contact address, hosting provider — and the **log and backup retention** come from **deployment configuration** (the api's environment, served to the page by the public `GET /privacy/policy`; set by the operator outside the repository). Unset text → the page says these details are missing, and the operator's deploy tooling refuses to deploy without them. The policy has a **version** (its date) in code; a change in purposes or data bumps it.
 
 ### 2. Consent where consent is the basis — explicit, recorded, withdrawable
 
@@ -46,7 +46,16 @@ Operator-specific facts — controller name, contact address, hosting and edge p
 - **Delete my account** (Account → Privacy): confirmed by typing the account email and, for password accounts, the password. Deletes the user row — every user-owned table already cascades — plus the stored GPX upload files on disk, revokes all sessions and device tokens, and signs out. An integration test enumerates every table referencing `users` and asserts nothing of the user remains.
 - **Download my data** (Account → Privacy): one JSON file with everything stored for the user (account fields without the password hash, caches and finds they uploaded, tours, profiles, devices without token hashes, consent history, walks — walks also as GPX). GDPR right of access and portability.
 
-### 4. Operational hygiene stays as it is, and is now written down
+### 4. Retention is published from the values that enforce it
+
+A policy that promises a retention nobody enforces is worse than none. Each retention value has **one setting** that both the policy page shows and the mechanism uses:
+
+- **Request logs** (default 30 days): the web server logs only shortened IP addresses (IPv4 `a.b.c.0`, IPv6 first three groups), to daily files that the web container itself deletes after `PRIVACY_LOG_RETENTION_DAYS` — independent of the host. The error log (which nginx can't shorten) follows the same schedule.
+- **Backups** (default 90 days): the operator's backup jobs prune every copy with `PRIVACY_BACKUP_RETENTION_DAYS`, counting any snapshot window of the backup storage, and check the value the api publishes.
+- **Restores:** deleting an account journals its id (`account_deletions`, kept as long as backups); a restore deletes every journaled account again, so an older backup can't bring a deleted account back.
+- A CI test fails if the published and the enforcing settings stop being the same variable.
+
+### 5. Operational hygiene stays as it is, and is now written down
 
 Request bodies and positions are never logged (ADR-0037, ADR-0040); sessions and counters expire; the policy states it.
 

@@ -213,6 +213,13 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       passwords,
       sessions as unknown as SessionService,
       files as unknown as GpxStorageService,
+      {
+        controller: "Example Operator",
+        contact: "privacy@example.org",
+        hosting: "EU",
+        logRetentionDays: 30,
+        backupRetentionDays: 90,
+      },
     );
   }, 120_000);
 
@@ -340,6 +347,13 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       .executeTakeFirst();
     expect(user).toBeUndefined();
     expect(files.deleted).toEqual(expect.arrayContaining(myUploads));
+    // Journaled, so a restored backup can delete the account again.
+    const journal = await pg.db
+      .selectFrom("account_deletions")
+      .select("user_id")
+      .where("user_id", "=", me)
+      .executeTakeFirst();
+    expect(journal?.user_id).toBe(me);
     expect(sessions.destroyedFor).toContain(me);
 
     // The other account is untouched.
@@ -360,5 +374,32 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       .where("id", "=", me)
       .executeTakeFirst();
     expect(user).toBeUndefined();
+  });
+
+  it("prunes journal entries older than the backup retention on the next deletion", async () => {
+    const old = "00000000-0000-4000-8000-0000000000aa";
+    await pg.db
+      .insertInto("account_deletions")
+      .values({
+        user_id: old,
+        deleted_at: new Date(Date.now() - 91 * 86_400_000),
+      })
+      .execute();
+    const me = await seedUser("prune-trigger@gctp.local", null);
+    await service.deleteAccount(me, { email: "prune-trigger@gctp.local" });
+    const rows = await pg.db
+      .selectFrom("account_deletions")
+      .select("user_id")
+      .execute();
+    expect(rows.map((r) => r.user_id)).not.toContain(old);
+    expect(rows.map((r) => r.user_id)).toContain(me);
+  });
+
+  it("publishes the enforced retention values with the policy", () => {
+    expect(service.policy()).toMatchObject({
+      version: Privacy.PRIVACY_VERSION,
+      logRetentionDays: 30,
+      backupRetentionDays: 90,
+    });
   });
 });

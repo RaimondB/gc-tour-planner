@@ -329,6 +329,15 @@ services:
       # Garmin companion FIT courses (FR-D2, ADR-0043 §6): base URL of the
       # optional private course service. Unset = no FIT courses (device 404).
       FIT_COURSE_SERVICE_URL: ${FIT_COURSE_SERVICE_URL:-}
+      # Privacy policy facts (FR-P13, ADR-0045), served to the public /privacy page.
+      # The retention values are ALSO what is enforced: the web container prunes
+      # its logs with the same PRIVACY_LOG_RETENTION_DAYS; the operator's backup
+      # jobs prune with PRIVACY_BACKUP_RETENTION_DAYS. Real values: untracked .env.
+      PRIVACY_CONTROLLER: ${PRIVACY_CONTROLLER:-}
+      PRIVACY_CONTACT: ${PRIVACY_CONTACT:-}
+      PRIVACY_HOSTING: ${PRIVACY_HOSTING:-}
+      PRIVACY_LOG_RETENTION_DAYS: ${PRIVACY_LOG_RETENTION_DAYS:-30}
+      PRIVACY_BACKUP_RETENTION_DAYS: ${PRIVACY_BACKUP_RETENTION_DAYS:-90}
       # Adventure Lab cluster enrichment (FR-I15). OFF unless set to 1; when on,
       # an includeAdventureLabs plan fetches the area's labs from Lab2Gpx.
       ADVENTURE_LAB_ENRICHMENT_ENABLED: ${ADVENTURE_LAB_ENRICHMENT_ENABLED:-}
@@ -454,14 +463,12 @@ services:
         # name suffix + badged icons so an installed UAT PWA is distinguishable
         # from prod. Prod's untracked .env sets this to "production".
         VITE_APP_ENV: ${VITE_APP_ENV:-uat}
-        # Privacy-policy facts about this deployment (FR-P13, ADR-0045): who runs
-        # it, contact, hosting, log + backup retention. Real values live in the
-        # untracked .env only; unset → /privacy says the details are missing.
-        VITE_PRIVACY_CONTROLLER: ${VITE_PRIVACY_CONTROLLER:-}
-        VITE_PRIVACY_CONTACT: ${VITE_PRIVACY_CONTACT:-}
-        VITE_PRIVACY_HOSTING: ${VITE_PRIVACY_HOSTING:-}
-        VITE_PRIVACY_LOG_RETENTION: ${VITE_PRIVACY_LOG_RETENTION:-}
-        VITE_PRIVACY_BACKUP_RETENTION: ${VITE_PRIVACY_BACKUP_RETENTION:-}
+    environment:
+      # Request/error logs are deleted after this many days (ADR-0045) — the
+      # SAME variable and default the api publishes on the /privacy page.
+      LOG_RETENTION_DAYS: ${PRIVACY_LOG_RETENTION_DAYS:-30}
+    volumes:
+      - web-logs:/var/log/gctp
     restart: unless-stopped
     mem_limit: 256m
     memswap_limit: 256m
@@ -506,3 +513,7 @@ volumes:
   # up alongside pgdata — losing this volume means losing the ability to
   # reprocess old uploads (the parsed cache data in Postgres is intact).
   gctp-uploads: {}
+  # nginx request/error logs as daily files, pruned after
+  # PRIVACY_LOG_RETENTION_DAYS by the web container itself (ADR-0045). Never
+  # back this up: a copy would outlive the promised retention.
+  web-logs: {}

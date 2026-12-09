@@ -42,6 +42,7 @@ import { Leg } from "@gctp/shared/routing";
 import { DeviceList, type ApproveDeviceInput } from "@gctp/shared/devices";
 import {
   ConsentList,
+  PolicyFacts,
   type ConsentPurpose,
   type DeleteAccountInput,
 } from "@gctp/shared/privacy";
@@ -785,6 +786,11 @@ export async function approveDevice(input: ApproveDeviceInput): Promise<void> {
 /** Revoke a paired device's token (FR-D1). */
 export async function revokeDevice(id: string): Promise<void> {
   await request<void>(`/devices/${id}`, { method: "DELETE" });
+}
+
+/** This deployment's privacy facts — public, for the /privacy page (FR-P13). */
+export async function fetchPrivacyPolicy(): Promise<PolicyFacts> {
+  return PolicyFacts.parse(await request<unknown>("/privacy/policy"));
 }
 
 /** Privacy status for the signed-in user (FR-P13/FR-P14). */

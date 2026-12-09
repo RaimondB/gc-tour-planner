@@ -41,3 +41,23 @@ export const DeleteAccountInput = z.object({
   password: z.string().max(1024).optional(),
 });
 export type DeleteAccountInput = z.infer<typeof DeleteAccountInput>;
+
+/**
+ * The deployment's privacy facts, served by the API (`GET /privacy/policy`,
+ * public) from its environment — the same values that drive log and backup
+ * retention, so the policy shows what is enforced (ADR-0045). Text fields are
+ * null when the operator hasn't set them.
+ */
+export const PolicyFacts = z.object({
+  version: z.string(),
+  controller: z.string().nullable(),
+  contact: z.string().nullable(),
+  hosting: z.string().nullable(),
+  logRetentionDays: z.number().int().positive(),
+  backupRetentionDays: z.number().int().positive(),
+});
+export type PolicyFacts = z.infer<typeof PolicyFacts>;
+
+/** Defaults when the deployment doesn't set them (also the compose defaults). */
+export const DEFAULT_LOG_RETENTION_DAYS = 30;
+export const DEFAULT_BACKUP_RETENTION_DAYS = 90;

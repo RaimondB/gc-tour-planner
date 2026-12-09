@@ -346,6 +346,11 @@ CREATE TABLE user_consents (                                 -- 1789000000001
   withdrawn_at    TIMESTAMPTZ                   -- set on withdraw; a new grant is a new row
 );
 CREATE UNIQUE INDEX user_consents_active_uq ON user_consents (user_id, purpose) WHERE withdrawn_at IS NULL;
+
+CREATE TABLE account_deletions (                             -- 1789000000002
+  user_id     UUID PRIMARY KEY,                 -- no FK: the user is gone
+  deleted_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);  -- id-only journal: pruned after PRIVACY_BACKUP_RETENTION_DAYS; re-applied after a restore
 ```
 
 Every table with a foreign key to `users` cascades on delete; `apps/api/src/privacy/personal-data.ts` lists them for the data export, and an integration test keeps that list equal to the schema's foreign keys.

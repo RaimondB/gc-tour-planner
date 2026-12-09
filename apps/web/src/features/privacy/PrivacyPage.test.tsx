@@ -6,12 +6,11 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { JSX, ReactNode } from "react";
-import { PRIVACY_VERSION } from "@gctp/shared/privacy";
+import { PRIVACY_VERSION, type PolicyFacts } from "@gctp/shared/privacy";
 import { ApiError } from "../../lib/api.js";
 import {
+  analyticsEnabled,
   operatorComplete,
-  privacyOperator,
-  type PrivacyOperator,
 } from "../../lib/privacy-config.js";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -24,23 +23,23 @@ vi.mock("@tanstack/react-router", () => ({
   }): JSX.Element => <a href={to}>{children}</a>,
 }));
 
-const { PrivacyPage } = await import("./PrivacyPage.js");
+const { PrivacyPolicy } = await import("./PrivacyPage.js");
 const { deleteErrorMessage } = await import("./PrivacySection.js");
 
-const complete: PrivacyOperator = {
+const facts: PolicyFacts = {
+  version: PRIVACY_VERSION,
   controller: "Example Operator",
   contact: "privacy@example.org",
   hosting: "a rented server in the EU",
-  logRetention: "14 days",
-  backupRetention: "30 days",
-  analytics: false,
+  logRetentionDays: 30,
+  backupRetentionDays: 90,
 };
 
 afterEach(cleanup);
 
 describe("privacy policy page (FR-P13)", () => {
-  it("names the operator's details, the version, and where each right is exercised", () => {
-    render(<PrivacyPage operator={complete} />);
+  it("shows the operator, the version, the enforced retention, and where each right is exercised", () => {
+    render(<PrivacyPolicy facts={facts} analytics={false} />);
     expect(screen.getByText(`Version ${PRIVACY_VERSION}`)).toBeTruthy();
     expect(screen.getByText(/is run by Example Operator/)).toBeTruthy();
     expect(
@@ -48,18 +47,19 @@ describe("privacy policy page (FR-P13)", () => {
         .getByRole("link", { name: "privacy@example.org" })
         .getAttribute("href"),
     ).toBe("mailto:privacy@example.org");
-    expect(screen.getByText(/kept for 14 days/)).toBeTruthy();
+    expect(screen.getByText(/deleted after 30 days/)).toBeTruthy();
+    expect(screen.getByText(/Backups are deleted after 90 days/)).toBeTruthy();
     expect(screen.getByText("Download my data")).toBeTruthy();
     expect(screen.getByText("Delete my account")).toBeTruthy();
     expect(screen.queryByRole("note")).toBeNull();
-    // Analytics only appears when enabled.
     expect(screen.queryByText(/Page statistics/)).toBeNull();
   });
 
   it("says plainly when the operator's details are missing", () => {
     render(
-      <PrivacyPage
-        operator={{ ...complete, controller: null, logRetention: null }}
+      <PrivacyPolicy
+        facts={{ ...facts, controller: null, hosting: null }}
+        analytics={false}
       />,
     );
     expect(screen.getByRole("note").textContent).toMatch(/missing/);
@@ -68,25 +68,22 @@ describe("privacy policy page (FR-P13)", () => {
     );
   });
 
-  it("mentions analytics when the deployment enables it", () => {
-    render(<PrivacyPage operator={{ ...complete, analytics: true }} />);
+  it("mentions analytics when the build enables it", () => {
+    render(<PrivacyPolicy facts={facts} analytics />);
     expect(screen.getByText(/Page statistics/)).toBeTruthy();
   });
 });
 
 describe("privacy config + messages", () => {
-  it("reads the operator from env, trimming blanks to missing", () => {
-    const op = privacyOperator({
-      VITE_PRIVACY_CONTROLLER: " Op ",
-      VITE_PRIVACY_CONTACT: "",
-      VITE_PRIVACY_HOSTING: "EU",
-      VITE_PRIVACY_LOG_RETENTION: "7 days",
-      VITE_PRIVACY_BACKUP_RETENTION: "30 days",
-    } as ImportMetaEnv);
-    expect(op.controller).toBe("Op");
-    expect(op.contact).toBeNull();
-    expect(operatorComplete(op)).toBe(false);
-    expect(operatorComplete(complete)).toBe(true);
+  it("analytics follows the build token; completeness needs controller, contact and hosting", () => {
+    expect(
+      analyticsEnabled({ VITE_CF_WEB_ANALYTICS_TOKEN: " " } as ImportMetaEnv),
+    ).toBe(false);
+    expect(
+      analyticsEnabled({ VITE_CF_WEB_ANALYTICS_TOKEN: "tok" } as ImportMetaEnv),
+    ).toBe(true);
+    expect(operatorComplete(facts)).toBe(true);
+    expect(operatorComplete({ ...facts, contact: null })).toBe(false);
   });
 
   it("maps delete-account errors without treating a wrong password as a sign-out", () => {

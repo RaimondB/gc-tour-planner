@@ -6,6 +6,7 @@ import { AuthModule } from "../auth/auth.module.js";
 import { DatabaseModule } from "../database/database.module.js";
 import { GpxModule } from "../gpx/gpx.module.js";
 import { PrivacyController } from "./privacy.controller.js";
+import { privacyConfigProvider } from "./privacy.config.js";
 import { PrivacyRepository } from "./privacy.repository.js";
 import { ConsentPurgeRegistry, PrivacyService } from "./privacy.service.js";
 
@@ -13,7 +14,12 @@ import { ConsentPurgeRegistry, PrivacyService } from "./privacy.service.js";
 @Module({
   imports: [DatabaseModule, AuthModule, GpxModule],
   controllers: [PrivacyController],
-  providers: [PrivacyRepository, PrivacyService, ConsentPurgeRegistry],
+  providers: [
+    PrivacyRepository,
+    PrivacyService,
+    ConsentPurgeRegistry,
+    privacyConfigProvider,
+  ],
   exports: [ConsentPurgeRegistry],
 })
 export class PrivacyModule {}

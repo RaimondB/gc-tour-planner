@@ -565,6 +565,16 @@ export interface UserConsentsTable {
   withdrawn_at: Date | null;
 }
 
+/**
+ * Account-deletion journal (FR-P15, ADR-0045): ids of deleted accounts, so a
+ * restored backup can delete them again; pruned after the backup retention.
+ * `packages/db/migrations/1789000000002_account_deletions.sql`.
+ */
+export interface AccountDeletionsTable {
+  user_id: string;
+  deleted_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   caches: CachesTable;
@@ -584,6 +594,7 @@ export interface Database {
   device_tokens: DeviceTokensTable;
   device_pairings: DevicePairingsTable;
   user_consents: UserConsentsTable;
+  account_deletions: AccountDeletionsTable;
   cache_landuse: CacheLanduseTable;
   cache_precompute_state: CachePrecomputeStateTable;
   v_cache_precompute_state: CachePrecomputeStateView;

@@ -61,6 +61,7 @@ This table is a **normative security contract**: adding a `@Public()` route requ
 | `GET /auth/google`, `GET /auth/google/callback` | OAuth entry + provider return | Signed `state`; link only by verified email; no Google tokens stored |
 | `GET /shared/:slug` | Anonymous read-only shared tour (FR-P3) | Snapshot only; no owner identity / other tours; read-only; revocable |
 | `/health` | Liveness probe | No data |
+| `GET /privacy/policy` | The privacy policy is read before signing up (FR-P13, [privacy.md](privacy.md)) | Deployment facts + retention values only; no user data |
 | `POST /device/v1/pair`, `POST /device/v1/token` | A device pairs before it has any credential (FR-D1, RFC 8628 — [devices.md](devices.md)) | Rate-limited; `pair` only creates an unapproved code; `token` answers only the holder of a 256-bit device code, once |
 
 **Explicitly NOT public** (require a valid session): `GET /auth/me`, `POST /auth/logout`, and `POST`/`DELETE /tours/:id/share` (share _management_ stays owner-auth; only the `GET /shared/:slug` _read_ is public). Every other endpoint requires auth (FR-P12).

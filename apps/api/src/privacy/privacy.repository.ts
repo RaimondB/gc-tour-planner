@@ -140,12 +140,35 @@ export class PrivacyRepository {
     return rows.map((r) => String(r.id));
   }
 
-  /** Deletes the user; every user-owned table cascades. */
-  async deleteUser(userId: string): Promise<boolean> {
-    const res = await this.db
-      .deleteFrom("users")
-      .where("id", "=", userId)
-      .executeTakeFirst();
-    return Number(res.numDeletedRows) === 1;
+  /**
+   * Deletes the user (every user-owned table cascades) and journals the id in
+   * the same transaction, pruning journal rows older than the backup retention
+   * — by then no backup can hold those accounts any more.
+   */
+  async deleteUser(
+    userId: string,
+    backupRetentionDays: number,
+  ): Promise<boolean> {
+    return this.db.transaction().execute(async (trx) => {
+      const res = await trx
+        .deleteFrom("users")
+        .where("id", "=", userId)
+        .executeTakeFirst();
+      if (Number(res.numDeletedRows) !== 1) return false;
+      await trx
+        .insertInto("account_deletions")
+        .values({ user_id: userId })
+        .onConflict((oc) => oc.column("user_id").doNothing())
+        .execute();
+      await trx
+        .deleteFrom("account_deletions")
+        .where(
+          "deleted_at",
+          "<",
+          sql<Date>`now() - make_interval(days => ${backupRetentionDays})`,
+        )
+        .execute();
+      return true;
+    });
   }
 }

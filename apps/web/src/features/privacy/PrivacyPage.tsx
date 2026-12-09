@@ -3,11 +3,12 @@
 
 import type { JSX, ReactNode } from "react";
 import { Link } from "@tanstack/react-router";
-import { PRIVACY_VERSION } from "@gctp/shared/privacy";
+import { useQuery } from "@tanstack/react-query";
+import { PRIVACY_VERSION, type PolicyFacts } from "@gctp/shared/privacy";
+import { fetchPrivacyPolicy } from "../../lib/api.js";
 import {
+  analyticsEnabled,
   operatorComplete,
-  privacyOperator,
-  type PrivacyOperator,
 } from "../../lib/privacy-config.js";
 
 function Fact({
@@ -30,18 +31,44 @@ function contactLink(contact: string): ReactNode {
   return contact;
 }
 
+const days = (n: number) => `${n} days`;
+
 /**
- * Public privacy policy (FR-P13, ADR-0045). The text describes what the
- * software stores; the operator's details come from deployment config. Keep it
- * true: a PR that stores a new kind of personal data updates this page and
- * bumps PRIVACY_VERSION.
+ * Public privacy policy (FR-P13, ADR-0045). The deployment's facts — including
+ * the log and backup retention that is actually enforced — come from the API
+ * at runtime (GET /privacy/policy).
  */
-export function PrivacyPage({
-  operator = privacyOperator(),
+export function PrivacyPage(): JSX.Element {
+  const facts = useQuery({
+    queryKey: ["privacy-policy"],
+    queryFn: fetchPrivacyPolicy,
+    retry: 1,
+  });
+  if (facts.data)
+    return <PrivacyPolicy facts={facts.data} analytics={analyticsEnabled()} />;
+  return (
+    <div className="privacy-page">
+      <h1>Privacy policy</h1>
+      <p role="status">
+        {facts.isError
+          ? "The policy couldn't be loaded — check your connection and reload."
+          : "Loading…"}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * The policy text. Keep it true: a PR that stores a new kind of personal data
+ * updates this text and bumps PRIVACY_VERSION.
+ */
+export function PrivacyPolicy({
+  facts,
+  analytics,
 }: {
-  operator?: PrivacyOperator;
+  facts: PolicyFacts;
+  analytics: boolean;
 }): JSX.Element {
-  const op = operator;
   const notSet = "not filled in by the operator of this site yet";
   return (
     <div className="privacy-page">
@@ -51,7 +78,7 @@ export function PrivacyPage({
       <h1>Privacy policy</h1>
       <p className="privacy-page__version">Version {PRIVACY_VERSION}</p>
 
-      {!operatorComplete(op) && (
+      {!operatorComplete(facts) && (
         <p className="privacy-page__warning" role="note">
           Some details about who runs this site are missing below. Until the
           operator fills them in, this page is incomplete.
@@ -61,10 +88,10 @@ export function PrivacyPage({
       <h2>Who is responsible</h2>
       <p>
         This GC Tour Planner site is run by{" "}
-        <Fact value={op.controller} missing={notSet} />. Questions about your
+        <Fact value={facts.controller} missing={notSet} />. Questions about your
         data:{" "}
-        {op.contact ? (
-          contactLink(op.contact)
+        {facts.contact ? (
+          contactLink(facts.contact)
         ) : (
           <Fact value={null} missing={notSet} />
         )}
@@ -109,12 +136,15 @@ export function PrivacyPage({
           <strong>Technical data:</strong> two cookies — your sign-in session
           and a security token — both strictly necessary; sign-in sessions end
           after a period of inactivity. To stop abuse, requests are counted per
-          IP address for a few minutes. The web server and its network edge log
-          IP addresses and requested pages; these logs are kept for{" "}
-          <Fact value={op.logRetention} missing={notSet} />. <em>Why:</em>{" "}
-          security and keeping the service running.
+          IP address for a few minutes. The web server logs each request with a{" "}
+          <em>shortened</em> IP address (its last part removed) and the page
+          requested; these logs are deleted after {days(facts.logRetentionDays)}
+          . The application's own logs record errors and timings — not your IP
+          address, email or what you upload. The hosting and network provider
+          named below may keep its own connection logs under its own terms.{" "}
+          <em>Why:</em> security and keeping the service running.
         </li>
-        {op.analytics && (
+        {analytics && (
           <li>
             <strong>Page statistics:</strong> cookieless, anonymous visit counts
             (Cloudflare Web Analytics). No profile of you is built.
@@ -125,7 +155,7 @@ export function PrivacyPage({
       <h2>Where it is kept, and who sees it</h2>
       <p>
         On servers run for this site (
-        <Fact value={op.hosting} missing={notSet} />
+        <Fact value={facts.hosting} missing={notSet} />
         ). Your data is not sold, not used for advertising and not shared with
         anyone. Geocache data comes only from your own uploads and is never
         passed on.
@@ -133,8 +163,10 @@ export function PrivacyPage({
 
       <h2>How long</h2>
       <p>
-        Until you delete it, or delete your account. Backups are kept for{" "}
-        <Fact value={op.backupRetention} missing={notSet} /> and then removed.
+        Until you delete it, or delete your account. Backups are deleted after{" "}
+        {days(facts.backupRetentionDays)}, so anything you delete is gone from
+        every copy by then. If a backup ever has to be restored, accounts
+        deleted since are deleted again straight away.
       </p>
 
       <h2>Your rights, and where to use them</h2>

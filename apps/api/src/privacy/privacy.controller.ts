@@ -22,6 +22,7 @@ import { AUTH_CONFIG, type AuthConfig } from "../auth/auth.config.js";
 import type { AuthUser } from "../auth/auth.types.js";
 import { clearAuthCookies } from "../auth/cookies.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
+import { Public } from "../auth/public.decorator.js";
 import { PrivacyService } from "./privacy.service.js";
 
 // Account deletion verifies a password: bound guessing like the login route.
@@ -41,6 +42,19 @@ export class PrivacyController {
     private readonly privacy: PrivacyService,
     @Inject(AUTH_CONFIG) private readonly cfg: AuthConfig,
   ) {}
+
+  /**
+   * The deployment's privacy facts for the public /privacy page (FR-P13):
+   * public by nature (read before signing up); no user data.
+   */
+  @Get("policy")
+  @Public()
+  @ApiOperation({
+    summary: "Public: this deployment's privacy facts and enforced retention",
+  })
+  policy(): Privacy.PolicyFacts {
+    return this.privacy.policy();
+  }
 
   @Get("status")
   @ApiOperation({
