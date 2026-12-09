@@ -4,7 +4,7 @@
 - **Date:** 2026-12-09
 - **Deciders:** Raimond Brookman (owner)
 - **Requirements:** [FR-A1–FR-A4](../requirements/activities.md)
-- **Related:** [ADR-0037](0037-location-awareness-and-follow-mode.md) (location privacy — amended here), [ADR-0039](0039-route-profiles.md) (route profiles), [ADR-0043](0043-garmin-companion-app.md) (Garmin companion, private FIT service), [ADR-0042](0042-pwa-share-target-gpx-import.md) (file import from the phone)
+- **Related:** [ADR-0045](0045-privacy-policy-consent-and-data-deletion.md) (privacy policy, consent, deletion — a prerequisite), [ADR-0037](0037-location-awareness-and-follow-mode.md) (location privacy — amended here), [ADR-0039](0039-route-profiles.md) (route profiles), [ADR-0043](0043-garmin-companion-app.md) (Garmin companion, private FIT service), [ADR-0042](0042-pwa-share-target-gpx-import.md) (file import from the phone)
 
 ## Context
 
@@ -29,22 +29,24 @@ The user uploads a walk — on a saved tour ("Import walk") or from a Walks list
 
 At import GCTP suggests the saved tour the walk belongs to (the tour whose route the track follows most, walked on or after its save date); the user confirms or picks another, or keeps it unlinked (then only speed is learned).
 
-### 2. Store the thinned track and its statistics, owner-only
+### 2. Store the thinned track and its statistics — only with consent, owner-only
 
 An `activities` row (the API already has a `walks` module for the ad-hoc walk replan) holds the owner, the linked tour, start/end time, the source, the track **thinned** (time-aware, a point every ~5 s or ~10 m) as timestamped points plus a geometry for the map, and the computed statistics (JSON, versioned by `statsVersion` so they can be recomputed when the method improves). The uploaded file itself is not kept.
 
-**Amendment to ADR-0037:** positions are still never collected implicitly; a walk the user **explicitly imports** is stored, visible only to its owner, never part of a shared tour or any other view, never logged, and deleted with one action (or with the account). The import screen says so.
+**Amendment to ADR-0037:** positions are still never collected implicitly; a walk the user **explicitly imports** is stored, visible only to its owner, never part of a shared tour or any other view, never logged, and deleted with one action (or with the account).
+
+**Consent ([ADR-0045](0045-privacy-policy-consent-and-data-deletion.md)):** storing walks needs the user's separate, explicit opt-in — given on the first import after a plain summary of what is stored and why, recorded with the policy version, and withdrawable at any time on the Account page. Withdrawing deletes **all** stored walks at once and stops further imports until consent is given again. Without consent no walk is stored.
 
 ### 3. Statistics: pure, deterministic functions over track + tour
 
 - **Clean:** drop points that imply impossible walking speed (> 8 m/s) and the GPS warm-up drift at the start.
-- **Cache visits:** for every cache on the linked tour (its stored location — the solved coordinate when solved), a visit is the time from the first track point within **40 m** to the last point within 40 m, merging re-entries less than 5 minutes apart. Under 30 s inside the radius = passed, not visited. The import review lets the user mark each visit **found / DNF / skipped** (prefilled from the user's finds where known); only found visits feed search times.
+- **Cache visits:** for every cache on the linked tour (its stored location — the solved coordinate when solved), a visit is the time from the first track point within **40 m** to the last point within 40 m, merging re-entries less than 5 minutes apart. Under 30 s inside the radius = passed, not visited. The import review lets the user mark each cache **found / DNF / skipped** (prefilled from the user's finds where known). **Every visit counts towards search time, whatever its outcome** — a DNF costs walking time just like a find. The outcome is kept so the statistics can also show found and DNF separately (DNFs typically take longer).
 - **Walking speed:** distance over time on **moving** stretches — outside cache visits and outside stops (speed < 0.5 m/s for ≥ 60 s) — reported as a median over ~1 km windows, so one long coffee stop or a sprint doesn't skew it.
 - **Plan vs walked:** walked distance and time against the plan's, per leg where the plan has legs; extra distance (detours); caches visited off-plan.
 
 ### 4. Learned values are suggestions the user applies
 
-Over the user's walks (most recent first, up to 20), GCTP suggests profile values with the evidence behind them — e.g. *walking speed 4.6 km/h (8 walks)*, *Traditional 6 min (31 finds)*, *Multi 14 min (5 finds)*, *Adventure Lab stage 3 min (22)* — using medians and only once there is enough data (≥ 3 walks for speed, ≥ 3 found visits per cache type). In the route-profile editor the user applies a value with one press (or edits it). The planner never changes silently. Statistics are per user, not per profile: tours have not recorded which profile planned them; from now on a saved tour records its profile, so suggestions can later be narrowed to walks of one profile.
+Over the user's walks (most recent first, up to 20), GCTP suggests profile values with the evidence behind them — e.g. *walking speed 4.6 km/h (8 walks)*, *Traditional 6 min (31 visits)*, *Multi 14 min (5 visits: 4 found, 1 DNF)*, *Adventure Lab stage 3 min (22)* — using medians over **all visits** (found, DNF or otherwise) and only once there is enough data (≥ 3 walks for speed, ≥ 3 visits per cache type), with the found / DNF split shown as evidence. In the route-profile editor the user applies a value with one press (or edits it). The planner never changes silently. Statistics are per user, not per profile: tours have not recorded which profile planned them; from now on a saved tour records its profile, so suggestions can later be narrowed to walks of one profile.
 
 ### 5. Show the actual route
 
