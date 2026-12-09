@@ -98,7 +98,15 @@ export class PrivacyService {
     userId: string,
     purpose: Privacy.ConsentPurpose,
   ): Promise<Privacy.ConsentList> {
+    // `purpose` arrives from the URL: accept only the closed list, and call only
+    // a registered function (defence in depth — the controller validates too).
+    if (!Privacy.ConsentPurpose.options.includes(purpose)) {
+      throw new NotFoundException("Unknown consent purpose");
+    }
     const purge = this.purges.get(purpose);
+    if (typeof purge !== "function") {
+      throw new Error(`no purge for consent purpose ${purpose}`);
+    }
     const done = await this.repo.withdraw(userId, purpose, (trx) =>
       purge(userId, trx),
     );
