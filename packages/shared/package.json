@@ -19,6 +19,10 @@
       "types": "./dist/caches/index.d.ts",
       "import": "./dist/caches/index.js"
     },
+    "./devices": {
+      "types": "./dist/devices/index.d.ts",
+      "import": "./dist/devices/index.js"
+    },
     "./geo": {
       "types": "./dist/geo/index.d.ts",
       "import": "./dist/geo/index.js"

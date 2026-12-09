@@ -61,6 +61,7 @@ This table is a **normative security contract**: adding a `@Public()` route requ
 | `GET /auth/google`, `GET /auth/google/callback` | OAuth entry + provider return | Signed `state`; link only by verified email; no Google tokens stored |
 | `GET /shared/:slug` | Anonymous read-only shared tour (FR-P3) | Snapshot only; no owner identity / other tours; read-only; revocable |
 | `/health` | Liveness probe | No data |
+| `POST /device/v1/pair`, `POST /device/v1/token` | A device pairs before it has any credential (FR-D1, RFC 8628 — [devices.md](devices.md)) | Rate-limited; `pair` only creates an unapproved code; `token` answers only the holder of a 256-bit device code, once |
 
 **Explicitly NOT public** (require a valid session): `GET /auth/me`, `POST /auth/logout`, and `POST`/`DELETE /tours/:id/share` (share _management_ stays owner-auth; only the `GET /shared/:slug` _read_ is public). Every other endpoint requires auth (FR-P12).
 
@@ -71,8 +72,9 @@ A second class of credential exists for **headless source adapters**: a bearer t
 | Machine-auth route | Credential | Owner | Guardrails |
 | --- | --- | --- | --- |
 | `POST /ingest/gpx` | `Authorization: Bearer <INGEST_API_KEY>` | the token's actor (`INGEST_OWNER_ID`), never request-supplied | Disabled by default (`INGEST_API_ENABLED`); constant-time key compare; reuses the GPX dedup/staleness/owner-isolation path; CSRF-exempt by design |
+| `GET /device/v1/tours`, `GET /device/v1/tours/:id/course.fit` | `Authorization: Bearer <device token>` (FR-D1 pairing) | the token's user (`device_tokens.user_id`) | `DeviceAuthGuard`: SHA-256 lookup of an active token with `device:tours:read`; revocable per device; owner-scoped reads only ([devices.md](devices.md)) |
 
-The live `@MachineAuth()` set is asserted against this inventory by `apps/api/src/ingest/machine-auth-inventory.spec.ts` (and `public-inventory.spec.ts` confirms the route is **not** in the no-auth set). The shipped credential is a single env key → single owner; the guard resolves token → owner through the `IngestTokenResolver` seam so a future DB-backed per-user PAT store (hash, never the token) supersedes it without changing the adapter contract.
+The live `@MachineAuth()` set is asserted against this inventory by `apps/api/src/ingest/machine-auth-inventory.spec.ts` (and `public-inventory.spec.ts` confirms the route is **not** in the no-auth set). The ingest credential is a single env key → single owner; the guard resolves token → owner through the `IngestTokenResolver` seam so a future DB-backed per-user PAT store (hash, never the token) supersedes it without changing the adapter contract. The device tokens (FR-D1) are the first such per-user store: hashed, scoped, revocable per device.
 
 ### 7a. Admin role (FR-P12)
 

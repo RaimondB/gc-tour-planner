@@ -482,6 +482,20 @@ type WalkReplanResult = {
 };
 ```
 
+## Garmin devices (FR-D1/FR-D2, ADR-0043)
+
+Pairing (RFC 8628 device-code flow) and the compact device API. Full design: [devices.md](devices.md).
+
+| Method + path | Auth | Body → response |
+| --- | --- | --- |
+| `POST /device/v1/pair` | public | `{ model? }` → `{ userCode, deviceCode, expiresIn, interval }` |
+| `POST /device/v1/token` | public | `{ deviceCode }` → `{ status: "pending" \| "expired" }` or `{ status: "ok", token }` (once) |
+| `POST /devices/approve` | session + CSRF | `{ userCode, name }` → `204`; `404` unknown/expired/used |
+| `GET /devices` | session | → `[{ id, name, createdAt, lastUsedAt }]` |
+| `DELETE /devices/:id` | session + CSRF | → `204` (revoke) |
+| `GET /device/v1/tours` | device bearer | → `{ v: 1, t: [[id, name, meters, caches], …] }` |
+| `GET /device/v1/tours/:id/course.fit` | device bearer | → `application/vnd.ant.fit`; `404` unknown tour or no course service |
+
 ## `GET /parking-facilities` (ADR-0011)
 
 Returns OSM `amenity=parking` features in a bbox, populated by the same osm2pgsql import that fills `landuse_polygons`. Mirrors `/landuse` shape — server-side LOD (`ST_SimplifyPreserveTopology` + envelope-area floor), same `MAX_DELTA_DEG = 2.5°` per-axis bbox cap. Unconditional server-side drop of `access=private`.

@@ -1,0 +1,168 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { Inject, Injectable } from "@nestjs/common";
+import type { Database } from "@gctp/db";
+import { type Kysely } from "kysely";
+import { KYSELY } from "../database/database.tokens.js";
+
+export interface DeviceTokenRow {
+  id: string;
+  user_id: string;
+  name: string;
+  scopes: string[];
+  created_at: Date;
+  last_used_at: Date | null;
+}
+
+export interface DevicePairingRow {
+  id: string;
+  expires_at: Date;
+  approved_by: string | null;
+  device_name: string | null;
+}
+
+/** Device tokens + pending pairings (FR-D1). Hashes only — never a raw secret. */
+@Injectable()
+export class DevicesRepository {
+  constructor(@Inject(KYSELY) private readonly db: Kysely<Database>) {}
+
+  // ---- pairings -------------------------------------------------------------
+
+  async deleteExpiredPairings(now: Date): Promise<void> {
+    await this.db
+      .deleteFrom("device_pairings")
+      .where("expires_at", "<", now)
+      .execute();
+  }
+
+  /** Inserts a pairing; false when the user code is already taken (retry with another). */
+  async insertPairing(p: {
+    deviceCodeHash: string;
+    userCode: string;
+    deviceModel: string | null;
+    expiresAt: Date;
+  }): Promise<boolean> {
+    const res = await this.db
+      .insertInto("device_pairings")
+      .values({
+        device_code_hash: p.deviceCodeHash,
+        user_code: p.userCode,
+        device_model: p.deviceModel,
+        expires_at: p.expiresAt,
+      })
+      .onConflict((oc) => oc.column("user_code").doNothing())
+      .executeTakeFirst();
+    return Number(res.numInsertedOrUpdatedRows ?? 0n) === 1;
+  }
+
+  /** Approve a live, not-yet-approved pairing by its user code. */
+  async approvePairing(
+    userCode: string,
+    userId: string,
+    deviceName: string,
+    now: Date,
+  ): Promise<boolean> {
+    const res = await this.db
+      .updateTable("device_pairings")
+      .set({ approved_by: userId, device_name: deviceName })
+      .where("user_code", "=", userCode)
+      .where("expires_at", ">", now)
+      .where("approved_by", "is", null)
+      .executeTakeFirst();
+    return Number(res.numUpdatedRows) === 1;
+  }
+
+  async findPairing(deviceCodeHash: string): Promise<DevicePairingRow | null> {
+    const row = await this.db
+      .selectFrom("device_pairings")
+      .select(["id", "expires_at", "approved_by", "device_name"])
+      .where("device_code_hash", "=", deviceCodeHash)
+      .executeTakeFirst();
+    return row ?? null;
+  }
+
+  /**
+   * Swap an approved pairing for a token in one transaction: the pairing row is
+   * deleted (a device code is single-use) and the token row inserted.
+   */
+  async completePairing(
+    pairingId: string,
+    token: {
+      userId: string;
+      name: string;
+      tokenHash: string;
+      scopes: string[];
+    },
+  ): Promise<boolean> {
+    return this.db.transaction().execute(async (trx) => {
+      const del = await trx
+        .deleteFrom("device_pairings")
+        .where("id", "=", pairingId)
+        .executeTakeFirst();
+      if (Number(del.numDeletedRows) !== 1) return false; // a concurrent poll won
+      await trx
+        .insertInto("device_tokens")
+        .values({
+          user_id: token.userId,
+          name: token.name,
+          token_hash: token.tokenHash,
+          scopes: token.scopes,
+        })
+        .execute();
+      return true;
+    });
+  }
+
+  async deletePairing(pairingId: string): Promise<void> {
+    await this.db
+      .deleteFrom("device_pairings")
+      .where("id", "=", pairingId)
+      .execute();
+  }
+
+  // ---- tokens ---------------------------------------------------------------
+
+  /** Active token by hash; stamps last_used_at (at most once a minute). */
+  async useToken(tokenHash: string, now: Date): Promise<DeviceTokenRow | null> {
+    const row = await this.db
+      .selectFrom("device_tokens")
+      .select(["id", "user_id", "name", "scopes", "created_at", "last_used_at"])
+      .where("token_hash", "=", tokenHash)
+      .where("revoked_at", "is", null)
+      .executeTakeFirst();
+    if (!row) return null;
+    if (
+      !row.last_used_at ||
+      now.getTime() - row.last_used_at.getTime() > 60_000
+    ) {
+      await this.db
+        .updateTable("device_tokens")
+        .set({ last_used_at: now })
+        .where("id", "=", row.id)
+        .execute();
+    }
+    return row;
+  }
+
+  async listActive(userId: string): Promise<DeviceTokenRow[]> {
+    return this.db
+      .selectFrom("device_tokens")
+      .select(["id", "user_id", "name", "scopes", "created_at", "last_used_at"])
+      .where("user_id", "=", userId)
+      .where("revoked_at", "is", null)
+      .orderBy("created_at", "desc")
+      .execute();
+  }
+
+  async revoke(userId: string, id: string, now: Date): Promise<boolean> {
+    const res = await this.db
+      .updateTable("device_tokens")
+      .set({ revoked_at: now })
+      .where("id", "=", id)
+      .where("user_id", "=", userId)
+      .where("revoked_at", "is", null)
+      .executeTakeFirst();
+    return Number(res.numUpdatedRows) === 1;
+  }
+}

@@ -1,0 +1,121 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Wire shapes for the Garmin companion app (FR-D1/FR-D2, ADR-0043): the
+// device-code pairing flow, the signed-in user's device list, and the compact
+// device API under /device/v1.
+
+import { z } from "zod";
+
+/**
+ * RFC 8628 §6.1 user-code alphabet: consonants only (no vowels → no words, no
+ * 0/O or 1/I confusion). 8 characters → 20^8 ≈ 2.6·10^10 codes.
+ */
+export const USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ";
+
+/** Shown and typed as `XXXX-XXXX`. */
+export const USER_CODE_PATTERN =
+  /^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/;
+
+/** Normalise what a person typed (case, spaces, missing dash) to `XXXX-XXXX`. */
+export function normalizeUserCode(raw: string): string {
+  const letters = raw.toUpperCase().replace(/[^A-Z]/g, "");
+  return letters.length === 8
+    ? `${letters.slice(0, 4)}-${letters.slice(4)}`
+    : letters;
+}
+
+/** Scopes a device token can carry. */
+export const DeviceScope = z.enum(["device:tours:read"]);
+export type DeviceScope = z.infer<typeof DeviceScope>;
+
+// ---- device side (pre-auth) ------------------------------------------------
+
+export const PairRequest = z.object({
+  /** Device model as the app reports it (e.g. a part number), for the Account page. */
+  model: z.string().trim().max(40).optional(),
+});
+export type PairRequest = z.infer<typeof PairRequest>;
+
+export const PairResponse = z.object({
+  userCode: z.string(),
+  deviceCode: z.string(),
+  /** Seconds until the pairing expires. */
+  expiresIn: z.number().int(),
+  /** Seconds the device waits between token polls. */
+  interval: z.number().int(),
+});
+export type PairResponse = z.infer<typeof PairResponse>;
+
+export const TokenRequest = z.object({
+  deviceCode: z.string().min(16).max(128),
+});
+export type TokenRequest = z.infer<typeof TokenRequest>;
+
+/**
+ * Poll answer. Always HTTP 200 with a status: the Connect IQ relay does not
+ * reliably pass the body of an error response to the app, so RFC 8628's
+ * `authorization_pending` / `expired_token` errors travel as `status` here.
+ */
+export const TokenResponse = z.discriminatedUnion("status", [
+  z.object({ status: z.literal("pending") }),
+  z.object({ status: z.literal("expired") }),
+  z.object({ status: z.literal("ok"), token: z.string() }),
+]);
+export type TokenResponse = z.infer<typeof TokenResponse>;
+
+// ---- web side (session) ----------------------------------------------------
+
+export const ApproveDeviceInput = z.object({
+  userCode: z
+    .string()
+    .transform(normalizeUserCode)
+    .pipe(
+      z
+        .string()
+        .regex(
+          USER_CODE_PATTERN,
+          "Enter the 8-letter code shown on the device",
+        ),
+    ),
+  name: z.string().trim().min(1).max(40),
+});
+export type ApproveDeviceInput = z.input<typeof ApproveDeviceInput>;
+
+export const DeviceSummary = z.object({
+  id: z.guid(),
+  name: z.string(),
+  createdAt: z.string(),
+  lastUsedAt: z.string().nullable(),
+});
+export type DeviceSummary = z.infer<typeof DeviceSummary>;
+
+export const DeviceList = z.array(DeviceSummary);
+export type DeviceList = z.infer<typeof DeviceList>;
+
+// ---- device API (bearer) ---------------------------------------------------
+
+/**
+ * Longest tour name sent to a device; also the native course name. Short so it
+ * fits a watch's list row and the device's course list without truncation.
+ */
+export const DEVICE_NAME_MAX = 16;
+
+/** At most this many tours in the device list (newest first) — keeps it small. */
+export const DEVICE_TOUR_LIMIT = 30;
+
+/**
+ * `GET /device/v1/tours`: flat rows `[id, name, meters, caches]`, newest first.
+ * Flat arrays + short keys: the relay's binary form scales with objects/keys.
+ */
+export const DeviceTourRow = z.tuple([
+  z.string(),
+  z.string(),
+  z.number().int(),
+  z.number().int(),
+]);
+export const DeviceTourList = z.object({
+  v: z.literal(1),
+  t: z.array(DeviceTourRow),
+});
+export type DeviceTourList = z.infer<typeof DeviceTourList>;

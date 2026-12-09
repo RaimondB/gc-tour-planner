@@ -326,6 +326,9 @@ services:
       INGEST_API_ENABLED: ${INGEST_API_ENABLED:-}
       INGEST_API_KEY: ${INGEST_API_KEY:-}
       INGEST_OWNER_ID: ${INGEST_OWNER_ID:-}
+      # Garmin companion FIT courses (FR-D2, ADR-0043 §6): base URL of the
+      # optional private course service. Unset = no FIT courses (device 404).
+      FIT_COURSE_SERVICE_URL: ${FIT_COURSE_SERVICE_URL:-}
       # Adventure Lab cluster enrichment (FR-I15). OFF unless set to 1; when on,
       # an includeAdventureLabs plan fetches the area's labs from Lab2Gpx.
       ADVENTURE_LAB_ENRICHMENT_ENABLED: ${ADVENTURE_LAB_ENRICHMENT_ENABLED:-}

@@ -511,6 +511,37 @@ export interface ToursTable {
   created_at: Generated<Date>;
 }
 
+/**
+ * Per-device bearer tokens (FR-D1, ADR-0043 §4). Only the SHA-256 of the token
+ * is stored. `packages/db/migrations/1788000000000_device_tokens.sql`.
+ */
+export interface DeviceTokensTable {
+  id: Generated<string>;
+  user_id: string;
+  name: string;
+  token_hash: string;
+  scopes: string[];
+  created_at: Generated<Date>;
+  last_used_at: Date | null;
+  revoked_at: Date | null;
+}
+
+/**
+ * Pending device pairings (RFC 8628 device-code flow, FR-D1). Rows live until
+ * the device collects its token or `expires_at` passes.
+ * `packages/db/migrations/1788000000001_device_pairings.sql`.
+ */
+export interface DevicePairingsTable {
+  id: Generated<string>;
+  device_code_hash: string;
+  user_code: string;
+  device_model: string | null;
+  expires_at: Date;
+  approved_by: string | null;
+  device_name: string | null;
+  created_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   caches: CachesTable;
@@ -527,6 +558,8 @@ export interface Database {
   route_profiles: RouteProfilesTable;
   route_legs: RouteLegsTable;
   tours: ToursTable;
+  device_tokens: DeviceTokensTable;
+  device_pairings: DevicePairingsTable;
   cache_landuse: CacheLanduseTable;
   cache_precompute_state: CachePrecomputeStateTable;
   v_cache_precompute_state: CachePrecomputeStateView;

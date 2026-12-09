@@ -39,6 +39,7 @@ import {
   type SaveRouteProfileInput,
 } from "@gctp/shared/route-profiles";
 import { Leg } from "@gctp/shared/routing";
+import { DeviceList, type ApproveDeviceInput } from "@gctp/shared/devices";
 import {
   ParkingFacilitiesResponse,
   type ParkingAccessChip,
@@ -760,4 +761,23 @@ export async function updateProfile(
     body: JSON.stringify(input),
   });
   return ProfileResponse.parse(raw);
+}
+
+/** The signed-in user's paired Garmin devices (FR-D1). */
+export async function listDevices(): Promise<DeviceList> {
+  return DeviceList.parse(await request<unknown>("/devices"));
+}
+
+/** Approve the code a device shows, naming the device (FR-D1). */
+export async function approveDevice(input: ApproveDeviceInput): Promise<void> {
+  await request<void>("/devices/approve", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+/** Revoke a paired device's token (FR-D1). */
+export async function revokeDevice(id: string): Promise<void> {
+  await request<void>(`/devices/${id}`, { method: "DELETE" });
 }
