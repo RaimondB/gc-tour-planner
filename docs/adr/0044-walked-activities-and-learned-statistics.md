@@ -27,7 +27,9 @@ ADR-0037 says the user's position is **never stored on the server**. An imported
 
 The user uploads a walk — on a saved tour ("Import walk") or from a Walks list — as **GPX** (parsed here) or **FIT / Garmin's zip of the original FIT** (decoded by the private Garmin FIT service, the one that makes courses: `POST /activity.json` → timestamped points). Without the private service, FIT uploads are refused with "export the activity as GPX"; GPX always works. Later sources plug into the same pipeline: the phone's share target (ADR-0042) and the device app's own recording (mode A).
 
-At import GCTP suggests the saved tour the walk belongs to (the tour whose route the track follows most, walked on or after its save date); the user confirms or picks another, or keeps it unlinked (then only speed is learned).
+At import GCTP suggests the saved tour the walk belongs to (the tour whose route the track follows most, walked on or after its save date); the user confirms or picks another.
+
+**A walk that matches no tour becomes a saved tour, marked *ad hoc*.** Its route is the walked track, its caches are the user's caches the track actually visited (same visit rule as §3), in visit order, its start is where the walk began, and it is named like a planned tour (place + distance). `tours.origin` records `planned` or `adhoc`; the Saved tours list and tour view show an **Ad hoc** badge. So every walk belongs to exactly one tour.
 
 ### 2. Store the thinned track and its statistics — only with consent, owner-only
 
@@ -40,7 +42,7 @@ An `activities` row (the API already has a `walks` module for the ad-hoc walk re
 ### 3. Statistics: pure, deterministic functions over track + tour
 
 - **Clean:** drop points that imply impossible walking speed (> 8 m/s) and the GPS warm-up drift at the start.
-- **Cache visits:** for every cache on the linked tour (its stored location — the solved coordinate when solved), a visit is the time from the first track point within **40 m** to the last point within 40 m, merging re-entries less than 5 minutes apart. Under 30 s inside the radius = passed, not visited. The import review lets the user mark each cache **found / DNF / skipped** (prefilled from the user's finds where known). **Every visit counts towards search time, whatever its outcome** — a DNF costs walking time just like a find. The outcome is kept so the statistics can also show found and DNF separately (DNFs typically take longer).
+- **Cache visits:** for every cache on the linked tour (for an ad-hoc walk: every cache of the user within 40 m of the track) (its stored location — the solved coordinate when solved), a visit is the time from the first track point within **40 m** to the last point within 40 m, merging re-entries less than 5 minutes apart. Under 30 s inside the radius = passed, not visited. The import review lets the user mark each cache **found / DNF / skipped** (prefilled from the user's finds where known). **Every visit counts towards search time, whatever its outcome** — a DNF costs walking time just like a find. The outcome is kept so the statistics can also show found and DNF separately (DNFs typically take longer).
 - **Walking speed:** distance over time on **moving** stretches — outside cache visits and outside stops (speed < 0.5 m/s for ≥ 60 s) — reported as a median over ~1 km windows, so one long coffee stop or a sprint doesn't skew it.
 - **Plan vs walked:** walked distance and time against the plan's, per leg where the plan has legs; extra distance (detours); caches visited off-plan.
 
@@ -48,9 +50,9 @@ An `activities` row (the API already has a `walks` module for the ad-hoc walk re
 
 Over the user's walks (most recent first, up to 20), GCTP suggests profile values with the evidence behind them — e.g. *walking speed 4.6 km/h (8 walks)*, *Traditional 6 min (31 visits)*, *Multi 14 min (5 visits: 4 found, 1 DNF)*, *Adventure Lab stage 3 min (22)* — using medians over **all visits** (found, DNF or otherwise) and only once there is enough data (≥ 3 walks for speed, ≥ 3 visits per cache type), with the found / DNF split shown as evidence. In the route-profile editor the user applies a value with one press (or edits it). The planner never changes silently. Statistics are per user, not per profile: tours have not recorded which profile planned them; from now on a saved tour records its profile, so suggestions can later be narrowed to walks of one profile.
 
-### 5. Show the actual route
+### 5. Walks live in Saved tours
 
-A saved tour with a walk shows the walked track on the map next to the planned route (distinct style), the visit time at each cache, and the plan-vs-walked totals. The Walks list shows each walk with its tour, date, distance, time and speed.
+There is no separate walks page. The Saved tours list shows per tour whether and when it was walked (*walked 2×, last 6 Dec*) and the **Ad hoc** badge; a tour's view shows its walks — the walked track on the map next to the planned route (distinct style), the visit time and outcome at each cache, and the plan-vs-walked totals — with import and delete there. Deleting a tour deletes its walks (the confirmation says how many). An ad-hoc tour is derived from the user's location history, so withdrawing the walks consent deletes ad-hoc tours together with all walks.
 
 ## Consequences
 
@@ -58,6 +60,7 @@ A saved tour with a walk shows the walked track on the map next to the planned r
 - Profiles converge on the user's real pace and search times; plans and the walk deadline guard get more accurate.
 - The planned-vs-walked view shows where routes go wrong (closed paths, detours), useful for the planner too.
 - One pipeline for every future source (share target, device app).
+- Walks done without a plan (ad-hoc walks, spontaneous outings) still end up as saved tours, so they can be repeated, shared or planned again.
 
 **Costs and risks**
 - A stored location history: a privacy surface (owner-only, deletable, never shared or logged; ADR-0037 amended).
