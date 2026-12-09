@@ -1,0 +1,145 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// @vitest-environment jsdom
+
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
+import type { JSX, ReactNode } from "react";
+import { PRIVACY_VERSION, type PolicyFacts } from "@gctp/shared/privacy";
+import { ApiError } from "../../lib/api.js";
+import {
+  analyticsEnabled,
+  operatorComplete,
+} from "../../lib/privacy-config.js";
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({
+    to,
+    children,
+  }: {
+    to: string;
+    children: ReactNode;
+  }): JSX.Element => <a href={to}>{children}</a>,
+}));
+
+const { PrivacyPolicy } = await import("./PrivacyPage.js");
+const { deleteErrorMessage } = await import("./PrivacySection.js");
+
+const facts: PolicyFacts = {
+  version: PRIVACY_VERSION,
+  controller: "Example Operator",
+  contact: "privacy@example.org",
+  hosting: "a rented server in the EU",
+  logRetentionDays: 30,
+  backupRetentionDays: 90,
+  services: { adventureLabs: "labs.example.org", googleSignIn: true },
+};
+const browser = {
+  analytics: false,
+  turnstile: false,
+  mapHosts: ["tile.example.org"],
+};
+
+afterEach(cleanup);
+
+describe("privacy policy page (FR-P13)", () => {
+  it("shows the operator, the version, the enforced retention, and where each right is exercised", () => {
+    render(<PrivacyPolicy facts={facts} browser={browser} />);
+    expect(screen.getByText(`Version ${PRIVACY_VERSION}`)).toBeTruthy();
+    expect(screen.getByText(/is run by Example Operator/)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: "privacy@example.org" })
+        .getAttribute("href"),
+    ).toBe("mailto:privacy@example.org");
+    expect(screen.getByText(/deleted after 30 days/)).toBeTruthy();
+    expect(screen.getByText(/Backups are deleted after 90 days/)).toBeTruthy();
+    expect(screen.getByText("Download my data")).toBeTruthy();
+    expect(screen.getByText("Delete my account")).toBeTruthy();
+    expect(screen.queryByRole("note")).toBeNull();
+    expect(screen.queryByText(/Page statistics/)).toBeNull();
+  });
+
+  it("says plainly when the operator's details are missing", () => {
+    render(
+      <PrivacyPolicy
+        facts={{ ...facts, controller: null, hosting: null }}
+        browser={browser}
+      />,
+    );
+    expect(screen.getByRole("note").textContent).toMatch(/missing/);
+    expect(screen.getAllByText(/not filled in by the operator/)).toHaveLength(
+      2,
+    );
+  });
+
+  it("mentions analytics when the build enables it", () => {
+    render(
+      <PrivacyPolicy facts={facts} browser={{ ...browser, analytics: true }} />,
+    );
+    expect(screen.getByText(/Page statistics/)).toBeTruthy();
+  });
+});
+
+describe("other services in the policy follow the configuration", () => {
+  it("names the services that receive personal data: map servers (IP), Lab2Gpx (GUID), Google, Garmin", () => {
+    render(<PrivacyPolicy facts={facts} browser={browser} />);
+    expect(
+      screen.getByText(/loads map images and labels from/).textContent,
+    ).toContain("tile.example.org");
+    expect(screen.getByText(/sent to labs\.example\.org/)).toBeTruthy();
+    expect(screen.getByText(/Lab2Gpx\):/).parentElement?.textContent).toMatch(
+      /Geocaching account GUID/,
+    );
+    expect(screen.getByText(/Sign in with Google:/)).toBeTruthy();
+    expect(
+      screen.getByText(/Garmin \(Garmin Connect app\):/).parentElement
+        ?.textContent,
+    ).toMatch(/device's key, your list of saved tours, and the route/);
+    expect(screen.queryByText(/Sign-up check:/)).toBeNull();
+  });
+
+  it("leaves out services this deployment doesn't use", () => {
+    render(
+      <PrivacyPolicy
+        facts={{
+          ...facts,
+          services: { adventureLabs: null, googleSignIn: false },
+        }}
+        browser={{ ...browser, turnstile: true }}
+      />,
+    );
+    expect(screen.queryByText(/Lab2Gpx/)).toBeNull();
+    // The device app is always part of the service: Garmin is always listed.
+    expect(screen.getByText(/Garmin \(Garmin Connect app\):/)).toBeTruthy();
+    expect(screen.queryByText(/\(it is sent to/)).toBeNull();
+    expect(screen.queryByText(/Sign in with Google:/)).toBeNull();
+    expect(screen.getByText(/Sign-up check:/)).toBeTruthy();
+  });
+});
+
+describe("privacy config + messages", () => {
+  it("analytics follows the build token; completeness needs controller, contact and hosting", () => {
+    expect(
+      analyticsEnabled({ VITE_CF_WEB_ANALYTICS_TOKEN: " " } as ImportMetaEnv),
+    ).toBe(false);
+    expect(
+      analyticsEnabled({ VITE_CF_WEB_ANALYTICS_TOKEN: "tok" } as ImportMetaEnv),
+    ).toBe(true);
+    expect(operatorComplete(facts)).toBe(true);
+    expect(operatorComplete({ ...facts, contact: null })).toBe(false);
+  });
+
+  it("maps delete-account errors without treating a wrong password as a sign-out", () => {
+    expect(
+      deleteErrorMessage(new ApiError(400, "/privacy/delete-account", "")),
+    ).toMatch(/email/);
+    expect(
+      deleteErrorMessage(new ApiError(403, "/privacy/delete-account", "")),
+    ).toMatch(/password/);
+    expect(
+      deleteErrorMessage(new ApiError(429, "/privacy/delete-account", "")),
+    ).toMatch(/Too many/);
+  });
+});

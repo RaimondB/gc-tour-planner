@@ -23,6 +23,10 @@
       "types": "./dist/devices/index.d.ts",
       "import": "./dist/devices/index.js"
     },
+    "./privacy": {
+      "types": "./dist/privacy/index.d.ts",
+      "import": "./dist/privacy/index.js"
+    },
     "./geo": {
       "types": "./dist/geo/index.d.ts",
       "import": "./dist/geo/index.js"

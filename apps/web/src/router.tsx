@@ -17,6 +17,8 @@ import { RegisterPage } from "./features/auth/RegisterPage.js";
 import { LandingPage } from "./features/landing/LandingPage.js";
 import { MyToursPage } from "./features/tours/MyToursPage.js";
 import { SharedTourPage } from "./features/tours/SharedTourPage.js";
+import { PrivacyNotice } from "./features/privacy/PrivacyNotice.js";
+import { PrivacyPage } from "./features/privacy/PrivacyPage.js";
 
 /** Router context — the live auth state, injected by `RouterProvider`. */
 export interface RouterContext {
@@ -24,7 +26,12 @@ export interface RouterContext {
 }
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
-  component: () => <Outlet />,
+  component: () => (
+    <>
+      <PrivacyNotice />
+      <Outlet />
+    </>
+  ),
 });
 
 /** Protected app shell. Anonymous visitors bounce to /welcome before render. */
@@ -81,6 +88,13 @@ const sharedRoute = createRoute({
   component: SharedTourPage,
 });
 
+/** Public `/privacy` route (FR-P13) — the privacy policy; readable without an account. */
+const privacyRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/privacy",
+  component: () => <PrivacyPage />,
+});
+
 /** Protected `/account` route — set/change password (FR-P5a). */
 const accountRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -101,6 +115,7 @@ const routeTree = rootRoute.addChildren([
   toursRoute,
   accountRoute,
   sharedRoute,
+  privacyRoute,
 ]);
 
 /**

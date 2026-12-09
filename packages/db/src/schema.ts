@@ -31,6 +31,15 @@ export interface UsersTable {
     string | null | undefined,
     string | null
   >;
+  /**
+   * Privacy-policy version the user was shown (FR-P13, migration
+   * 1789000000000); NULL or older than the current version → one-time notice.
+   */
+  privacy_version_seen: ColumnType<
+    string | null,
+    string | null | undefined,
+    string | null
+  >;
   created_at: Generated<Date>;
 }
 
@@ -542,6 +551,30 @@ export interface DevicePairingsTable {
   created_at: Generated<Date>;
 }
 
+/**
+ * Consent per purpose (FR-P14, ADR-0045). One row per grant; a purpose is
+ * granted while a row with `withdrawn_at` NULL exists.
+ * `packages/db/migrations/1789000000001_user_consents.sql`.
+ */
+export interface UserConsentsTable {
+  id: Generated<string>;
+  user_id: string;
+  purpose: string;
+  policy_version: string;
+  granted_at: Generated<Date>;
+  withdrawn_at: Date | null;
+}
+
+/**
+ * Account-deletion journal (FR-P15, ADR-0045): ids of deleted accounts, so a
+ * restored backup can delete them again; pruned after the backup retention.
+ * `packages/db/migrations/1789000000002_account_deletions.sql`.
+ */
+export interface AccountDeletionsTable {
+  user_id: string;
+  deleted_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   caches: CachesTable;
@@ -560,6 +593,8 @@ export interface Database {
   tours: ToursTable;
   device_tokens: DeviceTokensTable;
   device_pairings: DevicePairingsTable;
+  user_consents: UserConsentsTable;
+  account_deletions: AccountDeletionsTable;
   cache_landuse: CacheLanduseTable;
   cache_precompute_state: CachePrecomputeStateTable;
   v_cache_precompute_state: CachePrecomputeStateView;
