@@ -28,7 +28,7 @@ A public page **`/privacy`** (a client route, no API), linked from the landing p
 
 - each kind of data above, **why** it is kept (purpose) and on what basis — the account and what the user uploads to provide the service (contract); security logs and rate limits (legitimate interest); stored walks (**consent**);
 - **retention:** account data until the account is deleted; sessions and rate-limit counters expire within hours/days; access logs for a period the operator states;
-- **outside services and what each receives,** listed from the deployment's configuration: map tile servers (IP + map area), Lab2Gpx (an area and the user's Geocaching GUID, for Adventure Lab progress), Google sign-in, Cloudflare Turnstile, Garmin's relay for the device app;
+- **outside services that receive personal data, and what,** listed from the deployment's configuration: map tile servers (the user's IP address), Lab2Gpx (the user's Geocaching GUID, for Adventure Lab progress), Google sign-in, Cloudflare Turnstile — services that receive nothing that identifies the user are not listed;
 - **sharing:** nothing beyond those; a shared tour link exposes only that tour's snapshot (ADR-0022); positions used for "near me" and ad-hoc walk replans are never stored (ADR-0037);
 - **cookies:** only the session and CSRF cookies (strictly necessary);
 - **the user's rights:** see and download their data, delete their account, withdraw consent, complain to the supervisory authority — and where each is done in the app.

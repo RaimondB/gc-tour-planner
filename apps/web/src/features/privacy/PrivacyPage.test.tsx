@@ -83,17 +83,17 @@ describe("privacy policy page (FR-P13)", () => {
 });
 
 describe("other services in the policy follow the configuration", () => {
-  it("names the map servers, Lab2Gpx with the GUID it receives, Google, and Garmin", () => {
+  it("names the services that receive personal data: map servers (IP), Lab2Gpx (GUID), Google", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     expect(
       screen.getByText(/loads map images and labels from/).textContent,
     ).toContain("tile.example.org");
     expect(screen.getByText(/sent to labs\.example\.org/)).toBeTruthy();
-    expect(
-      screen.getByText(/your Geocaching account GUID, so Lab2Gpx/),
-    ).toBeTruthy();
+    expect(screen.getByText(/Lab2Gpx\):/).parentElement?.textContent).toMatch(
+      /Geocaching account GUID/,
+    );
     expect(screen.getByText(/Sign in with Google:/)).toBeTruthy();
-    expect(screen.getByText(/through the Garmin Connect app/)).toBeTruthy();
+    expect(screen.queryByText(/through the Garmin Connect app/)).toBeNull();
     expect(screen.queryByText(/Sign-up check:/)).toBeNull();
   });
 

@@ -185,25 +185,28 @@ export function PrivacyPolicy({
         there. Geocache data comes only from your own uploads and is never
         passed on.
       </p>
-      <h2>Other services involved</h2>
+      <h2>Other services that receive personal data</h2>
+      <p>
+        Only these services outside this site receive anything that can identify
+        you, and only for this:
+      </p>
       <ul>
         <li>
           <strong>Map:</strong> your browser loads map images and labels from{" "}
           {browser.mapHosts.length > 0
             ? browser.mapHosts.join(", ")
             : "the map provider"}
-          . That server sees your IP address and which part of the map you are
-          looking at, under its own privacy terms.
+          . Those servers receive your IP address (with the part of the map you
+          are looking at), under their own privacy terms.
         </li>
         {labs && (
           <li>
-            <strong>Adventure Labs:</strong> when you import Adventure Labs or
-            include them in a plan, this site asks {labs} (Lab2Gpx) for the labs
-            around that area. It sends the area's centre and radius and — if you
-            entered it on the Account page — your Geocaching account GUID, so
-            Lab2Gpx can report which stages you completed. The request comes
-            from this site's server, not from your device. Remove the GUID on
-            the Account page to stop sending it.
+            <strong>Adventure Labs ({labs}, Lab2Gpx):</strong> if you entered
+            your Geocaching account GUID on the Account page, it is sent along
+            when this site fetches Adventure Labs for a plan, so Lab2Gpx can
+            report which stages you completed. The request comes from this
+            site's server, not from your device. Remove the GUID to stop sending
+            it.
           </li>
         )}
         {facts.services.googleSignIn && (
@@ -220,11 +223,6 @@ export function PrivacyPolicy({
             browser and Cloudflare sees that visit.
           </li>
         )}
-        <li>
-          <strong>Garmin devices:</strong> the GCTP device app reaches this site
-          through the Garmin Connect app on your phone and Garmin's servers, so
-          Garmin can see those requests (which tours a device fetches).
-        </li>
       </ul>
 
       <h2>How long</h2>
