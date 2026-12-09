@@ -1,0 +1,31 @@
+# Privacy — policy page, consents, export, account deletion
+
+Concrete design for [FR-P13–FR-P16](../requirements/persistence-sharing.md); the why is [ADR-0045](../adr/0045-privacy-policy-consent-and-data-deletion.md). Code: `apps/api/src/privacy/`, `packages/shared/src/privacy/`, `apps/web/src/features/privacy/`.
+
+## 1. Policy page and version
+
+- `/privacy` is a public client route (`PrivacyPage.tsx`); no API. Its text describes what the software stores; the deployment's facts come from build-time env (`lib/privacy-config.ts`): `VITE_PRIVACY_CONTROLLER`, `VITE_PRIVACY_CONTACT` (email → `mailto:`, URL → link), `VITE_PRIVACY_HOSTING`, `VITE_PRIVACY_LOG_RETENTION`, `VITE_PRIVACY_BACKUP_RETENTION`; the analytics paragraph appears when `VITE_CF_WEB_ANALYTICS_TOKEN` is set. Missing values are shown as "not filled in by the operator" with a note at the top. Values live in the operator's untracked `.env`, passed through `infra/Dockerfile.web` build args.
+- `PRIVACY_VERSION` (`packages/shared/src/privacy`) is the policy's date. New accounts store it in `users.privacy_version_seen` at creation. `PrivacyNotice` (mounted on the root route) shows signed-in users a one-time notice when their seen version differs; *OK* calls `POST /privacy/seen`. The e2e global setup marks it seen so the notice doesn't cover controls in other specs.
+- Linked from the landing footer, login and register pages, and Account → Privacy.
+
+## 2. Consents
+
+`user_consents` keeps one row per grant (`withdrawn_at` set on withdrawal; a new grant inserts a new row). `ConsentPurpose` is a closed enum (`walks`). Features that store consent-based data register a purge with `ConsentPurgeRegistry.register(purpose, (userId, trx) => …)`; `DELETE /privacy/consents/:purpose` sets `withdrawn_at` and runs the purge in the same transaction. The consent prompt itself belongs to the feature (walk import, ADR-0044), which calls `POST /privacy/consents/walks`.
+
+## 3. Download my data
+
+`GET /privacy/export` returns every row of every table in `PERSONAL_DATA` (`apps/api/src/privacy/personal-data.ts`) for the user, built from a fixed list (only the user id is a parameter): `to_jsonb(row)` minus omitted columns (`users.password_hash`, `device_tokens.token_hash`, `tours.preview_image`), geography columns as GeoJSON. Child tables without a user column (`cache_attributes`, `additional_waypoints`) join through `caches`. `NOT_EXPORTED` lists FK tables deliberately left out (`device_pairings`, transient). `privacy.integration.spec.ts` asserts the list equals the schema's foreign keys to `users`, so a new user table can't be forgotten.
+
+## 4. Delete my account
+
+`POST /privacy/delete-account { email, password? }` (rate-limited 5/min):
+
+1. The typed email must match (case-insensitive, trimmed) → else `400`.
+2. Accounts with a password must give it → else `403` (not `401`, which the web client treats as an expired session and signs out).
+3. Collect the user's GPX upload ids, `DELETE FROM users` (every user table cascades), delete the upload files on disk, delete every Valkey session of the user (`SessionService.destroyAllForUser`, a `SCAN sess:*`), clear the auth cookies.
+
+The web client then wipes what it keeps on the device (`lib/local-data.ts`: local/session storage, the `gctp-*` IndexedDB databases, runtime HTTP caches — the precached app shell stays) and goes to `/welcome`.
+
+## 5. Tests
+
+Integration (`privacy.integration.spec.ts`, PostGIS): inventory ↔ foreign keys; export completeness, GeoJSON, no hashes, no other users' rows; consent grant/withdraw/history with the purge in-transaction; seen version; deletion refusals, then zero rows in every FK table, files and sessions removed, other users untouched; Google-only deletion. Unit: `destroyAllForUser` across scan pages; policy page with and without operator facts; error messages. E2E (`privacy.smoke.spec.ts`): policy page, withdraw on Account, download file contents, delete-account guard.

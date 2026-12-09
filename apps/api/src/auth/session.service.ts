@@ -98,4 +98,38 @@ export class SessionService {
   async destroy(sessionId: string): Promise<void> {
     await this.valkey.del(this.key(sessionId));
   }
+
+  /**
+   * Delete every session of a user ("log out everywhere"; account deletion,
+   * FR-P15). Sessions are keyed by id, so this scans `sess:*` — a handful of
+   * keys per user on a small deployment; fine for a rare, user-initiated act.
+   * Returns how many were deleted.
+   */
+  async destroyAllForUser(userId: string): Promise<number> {
+    let cursor = "0";
+    let deleted = 0;
+    do {
+      const [next, keys] = await this.valkey.scan(
+        cursor,
+        "MATCH",
+        `${SESSION_PREFIX}*`,
+        "COUNT",
+        200,
+      );
+      cursor = next;
+      if (keys.length === 0) continue;
+      const values = await this.valkey.mget(...keys);
+      const mine = keys.filter((_, i) => {
+        const raw = values[i];
+        if (!raw) return false;
+        try {
+          return (JSON.parse(raw) as SessionData).sub === userId;
+        } catch {
+          return false;
+        }
+      });
+      if (mine.length > 0) deleted += await this.valkey.del(...mine);
+    } while (cursor !== "0");
+    return deleted;
+  }
 }

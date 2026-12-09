@@ -1,0 +1,43 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Privacy policy version, per-purpose consent and account-deletion wire shapes
+// (FR-P13–FR-P16, ADR-0045).
+
+import { z } from "zod";
+
+/**
+ * Version of the privacy policy at /privacy — its date. Bump it in the same PR
+ * as any change to what personal data is stored or why (FR-P13); signed-in
+ * users whose `privacyVersionSeen` differs get a one-time notice.
+ */
+export const PRIVACY_VERSION = "2026-12-09";
+
+/** Purposes whose legal basis is consent (FR-P14). */
+export const ConsentPurpose = z.enum(["walks"]);
+export type ConsentPurpose = z.infer<typeof ConsentPurpose>;
+
+export const ConsentState = z.object({
+  purpose: ConsentPurpose,
+  granted: z.boolean(),
+  /** Policy version the current grant was given under; null when not granted. */
+  policyVersion: z.string().nullable(),
+  grantedAt: z.string().nullable(),
+});
+export type ConsentState = z.infer<typeof ConsentState>;
+
+export const ConsentList = z.array(ConsentState);
+export type ConsentList = z.infer<typeof ConsentList>;
+
+export const MarkSeenInput = z.object({ version: z.string().min(1).max(20) });
+export type MarkSeenInput = z.infer<typeof MarkSeenInput>;
+
+/**
+ * Delete-my-account confirmation (FR-P15): the account email typed again, and
+ * the password for accounts that have one.
+ */
+export const DeleteAccountInput = z.object({
+  email: z.string().trim().min(3).max(320),
+  password: z.string().max(1024).optional(),
+});
+export type DeleteAccountInput = z.infer<typeof DeleteAccountInput>;

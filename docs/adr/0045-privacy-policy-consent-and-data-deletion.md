@@ -1,6 +1,6 @@
 # ADR-0045 — Privacy policy, consent and data deletion
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-09)
 - **Date:** 2026-12-09
 - **Deciders:** Raimond Brookman (owner)
 - **Requirements:** [FR-P13–FR-P16](../requirements/persistence-sharing.md), [FR-A5](../requirements/activities.md)

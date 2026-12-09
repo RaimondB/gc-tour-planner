@@ -23,6 +23,16 @@ interface ImportMetaEnv {
    * the helper code tree-shakes away. See src/lib/test-helpers.ts.
    */
   readonly VITE_E2E?: string;
+  /**
+   * Privacy-policy facts about this deployment (FR-P13, ADR-0045): who runs it,
+   * how to reach them, where it is hosted, how long logs and backups are kept.
+   * Operator-provided at build time, never committed. See lib/privacy-config.ts.
+   */
+  readonly VITE_PRIVACY_CONTROLLER?: string;
+  readonly VITE_PRIVACY_CONTACT?: string;
+  readonly VITE_PRIVACY_HOSTING?: string;
+  readonly VITE_PRIVACY_LOG_RETENTION?: string;
+  readonly VITE_PRIVACY_BACKUP_RETENTION?: string;
 }
 
 interface ImportMeta {

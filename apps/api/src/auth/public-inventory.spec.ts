@@ -27,6 +27,7 @@ import { AdminLanduseController } from "../admin/landuse/admin-landuse.controlle
 import { DevicePairingController } from "../devices/device-pairing.controller.js";
 import { DevicesController } from "../devices/devices.controller.js";
 import { DeviceApiController } from "../devices/device-api.controller.js";
+import { PrivacyController } from "../privacy/privacy.controller.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Ctor = new (...args: any[]) => object;
@@ -49,6 +50,7 @@ const CONTROLLERS: Ctor[] = [
   DevicePairingController,
   DevicesController,
   DeviceApiController,
+  PrivacyController,
 ];
 
 /**

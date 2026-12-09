@@ -153,6 +153,10 @@ export function RegisterPage(): JSX.Element {
         <p className="auth-switch">
           Already have an account? <Link to="/login">Sign in</Link>
         </p>
+        <p className="auth-switch">
+          <Link to="/privacy">Privacy policy</Link> — what GCTP stores about you
+          and why.
+        </p>
       </form>
     </div>
   );

@@ -11,6 +11,7 @@ import { OfflineBadge } from "../shell/OfflineBadge.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import { RouteProfilesSection } from "../route-profiles/RouteProfilesSection.js";
 import { DevicesSection } from "../devices/DevicesSection.js";
+import { PrivacySection } from "../privacy/PrivacySection.js";
 
 /**
  * Protected `/account` route — lets the signed-in user set or change their
@@ -239,6 +240,8 @@ export function AccountPage(): JSX.Element {
       <RouteProfilesSection />
 
       <DevicesSection />
+
+      <PrivacySection />
     </div>
   );
 }

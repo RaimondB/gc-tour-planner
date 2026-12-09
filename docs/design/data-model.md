@@ -332,6 +332,24 @@ CREATE INDEX cache_finds_user_idx ON cache_finds (user_id);
 
 A separate table (not a `found` column on `caches`) so that public-source rows in M7+ — where `owner_id IS NULL` — can still carry per-user finds without ambiguity.
 
+### Privacy: policy version seen, consents (FR-P13, FR-P14)
+
+```sql
+ALTER TABLE users ADD COLUMN privacy_version_seen TEXT;      -- 1789000000000; set at sign-up, NULL/older → notice
+
+CREATE TABLE user_consents (                                 -- 1789000000001
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose         TEXT NOT NULL,                -- 'walks' (ADR-0044)
+  policy_version  TEXT NOT NULL,                -- PRIVACY_VERSION at the grant
+  granted_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  withdrawn_at    TIMESTAMPTZ                   -- set on withdraw; a new grant is a new row
+);
+CREATE UNIQUE INDEX user_consents_active_uq ON user_consents (user_id, purpose) WHERE withdrawn_at IS NULL;
+```
+
+Every table with a foreign key to `users` cascades on delete; `apps/api/src/privacy/personal-data.ts` lists them for the data export, and an integration test keeps that list equal to the schema's foreign keys.
+
 ### Device tokens and pairings (FR-D1)
 
 Garmin companion pairing ([design/devices.md](devices.md), ADR-0043). Hashes only — neither the bearer token nor the device code is ever stored.

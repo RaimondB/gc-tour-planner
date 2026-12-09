@@ -31,6 +31,15 @@ export interface UsersTable {
     string | null | undefined,
     string | null
   >;
+  /**
+   * Privacy-policy version the user was shown (FR-P13, migration
+   * 1789000000000); NULL or older than the current version → one-time notice.
+   */
+  privacy_version_seen: ColumnType<
+    string | null,
+    string | null | undefined,
+    string | null
+  >;
   created_at: Generated<Date>;
 }
 
@@ -542,6 +551,20 @@ export interface DevicePairingsTable {
   created_at: Generated<Date>;
 }
 
+/**
+ * Consent per purpose (FR-P14, ADR-0045). One row per grant; a purpose is
+ * granted while a row with `withdrawn_at` NULL exists.
+ * `packages/db/migrations/1789000000001_user_consents.sql`.
+ */
+export interface UserConsentsTable {
+  id: Generated<string>;
+  user_id: string;
+  purpose: string;
+  policy_version: string;
+  granted_at: Generated<Date>;
+  withdrawn_at: Date | null;
+}
+
 export interface Database {
   users: UsersTable;
   caches: CachesTable;
@@ -560,6 +583,7 @@ export interface Database {
   tours: ToursTable;
   device_tokens: DeviceTokensTable;
   device_pairings: DevicePairingsTable;
+  user_consents: UserConsentsTable;
   cache_landuse: CacheLanduseTable;
   cache_precompute_state: CachePrecomputeStateTable;
   v_cache_precompute_state: CachePrecomputeStateView;

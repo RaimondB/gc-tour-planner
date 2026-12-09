@@ -5,6 +5,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 export default defineConfig({
   testDir: "./e2e",
+  globalSetup: "./e2e/global-setup.ts",
   // Serial: every spec drives the SAME backend DB (upload the fixture, discover
   // clusters). Running them in parallel races on that shared state (e.g. an
   // upload from one spec flips another's dropzone to "Already uploaded"

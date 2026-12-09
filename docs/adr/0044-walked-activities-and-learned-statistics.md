@@ -1,6 +1,6 @@
 # ADR-0044 — Walked activities: import, actual route, learned planning statistics
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-09)
 - **Date:** 2026-12-09
 - **Deciders:** Raimond Brookman (owner)
 - **Requirements:** [FR-A1–FR-A4](../requirements/activities.md)

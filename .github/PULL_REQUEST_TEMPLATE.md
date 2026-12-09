@@ -27,6 +27,7 @@ Docs and code change together — see [docs/sdlc/docs-policy.md](../docs/sdlc/do
 - [ ] Added or updated an ADR (`docs/adr/NNNN-...md`) if a design decision changed
 - [ ] Updated [CLAUDE.md](../CLAUDE.md) if agent guidance changed
 - [ ] Updated the public landing page (`apps/web/src/features/landing/LandingPage.tsx`, `/welcome`) if a shipped change alters what users can do
+- [ ] Stores a new kind of personal data, or changes why? Updated `/privacy` (`PrivacyPage.tsx`), bumped `PRIVACY_VERSION`, listed new user tables in `personal-data.ts`; consent-based data registers a purge ([ADR-0045](../docs/adr/0045-privacy-policy-consent-and-data-deletion.md))
 - [ ] PWA/caching change? Followed [ADR-0029](../docs/adr/0029-frontend-offline-resilience-caching-and-state.md): SW `navigateFallbackDenylist` covers new origin/edge paths; stable-named assets stay `no-cache`; bumped `?v=N` on manifest icon `src`s for any icon byte change
 - [ ] No docs change needed (explain): <why>
 

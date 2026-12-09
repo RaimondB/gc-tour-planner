@@ -285,6 +285,10 @@ export function LandingPage(): JSX.Element {
           Built on OpenStreetMap data. Bring your own Pocket Query — geocache
           data is never redistributed.
         </p>
+        <p className="landing__footer-note">
+          <a href="/privacy">Privacy policy</a> — what is stored about you, and
+          how to download or delete it.
+        </p>
         {analyticsEnabled && (
           <p className="landing__footer-note">
             Privacy-friendly, cookieless analytics via{" "}
