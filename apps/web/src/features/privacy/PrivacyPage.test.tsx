@@ -83,7 +83,7 @@ describe("privacy policy page (FR-P13)", () => {
 });
 
 describe("other services in the policy follow the configuration", () => {
-  it("names the services that receive personal data: map servers (IP), Lab2Gpx (GUID), Google", () => {
+  it("names the services that receive personal data: map servers (IP), Lab2Gpx (GUID), Google, Garmin", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     expect(
       screen.getByText(/loads map images and labels from/).textContent,
@@ -93,7 +93,10 @@ describe("other services in the policy follow the configuration", () => {
       /Geocaching account GUID/,
     );
     expect(screen.getByText(/Sign in with Google:/)).toBeTruthy();
-    expect(screen.queryByText(/through the Garmin Connect app/)).toBeNull();
+    expect(
+      screen.getByText(/Garmin \(Garmin Connect app\):/).parentElement
+        ?.textContent,
+    ).toMatch(/device's key, your list of saved tours, and the route/);
     expect(screen.queryByText(/Sign-up check:/)).toBeNull();
   });
 
@@ -108,6 +111,8 @@ describe("other services in the policy follow the configuration", () => {
       />,
     );
     expect(screen.queryByText(/Lab2Gpx/)).toBeNull();
+    // The device app is always part of the service: Garmin is always listed.
+    expect(screen.getByText(/Garmin \(Garmin Connect app\):/)).toBeTruthy();
     expect(screen.queryByText(/\(it is sent to/)).toBeNull();
     expect(screen.queryByText(/Sign in with Google:/)).toBeNull();
     expect(screen.getByText(/Sign-up check:/)).toBeTruthy();

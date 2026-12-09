@@ -141,7 +141,11 @@ export function PrivacyPolicy({
         <li>
           <strong>Paired Garmin devices:</strong> the name you gave the device
           and when it was paired and last used; the device's key only as a
-          one-way hash. <em>Why:</em> so the device can fetch your tours.
+          one-way hash. On the device itself, the GCTP device app keeps its key
+          and the courses you start (route and cache positions); the courses
+          stay in the device's Courses until you delete them there — unpairing
+          does not remove them. <em>Why:</em> so the device can fetch and
+          navigate your tours.
         </li>
         <li>
           <strong>Walks you import</strong> (only with your consent): the
@@ -223,6 +227,15 @@ export function PrivacyPolicy({
             browser and Cloudflare sees that visit.
           </li>
         )}
+        <li>
+          <strong>Garmin (Garmin Connect app):</strong> the GCTP device app on a
+          watch or handheld reaches this site through the Garmin Connect app on
+          your phone — Garmin's software. Everything the device exchanges with
+          this site passes through it: the device's key, your list of saved
+          tours, and the route and cache positions of a tour you start (which
+          can include where you park). This happens only when you use the device
+          app, under Garmin's privacy terms.
+        </li>
       </ul>
 
       <h2>How long</h2>
