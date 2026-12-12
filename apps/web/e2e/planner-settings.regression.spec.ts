@@ -55,19 +55,12 @@ test("scrolling the planner never changes a setting — it has no scroll-sensiti
   }
 });
 
-test("a quick tweak is remembered, marked, undoable, and reset to the profile", async ({
+test("a quick tweak is remembered, marked, and reset to the profile", async ({
   page,
 }) => {
   await openStep(page, "clusters");
   const distance = bar(page).getByRole("group", { name: "Distance" });
   const before = await distance.locator("output").textContent();
-
-  await bar(page).getByRole("button", { name: "More distance" }).click();
-  await expect(
-    page.getByRole("status").filter({ hasText: "Distance:" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Undo" }).click();
-  await expect(distance.locator("output")).toHaveText(before!);
 
   await bar(page).getByRole("button", { name: "More distance" }).click();
   const tweaked = await distance.locator("output").textContent();
@@ -178,15 +171,13 @@ test("dragging the radius handle resizes the search circle — and only the hand
   await expect
     .poll(async () => JSON.parse(await stored(page)).tweaks.radiusM ?? 0)
     .toBeGreaterThan(radiusBefore);
-  await expect(
-    page.getByRole("status").filter({ hasText: "Radius:" }),
-  ).toBeVisible();
+  await expect(bar(page).getByLabel("changed")).toHaveCount(1);
   const after = await mapCentre(page);
   expect(Math.abs(after[0] - centre[0])).toBeLessThan(1e-6);
   expect(Math.abs(after[1] - centre[1])).toBeLessThan(1e-6);
 
-  // Undo puts the earlier radius back.
-  await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
+  // Reset to profile puts the profile's radius back.
+  await bar(page).getByRole("button", { name: "Reset to profile" }).click();
   await expect
     .poll(
       async () =>

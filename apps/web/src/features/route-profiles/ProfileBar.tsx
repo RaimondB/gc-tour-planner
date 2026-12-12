@@ -28,7 +28,7 @@ const STEP_TWEAKS: Record<PlannerStep, QuickTweakKey[]> = {
 /**
  * The planner's profile bar (ADR-0046 §2): the active profile, the quick
  * tweaks for this tour as tap controls (no sliders — nothing changes while
- * scrolling), Reset to profile + Undo, and the profile's active filters in one
+ * scrolling), Reset to profile, and the profile's active filters in one
  * line so none can hide.
  */
 export function ProfileBar({

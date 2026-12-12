@@ -86,7 +86,6 @@ import {
   type PlannerStep,
 } from "./features/route-profiles/ProfileBar.js";
 import { ProfilePanel } from "./features/route-profiles/ProfilePanel.js";
-import { TweakUndoToast } from "./features/route-profiles/TweakUndoToast.js";
 import { usePlannerSettings } from "./features/route-profiles/use-planner-settings.js";
 import { useWalk } from "./features/walk/WalkSessionProvider.js";
 import {
@@ -2532,12 +2531,6 @@ export default function App(): JSX.Element {
           )}
         </CommandPanel>
       </div>
-
-      <TweakUndoToast
-        change={plannerSettings.lastChange}
-        onUndo={plannerSettings.undoLastChange}
-        onDismiss={plannerSettings.dismissLastChange}
-      />
       {profilePanelOpen && (
         <ProfilePanel
           profile={plannerSettings.savedProfile ?? null}

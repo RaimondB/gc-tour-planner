@@ -3839,31 +3839,6 @@ button.danger:hover:not(:disabled) {
   background: var(--color-accent-tint);
   font-size: 0.85rem;
 }
-.profile-bar__toast {
-  position: fixed;
-  left: 50%;
-  bottom: 1.5rem;
-  transform: translateX(-50%);
-  z-index: var(--z-drawer);
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  max-width: calc(100vw - 2rem);
-  padding: 0.6rem 0.9rem;
-  border-radius: 6px;
-  background: #1e293b;
-  color: #f8fafc;
-  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
-}
-.profile-bar__toast button {
-  border: 0;
-  background: none;
-  color: #fdba74;
-  font: inherit;
-  font-weight: 600;
-  cursor: pointer;
-}
-
 .slide-in {
   position: fixed;
   inset: 0;

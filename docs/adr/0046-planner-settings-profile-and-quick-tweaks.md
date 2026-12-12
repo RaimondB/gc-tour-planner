@@ -48,8 +48,7 @@ The planner keeps the active profile id and the quick tweaks as **overrides** on
 
 - **Picking a profile** sets the quick tweaks to that profile's defaults — an explicit choice always wins over remembered tweaks.
 - A tweak that differs from the profile's default is marked, with **Reset to profile** (one tap) for all of them.
-- Every tweak change shows a short **Undo** toast — one app-level toast, whichever control made the change.
-- In the Find step the search circle has a **radius grab handle** (on its east edge): dragging it sets the same radius quick tweak as the radius chips, so it is marked, undoable and reset like them. Only a press that starts on the handle resizes; any other drag still pans to aim (ADR-0024), and the centre stays put. The radius snaps (100 m below 2 km, 500 m up to 10 km, then 1 km) within 0.5–50 km, and is committed on release.
+- In the Find step the search circle has a **radius grab handle** (on its east edge): dragging it sets the same radius quick tweak as the radius chips, so it is marked and reset like them. Only a press that starts on the handle resizes; any other drag still pans to aim (ADR-0024), and the centre stays put. The radius snaps (100 m below 2 km, 500 m up to 10 km, then 1 km) within 0.5–50 km, and is committed on release.
 - Saving tweaks as the profile's defaults is deliberate: *Use as profile defaults* in the panel.
 
 ## Consequences

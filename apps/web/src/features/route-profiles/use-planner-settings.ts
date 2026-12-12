@@ -30,13 +30,6 @@ import { ROUTE_PROFILES_KEY } from "./RouteProfilesSection.js";
 
 const KEY = "gctp:planner-settings";
 
-/** A quick-tweak change that can still be undone. */
-export interface TweakChange {
-  id: number;
-  key: QuickTweakKey;
-  prev: unknown;
-  value: unknown;
-}
 /** Where the planner kept its full settings copy before ADR-0046. */
 const LEGACY = {
   search: "gctp:search",
@@ -71,10 +64,6 @@ function load(): PlannerSettingsState {
  */
 export function usePlannerSettings() {
   const [state, setState] = useState<PlannerSettingsState>(load);
-  const stateRef = useRef(state);
-  stateRef.current = state;
-  /** The last quick-tweak change, for the Undo message (bar or radius handle). */
-  const [lastChange, setLastChange] = useState<TweakChange | null>(null);
   const written = useRef<string | null>(null);
   useEffect(() => {
     try {
@@ -113,21 +102,10 @@ export function usePlannerSettings() {
     [],
   );
   const setQuickTweak = useCallback(
-    <K extends QuickTweakKey>(key: K, value: Required<QuickTweaks>[K]) => {
-      const prev = tweakValues(stateRef.current).values[key];
-      if (prev === value) return;
-      setState((s) => setTweak(s, key, value));
-      setLastChange({ id: Date.now(), key, prev, value });
-    },
+    <K extends QuickTweakKey>(key: K, value: Required<QuickTweaks>[K]) =>
+      setState((s) => setTweak(s, key, value)),
     [],
   );
-  const undoLastChange = useCallback(() => {
-    setLastChange((c) => {
-      if (c) setState((s) => setTweak(s, c.key, c.prev as never));
-      return null;
-    });
-  }, []);
-  const dismissLastChange = useCallback(() => setLastChange(null), []);
 
   const resetQuickTweaks = useCallback(() => setState(resetTweaks), []);
   const choose = useCallback(
@@ -199,9 +177,6 @@ export function usePlannerSettings() {
     setCenter,
     setCenterAndRadius,
     setQuickTweak,
-    lastChange,
-    undoLastChange,
-    dismissLastChange,
     resetQuickTweaks,
     chooseProfile: choose,
     editProfileSettings,

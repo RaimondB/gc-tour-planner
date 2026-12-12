@@ -1,11 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type {
-  QuickTweakKey,
-  QuickTweaks,
-  StartPreference,
-} from "./planner-settings.js";
+import type { QuickTweakKey, StartPreference } from "./planner-settings.js";
 
 export const STARTS: { value: StartPreference; label: string }[] = [
   { value: "auto", label: "Auto" },
@@ -30,20 +26,4 @@ export function hours(min: number | null): string {
   const h = Math.floor(min / 60);
   const m = min % 60;
   return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m}`;
-}
-export function describeTweak(
-  key: QuickTweakKey,
-  v: Required<QuickTweaks>[QuickTweakKey],
-): string {
-  switch (key) {
-    case "radiusM":
-    case "distanceBudgetMeters":
-      return km(v as number);
-    case "durationMinutes":
-      return hours(v as number | null);
-    case "startPreference":
-      return STARTS.find((s) => s.value === v)?.label ?? String(v);
-    case "adventuresInclude":
-      return v ? "included" : "left out";
-  }
 }
