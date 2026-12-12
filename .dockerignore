@@ -1,0 +1,25 @@
+# Images build from source only. The repo root is the build context for api,
+# jobs, web and migrate; without this, a checkout's local build output
+# (packages/*/dist + tsconfig.tsbuildinfo) was copied in and TypeScript's
+# incremental build could reuse stale types after a branch switch — an image
+# built from a dev/UAT checkout then didn't match its source.
+
+# Dependencies and build output — the Dockerfiles install and build these.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.turbo
+
+# Test output, local data, VCS — never part of an image.
+**/playwright-report
+**/test-results
+**/coverage
+data
+.git
+.claude
+
+# Local env files hold secrets; compose passes values as environment.
+**/.env
+**/.env.*
+!**/.env.example
+scripts/dev.env
