@@ -16,6 +16,7 @@ import {
   editSettings,
   effectivePlanner,
   migrateLegacy,
+  restoreStored,
   pickProfile,
   resetTweaks,
   setTweak,
@@ -47,8 +48,8 @@ function read<T>(key: string): T | null {
 }
 
 function load(): PlannerSettingsState {
-  const stored = read<PlannerSettingsState>(KEY);
-  if (stored && stored.version === 2) return stored;
+  const stored = restoreStored(read<unknown>(KEY));
+  if (stored) return stored;
   return migrateLegacy({
     search: read<Partial<SearchParams>>(LEGACY.search),
     plan: read<Partial<PlanSettings>>(LEGACY.plan),
