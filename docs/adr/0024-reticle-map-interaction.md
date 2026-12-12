@@ -25,7 +25,8 @@ popups.
    user **pans the map to aim** the search area; the circle is redrawn at the live map
    centre on every `move` frame (so it visually stays put while the basemap and caches slide
    underneath), and the new centre is **committed to `params.center` on `moveend`**. There is
-   no background tap-to-set-center and no draggable centre handle.
+   no background tap-to-set-center and no draggable centre handle. (A *radius* handle on the
+   circle's edge was added by [ADR-0046](0046-planner-settings-profile-and-quick-tweaks.md); it resizes only, the centre still follows panning.)
 2. **Center always follows the map** in the Find step (no lock toggle) — search center = map
    center. Simplest mental model; panning *is* the explicit intent that
    [ADR-0021/ux-strategy rule 1](../design/ux-strategy.md) reserves camera moves for.

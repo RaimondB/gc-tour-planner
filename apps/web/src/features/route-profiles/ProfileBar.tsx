@@ -7,20 +7,13 @@ import type {
   PlannerSettingsState,
   QuickTweakKey,
   QuickTweaks,
-  StartPreference,
 } from "./planner-settings.js";
 import { filterSummary } from "./profile-summary.js";
+import { hours, km, STARTS, TWEAK_LABEL } from "./tweak-labels.js";
 
 export type PlannerStep = "caches" | "clusters" | "tour";
 
 const RADII = [1_000, 2_000, 5_000, 10_000, 20_000];
-const STARTS: { value: StartPreference; label: string }[] = [
-  { value: "auto", label: "Auto" },
-  { value: "parking-waypoint", label: "Cache parking" },
-  { value: "osm-parking", label: "Car park" },
-  { value: "osrm-nearest-road", label: "Nearest road" },
-  { value: "user-supplied-point", label: "Pick on map" },
-];
 /** Which quick tweaks each step shows (one bar; never the same one twice). */
 const STEP_TWEAKS: Record<PlannerStep, QuickTweakKey[]> = {
   caches: ["radiusM", "adventuresInclude"],
@@ -32,39 +25,6 @@ const STEP_TWEAKS: Record<PlannerStep, QuickTweakKey[]> = {
     "adventuresInclude",
   ],
 };
-const LABEL: Record<QuickTweakKey, string> = {
-  radiusM: "Radius",
-  distanceBudgetMeters: "Distance",
-  durationMinutes: "Time",
-  startPreference: "Start",
-  adventuresInclude: "Adventure Labs",
-};
-
-export const km = (m: number) =>
-  `${Number.isInteger(m / 1000) ? m / 1000 : (m / 1000).toFixed(1)} km`;
-export function hours(min: number | null): string {
-  if (min === null) return "No limit";
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m}`;
-}
-function describe(
-  key: QuickTweakKey,
-  v: Required<QuickTweaks>[QuickTweakKey],
-): string {
-  switch (key) {
-    case "radiusM":
-    case "distanceBudgetMeters":
-      return km(v as number);
-    case "durationMinutes":
-      return hours(v as number | null);
-    case "startPreference":
-      return STARTS.find((s) => s.value === v)?.label ?? String(v);
-    case "adventuresInclude":
-      return v ? "included" : "left out";
-  }
-}
-
 /**
  * The planner's profile bar (ADR-0046 §2): the active profile, the quick
  * tweaks for this tour as tap controls (no sliders — nothing changes while
@@ -96,12 +56,6 @@ export function ProfileBar({
   onEditProfile: () => void;
 }): JSX.Element {
   const [menu, setMenu] = useState(false);
-  const [undo, setUndo] = useState<{
-    key: QuickTweakKey;
-    prev: unknown;
-    text: string;
-  } | null>(null);
-  const undoTimer = useRef<number | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -112,12 +66,6 @@ export function ProfileBar({
     document.addEventListener("mousedown", close);
     return () => document.removeEventListener("mousedown", close);
   }, [menu]);
-  useEffect(
-    () => () => {
-      if (undoTimer.current) window.clearTimeout(undoTimer.current);
-    },
-    [],
-  );
 
   const v = tweaks.values;
   const changed = new Set(tweaks.changed);
@@ -127,13 +75,6 @@ export function ProfileBar({
   ) => {
     if (value === v[key]) return;
     onTweak(key, value);
-    setUndo({
-      key,
-      prev: v[key],
-      text: `${LABEL[key]}: ${describe(key, value)}`,
-    });
-    if (undoTimer.current) window.clearTimeout(undoTimer.current);
-    undoTimer.current = window.setTimeout(() => setUndo(null), 5_000);
   };
   const name =
     savedProfile?.name ?? (state.profileId ? "Profile" : "Custom settings");
@@ -146,7 +87,7 @@ export function ProfileBar({
       key={key}
     >
       <span className="profile-bar__label">
-        {LABEL[key]}
+        {TWEAK_LABEL[key]}
         {changed.has(key) && (
           <span
             className="profile-bar__dot"
@@ -360,21 +301,6 @@ export function ProfileBar({
         )}{" "}
         <span aria-hidden="true">✎</span>
       </button>
-
-      {undo && (
-        <div className="profile-bar__toast" role="status">
-          {undo.text}
-          <button
-            type="button"
-            onClick={() => {
-              onTweak(undo.key, undo.prev as never);
-              setUndo(null);
-            }}
-          >
-            Undo
-          </button>
-        </div>
-      )}
     </section>
   );
 }

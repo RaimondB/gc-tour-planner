@@ -136,3 +136,76 @@ test("the profile panel edits a draft: Cancel discards, nothing applies before s
   await expect(panel).toHaveCount(0);
   expect(await stored(page)).toBe(before);
 });
+
+/** Screen position (page coordinates) of the radius handle. */
+async function handleAt(page: Page): Promise<{ x: number; y: number }> {
+  const p = await page.evaluate(async () => {
+    const map = (window as any).__gctp.map;
+    const data = await map.getSource("gctp-radius-handle").getData();
+    const pt = map.project(data.features[0].geometry.coordinates);
+    return { x: pt.x, y: pt.y };
+  });
+  const box = (await page.locator(".maplibregl-canvas").boundingBox())!;
+  return { x: box.x + p.x, y: box.y + p.y };
+}
+
+const mapCentre = (page: Page) =>
+  page.evaluate(() => {
+    const c = (window as any).__gctp.map.getCenter();
+    return [c.lng, c.lat] as [number, number];
+  });
+
+test("dragging the radius handle resizes the search circle — and only the handle does", async ({
+  page,
+}) => {
+  await openStep(page, "caches");
+  await page.waitForFunction(() =>
+    (window as any).__gctp?.map?.getLayer("gctp-radius-handle-hit"),
+  );
+  await page.waitForTimeout(800);
+  const centre = await mapCentre(page);
+  const radiusBefore =
+    JSON.parse(await stored(page)).tweaks.radiusM ??
+    JSON.parse(await stored(page)).profile.search.radiusM;
+
+  const h = await handleAt(page);
+  await page.mouse.move(h.x, h.y);
+  await page.mouse.down();
+  await page.mouse.move(h.x + 60, h.y, { steps: 6 });
+  await page.mouse.move(h.x + 120, h.y, { steps: 6 });
+  await page.mouse.up();
+
+  await expect
+    .poll(async () => JSON.parse(await stored(page)).tweaks.radiusM ?? 0)
+    .toBeGreaterThan(radiusBefore);
+  await expect(
+    page.getByRole("status").filter({ hasText: "Radius:" }),
+  ).toBeVisible();
+  const after = await mapCentre(page);
+  expect(Math.abs(after[0] - centre[0])).toBeLessThan(1e-6);
+  expect(Math.abs(after[1] - centre[1])).toBeLessThan(1e-6);
+
+  // Undo puts the earlier radius back.
+  await page.getByRole("status").getByRole("button", { name: "Undo" }).click();
+  await expect
+    .poll(
+      async () =>
+        JSON.parse(await stored(page)).tweaks.radiusM ??
+        JSON.parse(await stored(page)).profile.search.radiusM,
+    )
+    .toBe(radiusBefore);
+
+  // A drag that starts elsewhere pans the map; the radius stays.
+  const box = (await page.locator(".maplibregl-canvas").boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.3, box.y + box.height * 0.7);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.4, box.y + box.height * 0.6, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await page.waitForTimeout(500);
+  const state = JSON.parse(await stored(page));
+  expect(state.tweaks.radiusM ?? state.profile.search.radiusM).toBe(
+    radiusBefore,
+  );
+});

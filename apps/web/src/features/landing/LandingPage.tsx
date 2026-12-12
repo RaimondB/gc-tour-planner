@@ -74,7 +74,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Route profiles",
-    body: "Your style lives in a profile — which caches, what makes a walk interesting, time per cache, walking pace — so the planner stays simple: per tour you only pick the radius, how far, how long, where to start and whether to include Adventure Labs. Nothing changes by accident while you scroll. Start from built-in presets like Quick traditionals, Forest walk or Adventure Lab day.",
+    body: "Your style lives in a profile — which caches, what makes a walk interesting, time per cache, walking pace — so the planner stays simple: per tour you only pick the radius (or drag the search circle’s edge on the map), how far, how long, where to start and whether to include Adventure Labs. Nothing changes by accident while you scroll. Start from built-in presets like Quick traditionals, Forest walk or Adventure Lab day.",
   },
   {
     title: "Surroundings-aware scoring",

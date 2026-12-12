@@ -86,6 +86,7 @@ import {
   type PlannerStep,
 } from "./features/route-profiles/ProfileBar.js";
 import { ProfilePanel } from "./features/route-profiles/ProfilePanel.js";
+import { TweakUndoToast } from "./features/route-profiles/TweakUndoToast.js";
 import { usePlannerSettings } from "./features/route-profiles/use-planner-settings.js";
 import { useWalk } from "./features/walk/WalkSessionProvider.js";
 import {
@@ -952,6 +953,13 @@ export default function App(): JSX.Element {
       }
     },
     [editSearch],
+  );
+
+  // The radius handle on the map sets the same quick tweak as the radius chips.
+  const { setQuickTweak } = plannerSettings;
+  const handleRadiusChange = useCallback(
+    (r: number) => setQuickTweak("radiusM", r),
+    [setQuickTweak],
   );
 
   // Profile bar (quick tweaks) + profile panel (everything else) — ADR-0046.
@@ -2209,6 +2217,7 @@ export default function App(): JSX.Element {
               params={params}
               interactive={activeStep === "caches" && !walkMode}
               onCenterChange={handlePickCenter}
+              onRadiusChange={handleRadiusChange}
             />
             <StartPointPickLayer
               point={
@@ -2498,6 +2507,11 @@ export default function App(): JSX.Element {
         </CommandPanel>
       </div>
 
+      <TweakUndoToast
+        change={plannerSettings.lastChange}
+        onUndo={plannerSettings.undoLastChange}
+        onDismiss={plannerSettings.dismissLastChange}
+      />
       {profilePanelOpen && (
         <ProfilePanel
           profile={plannerSettings.savedProfile ?? null}
