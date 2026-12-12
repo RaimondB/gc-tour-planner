@@ -1284,16 +1284,32 @@ export default function App(): JSX.Element {
 
   // Frame the whole search circle (center ± radius). Used on entering the Find
   // step, when the radius changes there, and as the caches-phase fallback.
+  // The camera lands exactly ON the search centre: in the Find step the circle
+  // is a reticle drawn at the map's centre, so the asymmetric padding of
+  // fitToCoordinates (bottom sheet inset) would draw it — and commit the next
+  // pan — kilometres off. Symmetric padding keeps the circle clear of the sheet.
   const frameCircle = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
     const [lng, lat] = params.center;
     const r = params.radiusM;
     const dLat = r / 111_320;
     const dLng = r / (111_320 * Math.cos((lat * Math.PI) / 180));
-    fitToCoordinates([
-      [lng - dLng, lat - dLat],
-      [lng + dLng, lat + dLat],
-    ]);
-  }, [params.center, params.radiusM, fitToCoordinates]);
+    const v = 60 + mapBottomInset;
+    const camera = map.cameraForBounds(
+      [
+        [lng - dLng, lat - dLat],
+        [lng + dLng, lat + dLat],
+      ],
+      { padding: { top: v, bottom: v, left: 40, right: 40 }, maxZoom: 16 },
+    );
+    map.easeTo({
+      center: params.center,
+      zoom: camera?.zoom ?? map.getZoom(),
+      bearing: 0,
+      duration: 600,
+    });
+  }, [params.center, params.radiusM, mapBottomInset]);
 
   // Frame the map context for a given phase — the consistent "where am I"
   // re-centre used on every phase change AND by the ⊕ Frame control:
