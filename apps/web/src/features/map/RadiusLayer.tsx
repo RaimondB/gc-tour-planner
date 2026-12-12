@@ -13,6 +13,10 @@ import {
   snapRadius,
 } from "./radius-handle.js";
 import { useMap } from "./MapContext.js";
+import {
+  ensureRadiusGripImage,
+  RADIUS_GRIP_ICON,
+} from "./radius-grip-image.js";
 
 const SOURCE_ID = "gctp-radius";
 const LINE_LAYER = "gctp-radius-line";
@@ -124,7 +128,7 @@ export function RadiusLayer({
       });
     }
     if (!map.getLayer(HANDLE_DOT)) {
-      // A larger, near-invisible circle is the touch target; the dot and the
+      // A larger, near-invisible circle is the touch target; the grip and the
       // radius label are what the user sees. Hidden outside the Find step.
       map.addLayer({
         id: HANDLE_HIT,
@@ -137,18 +141,33 @@ export function RadiusLayer({
           "circle-opacity": 0.01,
         },
       });
-      map.addLayer({
-        id: HANDLE_DOT,
-        type: "circle",
-        source: HANDLE_SOURCE,
-        layout: { visibility: "none" },
-        paint: {
-          "circle-radius": 9,
-          "circle-color": "#ffffff",
-          "circle-stroke-color": "#2563eb",
-          "circle-stroke-width": 3,
-        },
-      });
+      if (ensureRadiusGripImage(map)) {
+        // A splitter-style grip: vertical pill with grip lines.
+        map.addLayer({
+          id: HANDLE_DOT,
+          type: "symbol",
+          source: HANDLE_SOURCE,
+          layout: {
+            visibility: "none",
+            "icon-image": RADIUS_GRIP_ICON,
+            "icon-allow-overlap": true,
+            "icon-ignore-placement": true,
+          },
+        });
+      } else {
+        map.addLayer({
+          id: HANDLE_DOT,
+          type: "circle",
+          source: HANDLE_SOURCE,
+          layout: { visibility: "none" },
+          paint: {
+            "circle-radius": 9,
+            "circle-color": "#ffffff",
+            "circle-stroke-color": "#2563eb",
+            "circle-stroke-width": 3,
+          },
+        });
+      }
       map.addLayer({
         id: HANDLE_LABEL,
         type: "symbol",
@@ -158,7 +177,7 @@ export function RadiusLayer({
           "text-field": ["get", "label"],
           "text-font": ["Noto Sans Bold"],
           "text-size": 12,
-          "text-offset": [0, -1.6],
+          "text-offset": [0, -2.4],
           "text-allow-overlap": true,
           "text-ignore-placement": true,
         },
