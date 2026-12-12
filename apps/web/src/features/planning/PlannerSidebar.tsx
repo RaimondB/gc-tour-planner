@@ -37,15 +37,6 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { narrowRange, type SearchParams } from "../../lib/search-params.js";
 import { AdvancedSection } from "../shell/AdvancedSection.js";
-import type { RouteProfileSettings } from "@gctp/shared/route-profiles";
-import {
-  AdventureLabsSection,
-  AdvancedSettingsSection,
-  BudgetSection,
-  InterestSection,
-  ParkingSection,
-  TimeSection,
-} from "../settings/SettingsSections.js";
 import { AdventureLabSyncButton } from "./AdventureLabSyncButton.js";
 
 export interface PlanSettings {
@@ -189,9 +180,6 @@ export interface PlannerSidebarProps {
   search: SearchParams;
   settings: PlanSettings;
   onSettingsChange: (next: PlanSettings) => void;
-  /** The planner's settings in profile shape, edited by the shared form. */
-  profile: RouteProfileSettings;
-  onProfileChange: (next: RouteProfileSettings) => void;
   clusters: ClusterCandidate[] | null;
   onClustersChange: (next: ClusterCandidate[] | null) => void;
   diagnostics: ClusterDiagnostics | null;
@@ -282,8 +270,6 @@ export function PlannerSidebar({
   search,
   settings,
   onSettingsChange,
-  profile,
-  onProfileChange,
   clusters,
   onClustersChange,
   diagnostics,
@@ -380,15 +366,10 @@ export function PlannerSidebar({
     <aside className="sidebar planner-sidebar">
       <h2>Find clusters</h2>
       <p className="muted">
-        These settings shape which clusters are discovered. Press{" "}
-        <strong>Discover clusters</strong>, then pick a candidate from the
-        carousel at the top of the drawer to plan its loop.
+        Press <strong>Discover clusters</strong>, then pick a candidate from the
+        carousel at the top of the drawer to plan its loop. Distance, time and
+        Adventure Labs are set above; everything else is in the profile.
       </p>
-
-      <BudgetSection value={profile} onChange={onProfileChange} />
-      <InterestSection value={profile} onChange={onProfileChange} />
-      <AdventureLabsSection value={profile} onChange={onProfileChange} />
-      <AdvancedSettingsSection value={profile} onChange={onProfileChange} />
 
       <label className="checkbox">
         <input
@@ -1282,9 +1263,8 @@ export function DebugOverlaysPanel({
  * the user can tweak them without re-doing cluster discovery.
  */
 export interface TourSettingsPanelProps {
-  /** The planner's settings in profile shape, edited by the shared form. */
-  profile: RouteProfileSettings;
-  onProfileChange: (next: RouteProfileSettings) => void;
+  /** The start point setting (a quick tweak in the profile bar, ADR-0046). */
+  startPreference: PlanSettings["startPreference"];
   /** Map-picked start point ([lng, lat]) when `startPreference ===
    *  "user-supplied-point"`. `null` until the user clicks the map. */
   pickedStart?: [number, number] | null;
@@ -1292,51 +1272,36 @@ export interface TourSettingsPanelProps {
   onClearPickedStart?: () => void;
 }
 
+/**
+ * The tour step's own hint: where the start point is when it's picked on the
+ * map. The settings themselves are in the profile bar and the profile panel.
+ */
 export function TourSettingsPanel({
-  profile,
-  onProfileChange,
+  startPreference,
   pickedStart = null,
   onClearPickedStart,
-}: TourSettingsPanelProps): JSX.Element {
+}: TourSettingsPanelProps): JSX.Element | null {
+  if (startPreference !== "user-supplied-point") return null;
   return (
-    <aside className="sidebar planner-sidebar">
-      <h2>Tour settings</h2>
-      <TimeSection value={profile} onChange={onProfileChange} />
-      <BudgetSection value={profile} onChange={onProfileChange} />
-      <AdventureLabsSection value={profile} onChange={onProfileChange} />
-      <ParkingSection
-        value={profile}
-        onChange={onProfileChange}
-        pickPointExtras={
-          <div className="start-pick-hint" style={{ marginTop: 8 }}>
-            {pickedStart ? (
-              <div
-                className="muted"
-                style={{ display: "flex", alignItems: "center", gap: 8 }}
-              >
-                <span>
-                  Start: {pickedStart[1].toFixed(5)},{" "}
-                  {pickedStart[0].toFixed(5)}
-                </span>
-                {onClearPickedStart && (
-                  <button
-                    type="button"
-                    className="link"
-                    onClick={onClearPickedStart}
-                  >
-                    Pick again
-                  </button>
-                )}
-              </div>
-            ) : (
-              <small className="muted">
-                Click the map to set your start point.
-              </small>
-            )}
-          </div>
-        }
-      />
-    </aside>
+    <div className="start-pick-hint" style={{ marginTop: 8 }}>
+      {pickedStart ? (
+        <div
+          className="muted"
+          style={{ display: "flex", alignItems: "center", gap: 8 }}
+        >
+          <span>
+            Start: {pickedStart[1].toFixed(5)}, {pickedStart[0].toFixed(5)}
+          </span>
+          {onClearPickedStart && (
+            <button type="button" className="link" onClick={onClearPickedStart}>
+              Pick again
+            </button>
+          )}
+        </div>
+      ) : (
+        <small className="muted">Click the map to set your start point.</small>
+      )}
+    </div>
   );
 }
 

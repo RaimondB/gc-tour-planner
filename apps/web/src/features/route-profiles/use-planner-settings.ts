@@ -11,6 +11,8 @@ import { listRouteProfiles } from "../../lib/api.js";
 import type { SearchParams } from "../../lib/search-params.js";
 import type { PlanSettings } from "../planning/PlannerSidebar.js";
 import {
+  adoptSaved,
+  applyUnsavedSettings,
   editSettings,
   effectivePlanner,
   migrateLegacy,
@@ -109,6 +111,18 @@ export function usePlannerSettings() {
       setState((s) => pickProfile(s, p && { id: p.id, settings: p.settings })),
     [],
   );
+  /** The profile panel saved (edited or created) a profile. */
+  const profileSaved = useCallback(
+    (p: RouteProfile) =>
+      setState((s) => adoptSaved(s, { id: p.id, settings: p.settings })),
+    [],
+  );
+  /** The profile panel applied custom settings without saving a profile. */
+  const applyUnsaved = useCallback(
+    (settings: RouteProfileSettings) =>
+      setState((s) => applyUnsavedSettings(s, settings)),
+    [],
+  );
   /** A profile-shaped edit from the current (pre-panel) planner form. */
   const editProfileSettings = useCallback(
     (next: RouteProfileSettings) => setState((s) => editSettings(s, next)),
@@ -155,6 +169,9 @@ export function usePlannerSettings() {
     plannerProfile,
     tweaks: tweakValues(state),
     savedProfile,
+    profiles: profiles.data,
+    profileSaved,
+    applyUnsaved,
     setCenter,
     setCenterAndRadius,
     setQuickTweak,

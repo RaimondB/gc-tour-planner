@@ -81,7 +81,11 @@ import type {
   WalkingGraphResponse,
 } from "@gctp/shared/tours";
 import { FilterSidebar } from "./features/search/FilterSidebar.js";
-import { RouteProfilePicker } from "./features/route-profiles/RouteProfilePicker.js";
+import {
+  ProfileBar,
+  type PlannerStep,
+} from "./features/route-profiles/ProfileBar.js";
+import { ProfilePanel } from "./features/route-profiles/ProfilePanel.js";
 import { usePlannerSettings } from "./features/route-profiles/use-planner-settings.js";
 import { useWalk } from "./features/walk/WalkSessionProvider.js";
 import {
@@ -234,14 +238,8 @@ export default function App(): JSX.Element {
   // Planner settings = the chosen route profile + remembered quick tweaks
   // (ADR-0046); `params` / `planSettings` are derived from them.
   const plannerSettings = usePlannerSettings();
-  const {
-    params,
-    planSettings,
-    plannerProfile,
-    editSearch,
-    setCenter,
-    setCenterAndRadius,
-  } = plannerSettings;
+  const { params, planSettings, editSearch, setCenter, setCenterAndRadius } =
+    plannerSettings;
   // Persisted map viewport — restored on first mount of MapView, refreshed
   // on every `moveend`. Decoupled from `params.center` so panning around to
   // browse parking doesn't churn the search.
@@ -956,9 +954,21 @@ export default function App(): JSX.Element {
     [editSearch],
   );
 
-  // The current planner form edits a profile-shaped value (ADR-0039); the
-  // model splits it into quick tweaks and unsaved profile changes (ADR-0046).
-  const handleProfileChange = plannerSettings.editProfileSettings;
+  // Profile bar (quick tweaks) + profile panel (everything else) — ADR-0046.
+  const [profilePanelOpen, setProfilePanelOpen] = useState(false);
+  const profileBar = (step: PlannerStep) => (
+    <ProfileBar
+      step={step}
+      profiles={plannerSettings.profiles}
+      state={plannerSettings.state}
+      tweaks={plannerSettings.tweaks}
+      savedProfile={plannerSettings.savedProfile}
+      onChoose={plannerSettings.chooseProfile}
+      onTweak={plannerSettings.setQuickTweak}
+      onReset={plannerSettings.resetQuickTweaks}
+      onEditProfile={() => setProfilePanelOpen(true)}
+    />
+  );
 
   const handlePickCenter = useCallback(
     (lngLat: [number, number]) => {
@@ -1860,17 +1870,11 @@ export default function App(): JSX.Element {
     if (activeStep === "caches") {
       return (
         <>
-          <RouteProfilePicker
-            state={{ search: params, plan: planSettings }}
-            activeId={plannerSettings.state.profileId}
-            onChoose={plannerSettings.chooseProfile}
-          />
+          {profileBar("caches")}
           <UploadDropzone />
           <FilterSidebar
             value={params}
             onChange={handleParamsChange}
-            profile={plannerProfile}
-            onProfileChange={handleProfileChange}
             cacheCount={cacheCount}
             loading={cachesQuery.isFetching}
           />
@@ -1879,61 +1883,64 @@ export default function App(): JSX.Element {
     }
     if (activeStep === "clusters") {
       return (
-        <PlannerSidebar
-          search={params}
-          settings={planSettings}
-          onSettingsChange={plannerSettings.editPlan}
-          profile={plannerProfile}
-          onProfileChange={handleProfileChange}
-          hideClusterLab
-          hideDebugOverlays
-          clusters={clusters}
-          onClustersChange={setClusters}
-          diagnostics={diagnostics}
-          onDiagnosticsChange={setDiagnostics}
-          chosenClusterId={chosenClusterId}
-          onChosenClusterChange={setChosenClusterId}
-          focusedClusterId={focusedClusterId}
-          onFocusClusterChange={setFocusedClusterId}
-          result={planResult}
-          onResultChange={setPlannedResult}
-          caches={caches}
-          selectedCacheIds={selectedCacheIds}
-          onSelectionChange={setSelectedCacheIds}
-          showWalkingGraph={showWalkingGraph}
-          onShowWalkingGraphChange={setShowWalkingGraph}
-          walkingGraphStats={walkingGraphStats}
-          testRoute={testRoute}
-          onTestRouteChange={setTestRoute}
-          editMode={editMode}
-          onEditModeChange={setEditMode}
-          selectedLegIndex={selectedLegIndex}
-          onSelectedLegChange={setSelectedLegIndex}
-          previewAlternativeIndex={previewAlternativeIndex}
-          onPreviewAlternativeChange={setPreviewAlternativeIndex}
-          legPicks={legPicks}
-          onLegPicksChange={setLegPicks}
-          viaDragLegIndex={viaDrag?.legIndex ?? null}
-          onStartViaDrag={startViaDrag}
-          onCancelViaDrag={cancelViaDrag}
-          hideResultPanel
-          onPlanCluster={frameCluster}
-          planPending={planMutation.isPending}
-          planPendingClusterId={planMutation.isPending ? chosenClusterId : null}
-          planError={(planMutation.error as Error) ?? null}
-          onDiscover={onDiscover}
-          discoverPending={discoverMutation.isPending}
-          discoverError={(discoverMutation.error as Error) ?? null}
-          online={online}
-        />
+        <>
+          {profileBar("clusters")}
+          <PlannerSidebar
+            search={params}
+            settings={planSettings}
+            onSettingsChange={plannerSettings.editPlan}
+            hideClusterLab
+            hideDebugOverlays
+            clusters={clusters}
+            onClustersChange={setClusters}
+            diagnostics={diagnostics}
+            onDiagnosticsChange={setDiagnostics}
+            chosenClusterId={chosenClusterId}
+            onChosenClusterChange={setChosenClusterId}
+            focusedClusterId={focusedClusterId}
+            onFocusClusterChange={setFocusedClusterId}
+            result={planResult}
+            onResultChange={setPlannedResult}
+            caches={caches}
+            selectedCacheIds={selectedCacheIds}
+            onSelectionChange={setSelectedCacheIds}
+            showWalkingGraph={showWalkingGraph}
+            onShowWalkingGraphChange={setShowWalkingGraph}
+            walkingGraphStats={walkingGraphStats}
+            testRoute={testRoute}
+            onTestRouteChange={setTestRoute}
+            editMode={editMode}
+            onEditModeChange={setEditMode}
+            selectedLegIndex={selectedLegIndex}
+            onSelectedLegChange={setSelectedLegIndex}
+            previewAlternativeIndex={previewAlternativeIndex}
+            onPreviewAlternativeChange={setPreviewAlternativeIndex}
+            legPicks={legPicks}
+            onLegPicksChange={setLegPicks}
+            viaDragLegIndex={viaDrag?.legIndex ?? null}
+            onStartViaDrag={startViaDrag}
+            onCancelViaDrag={cancelViaDrag}
+            hideResultPanel
+            onPlanCluster={frameCluster}
+            planPending={planMutation.isPending}
+            planPendingClusterId={
+              planMutation.isPending ? chosenClusterId : null
+            }
+            planError={(planMutation.error as Error) ?? null}
+            onDiscover={onDiscover}
+            discoverPending={discoverMutation.isPending}
+            discoverError={(discoverMutation.error as Error) ?? null}
+            online={online}
+          />
+        </>
       );
     }
     // tour
     return (
       <>
+        {profileBar("tour")}
         <TourSettingsPanel
-          profile={plannerProfile}
-          onProfileChange={handleProfileChange}
+          startPreference={planSettings.startPreference}
           pickedStart={pickedStart}
           onClearPickedStart={() => setPickedStart(null)}
         />
@@ -2490,6 +2497,17 @@ export default function App(): JSX.Element {
           )}
         </CommandPanel>
       </div>
+
+      {profilePanelOpen && (
+        <ProfilePanel
+          profile={plannerSettings.savedProfile ?? null}
+          initial={plannerSettings.state.profile}
+          currentTweaks={plannerSettings.tweaks.values}
+          onClose={() => setProfilePanelOpen(false)}
+          onSaved={plannerSettings.profileSaved}
+          onUseUnsaved={plannerSettings.applyUnsaved}
+        />
+      )}
 
       {isAdmin && (
         <AdminToolsPanel

@@ -193,6 +193,39 @@ export function editSettings(
 }
 
 /**
+ * The profile was just saved from the panel (edited, or saved as a new one):
+ * adopt it as the active profile and its settings, keep the user's quick
+ * tweaks — except those that now equal the new defaults.
+ */
+export function adoptSaved(
+  s: PlannerSettingsState,
+  saved: { id: string; settings: RouteProfileSettings },
+): PlannerSettingsState {
+  const base = profileTweakValues(saved.settings);
+  const tweaks: QuickTweaks = {};
+  for (const k of QUICK_TWEAK_KEYS) {
+    const v = s.tweaks[k];
+    if (v !== undefined && v !== base[k])
+      (tweaks as Record<string, unknown>)[k] = v;
+  }
+  return {
+    ...s,
+    profileId: saved.id,
+    profile: saved.settings,
+    unsaved: false,
+    tweaks,
+  };
+}
+
+/** Apply settings without a saved profile behind them ("custom settings"). */
+export function applyUnsavedSettings(
+  s: PlannerSettingsState,
+  settings: RouteProfileSettings,
+): PlannerSettingsState {
+  return { ...s, profileId: null, profile: settings, unsaved: false };
+}
+
+/**
  * Bring the copy in line with the saved profile once the server's profiles
  * are known. Unchanged copy → take the server's version (it may have been
  * edited elsewhere). Unsaved copy → split off quick-tweak differences; if the

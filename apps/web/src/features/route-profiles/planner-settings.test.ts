@@ -183,3 +183,42 @@ describe("planner settings = profile + quick tweaks (ADR-0046)", () => {
     expect(effectivePlanner(m).search).toEqual(DEFAULT_SEARCH);
   });
 });
+
+describe("after saving in the profile panel", () => {
+  it("adopts the saved profile and keeps tweaks that still differ", async () => {
+    const { adoptSaved } = await import("./planner-settings.js");
+    let s = pickProfile(DEFAULT_PLANNER_SETTINGS, {
+      id: "p1",
+      settings: forest,
+    });
+    s = setTweak(setTweak(s, "radiusM", 2_000), "distanceBudgetMeters", 10_000);
+    const savedWithNewDefault = {
+      ...forest,
+      budget: { ...forest.budget, distanceBudgetMeters: 10_000 },
+    };
+    const after = adoptSaved(s, { id: "p1", settings: savedWithNewDefault });
+    expect(after.tweaks).toEqual({ radiusM: 2_000 });
+    expect(after.profile.budget.distanceBudgetMeters).toBe(10_000);
+    expect(effectivePlanner(after).plan.distanceBudgetMeters).toBe(10_000);
+    expect(after.unsaved).toBe(false);
+  });
+});
+
+describe("filter summary", () => {
+  it("lists only filters that narrow the caches — a landuse filter is never hidden", async () => {
+    const { filterSummary } = await import("./profile-summary.js");
+    expect(filterSummary(RouteProfileSettings.parse({}))).toEqual([]);
+    expect(
+      filterSummary(
+        RouteProfileSettings.parse({
+          filters: {
+            types: ["Traditional"],
+            difficulty: { min: 1, max: 2.5 },
+            contexts: ["water"],
+            excludeFound: true,
+          },
+        }),
+      ),
+    ).toEqual(["Traditional", "D ≤ 2.5", "Finds hidden", "Landuse: water"]);
+  });
+});
