@@ -137,7 +137,7 @@ export function plannerDiffersFromProfile(
 }
 
 /** Order-insensitive for the list fields, so [a,b] and [b,a] compare equal. */
-function canonical(s: RouteProfileSettings): string {
+export function canonical(s: RouteProfileSettings): string {
   const sorted = (xs: readonly string[]) => [...xs].sort();
   return JSON.stringify({
     ...s,

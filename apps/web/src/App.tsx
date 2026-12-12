@@ -46,11 +46,7 @@ import {
   prunePlanEditKeys,
   useLocalStorageState,
 } from "./lib/persistent-state.js";
-import {
-  DEFAULT_SEARCH,
-  narrowRange,
-  type SearchParams,
-} from "./lib/search-params.js";
+import { narrowRange, type SearchParams } from "./lib/search-params.js";
 import { coverCircle } from "./lib/cover-circle.js";
 import { useDebouncedValue } from "./lib/use-debounced-value.js";
 import type { ListCachesParams } from "./lib/api.js";
@@ -86,6 +82,7 @@ import type {
 } from "@gctp/shared/tours";
 import { FilterSidebar } from "./features/search/FilterSidebar.js";
 import { RouteProfilePicker } from "./features/route-profiles/RouteProfilePicker.js";
+import { usePlannerSettings } from "./features/route-profiles/use-planner-settings.js";
 import { useWalk } from "./features/walk/WalkSessionProvider.js";
 import {
   useGoHereNext,
@@ -96,16 +93,8 @@ import {
 } from "./features/walk/WalkPanel.js";
 import { nextStopId } from "./features/walk/walk-session.js";
 import { WalkLayer } from "./features/map/WalkLayer.js";
+import { timeBudgetMinutes } from "@gctp/shared/route-profiles";
 import {
-  timeBudgetMinutes,
-  type RouteProfileSettings,
-} from "@gctp/shared/route-profiles";
-import {
-  applyRouteProfile,
-  profileFromPlanner,
-} from "./features/route-profiles/profile-mapping.js";
-import {
-  DEFAULT_PLAN_SETTINGS,
   PlannerSidebar,
   PlanResultPanel,
   TourSettingsPanel,
@@ -242,19 +231,17 @@ export default function App(): JSX.Element {
     // An explicit sign-out lands on the public welcome page, not the login form.
     void navigate({ to: "/welcome" });
   }, [logout, navigate]);
-  const [params, setParams] = useLocalStorageState<SearchParams>(
-    "search",
-    DEFAULT_SEARCH,
-  );
-  const [planSettings, setPlanSettings] = useLocalStorageState<PlanSettings>(
-    "plan-settings",
-    DEFAULT_PLAN_SETTINGS,
-  );
-  // Route profile last chosen in the planner (FR-T19); its settings live in
-  // `params` / `planSettings` once applied — this only remembers the choice.
-  const [routeProfileId, setRouteProfileId] = useLocalStorageState<
-    string | null
-  >("route-profile-id", null);
+  // Planner settings = the chosen route profile + remembered quick tweaks
+  // (ADR-0046); `params` / `planSettings` are derived from them.
+  const plannerSettings = usePlannerSettings();
+  const {
+    params,
+    planSettings,
+    plannerProfile,
+    editSearch,
+    setCenter,
+    setCenterAndRadius,
+  } = plannerSettings;
   // Persisted map viewport — restored on first mount of MapView, refreshed
   // on every `moveend`. Decoupled from `params.center` so panning around to
   // browse parking doesn't churn the search.
@@ -957,7 +944,7 @@ export default function App(): JSX.Element {
 
   const handleParamsChange = useCallback(
     (next: SearchParams, opts?: { fly?: boolean }) => {
-      setParams(next);
+      editSearch(next);
       if (opts?.fly && mapRef.current) {
         mapRef.current.flyTo({
           center: next.center,
@@ -966,34 +953,20 @@ export default function App(): JSX.Element {
         });
       }
     },
-    [setParams],
+    [editSearch],
   );
 
-  // The planner's settings in profile shape (ADR-0039): the shared settings
-  // form edits this, and the change is mapped back onto params + planSettings.
-  const plannerProfile = useMemo(
-    () => profileFromPlanner({ search: params, plan: planSettings }),
-    [params, planSettings],
-  );
-  const handleProfileChange = useCallback(
-    (next: RouteProfileSettings) => {
-      const applied = applyRouteProfile(next, {
-        search: params,
-        plan: planSettings,
-      });
-      handleParamsChange(applied.search);
-      setPlanSettings(applied.plan);
-    },
-    [params, planSettings, handleParamsChange, setPlanSettings],
-  );
+  // The current planner form edits a profile-shaped value (ADR-0039); the
+  // model splits it into quick tweaks and unsaved profile changes (ADR-0046).
+  const handleProfileChange = plannerSettings.editProfileSettings;
 
   const handlePickCenter = useCallback(
     (lngLat: [number, number]) => {
-      setParams((prev) => ({ ...prev, center: lngLat }));
+      setCenter(lngLat);
       // The user just panned the reticle — they've learned the model.
       setReticleHintSeen(true);
     },
-    [setParams, setReticleHintSeen],
+    [setCenter, setReticleHintSeen],
   );
 
   // ── Map auto-fit helper ──────────────────────────────────────────────
@@ -1070,11 +1043,7 @@ export default function App(): JSX.Element {
       );
       if (!next) return; // already covered → no state churn
       programmaticSearchRef.current = true;
-      setParams((prev) => ({
-        ...prev,
-        center: next.center,
-        radiusM: next.radiusM,
-      }));
+      setCenterAndRadius(next.center, next.radiusM);
       // Keep already-discovered clusters valid: this is an auto-frame, not a new
       // search, so re-stamp the key the stale guard compares against.
       setDiscoveredInputKey((prev) =>
@@ -1087,7 +1056,7 @@ export default function App(): JSX.Element {
       );
       fitToCoordinates(coords);
     },
-    [params, planSettings, setParams, fitToCoordinates],
+    [params, planSettings, setCenterAndRadius, fitToCoordinates],
   );
 
   // Union the radius-bounded set with the boundary halo so every cluster member
@@ -1893,12 +1862,8 @@ export default function App(): JSX.Element {
         <>
           <RouteProfilePicker
             state={{ search: params, plan: planSettings }}
-            onApply={(next) => {
-              handleParamsChange(next.search);
-              setPlanSettings(next.plan);
-            }}
-            activeId={routeProfileId}
-            onActiveIdChange={setRouteProfileId}
+            activeId={plannerSettings.state.profileId}
+            onChoose={plannerSettings.chooseProfile}
           />
           <UploadDropzone />
           <FilterSidebar
@@ -1917,7 +1882,7 @@ export default function App(): JSX.Element {
         <PlannerSidebar
           search={params}
           settings={planSettings}
-          onSettingsChange={setPlanSettings}
+          onSettingsChange={plannerSettings.editPlan}
           profile={plannerProfile}
           onProfileChange={handleProfileChange}
           hideClusterLab

@@ -142,24 +142,17 @@ test("tapping a skipped cache after replanning an opened saved tour keeps the re
   // drawn as footprints; the map framed on the tour.
   await page.evaluate(
     ({ lng, lat }) => {
-      const get = (k: string) => JSON.parse(localStorage.getItem(k) ?? "{}");
-      localStorage.setItem(
-        "gctp:plan-settings",
-        JSON.stringify({
-          ...get("gctp:plan-settings"),
-          durationMinutes: 25,
-          bufferMinutes: 0,
-          showSavedTours: true,
-        }),
-      );
-      localStorage.setItem(
-        "gctp:search",
-        JSON.stringify({
-          ...get("gctp:search"),
-          center: [lng, lat],
-          radiusM: 1500,
-        }),
-      );
+      // Planner settings = profile copy + quick tweaks (ADR-0046), written by
+      // the app on its first load: tighten the time (a quick tweak), drop the
+      // buffer (profile), show saved tours (display), frame centre + radius.
+      const raw = localStorage.getItem("gctp:planner-settings");
+      if (!raw) throw new Error("planner settings not stored yet");
+      const st = JSON.parse(raw);
+      st.center = [lng, lat];
+      st.tweaks = { ...st.tweaks, durationMinutes: 25, radiusM: 1500 };
+      st.profile.budget.bufferMinutes = 0;
+      st.display.showSavedTours = true;
+      localStorage.setItem("gctp:planner-settings", JSON.stringify(st));
       localStorage.setItem(
         "gctp:viewport",
         JSON.stringify({ center: [lng, lat], zoom: 15 }),

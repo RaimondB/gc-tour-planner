@@ -12,7 +12,6 @@ import {
 } from "../../lib/api.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import {
-  applyRouteProfile,
   plannerDiffersFromProfile,
   profileFromPlanner,
   type PlannerState,
@@ -23,10 +22,11 @@ import {
 } from "./RouteProfilesSection.js";
 
 export interface RouteProfilePickerProps {
+  /** The effective planner state (profile + quick tweaks). */
   state: PlannerState;
-  onApply: (next: PlannerState) => void;
   activeId: string | null;
-  onActiveIdChange: (id: string | null) => void;
+  /** Choose a profile (its defaults replace the quick tweaks), or none. */
+  onChoose: (profile: RouteProfile | null) => void;
 }
 
 /**
@@ -37,9 +37,8 @@ export interface RouteProfilePickerProps {
  */
 export function RouteProfilePicker({
   state,
-  onApply,
   activeId,
-  onActiveIdChange,
+  onChoose,
 }: RouteProfilePickerProps): JSX.Element {
   const online = useOnline();
   const queryClient = useQueryClient();
@@ -61,7 +60,8 @@ export function RouteProfilePicker({
     setError(null);
     setNaming(false);
     setName("");
-    onActiveIdChange(p.id);
+    // The saved profile holds the current settings, tweaks included.
+    onChoose(p);
     await queryClient.invalidateQueries({ queryKey: ROUTE_PROFILES_KEY });
   };
   const create = useMutation({
@@ -87,12 +87,7 @@ export function RouteProfilePicker({
 
   const select = (id: string) => {
     const p = profiles.data?.find((x) => x.id === id);
-    if (!p) {
-      onActiveIdChange(null);
-      return;
-    }
-    onApply(applyRouteProfile(p.settings, state));
-    onActiveIdChange(p.id);
+    onChoose(p ?? null);
   };
   const submitName = (e: FormEvent) => {
     e.preventDefault();
