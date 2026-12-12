@@ -1282,12 +1282,12 @@ export default function App(): JSX.Element {
     [cacheCount, tourStepEnabled, setActiveStep],
   );
 
-  // Frame the whole search circle (center ± radius). Used on entering the Find
-  // step, when the radius changes there, and as the caches-phase fallback.
-  // The camera lands exactly ON the search centre: in the Find step the circle
-  // is a reticle drawn at the map's centre, so the asymmetric padding of
-  // fitToCoordinates (bottom sheet inset) would draw it — and commit the next
-  // pan — kilometres off. Symmetric padding keeps the circle clear of the sheet.
+  // Frame the search circle: centre the map on the search centre and zoom so
+  // the whole circle fits the visible map (above a phone's bottom sheet). Used
+  // on entering the Find step, when the radius changes there, by ⊕ Frame, and
+  // as the fallback of the other steps. It must land ON the centre — in the
+  // Find step the circle is a reticle drawn at the map's centre — so the sheet
+  // is kept clear with equal padding top and bottom.
   const frameCircle = useCallback(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -1370,16 +1370,28 @@ export default function App(): JSX.Element {
   // ref so the dep list stays `[activeStep]` — Discover (which mutates
   // `clusters`) never triggers a re-frame, and the first mount is skipped so a
   // reload honors the persisted viewport.
+  //
+  // A phase change also folds the phone's bottom sheet back to its peek, and
+  // the visible map's new size reaches `mapBottomInset` a moment later — so a
+  // change of it shortly after the phase change frames again.
+  const activeStepRef = useRef(activeStep);
+  activeStepRef.current = activeStep;
   const frameStepRef = useRef(frameStep);
   frameStepRef.current = frameStep;
   const didMountRef = useRef(false);
+  const reframeUntilRef = useRef(0);
   useEffect(() => {
     if (!didMountRef.current) {
       didMountRef.current = true;
       return;
     }
+    reframeUntilRef.current = performance.now() + 1000;
     frameStepRef.current(activeStep);
   }, [activeStep]);
+  useEffect(() => {
+    if (performance.now() < reframeUntilRef.current)
+      frameStepRef.current(activeStepRef.current);
+  }, [mapBottomInset]);
 
   // Fit the camera to the search circle when its radius changes in the Find
   // step, so growing/shrinking the circle zooms to keep it framed. Debounced so
@@ -1390,8 +1402,6 @@ export default function App(): JSX.Element {
   const debouncedRadiusM = useDebouncedValue(params.radiusM, 250);
   const frameCircleRef = useRef(frameCircle);
   frameCircleRef.current = frameCircle;
-  const activeStepRef = useRef(activeStep);
-  activeStepRef.current = activeStep;
   const didRadiusFitMountRef = useRef(false);
   useEffect(() => {
     if (!didRadiusFitMountRef.current) {

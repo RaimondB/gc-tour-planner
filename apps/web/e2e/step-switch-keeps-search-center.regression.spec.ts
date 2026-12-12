@@ -73,7 +73,39 @@ const TOL = 1e-4;
 const near = (a: LngLat, b: LngLat) =>
   Math.abs(a[0] - b[0]) < TOL && Math.abs(a[1] - b[1]) < TOL;
 
-async function roundTrip(page: Page): Promise<void> {
+/**
+ * The search circle on screen: fully inside the visible map (above a phone's
+ * bottom sheet) and framed — not left zoomed far out. Returns the numbers for
+ * the failure message.
+ */
+async function circleOnScreen(page: Page) {
+  const geo = await page.evaluate(async () => {
+    const map = (window as any).__gctp.map;
+    const c = (await map.getSource("gctp-search-center").getData()).features[0]
+      .geometry.coordinates;
+    const e = (await map.getSource("gctp-radius-handle").getData()).features[0]
+      .geometry.coordinates;
+    const pc = map.project(c);
+    const pe = map.project(e);
+    return { x: pc.x, y: pc.y, r: Math.hypot(pe.x - pc.x, pe.y - pc.y) };
+  });
+  const canvas = (await page.locator(".maplibregl-canvas").boundingBox())!;
+  const sheet = await page.locator(".command-panel").boundingBox();
+  // A phone's sheet covers the bottom of the map; a desktop dock sits beside it.
+  const covers = sheet && sheet.width >= canvas.width * 0.9;
+  const bottom = covers ? sheet!.y - canvas.y : canvas.height;
+  const limit = Math.min(
+    canvas.width / 2 - 40,
+    geo.y - 60,
+    bottom - geo.y - 20,
+  );
+  return { ...geo, bottom, width: canvas.width, limit };
+}
+
+async function roundTrip(
+  page: Page,
+  opts: { expandSheet?: boolean } = {},
+): Promise<void> {
   await page.goto("/");
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
@@ -101,6 +133,11 @@ async function roundTrip(page: Page): Promise<void> {
     timeout: 30_000,
   });
   await cameraSettled(page);
+  if (opts.expandSheet) {
+    // The owner reads the cluster list with the sheet pulled up.
+    await page.getByRole("button", { name: "Expand panel" }).click();
+    await page.waitForTimeout(400);
+  }
 
   // …and back to "Find caches".
   await page.getByRole("button", { name: /Find caches/ }).click();
@@ -110,6 +147,17 @@ async function roundTrip(page: Page): Promise<void> {
   expect(await storedCenter(page), "search centre unchanged").toEqual(before);
   expect(near(after.dot, before), `dot ${after.dot} vs ${before}`).toBe(true);
   expect(near(after.map, before), `map ${after.map} vs ${before}`).toBe(true);
+
+  // The whole circle is in frame — and framed, not zoomed far out.
+  const o = await circleOnScreen(page);
+  const msg = JSON.stringify(o);
+  expect(o.x - o.r, `left edge ${msg}`).toBeGreaterThanOrEqual(-2);
+  expect(o.x + o.r, `right edge ${msg}`).toBeLessThanOrEqual(o.width + 2);
+  expect(o.y - o.r, `top edge ${msg}`).toBeGreaterThanOrEqual(-2);
+  expect(o.y + o.r, `bottom edge ${msg}`).toBeLessThanOrEqual(o.bottom + 2);
+  expect(o.r, `framed, not zoomed out ${msg}`).toBeGreaterThanOrEqual(
+    0.75 * o.limit,
+  );
 
   // The next pan starts from the search centre: a tiny pan moves it a little,
   // never by the framing offset.
@@ -138,5 +186,10 @@ test.describe("on a phone", () => {
     page,
   }) => {
     await roundTrip(page);
+  });
+  test("…also after reading the cluster list with the sheet pulled up", async ({
+    page,
+  }) => {
+    await roundTrip(page, { expandSheet: true });
   });
 });
