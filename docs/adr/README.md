@@ -53,3 +53,7 @@ We use lightweight ADRs (Michael Nygard style) to record decisions whose _why_ i
 | [0041](0041-e2e-in-ci-with-fake-osrm.md) | E2E in CI for interface and deployment changes, against a fake OSRM | Accepted |
 | [0042](0042-pwa-share-target-gpx-import.md)                  | PWA share-target import of GPX / Pocket Query zips             | Accepted                                      |
 | [0043](0043-garmin-companion-app.md) | Garmin companion app: tours on the watch and the GPSMAP | Proposed |
+| [0044](0044-walked-activities-and-learned-statistics.md) | Walked activities: import, actual route, learned planning statistics | Accepted |
+| [0045](0045-privacy-policy-consent-and-data-deletion.md) | Privacy policy, consent and data deletion | Accepted |
+| [0046](0046-planner-settings-profile-and-quick-tweaks.md) | Planner settings: profile for what stays, quick tweaks per tour | Accepted |
+| [0047](0047-saved-tours-recognizable-on-the-map.md) | Saved tours recognizable on the map | Accepted |
