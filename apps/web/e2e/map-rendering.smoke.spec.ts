@@ -111,10 +111,16 @@ test("map renders caches, then cluster centroids + emphasis rings, with no MapLi
   await expect(clustersChip).toBeEnabled({ timeout: 15_000 });
   await clustersChip.click();
   const sidebar = page.locator(".command-panel__body");
-  await sidebar.getByRole("button", { name: "Advanced settings" }).click();
-  await sidebar
+  // Clustering tuning lives in the profile panel (ADR-0046): Edit profile →
+  // Advanced settings → min caches per cluster → use without saving.
+  await sidebar.getByRole("button", { name: /Edit profile/ }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("button", { name: "Advanced settings" }).click();
+  await panel
     .getByRole("slider", { name: /Min caches per cluster/ })
     .press("Home");
+  await panel.getByRole("button", { name: "Use without saving" }).click();
+  await expect(panel).toHaveCount(0);
   await sidebar.getByRole("button", { name: "Discover clusters" }).click();
 
   const clusterRows = page.locator(".cluster-card");

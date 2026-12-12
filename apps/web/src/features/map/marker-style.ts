@@ -158,7 +158,7 @@ export function markerImageId(kind: MarkerKind, color: string): string {
   return `gctp-mk-${kind}-${color.replace("#", "")}`;
 }
 
-function roundedRectPath(
+export function roundedRectPath(
   ctx: CanvasRenderingContext2D,
   x: number,
   y: number,

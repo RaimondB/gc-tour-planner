@@ -90,12 +90,17 @@ test("upload → discover clusters → focus → plan a loop", async ({ page }) 
   const sidebar = page.locator(".command-panel__body");
 
   // The fixture has only 3 caches, but min-cluster-size defaults to 8 — nothing
-  // would cluster. Open Advanced settings and drop the slider to its min (2) via
-  // Home. The three caches sit ~700 m apart, inside the 1500 m default link gap.
-  await sidebar.getByRole("button", { name: "Advanced settings" }).click();
-  await sidebar
+  // would cluster. Drop it to its min (2) in the profile panel via Home. The three caches sit ~700 m apart, inside the 1500 m default link gap.
+  // Clustering tuning lives in the profile panel (ADR-0046): Edit profile →
+  // Advanced settings → min caches per cluster → use without saving.
+  await sidebar.getByRole("button", { name: /Edit profile/ }).click();
+  const panel = page.getByRole("dialog");
+  await panel.getByRole("button", { name: "Advanced settings" }).click();
+  await panel
     .getByRole("slider", { name: /Min caches per cluster/ })
     .press("Home");
+  await panel.getByRole("button", { name: "Use without saving" }).click();
+  await expect(panel).toHaveCount(0);
 
   // --- Discover clusters ---
   await sidebar.getByRole("button", { name: "Discover clusters" }).click();

@@ -1,11 +1,12 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useState, type FormEvent, type JSX } from "react";
-import type {
+import { useEffect, useState, type FormEvent, type JSX } from "react";
+import {
   RouteProfileSettings,
-  SaveRouteProfileInput,
+  type SaveRouteProfileInput,
 } from "@gctp/shared/route-profiles";
+import { canonical } from "./profile-mapping.js";
 import { AllSettingsSections } from "../settings/SettingsSections.js";
 
 export interface RouteProfileEditorProps {
@@ -15,6 +16,8 @@ export interface RouteProfileEditorProps {
   error: string | null;
   onSubmit: (value: SaveRouteProfileInput) => void;
   onCancel: () => void;
+  /** Reports whether anything differs from `initial` (to confirm a discard). */
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 /**
@@ -28,12 +31,20 @@ export function RouteProfileEditor({
   error,
   onSubmit,
   onCancel,
+  onDirtyChange,
 }: RouteProfileEditorProps): JSX.Element {
   const [name, setName] = useState(initial.name);
   const [description, setDescription] = useState(initial.description ?? "");
   const [settings, setSettings] = useState<RouteProfileSettings>(
     initial.settings,
   );
+
+  const dirty =
+    name !== initial.name ||
+    description !== (initial.description ?? "") ||
+    canonical(settings) !==
+      canonical(RouteProfileSettings.parse(initial.settings));
+  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();

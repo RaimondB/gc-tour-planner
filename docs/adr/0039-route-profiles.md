@@ -1,5 +1,7 @@
 # ADR-0039 — Route profiles (saved, server-side planning presets)
 
+> **Amended by [ADR-0046](0046-planner-settings-profile-and-quick-tweaks.md):** the planner no longer edits every setting live — it offers five quick tweaks (radius, distance, time, start point, include Adventure Labs) as remembered overrides; all other settings are edited only in the profile panel, as a draft.
+
 - **Status:** Accepted
 - **Date:** 2026-11-16
 - **Deciders:** Raimond Brookman (owner)

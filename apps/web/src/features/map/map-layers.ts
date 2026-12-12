@@ -125,6 +125,11 @@ export const MAP_LAYER_ORDER: readonly string[] = [
 
   // — Invisible hit target on top (edit-mode tour-leg clicks) —
   "gctp-tour-hit",
+
+  // — Search-radius handle (Find step): above everything so it stays grabbable —
+  "gctp-radius-handle-hit",
+  "gctp-radius-handle",
+  "gctp-radius-handle-label",
 ];
 
 /**

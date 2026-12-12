@@ -46,11 +46,7 @@ import {
   prunePlanEditKeys,
   useLocalStorageState,
 } from "./lib/persistent-state.js";
-import {
-  DEFAULT_SEARCH,
-  narrowRange,
-  type SearchParams,
-} from "./lib/search-params.js";
+import { narrowRange, type SearchParams } from "./lib/search-params.js";
 import { coverCircle } from "./lib/cover-circle.js";
 import { useDebouncedValue } from "./lib/use-debounced-value.js";
 import type { ListCachesParams } from "./lib/api.js";
@@ -85,7 +81,12 @@ import type {
   WalkingGraphResponse,
 } from "@gctp/shared/tours";
 import { FilterSidebar } from "./features/search/FilterSidebar.js";
-import { RouteProfilePicker } from "./features/route-profiles/RouteProfilePicker.js";
+import {
+  ProfileBar,
+  type PlannerStep,
+} from "./features/route-profiles/ProfileBar.js";
+import { ProfilePanel } from "./features/route-profiles/ProfilePanel.js";
+import { usePlannerSettings } from "./features/route-profiles/use-planner-settings.js";
 import { useWalk } from "./features/walk/WalkSessionProvider.js";
 import {
   useGoHereNext,
@@ -96,16 +97,8 @@ import {
 } from "./features/walk/WalkPanel.js";
 import { nextStopId } from "./features/walk/walk-session.js";
 import { WalkLayer } from "./features/map/WalkLayer.js";
+import { timeBudgetMinutes } from "@gctp/shared/route-profiles";
 import {
-  timeBudgetMinutes,
-  type RouteProfileSettings,
-} from "@gctp/shared/route-profiles";
-import {
-  applyRouteProfile,
-  profileFromPlanner,
-} from "./features/route-profiles/profile-mapping.js";
-import {
-  DEFAULT_PLAN_SETTINGS,
   PlannerSidebar,
   PlanResultPanel,
   TourSettingsPanel,
@@ -242,19 +235,11 @@ export default function App(): JSX.Element {
     // An explicit sign-out lands on the public welcome page, not the login form.
     void navigate({ to: "/welcome" });
   }, [logout, navigate]);
-  const [params, setParams] = useLocalStorageState<SearchParams>(
-    "search",
-    DEFAULT_SEARCH,
-  );
-  const [planSettings, setPlanSettings] = useLocalStorageState<PlanSettings>(
-    "plan-settings",
-    DEFAULT_PLAN_SETTINGS,
-  );
-  // Route profile last chosen in the planner (FR-T19); its settings live in
-  // `params` / `planSettings` once applied — this only remembers the choice.
-  const [routeProfileId, setRouteProfileId] = useLocalStorageState<
-    string | null
-  >("route-profile-id", null);
+  // Planner settings = the chosen route profile + remembered quick tweaks
+  // (ADR-0046); `params` / `planSettings` are derived from them.
+  const plannerSettings = usePlannerSettings();
+  const { params, planSettings, editSearch, setCenter, setCenterAndRadius } =
+    plannerSettings;
   // Persisted map viewport — restored on first mount of MapView, refreshed
   // on every `moveend`. Decoupled from `params.center` so panning around to
   // browse parking doesn't churn the search.
@@ -957,7 +942,7 @@ export default function App(): JSX.Element {
 
   const handleParamsChange = useCallback(
     (next: SearchParams, opts?: { fly?: boolean }) => {
-      setParams(next);
+      editSearch(next);
       if (opts?.fly && mapRef.current) {
         mapRef.current.flyTo({
           center: next.center,
@@ -966,34 +951,39 @@ export default function App(): JSX.Element {
         });
       }
     },
-    [setParams],
+    [editSearch],
   );
 
-  // The planner's settings in profile shape (ADR-0039): the shared settings
-  // form edits this, and the change is mapped back onto params + planSettings.
-  const plannerProfile = useMemo(
-    () => profileFromPlanner({ search: params, plan: planSettings }),
-    [params, planSettings],
+  // The radius handle on the map sets the same quick tweak as the radius chips.
+  const { setQuickTweak } = plannerSettings;
+  const handleRadiusChange = useCallback(
+    (r: number) => setQuickTweak("radiusM", r),
+    [setQuickTweak],
   );
-  const handleProfileChange = useCallback(
-    (next: RouteProfileSettings) => {
-      const applied = applyRouteProfile(next, {
-        search: params,
-        plan: planSettings,
-      });
-      handleParamsChange(applied.search);
-      setPlanSettings(applied.plan);
-    },
-    [params, planSettings, handleParamsChange, setPlanSettings],
+
+  // Profile bar (quick tweaks) + profile panel (everything else) — ADR-0046.
+  const [profilePanelOpen, setProfilePanelOpen] = useState(false);
+  const profileBar = (step: PlannerStep) => (
+    <ProfileBar
+      step={step}
+      profiles={plannerSettings.profiles}
+      state={plannerSettings.state}
+      tweaks={plannerSettings.tweaks}
+      savedProfile={plannerSettings.savedProfile}
+      onChoose={plannerSettings.chooseProfile}
+      onTweak={plannerSettings.setQuickTweak}
+      onReset={plannerSettings.resetQuickTweaks}
+      onEditProfile={() => setProfilePanelOpen(true)}
+    />
   );
 
   const handlePickCenter = useCallback(
     (lngLat: [number, number]) => {
-      setParams((prev) => ({ ...prev, center: lngLat }));
+      setCenter(lngLat);
       // The user just panned the reticle — they've learned the model.
       setReticleHintSeen(true);
     },
-    [setParams, setReticleHintSeen],
+    [setCenter, setReticleHintSeen],
   );
 
   // ── Map auto-fit helper ──────────────────────────────────────────────
@@ -1070,11 +1060,7 @@ export default function App(): JSX.Element {
       );
       if (!next) return; // already covered → no state churn
       programmaticSearchRef.current = true;
-      setParams((prev) => ({
-        ...prev,
-        center: next.center,
-        radiusM: next.radiusM,
-      }));
+      setCenterAndRadius(next.center, next.radiusM);
       // Keep already-discovered clusters valid: this is an auto-frame, not a new
       // search, so re-stamp the key the stale guard compares against.
       setDiscoveredInputKey((prev) =>
@@ -1087,7 +1073,7 @@ export default function App(): JSX.Element {
       );
       fitToCoordinates(coords);
     },
-    [params, planSettings, setParams, fitToCoordinates],
+    [params, planSettings, setCenterAndRadius, fitToCoordinates],
   );
 
   // Union the radius-bounded set with the boundary halo so every cluster member
@@ -1295,18 +1281,34 @@ export default function App(): JSX.Element {
     [cacheCount, tourStepEnabled, setActiveStep],
   );
 
-  // Frame the whole search circle (center ± radius). Used on entering the Find
-  // step, when the radius changes there, and as the caches-phase fallback.
+  // Frame the search circle: centre the map on the search centre and zoom so
+  // the whole circle fits the visible map (above a phone's bottom sheet). Used
+  // on entering the Find step, when the radius changes there, by ⊕ Frame, and
+  // as the fallback of the other steps. It must land ON the centre — in the
+  // Find step the circle is a reticle drawn at the map's centre — so the sheet
+  // is kept clear with equal padding top and bottom.
   const frameCircle = useCallback(() => {
+    const map = mapRef.current;
+    if (!map) return;
     const [lng, lat] = params.center;
     const r = params.radiusM;
     const dLat = r / 111_320;
     const dLng = r / (111_320 * Math.cos((lat * Math.PI) / 180));
-    fitToCoordinates([
-      [lng - dLng, lat - dLat],
-      [lng + dLng, lat + dLat],
-    ]);
-  }, [params.center, params.radiusM, fitToCoordinates]);
+    const v = 60 + mapBottomInset;
+    const camera = map.cameraForBounds(
+      [
+        [lng - dLng, lat - dLat],
+        [lng + dLng, lat + dLat],
+      ],
+      { padding: { top: v, bottom: v, left: 40, right: 40 }, maxZoom: 16 },
+    );
+    map.easeTo({
+      center: params.center,
+      zoom: camera?.zoom ?? map.getZoom(),
+      bearing: 0,
+      duration: 600,
+    });
+  }, [params.center, params.radiusM, mapBottomInset]);
 
   // Frame the map context for a given phase — the consistent "where am I"
   // re-centre used on every phase change AND by the ⊕ Frame control:
@@ -1367,16 +1369,28 @@ export default function App(): JSX.Element {
   // ref so the dep list stays `[activeStep]` — Discover (which mutates
   // `clusters`) never triggers a re-frame, and the first mount is skipped so a
   // reload honors the persisted viewport.
+  //
+  // A phase change also folds the phone's bottom sheet back to its peek, and
+  // the visible map's new size reaches `mapBottomInset` a moment later — so a
+  // change of it shortly after the phase change frames again.
+  const activeStepRef = useRef(activeStep);
+  activeStepRef.current = activeStep;
   const frameStepRef = useRef(frameStep);
   frameStepRef.current = frameStep;
   const didMountRef = useRef(false);
+  const reframeUntilRef = useRef(0);
   useEffect(() => {
     if (!didMountRef.current) {
       didMountRef.current = true;
       return;
     }
+    reframeUntilRef.current = performance.now() + 1000;
     frameStepRef.current(activeStep);
   }, [activeStep]);
+  useEffect(() => {
+    if (performance.now() < reframeUntilRef.current)
+      frameStepRef.current(activeStepRef.current);
+  }, [mapBottomInset]);
 
   // Fit the camera to the search circle when its radius changes in the Find
   // step, so growing/shrinking the circle zooms to keep it framed. Debounced so
@@ -1387,8 +1401,6 @@ export default function App(): JSX.Element {
   const debouncedRadiusM = useDebouncedValue(params.radiusM, 250);
   const frameCircleRef = useRef(frameCircle);
   frameCircleRef.current = frameCircle;
-  const activeStepRef = useRef(activeStep);
-  activeStepRef.current = activeStep;
   const didRadiusFitMountRef = useRef(false);
   useEffect(() => {
     if (!didRadiusFitMountRef.current) {
@@ -1891,21 +1903,11 @@ export default function App(): JSX.Element {
     if (activeStep === "caches") {
       return (
         <>
-          <RouteProfilePicker
-            state={{ search: params, plan: planSettings }}
-            onApply={(next) => {
-              handleParamsChange(next.search);
-              setPlanSettings(next.plan);
-            }}
-            activeId={routeProfileId}
-            onActiveIdChange={setRouteProfileId}
-          />
+          {profileBar("caches")}
           <UploadDropzone />
           <FilterSidebar
             value={params}
             onChange={handleParamsChange}
-            profile={plannerProfile}
-            onProfileChange={handleProfileChange}
             cacheCount={cacheCount}
             loading={cachesQuery.isFetching}
           />
@@ -1914,61 +1916,64 @@ export default function App(): JSX.Element {
     }
     if (activeStep === "clusters") {
       return (
-        <PlannerSidebar
-          search={params}
-          settings={planSettings}
-          onSettingsChange={setPlanSettings}
-          profile={plannerProfile}
-          onProfileChange={handleProfileChange}
-          hideClusterLab
-          hideDebugOverlays
-          clusters={clusters}
-          onClustersChange={setClusters}
-          diagnostics={diagnostics}
-          onDiagnosticsChange={setDiagnostics}
-          chosenClusterId={chosenClusterId}
-          onChosenClusterChange={setChosenClusterId}
-          focusedClusterId={focusedClusterId}
-          onFocusClusterChange={setFocusedClusterId}
-          result={planResult}
-          onResultChange={setPlannedResult}
-          caches={caches}
-          selectedCacheIds={selectedCacheIds}
-          onSelectionChange={setSelectedCacheIds}
-          showWalkingGraph={showWalkingGraph}
-          onShowWalkingGraphChange={setShowWalkingGraph}
-          walkingGraphStats={walkingGraphStats}
-          testRoute={testRoute}
-          onTestRouteChange={setTestRoute}
-          editMode={editMode}
-          onEditModeChange={setEditMode}
-          selectedLegIndex={selectedLegIndex}
-          onSelectedLegChange={setSelectedLegIndex}
-          previewAlternativeIndex={previewAlternativeIndex}
-          onPreviewAlternativeChange={setPreviewAlternativeIndex}
-          legPicks={legPicks}
-          onLegPicksChange={setLegPicks}
-          viaDragLegIndex={viaDrag?.legIndex ?? null}
-          onStartViaDrag={startViaDrag}
-          onCancelViaDrag={cancelViaDrag}
-          hideResultPanel
-          onPlanCluster={frameCluster}
-          planPending={planMutation.isPending}
-          planPendingClusterId={planMutation.isPending ? chosenClusterId : null}
-          planError={(planMutation.error as Error) ?? null}
-          onDiscover={onDiscover}
-          discoverPending={discoverMutation.isPending}
-          discoverError={(discoverMutation.error as Error) ?? null}
-          online={online}
-        />
+        <>
+          {profileBar("clusters")}
+          <PlannerSidebar
+            search={params}
+            settings={planSettings}
+            onSettingsChange={plannerSettings.editPlan}
+            hideClusterLab
+            hideDebugOverlays
+            clusters={clusters}
+            onClustersChange={setClusters}
+            diagnostics={diagnostics}
+            onDiagnosticsChange={setDiagnostics}
+            chosenClusterId={chosenClusterId}
+            onChosenClusterChange={setChosenClusterId}
+            focusedClusterId={focusedClusterId}
+            onFocusClusterChange={setFocusedClusterId}
+            result={planResult}
+            onResultChange={setPlannedResult}
+            caches={caches}
+            selectedCacheIds={selectedCacheIds}
+            onSelectionChange={setSelectedCacheIds}
+            showWalkingGraph={showWalkingGraph}
+            onShowWalkingGraphChange={setShowWalkingGraph}
+            walkingGraphStats={walkingGraphStats}
+            testRoute={testRoute}
+            onTestRouteChange={setTestRoute}
+            editMode={editMode}
+            onEditModeChange={setEditMode}
+            selectedLegIndex={selectedLegIndex}
+            onSelectedLegChange={setSelectedLegIndex}
+            previewAlternativeIndex={previewAlternativeIndex}
+            onPreviewAlternativeChange={setPreviewAlternativeIndex}
+            legPicks={legPicks}
+            onLegPicksChange={setLegPicks}
+            viaDragLegIndex={viaDrag?.legIndex ?? null}
+            onStartViaDrag={startViaDrag}
+            onCancelViaDrag={cancelViaDrag}
+            hideResultPanel
+            onPlanCluster={frameCluster}
+            planPending={planMutation.isPending}
+            planPendingClusterId={
+              planMutation.isPending ? chosenClusterId : null
+            }
+            planError={(planMutation.error as Error) ?? null}
+            onDiscover={onDiscover}
+            discoverPending={discoverMutation.isPending}
+            discoverError={(discoverMutation.error as Error) ?? null}
+            online={online}
+          />
+        </>
       );
     }
     // tour
     return (
       <>
+        {profileBar("tour")}
         <TourSettingsPanel
-          profile={plannerProfile}
-          onProfileChange={handleProfileChange}
+          startPreference={planSettings.startPreference}
           pickedStart={pickedStart}
           onClearPickedStart={() => setPickedStart(null)}
         />
@@ -2237,6 +2242,7 @@ export default function App(): JSX.Element {
               params={params}
               interactive={activeStep === "caches" && !walkMode}
               onCenterChange={handlePickCenter}
+              onRadiusChange={handleRadiusChange}
             />
             <StartPointPickLayer
               point={
@@ -2525,6 +2531,16 @@ export default function App(): JSX.Element {
           )}
         </CommandPanel>
       </div>
+      {profilePanelOpen && (
+        <ProfilePanel
+          profile={plannerSettings.savedProfile ?? null}
+          initial={plannerSettings.state.profile}
+          currentTweaks={plannerSettings.tweaks.values}
+          onClose={() => setProfilePanelOpen(false)}
+          onSaved={plannerSettings.profileSaved}
+          onUseUnsaved={plannerSettings.applyUnsaved}
+        />
+      )}
 
       {isAdmin && (
         <AdminToolsPanel

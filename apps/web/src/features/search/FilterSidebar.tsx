@@ -2,12 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useEffect, useState } from "react";
-import type { RouteProfileSettings } from "@gctp/shared/route-profiles";
 import type { SearchParams } from "../../lib/search-params.js";
-import {
-  CacheFiltersSection,
-  SearchAreaSection,
-} from "../settings/SettingsSections.js";
 
 export interface FilterSidebarProps {
   value: SearchParams;
@@ -17,9 +12,6 @@ export interface FilterSidebarProps {
    * recenter and manual input changes both leave the camera alone.
    */
   onChange: (next: SearchParams, opts?: { fly?: boolean }) => void;
-  /** The planner's settings in profile shape — filters + radius live here. */
-  profile: RouteProfileSettings;
-  onProfileChange: (next: RouteProfileSettings) => void;
   cacheCount: number | undefined;
   loading: boolean;
 }
@@ -27,8 +19,6 @@ export interface FilterSidebarProps {
 export function FilterSidebar({
   value,
   onChange,
-  profile,
-  onProfileChange,
   cacheCount,
   loading,
 }: FilterSidebarProps) {
@@ -115,23 +105,17 @@ export function FilterSidebar({
         <small>Click the map to set the search center.</small>
       </div>
 
-      <SearchAreaSection value={profile} onChange={onProfileChange} />
-      <CacheFiltersSection
-        value={profile}
-        onChange={onProfileChange}
-        landuseExtras={
-          <label className="checkbox">
-            <input
-              type="checkbox"
-              checked={value.showLanduse}
-              onChange={(e) =>
-                onChange({ ...value, showLanduse: e.target.checked })
-              }
-            />
-            Show landuse overlay
-          </label>
-        }
-      />
+      {/* Radius + filters: the profile bar and the profile panel (ADR-0046). */}
+      <label className="checkbox">
+        <input
+          type="checkbox"
+          checked={value.showLanduse}
+          onChange={(e) =>
+            onChange({ ...value, showLanduse: e.target.checked })
+          }
+        />
+        Show landuse overlay
+      </label>
 
       <div className="result-count">
         {loading
@@ -144,8 +128,8 @@ export function FilterSidebar({
       {!loading && !cacheCount && (
         <div className="empty-hint">
           No caches here yet. <strong>Upload a GPX</strong> above to load your
-          caches, or widen the radius / move the search center (click the map or
-          drag the center handle). Then press <strong>Find clusters →</strong>.
+          caches, or pick a larger radius above / pan the map to move the search
+          area. Then press <strong>Find clusters →</strong>.
         </div>
       )}
     </aside>

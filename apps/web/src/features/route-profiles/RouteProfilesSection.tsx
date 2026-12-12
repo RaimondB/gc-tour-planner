@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useState, type JSX } from "react";
+import { useRef, useState, type JSX } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   RouteProfileSettings,
@@ -16,6 +16,7 @@ import {
   updateRouteProfile,
 } from "../../lib/api.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
+import { SlideInPanel } from "../shell/SlideInPanel.js";
 import { RouteProfileEditor } from "./RouteProfileEditor.js";
 
 export const ROUTE_PROFILES_KEY = ["route-profiles"] as const;
@@ -40,6 +41,7 @@ export function RouteProfilesSection(): JSX.Element {
     queryFn: listRouteProfiles,
   });
   const [editing, setEditing] = useState<Editing | null>(null);
+  const editorDirty = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
   const refresh = () =>
@@ -148,17 +150,34 @@ export function RouteProfilesSection(): JSX.Element {
         ))}
       </ul>
 
-      {editing ? (
-        <RouteProfileEditor
-          key={editing.mode === "edit" ? editing.id : editing.initial.name}
-          initial={editing.initial}
-          submitLabel={editing.mode === "edit" ? "Save changes" : "Create"}
-          pending={save.isPending}
-          error={error}
-          onSubmit={(value) => save.mutate(value)}
-          onCancel={() => setEditing(null)}
-        />
-      ) : (
+      {editing && (
+        <SlideInPanel
+          title={
+            editing.mode === "edit"
+              ? `Edit “${editing.initial.name}”`
+              : "New profile"
+          }
+          onRequestClose={() => {
+            if (
+              !editorDirty.current ||
+              window.confirm("Discard your changes to this profile?")
+            )
+              setEditing(null);
+          }}
+        >
+          <RouteProfileEditor
+            key={editing.mode === "edit" ? editing.id : editing.initial.name}
+            initial={editing.initial}
+            submitLabel={editing.mode === "edit" ? "Save changes" : "Create"}
+            pending={save.isPending}
+            error={error}
+            onSubmit={(value) => save.mutate(value)}
+            onCancel={() => setEditing(null)}
+            onDirtyChange={(d) => (editorDirty.current = d)}
+          />
+        </SlideInPanel>
+      )}
+      {editing ? null : (
         <button
           type="button"
           className="auth-submit"

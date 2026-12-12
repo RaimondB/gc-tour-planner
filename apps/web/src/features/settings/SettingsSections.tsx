@@ -639,15 +639,20 @@ export function AdvancedSettingsSection(props: SectionProps): JSX.Element {
 export function AllSettingsSections(props: SectionProps): JSX.Element {
   return (
     <>
+      {/* Grouped as in ADR-0046 §3: what stays the same for all tours first,
+          the defaults of the planner's per-tour quick tweaks after. */}
       <h3 className="settings-heading">Which caches</h3>
-      <SearchAreaSection {...props} />
       <CacheFiltersSection {...props} />
-      <h3 className="settings-heading">The walk</h3>
-      <BudgetSection {...props} />
+      <h3 className="settings-heading">What makes it interesting</h3>
       <InterestSection {...props} />
       <AdventureLabsSection {...props} />
+      <h3 className="settings-heading">The walk</h3>
       <TimeSection {...props} />
+      <h3 className="settings-heading">Start &amp; parking</h3>
       <ParkingSection {...props} />
+      <h3 className="settings-heading">Defaults for a new tour</h3>
+      <SearchAreaSection {...props} />
+      <BudgetSection {...props} />
       <AdvancedSettingsSection {...props} />
     </>
   );
