@@ -16,6 +16,12 @@ export const SavedTourFootprint = z.object({
   id: z.guid(),
   name: z.string(),
   geometry: GeoJsonLineString,
+  /**
+   * The tour's caches, so the map can badge them and say which saved tour a
+   * cache is in (ADR-0047). Defaults to [] so a newer client still parses an
+   * older API's footprints during a deploy.
+   */
+  cacheIds: z.array(z.number().int()).default([]),
 });
 export type SavedTourFootprint = z.infer<typeof SavedTourFootprint>;
 

@@ -145,6 +145,7 @@ export class SavedToursService {
       id: r.id,
       name: r.name,
       geometry: Geo.GeoJsonLineString.parse(JSON.parse(r.geom_geojson)),
+      cacheIds: r.cache_ids.map(Number),
     }));
   }
 
