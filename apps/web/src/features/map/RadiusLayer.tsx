@@ -4,6 +4,7 @@
 import { useEffect } from "react";
 import type * as maplibregl from "maplibre-gl";
 import type { SearchParams } from "../../lib/search-params.js";
+import { lockZoomToCenter } from "./center-locked-zoom.js";
 import { useMap } from "./MapContext.js";
 
 const SOURCE_ID = "gctp-radius";
@@ -20,7 +21,8 @@ const CENTER_LAYER = "gctp-search-center-dot";
  * `interactive` (the "Find caches" step) pins the circle to the viewport
  * centre — a reticle. Panning the map repositions the search area: the circle
  * is redrawn at the live map centre every frame and the new centre is
- * committed on settle. Outside that step the circle is dimmed, non-interactive
+ * committed on settle. Zooming never moves it: in that step every zoom gesture
+ * zooms around the centre (center-locked-zoom.ts). Outside that step the circle is dimmed, non-interactive
  * context, frozen at the last committed centre — so a stray map gesture never
  * shifts an area the user has already clustered.
  */
@@ -174,9 +176,13 @@ export function RadiusLayer({
 
     map.on("move", onMove);
     map.on("moveend", onMoveEnd);
+    // Zoom gestures must not move the centre (the reticle follows it): zoom
+    // around the centre while this step is active, default behaviour after.
+    const unlockZoom = lockZoomToCenter(map);
     return () => {
       map.off("move", onMove);
       map.off("moveend", onMoveEnd);
+      unlockZoom();
     };
   }, [map, ready, interactive, onCenterChange, params.radiusM]);
 
