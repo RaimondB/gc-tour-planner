@@ -1,6 +1,6 @@
 # ADR-0046 — Planner settings: the profile for what stays, quick tweaks for what changes per tour
 
-- **Status:** Proposed
+- **Status:** Accepted (2026-12-12)
 - **Date:** 2026-12-12
 - **Deciders:** Raimond Brookman (owner)
 - **Amends:** [ADR-0039](0039-route-profiles.md) (route profiles — the planner no longer edits every setting live)
