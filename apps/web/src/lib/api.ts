@@ -41,6 +41,12 @@ import {
 import { Leg } from "@gctp/shared/routing";
 import { DeviceList, type ApproveDeviceInput } from "@gctp/shared/devices";
 import {
+  ConsentList,
+  PolicyFacts,
+  type ConsentPurpose,
+  type DeleteAccountInput,
+} from "@gctp/shared/privacy";
+import {
   ParkingFacilitiesResponse,
   type ParkingAccessChip,
   type ParkingFeeFilter,
@@ -780,4 +786,61 @@ export async function approveDevice(input: ApproveDeviceInput): Promise<void> {
 /** Revoke a paired device's token (FR-D1). */
 export async function revokeDevice(id: string): Promise<void> {
   await request<void>(`/devices/${id}`, { method: "DELETE" });
+}
+
+/** This deployment's privacy facts — public, for the /privacy page (FR-P13). */
+export async function fetchPrivacyPolicy(): Promise<PolicyFacts> {
+  return PolicyFacts.parse(await request<unknown>("/privacy/policy"));
+}
+
+/** Privacy status for the signed-in user (FR-P13/FR-P14). */
+export interface PrivacyStatus {
+  policyVersion: string;
+  seenVersion: string | null;
+  consents: ConsentList;
+}
+
+export async function fetchPrivacyStatus(): Promise<PrivacyStatus> {
+  const raw = await request<PrivacyStatus>("/privacy/status");
+  return { ...raw, consents: ConsentList.parse(raw.consents) };
+}
+
+/** Record that the user has seen this policy version (dismisses the notice). */
+export async function markPrivacySeen(version: string): Promise<void> {
+  await request<void>("/privacy/seen", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ version }),
+  });
+}
+
+export async function grantConsent(
+  purpose: ConsentPurpose,
+): Promise<ConsentList> {
+  return ConsentList.parse(
+    await request<unknown>(`/privacy/consents/${purpose}`, { method: "POST" }),
+  );
+}
+
+/** Withdraw a consent — the server deletes that purpose's data at once (FR-P14). */
+export async function withdrawConsent(
+  purpose: ConsentPurpose,
+): Promise<ConsentList> {
+  return ConsentList.parse(
+    await request<unknown>(`/privacy/consents/${purpose}`, {
+      method: "DELETE",
+    }),
+  );
+}
+
+/** URL of the "download my data" file (FR-P16); a plain link downloads it. */
+export const PRIVACY_EXPORT_URL = `${BASE}/privacy/export`;
+
+/** Delete the account and everything it owns (FR-P15). Signs out server-side. */
+export async function deleteAccount(input: DeleteAccountInput): Promise<void> {
+  await request<void>("/privacy/delete-account", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
 }

@@ -27,6 +27,7 @@ import { AdminLanduseController } from "../admin/landuse/admin-landuse.controlle
 import { DevicePairingController } from "../devices/device-pairing.controller.js";
 import { DevicesController } from "../devices/devices.controller.js";
 import { DeviceApiController } from "../devices/device-api.controller.js";
+import { PrivacyController } from "../privacy/privacy.controller.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Ctor = new (...args: any[]) => object;
@@ -49,6 +50,7 @@ const CONTROLLERS: Ctor[] = [
   DevicePairingController,
   DevicesController,
   DeviceApiController,
+  PrivacyController,
 ];
 
 /**
@@ -67,6 +69,8 @@ const EXPECTED_PUBLIC = new Set<string>([
   // Device pairing (FR-D1, ADR-0043 §4): pre-auth by nature (RFC 8628).
   "POST /device/v1/pair",
   "POST /device/v1/token",
+  // The deployment's privacy facts for the public policy page (FR-P13).
+  "GET /privacy/policy",
 ]);
 
 const METHOD_NAME: Record<number, string> = {

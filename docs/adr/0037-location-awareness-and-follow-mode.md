@@ -1,5 +1,7 @@
 # ADR-0037 — Location awareness & follow-mode navigation
 
+> **Amended by [ADR-0044](0044-walked-activities-and-learned-statistics.md):** a walk the user *explicitly imports* (a recorded GPX/FIT file) is stored, owner-only and deletable. Positions are still never collected or stored implicitly.
+
 - **Status:** Accepted
 - **Date:** 2026-06-27
 - **Deciders:** Raimond Brookman (owner)

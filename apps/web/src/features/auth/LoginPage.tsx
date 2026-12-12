@@ -82,6 +82,10 @@ export function LoginPage(): JSX.Element {
         <p className="auth-switch">
           No account? <Link to="/register">Create one</Link>
         </p>
+        <p className="auth-switch">
+          <Link to="/privacy">Privacy policy</Link> — what GCTP stores about you
+          and why.
+        </p>
       </form>
     </div>
   );

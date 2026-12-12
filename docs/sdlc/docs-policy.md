@@ -27,6 +27,7 @@ The [PR template](../../.github/PULL_REQUEST_TEMPLATE.md) has a docs checklist. 
 | ------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
 | A user-visible feature (FR-\*)                    | The matching `docs/requirements/<area>.md`                                                         |
 | What users can do, as pitched to visitors         | `apps/web/src/features/landing/LandingPage.tsx` (the public `/welcome` marketing page)             |
+| What personal data is stored, or why              | The privacy policy page (`apps/web/src/features/privacy/PrivacyPage.tsx`, `/privacy`) + bump `PRIVACY_VERSION`; add the table to `apps/api/src/privacy/personal-data.ts` ([ADR-0045](../adr/0045-privacy-policy-consent-and-data-deletion.md)) |
 | PWA / service-worker / caching behaviour          | [architecture/frontend.md](../architecture/frontend.md) + [ADR-0029](../adr/0029-frontend-offline-resilience-caching-and-state.md) |
 | A non-functional property (NFR-\*)                | [requirements/non-functional.md](../requirements/non-functional.md)                                |
 | The roadmap (milestone status, scope)             | [requirements/roadmap.md](../requirements/roadmap.md)                                              |

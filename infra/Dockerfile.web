@@ -30,4 +30,6 @@ RUN pnpm --filter @gctp/shared build \
 FROM nginx:1.27-alpine AS runtime
 COPY --from=build /repo/apps/web/dist /usr/share/nginx/html
 COPY infra/nginx.conf /etc/nginx/conf.d/default.conf
+# Log retention (ADR-0045): rotate + prune /var/log/gctp; needs LOG_RETENTION_DAYS.
+COPY --chmod=755 infra/web/90-gctp-log-retention.sh /docker-entrypoint.d/90-gctp-log-retention.sh
 EXPOSE 80

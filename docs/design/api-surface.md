@@ -482,6 +482,20 @@ type WalkReplanResult = {
 };
 ```
 
+## Privacy (FR-P13–FR-P16, ADR-0045)
+
+Session + CSRF on every route except the public `GET /privacy/policy`; the policy text is the client route `/privacy`. Design: [privacy.md](privacy.md).
+
+| Method + path | Body → response |
+| --- | --- |
+| `GET /privacy/policy` (**public**) | → `{ version, controller, contact, hosting, logRetentionDays, backupRetentionDays, services: { adventureLabs: host|null, googleSignIn } }` — the deployment's facts, enforced retention and configured outside services |
+| `GET /privacy/status` | → `{ policyVersion, seenVersion, consents: [{ purpose, granted, policyVersion, grantedAt }] }` |
+| `POST /privacy/seen` | `{ version }` (must be the current one) → `204` |
+| `POST /privacy/consents/:purpose` | → `201` consent list (idempotent while granted) |
+| `DELETE /privacy/consents/:purpose` | → consent list; the purpose's data is deleted in the same transaction; `404` if not granted |
+| `GET /privacy/export` | → `application/json` attachment `{ exportedAt, privacyPolicyVersion, tables: { <table>: [rows] } }` |
+| `POST /privacy/delete-account` | `{ email, password? }` → `204` + cookies cleared; `400` email mismatch, `403` wrong/missing password (not 401: the client treats 401 as an expired session), `429` |
+
 ## Garmin devices (FR-D1/FR-D2, ADR-0043)
 
 Pairing (RFC 8628 device-code flow) and the compact device API. Full design: [devices.md](devices.md).

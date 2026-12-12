@@ -3,6 +3,7 @@
 
 import { Inject, Injectable } from "@nestjs/common";
 import type { Database } from "@gctp/db";
+import { Privacy } from "@gctp/shared";
 import type { Kysely } from "kysely";
 import { KYSELY } from "../database/database.tokens.js";
 
@@ -85,6 +86,8 @@ export class UsersRepository {
           email: input.email,
           display_name: input.displayName,
           password_hash: input.passwordHash,
+          // A new account is shown the current policy at sign-up (FR-P13).
+          privacy_version_seen: Privacy.PRIVACY_VERSION,
         })
         .returning([
           "id",

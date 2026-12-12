@@ -3608,3 +3608,74 @@ button.danger:hover:not(:disabled) {
   margin-bottom: 0.75rem;
   font-weight: 600;
 }
+
+/* ── Privacy (FR-P13–FR-P16) ─────────────────────────────────────────── */
+.privacy-page {
+  max-width: 42rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 3rem;
+  line-height: 1.5;
+}
+.privacy-page h2 {
+  margin-top: 1.5rem;
+  font-size: 1.15rem;
+}
+.privacy-page li {
+  margin-bottom: 0.5rem;
+}
+.privacy-page__version {
+  color: #64748b;
+}
+.privacy-page__warning {
+  padding: 0.6rem 0.8rem;
+  background: #fff7ed;
+  border: 1px solid #fdba74;
+  border-radius: 4px;
+}
+.privacy-page__missing {
+  color: #b45309;
+}
+.privacy-notice {
+  position: fixed;
+  left: 50%;
+  bottom: 1rem;
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+  max-width: calc(100vw - 2rem);
+  padding: 0.6rem 0.9rem;
+  background: #1e293b;
+  color: #f8fafc;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+.privacy-notice a {
+  color: #fdba74;
+}
+.privacy-notice button {
+  flex-shrink: 0;
+  padding: 0.3rem 0.8rem;
+}
+.auth-card.privacy-section {
+  max-width: 40rem;
+}
+.privacy-section__heading {
+  margin: 1rem 0 0.4rem;
+  font-size: 1rem;
+}
+.privacy-section__delete {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+.privacy-section__actions {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+}
+.privacy-section__danger {
+  background: #b91c1c;
+  border-color: #b91c1c;
+}
