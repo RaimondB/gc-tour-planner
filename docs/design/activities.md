@@ -38,23 +38,35 @@ All of it is pure and lives in `packages/shared/src/activities` (`track.ts`, `st
 
 ## Storage
 
-`activities` (migration `1790000000001`): owner, `tour_id` (cascade with the tour), start/end, `source` (`gpx` now; `fit`, `device` later), name, `points` JSONB (thinned track), `geom` LineString, `stats` JSONB (`ActivityStats`: totals, moving speed, stop time, visits with the user's outcome). The uploaded file is not kept. `tours.origin` (`1790000000000`) marks ad hoc tours. See [data-model.md](data-model.md).
+`activities` (migration `1790000000001`): owner, `tour_id` (cascade with the tour), start/end, `source` (`gpx` now; `fit`, `device` later), name, `points` JSONB (thinned track), `geom` LineString, `stats` JSONB (`ActivityStats`: totals, moving speed, stop time, visits with `foundBefore` and the user's hand-set `userOutcome`, if any). The uploaded file is not kept. `tours.origin` (`1790000000000`) marks ad hoc tours. See [data-model.md](data-model.md).
 
 Privacy ([ADR-0045](../adr/0045-privacy-policy-consent-and-data-deletion.md)): storing needs the `walks` consent (`POST /activities` → `403 { code: "walks_consent_required" }` without it; the preview stores nothing and needs none). `ActivitiesService` registers the `walks` purge: withdrawing deletes every walk **and every ad hoc tour** in the withdraw transaction. `activities` is listed in `personal-data.ts` (export, account deletion). Track positions and request bodies are never logged.
+
+## Outcomes
+
+A visit's outcome is not asked at import; it follows the user's later syncs (owner decision, 2026-12-13). Stored per visit: `passed`, `foundBefore` (the user had found the cache before the walk started) and `userOutcome` (hand-set, else `null`). `resolveVisitOutcome` (`packages/shared/src/activities`) resolves it on every read against the cache's current state — the user's find time (`cache_finds.found_at`) and the date of its data (`COALESCE(source_exported_at, last_seen_at)`):
+
+1. hand-set → that (`outcomeBy: "user"`);
+2. passed (< 30 s within 40 m) → *skipped*;
+3. not found before, found at or after the walk's start → *found*;
+4. the cache's data is newer than the walk's end → *skipped* (a sync after the walk shows no find);
+5. else → *pending* ("not synced yet").
+
+A DNF never comes from a sync (pocket queries and Adventure Lab exports carry the user's finds, not their DNFs), so it is only hand-set. Since outcomes are resolved on read, no job revisits walks after a sync.
 
 ## API
 
 Session + CSRF; owner-scoped — another user's walk or tour is a `404`. Details in [api-surface.md](api-surface.md#imported-walks-fr-a1fr-a5-adr-0044).
 
-- `POST /activities/preview` — multipart `file` → `ActivityPreview` (name, start/end, thinned points, distance, duration, moving speed, `matches`, `visits` with cache code/name/location, `foundByMe` and the suggested outcome).
-- `POST /activities` — multipart `file`, `tourId?`, `outcomes` (JSON) → `{ activity, tourCreated }`. The server re-reads the file: what is stored is what it computed, with the user's outcomes applied (a visit left out keeps its suggestion: found if already found or visited, skipped if walked past).
+- `POST /activities/preview` — multipart `file` → `ActivityPreview` (name, start/end, thinned points, distance, duration, moving speed, `matches`, `visits` with cache code/name/location, `foundByMe` and the `outcome` it has now).
+- `POST /activities` — multipart `file`, `tourId?`, `outcomes` (JSON) → `{ activity, tourCreated }`. The server re-reads the file: what is stored is what it computed. `outcomes` is optional; the web client sends none (see *Outcomes*).
 - `GET /tours/:tourId/activities` — the tour's walks with their tracks, newest first.
-- `GET /activities/:id`, `PATCH /activities/:id` (`tourId?`, `outcomes?`), `DELETE /activities/:id`.
+- `GET /activities/:id`, `PATCH /activities/:id` (`tourId?`, `outcomes?` — `"auto"` hands a cache back to the sync rule), `DELETE /activities/:id`.
 - `GET /tours` summaries carry `origin`, `walkCount`, `lastWalkedAt`.
 - FIT or zip files → `400` "export the walk as GPX" until stage 2.
 
 ## Web
 
-- **Import a walk** (`ImportWalkDialog`): from My tours (header — the tour is found from the walk — or a tour's footprints button) and from an opened tour's Walks section. Pick a GPX → preview → choose the tour (matches with their overlap, or a new ad hoc tour) and each visited cache's outcome → save. Without the walks consent the dialog shows what is stored and why, and saving needs the "I agree" box; it grants the consent, then stores.
+- **Import a walk** (`ImportWalkDialog`): from My tours (header — the tour is found from the walk — or a tour's footprints button) and from an opened tour's Walks section. Pick a GPX → preview → choose the tour (matches with their overlap, or a new ad hoc tour) → save. The visits list shows each cache's outcome as it stands (mostly *not synced yet*) and explains that the next sync fills them in. Without the walks consent the dialog shows what is stored and why, and saving needs the "I agree" box; it grants the consent, then stores.
 - **My tours**: an *ad hoc* badge, *walked N×, last <date>*; deleting a tour says how many walks go with it.
-- **Opened tour**: the Walks section (`TourWalks`) — per walk date, distance against the plan, duration, walking speed, finds; expanding shows the visits (outcome editable) and plan-vs-walked per leg; delete. The walked tracks are drawn cyan with a dark blue edge over the orange planned line (`WalkedTrackLayer`, `gctp-walked-track-*`), and a cache's popup says *On your walk of <date>: 12 min · Found*. Walks load only online and while the opened tour is shown (not when re-planned).
+- **Opened tour**: the Walks section (`TourWalks`) — per walk date, distance against the plan, duration, walking speed, finds; expanding shows the visits (outcome from sync, or set by hand: found / DNF / skipped) and plan-vs-walked per leg; delete. The walked tracks are drawn cyan with a dark blue edge over the orange planned line (`WalkedTrackLayer`, `gctp-walked-track-*`), and a cache's popup says *On your walk of <date>: 12 min · Found*. Walks load only online and while the opened tour is shown (not when re-planned).

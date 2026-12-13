@@ -4446,3 +4446,13 @@ button.danger:hover:not(:disabled) {
   margin: 0.25rem 0 0;
   padding-left: 1.1rem;
 }
+.walk-import__rule,
+.tour-walks__rule {
+  margin: 0;
+  font-size: 0.82rem;
+}
+.walk-visits__outcome {
+  flex-shrink: 0;
+  font-size: 0.82rem;
+  color: #4b5563;
+}

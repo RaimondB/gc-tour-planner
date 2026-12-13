@@ -3,7 +3,7 @@
 
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { ActivityDetail, VisitOutcome } from "@gctp/shared/activities";
+import type { ActivityDetail, ResolvedOutcome } from "@gctp/shared/activities";
 import { listTourWalks } from "../../lib/api.js";
 import { tourWalksKey } from "./walk-format.js";
 
@@ -12,7 +12,7 @@ export interface CacheWalkVisit {
   startedAt: string;
   minutes: number;
   passed: boolean;
-  outcome: VisitOutcome;
+  outcome: ResolvedOutcome;
 }
 
 /**

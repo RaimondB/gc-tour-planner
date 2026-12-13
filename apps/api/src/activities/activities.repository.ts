@@ -15,7 +15,17 @@ export interface NearCacheRow {
   type: string;
   lng: number;
   lat: number;
-  found_by_me: boolean;
+  /** When the user's find was recorded; null when not found. */
+  found_at: Date | null;
+  /** When the cache's data was last refreshed (export or import time). */
+  data_at: Date | null;
+}
+
+/** Find + freshness of a cache now, to resolve walk outcomes. */
+export interface CacheStateRow {
+  id: string | number;
+  found_at: Date | null;
+  data_at: Date | null;
 }
 
 export interface TourMatchRow {
@@ -47,7 +57,7 @@ export interface InsertActivityRow {
   points: Activities.ActivityPoints;
   /** GeoJSON LineString of the track. */
   geom: unknown;
-  stats: Activities.ActivityStats;
+  stats: Activities.StoredActivityStats;
 }
 
 const lineOf = (geojson: unknown) =>
@@ -86,12 +96,31 @@ export class ActivitiesRepository {
       SELECT c.id, c.code, c.name, c.type,
         ST_X(c.location::geometry) AS lng,
         ST_Y(c.location::geometry) AS lat,
-        EXISTS (
-          SELECT 1 FROM cache_finds f WHERE f.cache_id = c.id AND f.user_id = ${ownerId}
-        ) AS found_by_me
+        f.found_at,
+        COALESCE(c.source_exported_at, c.last_seen_at) AS data_at
       FROM caches c
+      LEFT JOIN cache_finds f ON f.cache_id = c.id AND f.user_id = ${ownerId}
       WHERE c.owner_id = ${ownerId}
         AND ST_DWithin(c.location, ${lineOf(line)}::geography, ${radiusM})
+    `.execute(this.db);
+    return res.rows;
+  }
+
+  /**
+   * The user's find and the data date (as the data-age map counts it, FR-I22)
+   * of the given caches now — a walk's outcomes follow them (ADR-0044).
+   */
+  async cacheStates(
+    ownerId: string,
+    ids: readonly number[],
+  ): Promise<CacheStateRow[]> {
+    if (ids.length === 0) return [];
+    const res = await sql<CacheStateRow>`
+      SELECT c.id, f.found_at,
+        COALESCE(c.source_exported_at, c.last_seen_at) AS data_at
+      FROM caches c
+      LEFT JOIN cache_finds f ON f.cache_id = c.id AND f.user_id = ${ownerId}
+      WHERE c.owner_id = ${ownerId} AND c.id = ANY(${sql.val(ids)}::bigint[])
     `.execute(this.db);
     return res.rows;
   }
@@ -148,7 +177,7 @@ export class ActivitiesRepository {
         ${lineOf(row.geom)}::geography,
         ${JSON.stringify(row.stats)}::jsonb
       )
-      RETURNING id, tour_id, name, source, started_at, ended_at, stats
+      RETURNING id, tour_id, name, source, started_at, ended_at, stats, points
     `.execute(db);
     return res.rows[0]!;
   }
@@ -177,7 +206,7 @@ export class ActivitiesRepository {
   async update(
     ownerId: string,
     id: string,
-    set: { tourId?: string; stats?: Activities.ActivityStats },
+    set: { tourId?: string; stats?: Activities.StoredActivityStats },
   ): Promise<ActivityRow | null> {
     const row = await this.db
       .updateTable("activities")

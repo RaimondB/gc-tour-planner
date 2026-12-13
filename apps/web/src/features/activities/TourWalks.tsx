@@ -13,6 +13,7 @@ import type { PlanResult, TourCacheSnapshot } from "@gctp/shared/tours";
 import { deleteWalk, updateWalkOutcomes } from "../../lib/api.js";
 import {
   OUTCOME_LABEL,
+  OUTCOME_RULE,
   formatDuration,
   km,
   tourWalksKey,
@@ -50,7 +51,11 @@ export function TourWalks({
   };
   const remove = useMutation({ mutationFn: deleteWalk, onSuccess: refresh });
   const setOutcome = useMutation({
-    mutationFn: (a: { id: string; cacheId: number; outcome: VisitOutcome }) =>
+    mutationFn: (a: {
+      id: string;
+      cacheId: number;
+      outcome: VisitOutcome | "auto";
+    }) =>
       updateWalkOutcomes(a.id, [{ cacheId: a.cacheId, outcome: a.outcome }]),
     onSuccess: refresh,
   });
@@ -118,6 +123,7 @@ export function TourWalks({
                 </small>
                 {open === w.id && (
                   <>
+                    <p className="muted tour-walks__rule">{OUTCOME_RULE}</p>
                     <ul className="walk-visits">
                       {w.stats.visits.map((v) => {
                         const c = nameOf.get(v.cacheId);
@@ -133,16 +139,25 @@ export function TourWalks({
                             </span>
                             <select
                               aria-label={`Outcome for ${c?.code ?? v.cacheId}`}
-                              value={v.outcome}
+                              value={
+                                v.outcomeBy === "user" ? v.outcome : "auto"
+                              }
                               disabled={!online || setOutcome.isPending}
                               onChange={(e) =>
                                 setOutcome.mutate({
                                   id: w.id,
                                   cacheId: v.cacheId,
-                                  outcome: e.target.value as VisitOutcome,
+                                  outcome: e.target.value as
+                                    | VisitOutcome
+                                    | "auto",
                                 })
                               }
                             >
+                              <option value="auto">
+                                {v.outcomeBy === "auto"
+                                  ? `${OUTCOME_LABEL[v.outcome]} (from sync)`
+                                  : "From sync"}
+                              </option>
                               {(["found", "dnf", "skipped"] as const).map(
                                 (k) => (
                                   <option key={k} value={k}>

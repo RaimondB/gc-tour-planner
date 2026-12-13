@@ -58,7 +58,9 @@ async function api<T>(
 
 /** A 1 Hz walk: in from the south-west, 4 min at GCSMK01, 3 min at GCSMK02, back. */
 function walkGpx(): string {
-  const start = Date.UTC(2026, 11, 13, 9);
+  // In the future: the fixture caches are then data from before the walk, so
+  // outcomes wait for a sync after it.
+  const start = Date.UTC(2030, 5, 1, 9);
   const legs: { to: [number, number]; pauseS: number }[] = [
     { to: GCSMK01, pauseS: 240 },
     { to: GCSMK02, pauseS: 180 },
@@ -222,9 +224,10 @@ test("import a walk on a saved tour: consent, visits, walked track", async ({
     const visits = dialog.locator(".walk-visits__row");
     await expect(visits.filter({ hasText: "GCSMK01" })).toContainText("min");
     await expect(visits.filter({ hasText: "GCSMK02" })).toBeVisible();
-    await dialog
-      .getByRole("combobox", { name: "Outcome for GCSMK02" })
-      .selectOption("dnf");
+    // Outcomes aren't asked: they follow the next sync.
+    await expect(visits.filter({ hasText: "GCSMK01" })).toContainText(
+      "Not synced yet",
+    );
 
     // First import: saving needs the walks consent.
     const save = dialog.getByRole("button", { name: "Save walk" });
@@ -242,17 +245,18 @@ test("import a walk on a saved tour: consent, visits, walked track", async ({
       .filter({ hasText: TOUR_NAME });
     await expect(row).toContainText("walked 1×");
 
-    const walks = await api<
-      { stats: { visits: { cacheId: number; outcome: string }[] } }[]
-    >(page, `/tours/${tour.id}/activities`);
-    expect(walks).toHaveLength(1);
-    expect(
-      Object.fromEntries(
+    const outcomes = async () => {
+      const walks = await api<
+        { stats: { visits: { cacheId: number; outcome: string }[] } }[]
+      >(page, `/tours/${tour.id}/activities`);
+      expect(walks).toHaveLength(1);
+      return Object.fromEntries(
         walks[0]!.stats.visits.map((v) => [v.cacheId, v.outcome]),
-      ),
-    ).toEqual({
-      [ids.get("GCSMK01")!]: "found",
-      [ids.get("GCSMK02")!]: "dnf",
+      );
+    };
+    expect(await outcomes()).toEqual({
+      [ids.get("GCSMK01")!]: "pending",
+      [ids.get("GCSMK02")!]: "pending",
     });
 
     // The opened tour: Walks section + the walked track on the map. Opened by
@@ -279,7 +283,16 @@ test("import a walk on a saved tour: consent, visits, walked track", async ({
     await openByFootprint(page, tour.id);
     const section = page.getByRole("region", { name: "Walks" });
     await expect(section).toBeVisible({ timeout: 15_000 });
-    await expect(section).toContainText("1 found");
+    await expect(section).toContainText("0 found");
+    // Didn't find is set by hand in the Walks section.
+    await section.locator(".tour-walks__row .link-button").click();
+    await section
+      .getByRole("combobox", { name: "Outcome for GCSMK02" })
+      .selectOption("dnf");
+    await expect.poll(outcomes).toEqual({
+      [ids.get("GCSMK01")!]: "pending",
+      [ids.get("GCSMK02")!]: "dnf",
+    });
     await expect
       .poll(() =>
         page.evaluate(async () => {

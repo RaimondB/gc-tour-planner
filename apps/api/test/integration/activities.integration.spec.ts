@@ -45,7 +45,8 @@ const at = (e: number, n = 0): [number, number] => [
 /** 1 Hz GPX: walk east 1.5 km at 1.25 m/s, searching 5 min at 400 m and 1 km. */
 function walkGpx(): string {
   const pts: string[] = [];
-  const start = Date.UTC(2026, 11, 13, 9);
+  // In the future, so caches inserted by the test are data from before the walk.
+  const start = Date.UTC(2030, 5, 1, 9);
   let t = 0;
   for (let e = 0; e <= 1500; e += 1.25) {
     const pause = Math.abs(e - 400) < 0.6 || Math.abs(e - 1000) < 0.6 ? 300 : 0;
@@ -161,7 +162,13 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     await cache(other, "GCWOTHER", 400, 0);
     await pg.db
       .insertInto("cache_finds")
-      .values({ cache_id: b, user_id: me, source: "manual" })
+      // Marked found in the app during the walk.
+      .values({
+        cache_id: b,
+        user_id: me,
+        source: "manual",
+        found_at: new Date("2030-06-01T09:20:00Z"),
+      })
       .execute();
     const walked = await tour(me, "Along the walk", [
       at(0),
@@ -174,10 +181,10 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
 
     const p = await service.preview(me, xml);
     expect(p.name).toBe("Test walk");
-    expect(p.startedAt).toBe("2026-12-13T09:00:00.000Z");
+    expect(p.startedAt).toBe("2030-06-01T09:00:00.000Z");
     expect(p.meters).toBeGreaterThan(1450);
-    expect(p.visits.map((v) => [v.cacheId, v.passed, v.suggested])).toEqual([
-      [a, false, "found"],
+    expect(p.visits.map((v) => [v.cacheId, v.passed, v.outcome])).toEqual([
+      [a, false, "pending"],
       [b, false, "found"],
     ]);
     expect(p.visits[1]!.foundByMe).toBe(true);
@@ -233,7 +240,7 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     });
     expect(created.tourCreated).toBe(false);
     expect(created.activity.stats.visits).toMatchObject([
-      { cacheId: a, outcome: "dnf", passed: false },
+      { cacheId: a, outcome: "dnf", outcomeBy: "user", passed: false },
     ]);
     const visit = created.activity.stats.visits[0]!;
     expect(visit.leaveS - visit.arriveS).toBeGreaterThan(300);
@@ -242,7 +249,7 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     expect(list.find((x) => x.id === t)).toMatchObject({
       origin: "planned",
       walkCount: 1,
-      lastWalkedAt: "2026-12-13T09:00:00.000Z",
+      lastWalkedAt: "2030-06-01T09:00:00.000Z",
     });
     const walks = await service.listForTour(me, t);
     expect(walks).toHaveLength(1);
@@ -257,14 +264,61 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     ])
       await expect(call()).rejects.toBeInstanceOf(NotFoundException);
 
+    // Back to automatic: no sync after the walk yet.
     const updated = await service.update(me, id, {
-      outcomes: [{ cacheId: a, outcome: "found" }],
+      outcomes: [{ cacheId: a, outcome: "auto" }],
     });
-    expect(updated.stats.visits[0]!.outcome).toBe("found");
+    expect(updated.stats.visits[0]).toMatchObject({
+      outcome: "pending",
+      outcomeBy: "auto",
+    });
 
     // Deleting the tour takes its walks along.
     await tours.delete(me, t);
     await expect(service.get(me, id)).rejects.toBeInstanceOf(NotFoundException);
+  });
+
+  it("outcomes follow the user's finds and syncs after the walk", async () => {
+    const me = await user("walk-sync@gctp.local");
+    await privacy.grant(me, "walks");
+    const a = await cache(me, "GCWY1", 400, 0);
+    const b = await cache(me, "GCWY2", 1000, 0);
+    const t = await tour(me, "Synced loop", [at(0), at(1500), at(0, 20)]);
+    const { activity } = await service.create(me, xml, "gpx", {
+      tourId: t,
+      outcomes: [],
+    });
+    const outcomes = async () =>
+      Object.fromEntries(
+        (await service.get(me, activity.id)).stats.visits.map((v) => [
+          v.cacheId,
+          v.outcome,
+        ]),
+      );
+    expect(await outcomes()).toEqual({ [a]: "pending", [b]: "pending" });
+
+    // A cache sync after the walk: a found, b unchanged.
+    await pg.db
+      .updateTable("caches")
+      .set({ source_exported_at: new Date("2030-06-02T08:00:00Z") })
+      .where("id", "in", [a, b])
+      .execute();
+    await pg.db
+      .insertInto("cache_finds")
+      .values({
+        cache_id: a,
+        user_id: me,
+        source: "gpx-finds-import",
+        found_at: new Date("2030-06-02T08:00:00Z"),
+      })
+      .execute();
+    expect(await outcomes()).toEqual({ [a]: "found", [b]: "skipped" });
+
+    // Set by hand wins over the sync.
+    await service.update(me, activity.id, {
+      outcomes: [{ cacheId: b, outcome: "dnf" }],
+    });
+    expect(await outcomes()).toEqual({ [a]: "found", [b]: "dnf" });
   });
 
   it("a walk without a tour makes an ad hoc tour; withdrawing the consent deletes walks and ad hoc tours", async () => {
@@ -279,7 +333,7 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     expect(created.tourCreated).toBe(true);
     const adhoc = await tours.getById(me, created.activity.tourId);
     expect(adhoc.origin).toBe("adhoc");
-    expect(adhoc.name).toBe("Test walk · 2026-12-13");
+    expect(adhoc.name).toBe("Test walk · 2030-06-01");
     expect(adhoc.plan.orderedCacheIds).toEqual([a, b]);
     expect(adhoc.plan.caches.map((c) => c.code)).toEqual(["GCWH1", "GCWH2"]);
     expect(adhoc.walkCount).toBe(1);

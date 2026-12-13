@@ -507,14 +507,14 @@ Session + CSRF; owner-scoped (another user's walk or tour → `404`); bodies and
 
 | Method + path | Body → response |
 | --- | --- |
-| `POST /activities/preview` | multipart `file` (GPX, ≤ 25 MB) → `200` `{ name, startedAt, endedAt, points: [[tOffsetS, lng, lat]], meters, seconds, movingKmh, matches: [{ tourId, name, overlap, createdAt, cacheIds }], visits: [{ cacheId, code, name, type, location, arriveS, leaveS, passed, foundByMe, suggested }] }`. Stores nothing; `400` when the file is no recorded walk (or is FIT/zip) |
-| `POST /activities` | multipart `file`, `tourId?` (absent → a new ad hoc tour), `outcomes` (JSON `[{ cacheId, outcome: "found" \| "dnf" \| "skipped" }]`) → `201` `{ activity, tourCreated }`; `403 { code: "walks_consent_required" }` without the walks consent; `404` unknown tour |
+| `POST /activities/preview` | multipart `file` (GPX, ≤ 25 MB) → `200` `{ name, startedAt, endedAt, points: [[tOffsetS, lng, lat]], meters, seconds, movingKmh, matches: [{ tourId, name, overlap, createdAt, cacheIds }], visits: [{ cacheId, code, name, type, location, arriveS, leaveS, passed, foundByMe, outcome }] }`. Stores nothing; `400` when the file is no recorded walk (or is FIT/zip) |
+| `POST /activities` | multipart `file`, `tourId?` (absent → a new ad hoc tour), `outcomes?` (JSON `[{ cacheId, outcome: "found" \| "dnf" \| "skipped" }]`, hand-set; usually omitted) → `201` `{ activity, tourCreated }`; `403 { code: "walks_consent_required" }` without the walks consent; `404` unknown tour |
 | `GET /tours/:tourId/activities` | → `[ActivityDetail]` (summary + `points`), newest first |
 | `GET /activities/:id` | → `ActivityDetail` |
-| `PATCH /activities/:id` | `{ tourId?, outcomes? }` → `ActivityDetail` |
+| `PATCH /activities/:id` | `{ tourId?, outcomes?: [{ cacheId, outcome: "found" \| "dnf" \| "skipped" \| "auto" }] }` → `ActivityDetail`; `"auto"` clears the hand-set outcome |
 | `DELETE /activities/:id` | → `204` |
 
-`ActivitySummary = { id, tourId, name, source, startedAt, endedAt, stats: { statsVersion, meters, seconds, movingSeconds, movingKmh, stopSeconds, visits: [{ cacheId, arriveS, leaveS, passed, outcome }] } }`.
+`ActivitySummary = { id, tourId, name, source, startedAt, endedAt, stats: { statsVersion, meters, seconds, movingSeconds, movingKmh, stopSeconds, visits: [{ cacheId, arriveS, leaveS, passed, outcome, outcomeBy }] } }` — `outcome` (`found` \| `dnf` \| `skipped` \| `pending`) is resolved on read from the user's later syncs unless hand-set (`outcomeBy: "user" \| "auto"`); see [activities.md](activities.md#outcomes).
 
 ## Garmin devices (FR-D1/FR-D2, ADR-0043)
 

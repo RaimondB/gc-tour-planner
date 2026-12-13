@@ -955,10 +955,10 @@ export async function listTourWalks(tourId: string): Promise<ActivityDetail[]> {
   return z.array(ActivityDetail).parse(raw);
 }
 
-/** Change a walk's visit outcomes. */
+/** Set a walk's visit outcomes by hand; `auto` = follow finds and syncs again. */
 export async function updateWalkOutcomes(
   id: string,
-  outcomes: { cacheId: number; outcome: VisitOutcome }[],
+  outcomes: { cacheId: number; outcome: VisitOutcome | "auto" }[],
 ): Promise<ActivityDetail> {
   const raw = await request<unknown>(`/activities/${id}`, {
     method: "PATCH",

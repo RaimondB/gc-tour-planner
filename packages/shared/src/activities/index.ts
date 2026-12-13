@@ -13,9 +13,17 @@ export * from "./stats.js";
 export const ActivitySource = z.enum(["gpx", "fit", "device"]);
 export type ActivitySource = z.infer<typeof ActivitySource>;
 
-/** What the user says happened at a cache on the walk. */
+/** What can be set by hand for a cache on a walk. */
 export const VisitOutcome = z.enum(["found", "dnf", "skipped"]);
 export type VisitOutcome = z.infer<typeof VisitOutcome>;
+
+/**
+ * A visit's outcome as shown: set by hand, or worked out from the user's finds
+ * and syncs ({@link resolveVisitOutcome}) — `pending` until a sync after the
+ * walk says.
+ */
+export const ResolvedOutcome = z.enum(["found", "dnf", "skipped", "pending"]);
+export type ResolvedOutcome = z.infer<typeof ResolvedOutcome>;
 
 /** [tOffsetS, lng, lat] — seconds since the walk's start. */
 export const ActivityPoints = z
@@ -23,26 +31,85 @@ export const ActivityPoints = z
   .min(2);
 export type ActivityPoints = z.infer<typeof ActivityPoints>;
 
-export const ActivityVisit = z.object({
+const visitTiming = {
   cacheId: z.number().int().positive(),
   arriveS: z.number().nonnegative(),
   leaveS: z.number().nonnegative(),
   passed: z.boolean(),
-  outcome: VisitOutcome,
+};
+
+/** A visit as stored in `activities.stats`. */
+export const StoredVisit = z.object({
+  ...visitTiming,
+  /** The user had already found the cache before the walk started. */
+  foundBefore: z.boolean().default(false),
+  /** Set by hand; null = worked out from finds and syncs. */
+  userOutcome: VisitOutcome.nullable().default(null),
+});
+export type StoredVisit = z.infer<typeof StoredVisit>;
+
+/** A visit as the API returns it, its outcome resolved. */
+export const ActivityVisit = z.object({
+  ...visitTiming,
+  outcome: ResolvedOutcome,
+  outcomeBy: z.enum(["user", "auto"]),
 });
 export type ActivityVisit = z.infer<typeof ActivityVisit>;
 
-/** Stored with each walk (`activities.stats`). */
-export const ActivityStats = z.object({
+const statsTotals = {
   statsVersion: z.number().int().positive(),
   meters: z.number().nonnegative(),
   seconds: z.number().nonnegative(),
   movingSeconds: z.number().nonnegative(),
   movingKmh: z.number().nonnegative().nullable(),
   stopSeconds: z.number().nonnegative(),
+};
+
+/** Stored with each walk (`activities.stats`). */
+export const StoredActivityStats = z.object({
+  ...statsTotals,
+  visits: z.array(StoredVisit),
+});
+export type StoredActivityStats = z.infer<typeof StoredActivityStats>;
+
+/** A walk's statistics as the API returns them. */
+export const ActivityStats = z.object({
+  ...statsTotals,
   visits: z.array(ActivityVisit),
 });
 export type ActivityStats = z.infer<typeof ActivityStats>;
+
+/** What the server knows of a cache now, for {@link resolveVisitOutcome}. */
+export interface CacheSyncState {
+  /** When the user's find was recorded (ms), null when not found. */
+  foundAtMs: number | null;
+  /** When the cache's data was last refreshed by an import or sync (ms). */
+  dataAtMs: number | null;
+}
+
+/**
+ * A visit's outcome (owner decision 2026-12-13): set by hand wins; else a
+ * walk-by is skipped; a find recorded since the walk began (marked during the
+ * walk, or brought in by a later cache / Adventure Lab sync) is found; a cache
+ * whose data was synced after the walk with its status unchanged is skipped;
+ * otherwise it waits for that sync (`pending`). Didn't-find is never in synced
+ * data, so it is only ever set by hand. Pure.
+ */
+export function resolveVisitOutcome(
+  v: StoredVisit,
+  state: CacheSyncState | undefined,
+  walk: { startedAtMs: number; endedAtMs: number },
+): { outcome: ResolvedOutcome; outcomeBy: "user" | "auto" } {
+  if (v.userOutcome) return { outcome: v.userOutcome, outcomeBy: "user" };
+  const auto = (outcome: ResolvedOutcome) =>
+    ({ outcome, outcomeBy: "auto" }) as const;
+  if (v.passed) return auto("skipped");
+  const foundAt = state?.foundAtMs ?? null;
+  if (!v.foundBefore && foundAt !== null && foundAt >= walk.startedAtMs)
+    return auto("found");
+  const synced = state?.dataAtMs != null && state.dataAtMs > walk.endedAtMs;
+  return auto(synced ? "skipped" : "pending");
+}
 
 /** A walk in a list: everything but the track. */
 export const ActivitySummary = z.object({
@@ -84,7 +151,8 @@ export const VisitCandidate = z.object({
   leaveS: z.number().nonnegative(),
   passed: z.boolean(),
   foundByMe: z.boolean(),
-  suggested: VisitOutcome,
+  /** What the outcome is now (usually `pending` until the next sync). */
+  outcome: ResolvedOutcome,
 });
 export type VisitCandidate = z.infer<typeof VisitCandidate>;
 
@@ -109,8 +177,8 @@ export const VisitOutcomeInput = z.object({
 
 /**
  * The form fields of `POST /activities` next to the file: the tour to add the
- * walk to (absent → a new ad hoc tour made from the walk) and the outcomes the
- * user set (a visited cache left out keeps its suggested outcome).
+ * walk to (absent → a new ad hoc tour made from the walk) and, optionally,
+ * outcomes set by hand (the rest follow the user's finds and syncs).
  */
 export const CreateActivityFields = z.object({
   tourId: z.guid().optional(),
@@ -118,10 +186,21 @@ export const CreateActivityFields = z.object({
 });
 export type CreateActivityFields = z.infer<typeof CreateActivityFields>;
 
-/** `PATCH /activities/:id`: move to another tour and/or change outcomes. */
+/**
+ * `PATCH /activities/:id`: move to another tour and/or set outcomes by hand —
+ * `auto` hands a cache back to the finds-and-syncs rule.
+ */
 export const UpdateActivityInput = z.object({
   tourId: z.guid().optional(),
-  outcomes: z.array(VisitOutcomeInput).max(500).optional(),
+  outcomes: z
+    .array(
+      z.object({
+        cacheId: z.number().int().positive(),
+        outcome: z.union([VisitOutcome, z.literal("auto")]),
+      }),
+    )
+    .max(500)
+    .optional(),
 });
 export type UpdateActivityInput = z.infer<typeof UpdateActivityInput>;
 

@@ -4,11 +4,7 @@
 import { useEffect, useMemo, useState, type JSX } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  ActivityPreview,
-  CreatedActivity,
-  VisitOutcome,
-} from "@gctp/shared/activities";
+import type { ActivityPreview, CreatedActivity } from "@gctp/shared/activities";
 import {
   fetchPrivacyStatus,
   grantConsent,
@@ -19,6 +15,7 @@ import { PRIVACY_STATUS_KEY } from "../privacy/PrivacySection.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import {
   OUTCOME_LABEL,
+  OUTCOME_RULE,
   formatDuration,
   km,
   tourWalksKey,
@@ -53,7 +50,6 @@ export function ImportWalkDialog({
   const qc = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [tourChoice, setTourChoice] = useState<string | null>(null);
-  const [outcomes, setOutcomes] = useState<Record<number, VisitOutcome>>({});
   const [agreed, setAgreed] = useState(false);
   const privacy = useQuery({
     queryKey: PRIVACY_STATUS_KEY,
@@ -71,9 +67,6 @@ export function ImportWalkDialog({
         tour?.id ??
           (best && best.overlap >= PRESELECT_OVERLAP ? best.tourId : NEW_TOUR),
       );
-      setOutcomes(
-        Object.fromEntries(p.visits.map((v) => [v.cacheId, v.suggested])),
-      );
     },
   });
 
@@ -81,14 +74,7 @@ export function ImportWalkDialog({
     mutationFn: async () => {
       if (!file || !tourChoice) throw new Error("nothing to save");
       if (!consented) await grantConsent("walks");
-      return importWalk(
-        file,
-        tourChoice === NEW_TOUR ? null : tourChoice,
-        Object.entries(outcomes).map(([cacheId, outcome]) => ({
-          cacheId: Number(cacheId),
-          outcome,
-        })),
-      );
+      return importWalk(file, tourChoice === NEW_TOUR ? null : tourChoice, []);
     },
     onSuccess: (created) => {
       void qc.invalidateQueries({ queryKey: ["tours"] });
@@ -232,6 +218,9 @@ export function ImportWalkDialog({
                 </small>
               )}
             </h3>
+            {p.visits.length > 0 && (
+              <p className="muted walk-import__rule">{OUTCOME_RULE}</p>
+            )}
             {p.visits.length === 0 ? (
               <p className="muted">
                 The walk came within 40 m of none of your caches.
@@ -248,22 +237,9 @@ export function ImportWalkDialog({
                         {!inTour(v.cacheId) && " · not in this tour"}
                       </small>
                     </span>
-                    <select
-                      aria-label={`Outcome for ${v.code}`}
-                      value={outcomes[v.cacheId] ?? v.suggested}
-                      onChange={(e) =>
-                        setOutcomes((o) => ({
-                          ...o,
-                          [v.cacheId]: e.target.value as VisitOutcome,
-                        }))
-                      }
-                    >
-                      {(["found", "dnf", "skipped"] as const).map((k) => (
-                        <option key={k} value={k}>
-                          {OUTCOME_LABEL[k]}
-                        </option>
-                      ))}
-                    </select>
+                    <span className="walk-visits__outcome">
+                      {OUTCOME_LABEL[v.outcome]}
+                    </span>
                   </li>
                 ))}
               </ul>

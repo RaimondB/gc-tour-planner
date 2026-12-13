@@ -73,6 +73,11 @@ export class ActivitiesService implements OnModuleInit {
       MATCH_LIMIT,
     );
     const byId = new Map(walk.near.map((c) => [Number(c.id), c]));
+    const startedMs = Date.parse(walk.track.startedAt);
+    const walkTimes = {
+      startedAtMs: startedMs,
+      endedAtMs: Date.parse(endOf(walk.track)),
+    };
     return {
       name: walk.track.name,
       startedAt: walk.track.startedAt,
@@ -90,14 +95,18 @@ export class ActivitiesService implements OnModuleInit {
       })),
       visits: walk.stats.visits.map((v) => {
         const c = byId.get(v.cacheId)!;
+        const stored = storedVisit(v, c, startedMs);
         return {
-          ...v,
+          cacheId: v.cacheId,
+          arriveS: v.arriveS,
+          leaveS: v.leaveS,
+          passed: v.passed,
           code: c.code,
           name: c.name,
           type: c.type,
           location: { type: "Point", coordinates: [c.lng, c.lat] },
-          foundByMe: c.found_by_me,
-          suggested: suggestOutcome(v, c.found_by_me),
+          foundByMe: c.found_at !== null,
+          outcome: resolveVisitOutcome(stored, stateOf(c), walkTimes).outcome,
         };
       }),
     };
@@ -124,15 +133,14 @@ export class ActivitiesService implements OnModuleInit {
       throw new NotFoundException("Tour not found");
 
     const chosen = new Map(fields.outcomes.map((o) => [o.cacheId, o.outcome]));
-    const found = new Map(walk.near.map((c) => [Number(c.id), c.found_by_me]));
-    const stats: Activities.ActivityStats = {
+    const near = new Map(walk.near.map((c) => [Number(c.id), c]));
+    const startedMs = Date.parse(walk.track.startedAt);
+    const stats: Activities.StoredActivityStats = {
       statsVersion: Activities.STATS_VERSION,
       ...walk.stats,
       visits: walk.stats.visits.map((v) => ({
-        ...v,
-        outcome:
-          chosen.get(v.cacheId) ??
-          suggestOutcome(v, found.get(v.cacheId) ?? false),
+        ...storedVisit(v, near.get(v.cacheId)!, startedMs),
+        userOutcome: chosen.get(v.cacheId) ?? null,
       })),
     };
     const startedAt = new Date(walk.track.startedAt);
@@ -158,7 +166,11 @@ export class ActivitiesService implements OnModuleInit {
         trx,
       );
     });
-    return { activity: toSummary(row), tourCreated: adhoc !== null };
+    // The response is the summary: the client already has the track.
+    const { points: _points, ...activity } = (
+      await this.resolve(ownerId, [row])
+    )[0]!;
+    return { activity, tourCreated: adhoc !== null };
   }
 
   async listForTour(
@@ -167,14 +179,13 @@ export class ActivitiesService implements OnModuleInit {
   ): Promise<Activities.ActivityDetail[]> {
     if (!(await this.tours.findById(ownerId, tourId)))
       throw new NotFoundException("Tour not found");
-    const rows = await this.repo.listForTour(ownerId, tourId);
-    return rows.map(toDetail);
+    return this.resolve(ownerId, await this.repo.listForTour(ownerId, tourId));
   }
 
   async get(ownerId: string, id: string): Promise<Activities.ActivityDetail> {
     const row = await this.repo.findById(ownerId, id);
     if (!row) throw new NotFoundException("Walk not found");
-    return toDetail(row);
+    return (await this.resolve(ownerId, [row]))[0]!;
   }
 
   /** Move a walk to another of the user's tours and/or change outcomes. */
@@ -187,16 +198,17 @@ export class ActivitiesService implements OnModuleInit {
     if (!current) throw new NotFoundException("Walk not found");
     if (input.tourId && !(await this.tours.findById(ownerId, input.tourId)))
       throw new NotFoundException("Tour not found");
-    let stats: Activities.ActivityStats | undefined;
+    let stats: Activities.StoredActivityStats | undefined;
     if (input.outcomes) {
-      const old = Activities.ActivityStats.parse(current.stats);
+      const old = Activities.StoredActivityStats.parse(current.stats);
       const chosen = new Map(input.outcomes.map((o) => [o.cacheId, o.outcome]));
       stats = {
         ...old,
-        visits: old.visits.map((v) => ({
-          ...v,
-          outcome: chosen.get(v.cacheId) ?? v.outcome,
-        })),
+        visits: old.visits.map((v) => {
+          const c = chosen.get(v.cacheId);
+          if (c === undefined) return v;
+          return { ...v, userOutcome: c === "auto" ? null : c };
+        }),
       };
     }
     const row = await this.repo.update(ownerId, id, {
@@ -204,12 +216,61 @@ export class ActivitiesService implements OnModuleInit {
       ...(stats ? { stats } : {}),
     });
     if (!row) throw new NotFoundException("Walk not found");
-    return toDetail(row);
+    return (await this.resolve(ownerId, [row]))[0]!;
   }
 
   async delete(ownerId: string, id: string): Promise<void> {
     if (!(await this.repo.delete(ownerId, id)))
       throw new NotFoundException("Walk not found");
+  }
+
+  /**
+   * Walks as the API returns them: each visit's outcome resolved against the
+   * user's finds and the caches' data dates now (one query for all walks), so
+   * a sync after the walk shows up without touching the stored walk.
+   */
+  private async resolve(
+    ownerId: string,
+    rows: ActivityRow[],
+  ): Promise<Activities.ActivityDetail[]> {
+    const parsed = rows.map((r) => ({
+      row: r,
+      stats: Activities.StoredActivityStats.parse(r.stats),
+    }));
+    const ids = [
+      ...new Set(parsed.flatMap((p) => p.stats.visits.map((v) => v.cacheId))),
+    ];
+    const states = new Map(
+      (await this.repo.cacheStates(ownerId, ids)).map((c) => [
+        Number(c.id),
+        stateOf(c),
+      ]),
+    );
+    return parsed.map(({ row, stats }) => {
+      const walk = {
+        startedAtMs: row.started_at.getTime(),
+        endedAtMs: row.ended_at.getTime(),
+      };
+      return {
+        id: row.id,
+        tourId: row.tour_id,
+        name: row.name,
+        source: row.source,
+        startedAt: row.started_at.toISOString(),
+        endedAt: row.ended_at.toISOString(),
+        stats: {
+          ...stats,
+          visits: stats.visits.map((v) => ({
+            cacheId: v.cacheId,
+            arriveS: v.arriveS,
+            leaveS: v.leaveS,
+            passed: v.passed,
+            ...Activities.resolveVisitOutcome(v, states.get(v.cacheId), walk),
+          })),
+        },
+        points: Activities.ActivityPoints.parse(row.points),
+      };
+    });
   }
 
   private async analyse(ownerId: string, xml: string): Promise<ParsedWalk> {
@@ -247,7 +308,7 @@ export class ActivitiesService implements OnModuleInit {
   private async adhocTour(
     ownerId: string,
     walk: ParsedWalk,
-    stats: Activities.ActivityStats,
+    stats: Activities.StoredActivityStats,
     startedAt: Date,
   ) {
     const [lng, lat] = walk.line.coordinates[0]!;
@@ -307,13 +368,29 @@ export class ActivitiesService implements OnModuleInit {
   }
 }
 
-/** A cache already found → found; walked past → skipped; else found (FR-A2). */
-function suggestOutcome(
-  v: Pick<Activities.DetectedVisit, "passed">,
-  foundByMe: boolean,
-): Activities.VisitOutcome {
-  if (foundByMe) return "found";
-  return v.passed ? "skipped" : "found";
+const { resolveVisitOutcome } = Activities;
+
+/** A detected visit as stored: was the cache already found before the walk? */
+function storedVisit(
+  v: Activities.DetectedVisit,
+  c: NearCacheRow,
+  startedMs: number,
+): Activities.StoredVisit {
+  return {
+    ...v,
+    foundBefore: c.found_at !== null && c.found_at.getTime() < startedMs,
+    userOutcome: null,
+  };
+}
+
+function stateOf(c: {
+  found_at: Date | null;
+  data_at: Date | null;
+}): Activities.CacheSyncState {
+  return {
+    foundAtMs: c.found_at?.getTime() ?? null,
+    dataAtMs: c.data_at?.getTime() ?? null,
+  };
 }
 
 function endOf(track: Activities.ParsedTrack): string {
@@ -327,23 +404,4 @@ function sampleEvenly<T>(xs: readonly T[], n: number): T[] {
     { length: n },
     (_, i) => xs[Math.round((i * (xs.length - 1)) / (n - 1))]!,
   );
-}
-
-function toSummary(r: ActivityRow): Activities.ActivitySummary {
-  return {
-    id: r.id,
-    tourId: r.tour_id,
-    name: r.name,
-    source: r.source,
-    startedAt: r.started_at.toISOString(),
-    endedAt: r.ended_at.toISOString(),
-    stats: Activities.ActivityStats.parse(r.stats),
-  };
-}
-
-function toDetail(r: ActivityRow): Activities.ActivityDetail {
-  return {
-    ...toSummary(r),
-    points: Activities.ActivityPoints.parse(r.points),
-  };
 }

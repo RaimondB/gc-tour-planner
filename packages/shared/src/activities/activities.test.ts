@@ -3,7 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
-  ActivityStats,
+  StoredActivityStats,
+  resolveVisitOutcome,
   cleanTrack,
   compareLegs,
   computeTrackStats,
@@ -217,12 +218,62 @@ describe("computeTrackStats", () => {
     // The 300 s stop away from a cache is a stop; the 600 s at cache 1 is not.
     expect(stats.stopSeconds).toBeGreaterThan(250);
     expect(stats.stopSeconds).toBeLessThan(360);
-    const stored = ActivityStats.parse({
+    const stored = StoredActivityStats.parse({
       statsVersion: STATS_VERSION,
       ...stats,
-      visits: stats.visits.map((v) => ({ ...v, outcome: "found" })),
+    });
+    expect(stored.visits[0]).toMatchObject({
+      foundBefore: false,
+      userOutcome: null,
     });
     expect(stored.visits).toHaveLength(1);
+  });
+});
+
+describe("resolveVisitOutcome", () => {
+  const H = 3_600_000;
+  const walk = { startedAtMs: 10 * H, endedAtMs: 12 * H };
+  const v = {
+    cacheId: 1,
+    arriveS: 600,
+    leaveS: 900,
+    passed: false,
+    foundBefore: false,
+    userOutcome: null,
+  };
+  const r = (
+    visit: Partial<typeof v> & {
+      userOutcome?: "found" | "dnf" | "skipped" | null;
+    },
+    foundAtMs: number | null,
+    dataAtMs: number | null,
+  ) => resolveVisitOutcome({ ...v, ...visit }, { foundAtMs, dataAtMs }, walk);
+
+  it("waits for a sync after the walk", () => {
+    expect(r({}, null, 9 * H)).toEqual({
+      outcome: "pending",
+      outcomeBy: "auto",
+    });
+    expect(r({}, null, null).outcome).toBe("pending");
+  });
+
+  it("a find since the walk began is found — marked on the walk or synced later", () => {
+    expect(r({}, 11 * H, 9 * H).outcome).toBe("found");
+    expect(r({}, 30 * H, 30 * H).outcome).toBe("found");
+  });
+
+  it("synced after the walk with the status unchanged is skipped", () => {
+    expect(r({}, null, 30 * H).outcome).toBe("skipped");
+    // Already found before the walk: unchanged, even if the find was re-imported.
+    expect(r({ foundBefore: true }, 30 * H, 30 * H).outcome).toBe("skipped");
+  });
+
+  it("a walk-by is skipped; set by hand always wins", () => {
+    expect(r({ passed: true }, 30 * H, 30 * H).outcome).toBe("skipped");
+    expect(r({ userOutcome: "dnf" }, 30 * H, 30 * H)).toEqual({
+      outcome: "dnf",
+      outcomeBy: "user",
+    });
   });
 });
 
