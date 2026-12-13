@@ -30,6 +30,7 @@ import {
   type CachesQuery,
 } from "@gctp/shared/caches";
 import type { BoundingBox } from "@gctp/shared/geo";
+import { FreshnessGrid } from "@gctp/shared/caches";
 import {
   GpxZipUploadResult,
   type GpxUploadResult,
@@ -771,6 +772,25 @@ export async function fetchAdventureLabCoverage(
     signal,
   });
   return AdventureLabCoverage.parse(raw);
+}
+
+/** Age of the user's cache data in a bbox, as H3 hexagons (FR-I22). */
+export async function fetchFreshnessGrid(
+  bbox: BoundingBox,
+  res: number,
+  signal?: AbortSignal,
+): Promise<FreshnessGrid> {
+  const qs = new URLSearchParams({
+    west: String(bbox.minLng),
+    south: String(bbox.minLat),
+    east: String(bbox.maxLng),
+    north: String(bbox.maxLat),
+    res: String(res),
+  });
+  const raw = await request<unknown>(`/caches/freshness-grid?${qs}`, {
+    signal,
+  });
+  return FreshnessGrid.parse(raw);
 }
 
 /** The user's latest cache import, or null (FR-I22). */

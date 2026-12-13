@@ -135,7 +135,15 @@ import {
   cachesStale,
   circleAround,
   labsStale,
+  CACHE_FRESH_DAYS,
 } from "./features/data/freshness.js";
+import {
+  DATA_AGE_KEY,
+  readLocalFlag,
+  writeLocalFlag,
+} from "./features/data/data-age-pref.js";
+import { DataAgeLegend } from "./features/data/DataAgeLegend.js";
+import { DataAgeLayer } from "./features/map/DataAgeLayer.js";
 import { SharedImportDialog } from "./features/upload/SharedImportDialog.js";
 import { PqReturnCard } from "./features/upload/PqReturnCard.js";
 import {
@@ -150,6 +158,7 @@ import {
   Footprints,
   Lasso,
   Database,
+  Hexagon,
 } from "lucide-react";
 import { parkingNavTarget } from "./lib/maps.js";
 import { fetchAdventureLabCoverage } from "./lib/api.js";
@@ -1199,6 +1208,14 @@ export default function App(): JSX.Element {
   // (FR-I22, ADR-0049). "The area" is the search circle; in Pick a cluster
   // the drawn area or the chosen cluster when there is one.
   const [yourCaches, setYourCaches] = useState<YourCachesSection | null>(null);
+  // Data-age overlay (FR-I22): remembered on this device.
+  const [showDataAge, setShowDataAgeState] = useState<boolean>(() =>
+    readLocalFlag(DATA_AGE_KEY),
+  );
+  const setShowDataAge = useCallback((on: boolean) => {
+    setShowDataAgeState(on);
+    writeLocalFlag(DATA_AGE_KEY, on);
+  }, []);
   const importBatch = useImportBatch();
   const alSync = useAlSync();
   const freshArea = useMemo(() => {
@@ -1271,7 +1288,21 @@ export default function App(): JSX.Element {
     placeholderData: (prev) => prev,
   });
   const labsCoverage = labsWanted ? coverageQuery.data : null;
-  const dataStale = cachesStale(cachesFreshness) || labsStale(labsCoverage);
+  const cacheDataStale = cachesStale(cachesFreshness);
+  const labDataStale = labsStale(labsCoverage);
+  const dataStale = cacheDataStale || labDataStale;
+  /** Which part is out of date, for the header dot's label. */
+  const staleWhat = cacheDataStale
+    ? labDataStale
+      ? "cache data and Adventure Labs out of date"
+      : "cache data out of date"
+    : labDataStale
+      ? "Adventure Labs out of date"
+      : null;
+  const cachesStillOld =
+    cacheDataStale && cachesFreshness
+      ? `Cache data ${freshArea.label} is still old (${cachesFreshness.stale} of ${cachesFreshness.total} not updated in ${CACHE_FRESH_DAYS} days) — that takes a new Pocket Query import.`
+      : null;
   const freshCircle = freshArea.circle;
   const { start: startAlSync } = alSync;
   const updateLabs = useCallback(
@@ -1286,6 +1317,7 @@ export default function App(): JSX.Element {
       labSyncRunning={alSync.running}
       onUpdateCaches={() => setYourCaches("caches")}
       onUpdateLabs={updateLabs}
+      onShowDataAge={showDataAge ? undefined : () => setShowDataAge(true)}
     />
   );
 
@@ -2345,10 +2377,11 @@ export default function App(): JSX.Element {
                   title="Import and update your caches and Adventure Labs"
                 >
                   Your caches
-                  {dataStale && (
+                  {staleWhat && (
                     <span
                       className="attention-dot"
-                      aria-label="(some data may be out of date)"
+                      aria-label={`(${staleWhat})`}
+                      title={`Your ${staleWhat}`}
                     />
                   )}
                 </button>
@@ -2386,7 +2419,9 @@ export default function App(): JSX.Element {
               type="button"
               className="app-header__tours-quick app-header__your-caches-quick"
               onClick={() => setYourCaches("caches")}
-              aria-label="Your caches"
+              aria-label={
+                staleWhat ? `Your caches (${staleWhat})` : "Your caches"
+              }
               title="Import and update your caches and Adventure Labs"
             >
               <Database size={20} aria-hidden="true" />
@@ -2543,6 +2578,7 @@ export default function App(): JSX.Element {
             onBasemapError={recheckConnectivity}
           >
             <LanduseLayer params={params} />
+            <DataAgeLayer enabled={showDataAge && !walkMode} />
             <DrawAreaLayer
               ring={
                 activeStep === "clusters" ||
@@ -2822,6 +2858,28 @@ export default function App(): JSX.Element {
               <Lasso size={20} aria-hidden="true" />
             </button>
           )}
+          {!walkMode && (
+            <button
+              type="button"
+              className={`map-data-age-btn${showDataAge ? " map-data-age-btn--on" : ""}`}
+              onClick={() => setShowDataAge(!showDataAge)}
+              aria-pressed={showDataAge}
+              aria-label="Data age"
+              title={
+                showDataAge
+                  ? "Hide how old your cache data is"
+                  : "Show where your cache data is old"
+              }
+            >
+              <Hexagon size={20} aria-hidden="true" />
+            </button>
+          )}
+          {showDataAge && !walkMode && (
+            <DataAgeLegend
+              onClose={() => setShowDataAge(false)}
+              onImport={() => setYourCaches("caches")}
+            />
+          )}
           <button
             type="button"
             className={`map-saved-tours-btn${planSettings.showSavedTours ? " map-saved-tours-btn--on" : ""}`}
@@ -2905,6 +2963,9 @@ export default function App(): JSX.Element {
           coverage={coverageQuery.data}
           sync={alSync}
           online={online}
+          cachesStillOld={cachesStillOld}
+          dataAgeShown={showDataAge}
+          onToggleDataAge={() => setShowDataAge(!showDataAge)}
         />
       )}
       {profilePanelOpen && (

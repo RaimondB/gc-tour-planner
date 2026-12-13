@@ -7,6 +7,7 @@ import { hasToolRequirement } from "./attributes.js";
 
 export * from "./attributes.js";
 export * from "./description-hints.js";
+export * from "./freshness.js";
 
 export const CACHE_TYPES = [
   "Traditional",

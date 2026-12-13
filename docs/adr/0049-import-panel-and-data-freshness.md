@@ -74,6 +74,20 @@ roughly nearest-first by adventure start, not strictly.
    planned, so `adventure_lab_sync_areas` is listed in `personal-data.ts`,
    named on `/privacy` (bumped `PRIVACY_VERSION`), deleted with the account,
    and pruned after 60 days (only the last 14 count).
+6. **A data-age map shows where to update, on H3 hexagons.** A *Data age*
+   map switch (also *Show where on the map* in the notice and in the panel)
+   overlays the user's cache data as [H3](https://h3geo.org/) cells. The API
+   bins the view's caches with `h3-js` (`latLngToCell`, `cellToBoundary`;
+   Apache-2.0) and returns only cells that hold caches: count, how many are
+   older than 7 days, the oldest date, and a **band** from the cell's
+   75th-percentile age (≤ 7 / ≤ 30 / ≤ 90 days / older). The nearest-rank
+   75th percentile exceeds 7 days exactly when more than a quarter of the
+   cell is older than 7 days, so a cell reads stale where the notice would.
+   The resolution follows zoom (res 4–9, about 45–115 px per hexagon); the
+   API refuses a view of more than 20 000 cells. Counted: the same caches the
+   default map shows (no archived, disabled, found or Adventure Lab).
+   Hexagons don't take taps (a tap in *Find caches* still moves the search
+   circle, and the notice then gives the details); desktop hover shows them.
 
 ## Consequences
 
@@ -84,6 +98,8 @@ roughly nearest-first by adventure start, not strictly.
   or honest about what it missed, and no single request is big enough to time
   out the whole sync.
 - `/caches` grows by one short date per cache.
+- One new runtime dependency in the API (`h3-js`, no dependencies); no new
+  table and no stored data for the map.
 
 ## Alternatives considered
 
@@ -94,5 +110,10 @@ roughly nearest-first by adventure start, not strictly.
   area) with no extra request.
 - **One large Lab2Gpx request (`limit: 0`).** Simple, but slow and fragile for
   big areas, and against Lab2Gpx's fair-use request.
+- **A density heatmap for data age.** A heatmap adds up points, so busy
+  areas glow whatever their age; equal-area cells coloured by age don't.
+- **`h3-pg` (H3 inside Postgres).** Binning in SQL, but a custom Postgres
+  image for dev, UAT, prod and Testcontainers; the view's few thousand
+  points bin in milliseconds in Node.
 - **A journey step 0 for importing.** Import is occasional maintenance, not a
   step of every plan.

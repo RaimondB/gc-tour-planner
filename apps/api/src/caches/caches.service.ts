@@ -8,6 +8,11 @@ import type { Queue } from "bullmq";
 import type { WalkingPrecomputeJobData } from "../jobs/walking-precompute/walking-precompute.types.js";
 import { QUEUE_WALKING_PRECOMPUTE } from "../queues/queue.tokens.js";
 import { CachesRepository } from "./caches.repository.js";
+import { buildFreshnessGrid, fetchBboxFor } from "./freshness-grid.js";
+import { UNITS, getHexagonAreaAvg } from "h3-js";
+
+/** Refuse a view that would hold more hexagons than this at the asked resolution. */
+const MAX_GRID_CELLS = 20_000;
 
 @Injectable()
 export class CachesService {
@@ -18,6 +23,32 @@ export class CachesService {
     @InjectQueue(QUEUE_WALKING_PRECOMPUTE)
     private readonly walkingQueue: Queue<WalkingPrecomputeJobData>,
   ) {}
+
+  /**
+   * Data-age overlay (FR-I22): the owner's caches in the view binned into H3
+   * cells. Throws `RangeError` when the view is too big for the resolution.
+   */
+  async freshnessGrid(
+    ownerId: string,
+    q: Caches.FreshnessGridQuery,
+    now = new Date(),
+  ): Promise<Caches.FreshnessGrid> {
+    const midLat = ((q.south + q.north) / 2) * (Math.PI / 180);
+    const viewKm2 =
+      (q.north - q.south) *
+      111.32 *
+      (q.east - q.west) *
+      111.32 *
+      Math.cos(midLat);
+    if (viewKm2 / getHexagonAreaAvg(q.res, UNITS.km2) > MAX_GRID_CELLS) {
+      throw new RangeError("view too large for this resolution");
+    }
+    const points = await this.repo.freshnessPoints(
+      ownerId,
+      fetchBboxFor(q, q.res),
+    );
+    return buildFreshnessGrid(points, q, q.res, now);
+  }
 
   /**
    * `opts` carries server-internal narrowing that is deliberately NOT part of

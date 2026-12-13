@@ -158,4 +158,79 @@ describe("data freshness (FR-I22)", () => {
       .execute();
     expect(rows).toEqual([{ owner_id: otherId }]);
   });
+
+  it("the data-age grid counts the owner's own active caches, and only those", async () => {
+    const gpxService = makeGpxService(pg.db);
+    const codes = ["GCAGE1", "GCAGE2", "GCAGE3", "GCAGE4", "GCAGE5", "GCAGE6"];
+    for (const [i, code] of codes.entries()) {
+      await gpxService.ingest(
+        ownerId,
+        `age-${i}.gpx`,
+        gpx(code, 7.0 + i * 0.001, "2026-05-24T08:00:00Z"),
+        {},
+      );
+    }
+    await gpxService.ingest(
+      otherId,
+      "other.gpx",
+      gpx("GCAGEX", 7.002, null),
+      {},
+    );
+    const idOf = async (code: string) =>
+      (
+        await pg.db
+          .selectFrom("caches")
+          .select("id")
+          .where("code", "=", code)
+          .where("owner_id", "=", ownerId)
+          .executeTakeFirstOrThrow()
+      ).id;
+    await pg.db
+      .updateTable("caches")
+      .set({ archived: true })
+      .where("id", "=", await idOf("GCAGE3"))
+      .execute();
+    await pg.db
+      .updateTable("caches")
+      .set({ disabled: true })
+      .where("id", "=", await idOf("GCAGE4"))
+      .execute();
+    await pg.db
+      .updateTable("caches")
+      .set({ type: "Adventure Lab" })
+      .where("id", "=", await idOf("GCAGE5"))
+      .execute();
+    await pg.db
+      .insertInto("cache_finds")
+      .values({
+        cache_id: await idOf("GCAGE6"),
+        user_id: ownerId,
+        source: "manual",
+      })
+      .execute();
+
+    const caches = new CachesService(
+      new CachesRepository(pg.db),
+      fakeWalkingQueue(),
+    );
+    const view = { west: 6.99, south: 51.99, east: 7.01, north: 52.01 };
+    const grid = await caches.freshnessGrid(ownerId, { ...view, res: 7 });
+    const counted = grid.cells.reduce((n, c) => n + c.count, 0);
+    expect(counted).toBe(2); // GCAGE1 + GCAGE2; not archived/disabled/AL/found, not the other user's
+    expect(grid.cells.every((c) => c.oldestDate === "2026-05-24")).toBe(true);
+    expect(grid.cells.every((c) => c.band === "very-old")).toBe(true);
+
+    const theirs = await caches.freshnessGrid(otherId, { ...view, res: 7 });
+    expect(theirs.cells.reduce((n, c) => n + c.count, 0)).toBe(1);
+
+    await expect(
+      caches.freshnessGrid(ownerId, {
+        west: 0,
+        south: 40,
+        east: 20,
+        north: 60,
+        res: 9,
+      }),
+    ).rejects.toThrow(RangeError);
+  });
 });

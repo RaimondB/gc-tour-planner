@@ -51,7 +51,7 @@ test("stale cache data is signalled, and Update opens Your caches", async ({
     page
       .getByRole("button", { name: /^Your caches/ })
       .filter({ visible: true }),
-  ).toHaveAccessibleName(/out of date/);
+  ).toHaveAccessibleName(/cache data out of date/);
 
   await note.getByRole("button", { name: "Update" }).click();
   const panel = page.getByRole("dialog", { name: "Your caches" });
@@ -63,6 +63,45 @@ test("stale cache data is signalled, and Update opens Your caches", async ({
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(panel).toBeHidden();
+});
+
+test("the data-age map shows where cache data is old, and stays on", async ({
+  page,
+}) => {
+  await start(page);
+  await importFiles(page, FIXTURE);
+  const note = page.getByRole("note", { name: "Data may be out of date" });
+  const grid = page.waitForResponse(
+    (r) => r.url().includes("/caches/freshness-grid") && r.ok(),
+  );
+  await note.getByRole("button", { name: "Show where on the map" }).click();
+
+  const body = (await (await grid).json()) as {
+    res: number;
+    cells: { h3: string; band: string; count: number; stale: number }[];
+  };
+  expect(body.cells.length).toBeGreaterThan(0);
+  expect(body.cells.some((c) => c.band === "very-old" && c.stale > 0)).toBe(
+    true,
+  );
+  const legend = page.getByRole("region", { name: "Data age" });
+  await expect(legend).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Data age", exact: true }),
+  ).toHaveAttribute("aria-pressed", "true");
+  // The link goes once the map shows it.
+  await expect(
+    note.getByRole("button", { name: "Show where on the map" }),
+  ).toHaveCount(0);
+
+  await page.reload();
+  await expect(legend).toBeVisible({ timeout: 15_000 });
+
+  await legend.getByRole("button", { name: "Hide data age" }).click();
+  await expect(legend).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: "Data age", exact: true }),
+  ).toHaveAttribute("aria-pressed", "false");
 });
 
 test.describe("on a phone", () => {

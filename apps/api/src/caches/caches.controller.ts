@@ -198,6 +198,40 @@ export class CachesController {
     };
   }
 
+  @Get("freshness-grid")
+  @ApiOperation({
+    summary:
+      "Age of the caller's cache data in the view, binned into H3 hexagons (FR-I22)",
+  })
+  @ApiQuery({ name: "west", required: true, type: Number })
+  @ApiQuery({ name: "south", required: true, type: Number })
+  @ApiQuery({ name: "east", required: true, type: Number })
+  @ApiQuery({ name: "north", required: true, type: Number })
+  @ApiQuery({
+    name: "res",
+    required: true,
+    type: Number,
+    description: "H3 resolution, 5–9",
+  })
+  @ApiResponse({ status: 200, description: "Cells that hold caches." })
+  @ApiResponse({
+    status: 400,
+    description: "Invalid bbox/resolution, or the view is too large for it.",
+  })
+  async freshnessGrid(
+    @CurrentUser() user: AuthUser,
+    @Query() query: Record<string, string>,
+  ): Promise<Caches.FreshnessGrid> {
+    const parsed = Caches.FreshnessGridQuery.safeParse(query);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    try {
+      return await this.service.freshnessGrid(user.id, parsed.data);
+    } catch (e) {
+      if (e instanceof RangeError) throw new BadRequestException(e.message);
+      throw e;
+    }
+  }
+
   @Get(":id")
   @ApiOperation({
     summary: "Full detail for one cache (the popup-only fields /caches omits)",

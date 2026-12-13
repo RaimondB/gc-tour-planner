@@ -2337,11 +2337,100 @@ p.error,
   border-color: #3949ab;
 }
 
-/* Pick a cluster: draw your own area (ADR-0048) — above the saved-tours switch. */
-.map-draw-area-btn {
+/* Data age overlay (FR-I22) — above the saved-tours switch. */
+.map-data-age-btn {
   position: absolute;
   right: 12px;
   bottom: 252px;
+  z-index: 5;
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: var(--shadow-2);
+  cursor: pointer;
+  color: var(--color-text-muted, #64748b);
+}
+
+.map-data-age-btn--on {
+  color: #b45309;
+  border-color: #e0a526;
+  background: #fffbeb;
+}
+
+.data-age-legend {
+  position: absolute;
+  left: 12px;
+  bottom: 36px;
+  z-index: 5;
+  width: 230px;
+  padding: var(--space-2) var(--space-3);
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: var(--shadow-2);
+  font-size: 0.8rem;
+}
+
+.data-age-legend__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.data-age-legend__close {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 2px;
+  color: var(--color-text-muted, #64748b);
+}
+
+.data-age-legend__bands {
+  list-style: none;
+  margin: var(--space-1) 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 2px var(--space-2);
+}
+
+.data-age-legend__bands li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.data-age-legend__swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  opacity: 0.75;
+}
+
+.data-age-legend__note {
+  margin: 0;
+  color: var(--color-text-muted, #64748b);
+}
+
+.data-age-popup .maplibregl-popup-content {
+  padding: 4px 8px;
+  font-size: 0.8rem;
+}
+
+.your-caches__data-age {
+  align-self: flex-start;
+}
+
+/* Pick a cluster: draw your own area (ADR-0048) — top of the right-hand stack. */
+.map-draw-area-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 304px;
   z-index: 5;
   width: 42px;
   height: 42px;
@@ -2632,9 +2721,23 @@ p.error,
     bottom: auto;
   }
 
-  .map-draw-area-btn {
+  .map-data-age-btn {
     top: calc(var(--space-3) + 52px + 2 * (var(--tap-min) + var(--space-2)));
     bottom: auto;
+  }
+
+  .map-draw-area-btn {
+    top: calc(var(--space-3) + 52px + 3 * (var(--tap-min) + var(--space-2)));
+    bottom: auto;
+  }
+
+  /* Above the bottom sheet's reach: under the step rail, left of the buttons. */
+  .data-age-legend {
+    top: calc(var(--space-3) + 52px + var(--space-2));
+    bottom: auto;
+    width: auto;
+    max-width: calc(100% - 90px);
+    padding: var(--space-1) var(--space-2);
   }
 
   /* Collapse the stepper on narrow screens: only the CURRENT step shows its

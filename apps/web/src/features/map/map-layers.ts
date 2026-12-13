@@ -26,6 +26,10 @@ export const MAP_LAYER_ORDER: readonly string[] = [
   // — Area / context fills (bottom) —
   "gctp-landuse-fill",
   "gctp-landuse-line",
+  // — Data age (FR-I22): H3 hexagons coloured by how old the cache data is —
+  "gctp-data-age-fill",
+  "gctp-data-age-line",
+  "gctp-data-age-label",
   "gctp-osm-parking-fill",
   "gctp-osm-parking-line",
   "gctp-osm-parking-point",
