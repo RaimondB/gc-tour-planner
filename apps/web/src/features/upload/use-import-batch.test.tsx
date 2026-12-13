@@ -135,7 +135,10 @@ describe("useImportBatch", () => {
       status: "error",
       error: "Failed to parse GPX: boom",
     });
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    // The map's caches and the panel's latest import (FR-I22).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["caches"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["latest-import"] });
+    expect(invalidate).toHaveBeenCalledTimes(2);
   });
 
   it("marks every member of a zip failed when its request fails", async () => {
@@ -178,7 +181,10 @@ describe("useImportBatch", () => {
       "done",
       "rejected",
     ]);
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    // The map's caches and the panel's latest import (FR-I22).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["caches"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["latest-import"] });
+    expect(invalidate).toHaveBeenCalledTimes(2);
   });
 
   it("keeps going after a failed file and reports it", async () => {
@@ -209,6 +215,9 @@ describe("useImportBatch", () => {
       force: true,
       solvedCoordinates: false,
     });
-    expect(invalidate).toHaveBeenCalledTimes(1);
+    // The map's caches and the panel's latest import (FR-I22).
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["caches"] });
+    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["latest-import"] });
+    expect(invalidate).toHaveBeenCalledTimes(2);
   });
 });

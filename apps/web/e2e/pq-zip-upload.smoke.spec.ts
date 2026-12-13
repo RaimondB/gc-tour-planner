@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openYourCaches } from "./import-files.js";
 import { strToU8, zipSync } from "fflate";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -37,7 +38,8 @@ ${stamp}
   });
 
   await page.goto("/");
-  await page.locator('input[type="file"]').setInputFiles([
+  const panel = await openYourCaches(page);
+  await panel.locator('input[type="file"]').setInputFiles([
     { name: "9999.zip", mimeType: "application/zip", buffer: Buffer.from(zip) },
     {
       name: "notes.txt",

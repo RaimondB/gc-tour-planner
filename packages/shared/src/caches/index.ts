@@ -7,6 +7,7 @@ import { hasToolRequirement } from "./attributes.js";
 
 export * from "./attributes.js";
 export * from "./description-hints.js";
+export * from "./freshness.js";
 
 export const CACHE_TYPES = [
   "Traditional",
@@ -133,6 +134,12 @@ export const CacheDTO = z.object({
    * "linear" badge. Defaulted for back-compat with pre-linear responses.
    */
   adventureSequential: z.boolean().nullable().default(null),
+  /**
+   * How current this cache's data is (FR-I22): the Pocket Query generation
+   * date (`source_exported_at`), else when an import last carried it
+   * (`last_seen_at`). `YYYY-MM-DD`. Optional so hand-built DTOs stay valid.
+   */
+  dataDate: z.string().nullable().optional(),
 });
 export type CacheDTO = z.infer<typeof CacheDTO>;
 
@@ -255,6 +262,11 @@ export const CacheSummaryDTO = z.object({
   stageTotal: z.number().int().positive().nullable().default(null),
   /** True for a linear AL stage; `false` random-order; `null` non-AL. Drives the "linear" badge. */
   adventureSequential: z.boolean().nullable().default(null),
+  /**
+   * How current this cache's data is (FR-I22): the Pocket Query generation
+   * date it came from, else when an import last carried it. `YYYY-MM-DD`.
+   */
+  dataDate: z.string().nullable().default(null),
 });
 export type CacheSummaryDTO = z.infer<typeof CacheSummaryDTO>;
 
@@ -282,5 +294,6 @@ export function toCacheSummary(c: CacheDTO): CacheSummaryDTO {
     stageSequence: c.stageSequence,
     stageTotal: c.stageTotal,
     adventureSequential: c.adventureSequential,
+    dataDate: c.dataDate ?? null,
   };
 }

@@ -139,6 +139,13 @@ export function PrivacyPolicy({
           or email.
         </li>
         <li>
+          <strong>Where you updated Adventure Labs:</strong> the areas (a centre
+          and radius) for which you asked this site to update Adventure Labs,
+          and when. <em>Why:</em> to tell you when the Adventure Labs in the
+          area you are planning haven't been updated recently. Deleted after 60
+          days.
+        </li>
+        <li>
           <strong>Paired Garmin devices:</strong> the name you gave the device
           and when it was paired and last used; the device's key only as a
           one-way hash. On the device itself, the GCTP device app keeps its key
@@ -240,7 +247,8 @@ export function PrivacyPolicy({
 
       <h2>How long</h2>
       <p>
-        Until you delete it, or delete your account. Backups are deleted after{" "}
+        Until you delete it, or delete your account — except where a shorter
+        time is named above. Backups are deleted after{" "}
         {days(facts.backupRetentionDays)}, so anything you delete is gone from
         every copy by then. If a backup ever has to be restored, accounts
         deleted since are deleted again straight away.

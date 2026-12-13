@@ -98,6 +98,7 @@ interface CacheRow {
   stage_total: number | null;
   /** True for a linear AL stage; false random-order; null non-AL. */
   adventure_sequential: boolean | null;
+  data_date: string | null;
 }
 
 @Injectable()
@@ -189,6 +190,11 @@ export class CachesRepository {
         "c.stage_sequence",
         "c.stage_total",
         "c.adventure_sequential",
+        sql<
+          string | null
+        >`to_char(COALESCE(c.source_exported_at, c.last_seen_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`.as(
+          "data_date",
+        ),
       ])
       .where("c.owner_id", "=", p.ownerId)
       .where(
@@ -338,6 +344,7 @@ export class CachesRepository {
         stageSequence: r.stage_sequence,
         stageTotal: r.stage_total,
         adventureSequential: r.adventure_sequential,
+        dataDate: r.data_date,
       };
     });
 
@@ -556,6 +563,11 @@ export class CachesRepository {
         "c.stage_sequence",
         "c.stage_total",
         "c.adventure_sequential",
+        sql<
+          string | null
+        >`to_char(COALESCE(c.source_exported_at, c.last_seen_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`.as(
+          "data_date",
+        ),
       ])
       .where("c.owner_id", "=", userId)
       .where("c.id", "in", ids as unknown as number[])
@@ -603,6 +615,7 @@ export class CachesRepository {
         stageSequence: r.stage_sequence,
         stageTotal: r.stage_total,
         adventureSequential: r.adventure_sequential,
+        dataDate: r.data_date,
       };
     });
   }
@@ -832,6 +845,38 @@ export class CachesRepository {
     return result.rows.map((r) => ({
       fromCacheId: Number(r.origin_id),
       toCacheId: Number(r.neighbor_id),
+    }));
+  }
+
+  /**
+   * Location + data date of the owner's caches in a bbox, for the data-age
+   * overlay (FR-I22). Same population as the default map: no archived,
+   * disabled or found caches, and no Adventure Lab stages (judged by sync
+   * coverage instead). The geography `&&` uses `caches_location_gist`; it may
+   * return a few points just outside the box, which the caller tolerates.
+   */
+  async freshnessPoints(
+    ownerId: string,
+    bbox: { west: number; south: number; east: number; north: number },
+  ): Promise<Array<{ lng: number; lat: number; dataDate: string }>> {
+    const result = await sql<{ lng: number; lat: number; data_date: string }>`
+      SELECT ST_X(c.location::geometry) AS lng,
+             ST_Y(c.location::geometry) AS lat,
+             to_char(COALESCE(c.source_exported_at, c.last_seen_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS data_date
+      FROM caches c
+      WHERE c.owner_id = ${ownerId}
+        AND c.location && ST_MakeEnvelope(${bbox.west}, ${bbox.south}, ${bbox.east}, ${bbox.north}, 4326)::geography
+        AND c.type <> 'Adventure Lab'
+        AND NOT c.archived
+        AND NOT c.disabled
+        AND NOT EXISTS (
+          SELECT 1 FROM cache_finds f WHERE f.cache_id = c.id AND f.user_id = ${ownerId}
+        )
+    `.execute(this.db);
+    return result.rows.map((r) => ({
+      lng: Number(r.lng),
+      lat: Number(r.lat),
+      dataDate: r.data_date,
     }));
   }
 

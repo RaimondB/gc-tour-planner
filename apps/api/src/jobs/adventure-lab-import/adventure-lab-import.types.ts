@@ -49,6 +49,10 @@ export interface AdventureLabSyncJobData {
 export interface AdventureLabSyncJobResult {
   importedCaches: number;
   crossedOff: number;
+  /** Lab2Gpx requests made (FR-I22). */
+  requests: number;
+  /** The whole area was fetched (FR-I22). */
+  complete: boolean;
 }
 
 /** All job shapes share the `adventure-lab-import` queue, dispatched by name. */

@@ -171,6 +171,13 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       })
       .execute();
     await pg.db
+      .insertInto("adventure_lab_sync_areas")
+      .values({
+        owner_id: id,
+        area: sql`ST_Buffer(ST_SetSRID(ST_MakePoint(5.66, 52.04), 4326)::geography, 1000)::geometry`,
+      })
+      .execute();
+    await pg.db
       .insertInto("device_tokens")
       .values({
         user_id: id,

@@ -174,5 +174,6 @@ When this fails, **don't skip the check**. Either replace the offending dep, or 
 | Groundspeak icons | Proprietary                   | **Never bundled**                                               |
 | argon2 / jose     | MIT                           | M6 auth: password hashing + session signing (§3.10)            |
 | @nestjs/throttler | MIT                           | M6 auth: login rate limiting (§3.10)                            |
+| h3-js             | Apache-2.0                    | Data-age map: H3 hexagon binning in the API (ADR-0049)          |
 | @tanstack/react-router | MIT                      | M6 web routing: public vs. protected views (§3.10)             |
 | Google OAuth lib  | MIT (openid-client / passport-google-oauth20) | M6 auth: confirm final choice (§3.10)             |

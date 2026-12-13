@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { importFiles } from "./import-files.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(__dirname, "fixtures", "replan-repro.gpx");
@@ -63,10 +64,7 @@ async function api<T>(
 
 /** Upload the fixture, plan its five caches with no time limit, save it. */
 async function createFixtureTour(page: Page): Promise<string> {
-  await page.locator('input[type="file"]').setInputFiles(FIXTURE);
-  await expect(page.locator(".dropzone__success")).toBeVisible({
-    timeout: 15_000,
-  });
+  await importFiles(page, FIXTURE);
   const list = await api<
     { id: number; code: string }[] | { caches: { id: number; code: string }[] }
   >(

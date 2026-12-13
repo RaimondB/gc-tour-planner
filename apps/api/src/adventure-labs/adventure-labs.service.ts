@@ -8,7 +8,7 @@ import {
   Injectable,
   NotFoundException,
 } from "@nestjs/common";
-import type { AdventureLabs } from "@gctp/shared";
+import { AdventureLabs } from "@gctp/shared";
 import type { Job, Queue } from "bullmq";
 import type {
   AdventureLabQueueData,
@@ -16,6 +16,7 @@ import type {
   AdventureLabSyncJobResult,
 } from "../jobs/adventure-lab-import/adventure-lab-import.types.js";
 import { SYNC_JOB_NAME } from "../jobs/adventure-lab-import/adventure-lab-import.processor.js";
+import { AdventureLabSyncCoverageRepository } from "../sources/adventure-lab/al-sync-coverage.repository.js";
 import { QUEUE_ADVENTURE_LAB_IMPORT } from "../queues/queue.tokens.js";
 import {
   ADVENTURE_LAB_CONFIG,
@@ -35,7 +36,34 @@ export class AdventureLabsService {
     private readonly queue: Queue<AdventureLabQueueData>,
     @Inject(ADVENTURE_LAB_CONFIG)
     private readonly config: AdventureLabConfig,
+    private readonly coverageRepo: AdventureLabSyncCoverageRepository,
   ) {}
+
+  /** How much of an area the owner's recent syncs cover (FR-I22). */
+  async coverage(
+    ownerId: string,
+    q: AdventureLabs.AdventureLabCoverageQuery,
+  ): Promise<AdventureLabs.AdventureLabCoverage> {
+    const windowDays = AdventureLabs.AL_SYNC_FRESH_DAYS;
+    if (!this.config.enabled)
+      return {
+        enabled: false,
+        coveredFraction: 0,
+        lastSyncedAt: null,
+        windowDays,
+      };
+    const r = await this.coverageRepo.coverage(
+      ownerId,
+      { center: q.center, radiusM: q.radiusM },
+      windowDays,
+    );
+    return {
+      enabled: true,
+      coveredFraction: r.coveredFraction,
+      lastSyncedAt: r.lastSyncedAt ? r.lastSyncedAt.toISOString() : null,
+      windowDays,
+    };
+  }
 
   async enqueueSync(
     ownerId: string,
@@ -76,6 +104,9 @@ export class AdventureLabsService {
         importedCaches: r?.importedCaches ?? 0,
         crossedOff: r?.crossedOff ?? 0,
         error: null,
+        requestsDone: r?.requests ?? null,
+        requestsTotal: r?.requests ?? null,
+        complete: r?.complete ?? null,
       };
     }
     if (state === "failed") {
@@ -84,19 +115,25 @@ export class AdventureLabsService {
         importedCaches: null,
         crossedOff: null,
         error: job.failedReason ?? "Sync failed",
+        requestsDone: null,
+        requestsTotal: null,
+        complete: null,
       };
     }
     // waiting / active / delayed / etc. — report the coarse phase the worker set.
-    const progress = job.progress as { phase?: string } | number | undefined;
-    const phase =
-      typeof progress === "object" && progress?.phase
-        ? progress.phase
-        : "queued";
+    const progress = job.progress as
+      | { phase?: string; requestsDone?: number; requestsTotal?: number }
+      | number
+      | undefined;
+    const p = typeof progress === "object" ? progress : undefined;
     return {
-      phase: toPhase(phase),
+      phase: toPhase(p?.phase ?? "queued"),
       importedCaches: null,
       crossedOff: null,
       error: null,
+      requestsDone: p?.requestsDone ?? null,
+      requestsTotal: p?.requestsTotal ?? null,
+      complete: null,
     };
   }
 }

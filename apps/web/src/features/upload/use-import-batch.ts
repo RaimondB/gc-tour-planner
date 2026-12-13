@@ -147,7 +147,10 @@ export function useImportBatch(): ImportBatch {
             : await uploadOne(ordered[unit.index]!, unit.index, false);
         if (changed) wrote = true;
       }
-      if (wrote) void queryClient.invalidateQueries({ queryKey: ["caches"] });
+      if (wrote) {
+        void queryClient.invalidateQueries({ queryKey: ["caches"] });
+        void queryClient.invalidateQueries({ queryKey: ["latest-import"] });
+      }
       if (mounted.current) setRunning(false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -159,8 +162,10 @@ export function useImportBatch(): ImportBatch {
       const item = items[index];
       if (!item || running) return;
       setRunning(true);
-      if (await uploadOne(item.file, index, true))
+      if (await uploadOne(item.file, index, true)) {
         void queryClient.invalidateQueries({ queryKey: ["caches"] });
+        void queryClient.invalidateQueries({ queryKey: ["latest-import"] });
+      }
       if (mounted.current) setRunning(false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

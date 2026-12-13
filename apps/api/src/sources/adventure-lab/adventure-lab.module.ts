@@ -3,6 +3,7 @@
 
 import { Module } from "@nestjs/common";
 import { AuthModule } from "../../auth/auth.module.js";
+import { DatabaseModule } from "../../database/database.module.js";
 import { CachesModule } from "../../caches/caches.module.js";
 import { GpxModule } from "../../gpx/gpx.module.js";
 import {
@@ -10,6 +11,8 @@ import {
   adventureLabConfigProvider,
 } from "./al.config.js";
 import { AdventureLabEnricher } from "./al-enricher.service.js";
+import { AdventureLabAreaSync } from "./al-area-sync.service.js";
+import { AdventureLabSyncCoverageRepository } from "./al-sync-coverage.repository.js";
 
 /**
  * Server-side Adventure Lab enrichment (FR-I15). Imports GpxModule to reuse the
@@ -18,8 +21,18 @@ import { AdventureLabEnricher } from "./al-enricher.service.js";
  * enqueueing).
  */
 @Module({
-  imports: [GpxModule, CachesModule, AuthModule],
-  providers: [adventureLabConfigProvider, AdventureLabEnricher],
-  exports: [AdventureLabEnricher, ADVENTURE_LAB_CONFIG],
+  imports: [GpxModule, CachesModule, AuthModule, DatabaseModule],
+  providers: [
+    adventureLabConfigProvider,
+    AdventureLabEnricher,
+    AdventureLabAreaSync,
+    AdventureLabSyncCoverageRepository,
+  ],
+  exports: [
+    AdventureLabEnricher,
+    AdventureLabAreaSync,
+    AdventureLabSyncCoverageRepository,
+    ADVENTURE_LAB_CONFIG,
+  ],
 })
 export class AdventureLabModule {}

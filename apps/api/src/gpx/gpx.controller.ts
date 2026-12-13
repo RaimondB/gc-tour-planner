@@ -5,6 +5,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Get,
   Post,
   UploadedFile,
   UseInterceptors,
@@ -19,7 +20,11 @@ import {
 } from "@nestjs/swagger";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthUser } from "../auth/auth.types.js";
-import { isZipBytes, type GpxZipUploadResult } from "@gctp/shared/gpx";
+import {
+  isZipBytes,
+  type GpxZipUploadResult,
+  type LatestImport,
+} from "@gctp/shared/gpx";
 import { GpxService, type GpxUploadResult } from "./gpx.service.js";
 
 /**
@@ -36,6 +41,21 @@ const MAX_GPX_BYTES = 64 * 1024 * 1024;
 @Controller("gpx")
 export class GpxController {
   constructor(private readonly service: GpxService) {}
+
+  @Get("latest-import")
+  @ApiOperation({
+    summary:
+      "The caller's latest cache import (Adventure Lab syncs excluded), or null (FR-I22)",
+  })
+  @ApiResponse({
+    status: 200,
+    description: "`{ latest }`: LatestImport or null.",
+  })
+  async latestImport(
+    @CurrentUser() user: AuthUser,
+  ): Promise<{ latest: LatestImport | null }> {
+    return { latest: await this.service.latestImport(user.id) };
+  }
 
   @Post("upload")
   @ApiOperation({

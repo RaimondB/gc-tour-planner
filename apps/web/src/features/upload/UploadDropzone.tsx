@@ -9,20 +9,29 @@ import { ImportResults } from "./ImportResults.js";
 import { PocketQueriesLink } from "./pocket-queries-link.js";
 import { isStandaloneApp } from "./pq-return.js";
 import { useSkipShareReview } from "./share-review-pref.js";
-import { useImportBatch } from "./use-import-batch.js";
+import { useImportBatch, type ImportBatch } from "./use-import-batch.js";
 
 /**
  * GPX upload (FR-I1) as an import batch (FR-I21): any mix of `.gpx`/`.xml`
  * and `.zip` (a Pocket Query zip holds the caches + `-wpts` waypoints files).
  */
-export function UploadDropzone(): JSX.Element {
+export function UploadDropzone({
+  batch: outerBatch,
+}: {
+  /**
+   * The import batch, when it must outlive this component (the "Your caches"
+   * panel may close mid-upload). Defaults to its own.
+   */
+  batch?: ImportBatch;
+} = {}): JSX.Element {
   const inputRef = useRef<HTMLInputElement>(null);
   const online = useOnline();
   const [dragging, setDragging] = useState(false);
   const [solvedCoordinates, setSolvedCoordinates] = useState(false);
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
-  const batch = useImportBatch();
+  const ownBatch = useImportBatch();
+  const batch = outerBatch ?? ownBatch;
   const busy = reading || batch.running;
   const [skipShareReview, setSkipShareReview] = useSkipShareReview();
 

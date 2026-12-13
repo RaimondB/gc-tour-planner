@@ -119,15 +119,10 @@ See [design/frontend.md](../design/frontend.md) and
     - A purple banner on the map shows the mode is on and has a **Stop** button.
     - It's device-only and kept across reloads until stopped.
 
-- **FR-W7 (import freshness reminder) — planned, not built yet.** When a logged-in user **opens the app**
-  on a planner route and their **latest import** (most recent successfully parsed
-  GPX upload) is **more than 7 days old**, a dialog says how old it is ("Your
-  last import was 9 days ago (PQ generated 20 Nov)") and offers **Open Pocket
-  Queries ↗** (geocaching.com, new tab), **Upload**, and **Not now**. It shows
-  once per app session (Not now closes it until the next open). It isn't shown
-  to a user with no uploads, on public pages (`/welcome`, `/shared/:slug`), or
-  when the freshness lookup fails (unknown is not old). Backed by owner-scoped
-  `GET /gpx/freshness` → `{ lastUploadedAt, lastExportedAt, lastFilename }` or
-  `null`. Any parsed upload counts, including My Finds. The 7-day threshold is
-  fixed.
+- **FR-W7 (import freshness reminder) — replaced by the in-context freshness
+  signal of [FR-I22](ingest.md) ([ADR-0049](../adr/0049-import-panel-and-data-freshness.md)).**
+  The planned app-open pop-up ("your last import was 9 days ago") was dropped
+  before it was built: it interrupted on open and judged the latest import, not
+  the area being planned. Stale data is now signalled in *Find caches* and
+  *Pick a cluster* for the area itself, with the way to update.
 

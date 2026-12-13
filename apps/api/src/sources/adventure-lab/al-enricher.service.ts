@@ -3,6 +3,7 @@
 
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { parseGpx } from "@gctp/shared/gpx";
+import { AL_SYNC_FILENAME } from "../../gpx/import-names.js";
 import { UsersRepository } from "../../auth/users.repository.js";
 import { CachesRepository } from "../../caches/caches.repository.js";
 import { GpxService } from "../../gpx/gpx.service.js";
@@ -101,25 +102,9 @@ export class AdventureLabEnricher {
       });
       if (!gpx) return null;
       onPhase?.("importing");
-      const result = await this.gpx.ingest(
-        ownerId,
-        "adventure-lab-enrichment.gpx",
-        gpx,
-        {},
+      return await this.importAreaGpx(ownerId, gpx, gcUserGuid, () =>
+        onPhase?.("completion"),
       );
-      if (gcUserGuid) onPhase?.("completion");
-      const crossedOff = gcUserGuid
-        ? await this.crossOffCompletedStages(ownerId, gpx)
-        : 0;
-      this.logger.log(
-        `Adventure Lab enrichment for owner=${ownerId}: ` +
-          `${result.cachesUpserted} stage(s) upserted` +
-          (crossedOff > 0
-            ? `, ${crossedOff} completed stage(s) crossed off`
-            : "") +
-          (result.duplicate ? " (unchanged — dedup skip)" : ""),
-      );
-      return { importedCaches: result.cachesUpserted, crossedOff };
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       this.logger.warn(
@@ -128,6 +113,37 @@ export class AdventureLabEnricher {
       );
       return null;
     }
+  }
+
+  /** The owner's GC GUID (FR-I19), or null when not set. */
+  async gcUserGuidOf(ownerId: string): Promise<string | null> {
+    return (await this.users.findById(ownerId))?.gcUserGuid ?? null;
+  }
+
+  /**
+   * Import one Lab2Gpx answer through the GPX ingest path and, with a GC GUID,
+   * cross off the completed stages. Throws on an ingest failure.
+   */
+  async importAreaGpx(
+    ownerId: string,
+    gpx: string,
+    gcUserGuid: string | null,
+    onCompletion?: () => void,
+  ): Promise<EnrichResult> {
+    const result = await this.gpx.ingest(ownerId, AL_SYNC_FILENAME, gpx, {});
+    if (gcUserGuid) onCompletion?.();
+    const crossedOff = gcUserGuid
+      ? await this.crossOffCompletedStages(ownerId, gpx)
+      : 0;
+    this.logger.log(
+      `Adventure Lab enrichment for owner=${ownerId}: ` +
+        `${result.cachesUpserted} stage(s) upserted` +
+        (crossedOff > 0
+          ? `, ${crossedOff} completed stage(s) crossed off`
+          : "") +
+        (result.duplicate ? " (unchanged — dedup skip)" : ""),
+    );
+    return { importedCaches: result.cachesUpserted, crossedOff };
   }
 
   /**
@@ -168,9 +184,36 @@ export class AdventureLabEnricher {
     area: EnrichArea,
     opts: EnrichOptions,
   ): Promise<string | null> {
+    try {
+      const r = await this.fetchArea(area, opts);
+      return r.kind === "ok" ? r.gpx : null;
+    } catch (err) {
+      this.logger.warn(
+        `Lab2Gpx /download failed: ${err instanceof Error ? err.message : String(err)}`,
+      );
+      return null;
+    }
+  }
+
+  /**
+   * POST the area to Lab2Gpx and say what came back: the GPX, `empty` when the
+   * area has no Adventure Labs (Lab2Gpx answers that with a 404, not an empty
+   * file), or `error` for any other non-OK answer. Throws on a network error
+   * or timeout. `exactRadius` sends `radiusM` as is (the area sync's circles);
+   * otherwise the radius is rounded up to whole km plus the buffer.
+   */
+  async fetchArea(
+    area: EnrichArea,
+    opts: EnrichOptions & { exactRadius?: boolean },
+  ): Promise<
+    | { kind: "ok"; gpx: string }
+    | { kind: "empty" }
+    | { kind: "error"; status: number }
+  > {
     const [lng, lat] = area.center;
-    const radiusKm =
-      Math.ceil(area.radiusM / 1000) + (opts.bufferKm ?? DEFAULT_BUFFER_KM);
+    const radiusKm = opts.exactRadius
+      ? Math.round(area.radiusM) / 1000
+      : Math.ceil(area.radiusM / 1000) + (opts.bufferKm ?? DEFAULT_BUFFER_KM);
     const body = {
       version: 2,
       locale: "en",
@@ -210,15 +253,18 @@ export class AdventureLabEnricher {
         body: JSON.stringify(body),
         signal: controller.signal,
       });
+      if (res.status === 404) return { kind: "empty" };
       if (!res.ok) {
         this.logger.warn(
           `Lab2Gpx /download returned ${res.status} for ` +
             `(${lat},${lng}) r=${radiusKm}km`,
         );
-        return null;
+        return { kind: "error", status: res.status };
       }
       const text = await res.text();
-      return text.trim().length > 0 ? text : null;
+      return text.trim().length > 0
+        ? { kind: "ok", gpx: text }
+        : { kind: "empty" };
     } finally {
       clearTimeout(timeout);
     }

@@ -70,7 +70,7 @@ infra/osrm/data/
 # compose stacks this lives in a named volume; the dev script bind-
 # mounts it under ./data/uploads so it survives `pnpm dev:down` but
 # never reaches the repo.
-data/
+/data/
 
 # Local databases
 *.sqlite
