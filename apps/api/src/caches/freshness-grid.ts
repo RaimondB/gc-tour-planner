@@ -16,17 +16,18 @@ import {
  * as the area notice, so a cell reads stale exactly where the notice would.
  */
 
-type Bbox = { west: number; south: number; east: number; north: number };
+export type Bbox = { west: number; south: number; east: number; north: number };
 
 const M_PER_DEG_LAT = 111_320;
 
 /**
  * The bbox to fetch points from so every cell drawn in `view` is complete: a
  * cell touching the view has its centre within one edge of it, and its
- * points within two.
+ * points within two. `extraM` widens it for overlays that also need the
+ * neighbours of those points.
  */
-export function fetchBboxFor(view: Bbox, res: number): Bbox {
-  const padM = 2 * getHexagonEdgeLengthAvg(res, UNITS.m);
+export function fetchBboxFor(view: Bbox, res: number, extraM = 0): Bbox {
+  const padM = 2 * getHexagonEdgeLengthAvg(res, UNITS.m) + extraM;
   const dLat = padM / M_PER_DEG_LAT;
   const midLat = (view.south + view.north) / 2;
   const dLng = dLat / Math.max(0.1, Math.cos((midLat * Math.PI) / 180));

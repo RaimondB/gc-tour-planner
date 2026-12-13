@@ -59,3 +59,4 @@ We use lightweight ADRs (Michael Nygard style) to record decisions whose _why_ i
 | [0047](0047-saved-tours-recognizable-on-the-map.md) | Saved tours recognizable on the map | Accepted |
 | [0048](0048-draw-your-own-area.md) | Draw your own area (lasso) as a candidate cluster | Accepted |
 | [0049](0049-import-panel-and-data-freshness.md) | "Your caches" import panel and data-freshness signal | Accepted |
+| [0050](0050-cache-density-overlay.md) | Cache density overlay on H3 hexagons | Accepted |

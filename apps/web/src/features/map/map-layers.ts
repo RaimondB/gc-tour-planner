@@ -30,6 +30,10 @@ export const MAP_LAYER_ORDER: readonly string[] = [
   "gctp-data-age-fill",
   "gctp-data-age-line",
   "gctp-data-age-label",
+  // — Cache density (FR-M17): H3 hexagons, same slot (one overlay at a time) —
+  "gctp-density-fill",
+  "gctp-density-line",
+  "gctp-density-label",
   "gctp-osm-parking-fill",
   "gctp-osm-parking-line",
   "gctp-osm-parking-point",

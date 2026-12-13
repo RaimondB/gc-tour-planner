@@ -2337,12 +2337,16 @@ p.error,
   border-color: #3949ab;
 }
 
-/* Data age overlay (FR-I22) — above the saved-tours switch. */
-.map-data-age-btn {
+/* Hexagon map overlays (data age FR-I22, cache density FR-M17) — above the
+   saved-tours switch; the chooser menu opens to its left. */
+.map-overlay {
   position: absolute;
   right: 12px;
   bottom: 252px;
-  z-index: 5;
+  z-index: 6;
+}
+
+.map-overlay-btn {
   width: 42px;
   height: 42px;
   display: inline-flex;
@@ -2356,13 +2360,54 @@ p.error,
   color: var(--color-text-muted, #64748b);
 }
 
-.map-data-age-btn--on {
-  color: #b45309;
-  border-color: #e0a526;
-  background: #fffbeb;
+.map-overlay-btn--on {
+  color: #5e35b1;
+  border-color: #9575cd;
+  background: #f5f3ff;
 }
 
-.data-age-legend {
+.map-overlay-menu {
+  position: absolute;
+  right: 50px;
+  top: 0;
+  width: 220px;
+  display: flex;
+  flex-direction: column;
+  padding: var(--space-1);
+  border-radius: 8px;
+  border: 1px solid var(--color-border);
+  background: #ffffff;
+  box-shadow: var(--shadow-2);
+}
+
+.map-overlay-menu__item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: var(--space-2);
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.map-overlay-menu__item small {
+  color: var(--color-text-muted, #64748b);
+}
+
+.map-overlay-menu__item:hover,
+.map-overlay-menu__item:focus-visible {
+  background: #f1f5f9;
+}
+
+.map-overlay-menu__item[aria-checked="true"] {
+  background: #f5f3ff;
+  box-shadow: inset 3px 0 0 #7e57c2;
+}
+
+.hex-legend {
   position: absolute;
   left: 12px;
   bottom: 36px;
@@ -2376,13 +2421,13 @@ p.error,
   font-size: 0.8rem;
 }
 
-.data-age-legend__head {
+.hex-legend__head {
   display: flex;
   align-items: center;
   justify-content: space-between;
 }
 
-.data-age-legend__close {
+.hex-legend__close {
   border: 0;
   background: transparent;
   cursor: pointer;
@@ -2390,34 +2435,35 @@ p.error,
   color: var(--color-text-muted, #64748b);
 }
 
-.data-age-legend__bands {
+.hex-legend__bands {
   list-style: none;
   margin: var(--space-1) 0;
   padding: 0;
-  display: grid;
-  grid-template-columns: repeat(4, auto);
-  gap: 2px var(--space-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
 }
 
-.data-age-legend__bands li {
+.hex-legend__bands li {
+  white-space: nowrap;
   display: flex;
   align-items: center;
   gap: 6px;
 }
 
-.data-age-legend__swatch {
+.hex-legend__swatch {
   width: 12px;
   height: 12px;
   border-radius: 3px;
   opacity: 0.75;
 }
 
-.data-age-legend__note {
+.hex-legend__note {
   margin: 0;
   color: var(--color-text-muted, #64748b);
 }
 
-.data-age-popup .maplibregl-popup-content {
+.hex-overlay-popup .maplibregl-popup-content {
   padding: 4px 8px;
   font-size: 0.8rem;
 }
@@ -2721,7 +2767,7 @@ p.error,
     bottom: auto;
   }
 
-  .map-data-age-btn {
+  .map-overlay {
     top: calc(var(--space-3) + 52px + 2 * (var(--tap-min) + var(--space-2)));
     bottom: auto;
   }
@@ -2732,7 +2778,7 @@ p.error,
   }
 
   /* Above the bottom sheet's reach: under the step rail, left of the buttons. */
-  .data-age-legend {
+  .hex-legend {
     top: calc(var(--space-3) + 52px + var(--space-2));
     bottom: auto;
     width: auto;

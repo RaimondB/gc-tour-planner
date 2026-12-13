@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { DensityGridService } from "./density-grid.service.js";
 import { Module, type Provider } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Tours } from "@gctp/shared";
@@ -146,6 +147,7 @@ const tourPlannerProvider: Provider = {
   controllers: [ToursController, SavedToursController, SharedTourController],
   providers: [
     ToursService,
+    DensityGridService,
     SavedToursService,
     SavedToursRepository,
     { provide: SOLVER_CLIENT, useClass: HttpSolverClient },

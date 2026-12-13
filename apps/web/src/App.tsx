@@ -138,10 +138,13 @@ import {
   CACHE_FRESH_DAYS,
 } from "./features/data/freshness.js";
 import {
-  DATA_AGE_KEY,
-  readLocalFlag,
-  writeLocalFlag,
-} from "./features/data/data-age-pref.js";
+  readMapOverlay,
+  writeMapOverlay,
+  type MapOverlay,
+} from "./features/map/map-overlay-pref.js";
+import { MapOverlayMenu } from "./features/map/MapOverlayMenu.js";
+import { DensityLayer, type DensityPool } from "./features/map/DensityLayer.js";
+import { DensityLegend } from "./features/map/DensityLegend.js";
 import { DataAgeLegend } from "./features/data/DataAgeLegend.js";
 import { DataAgeLayer } from "./features/map/DataAgeLayer.js";
 import { SharedImportDialog } from "./features/upload/SharedImportDialog.js";
@@ -158,7 +161,6 @@ import {
   Footprints,
   Lasso,
   Database,
-  Hexagon,
 } from "lucide-react";
 import { parkingNavTarget } from "./lib/maps.js";
 import { fetchAdventureLabCoverage } from "./lib/api.js";
@@ -1209,13 +1211,45 @@ export default function App(): JSX.Element {
   // the drawn area or the chosen cluster when there is one.
   const [yourCaches, setYourCaches] = useState<YourCachesSection | null>(null);
   // Data-age overlay (FR-I22): remembered on this device.
-  const [showDataAge, setShowDataAgeState] = useState<boolean>(() =>
-    readLocalFlag(DATA_AGE_KEY),
-  );
-  const setShowDataAge = useCallback((on: boolean) => {
-    setShowDataAgeState(on);
-    writeLocalFlag(DATA_AGE_KEY, on);
+  // Hexagon map overlay (ADR-0050): one at a time, remembered on this device.
+  const [mapOverlay, setMapOverlayState] = useState<MapOverlay>(readMapOverlay);
+  const setMapOverlay = useCallback((v: MapOverlay) => {
+    setMapOverlayState(v);
+    writeMapOverlay(v);
   }, []);
+  const showDataAge = mapOverlay === "data-age";
+  const setShowDataAge = useCallback(
+    (on: boolean) => setMapOverlay(on ? "data-age" : "none"),
+    [setMapOverlay],
+  );
+  // Density overlay pool = discovery's (FR-M17): the map's filters minus
+  // landuse (only loaded around the search area), plus the AL and saved-tour
+  // discovery settings. Found caches are always left out server-side.
+  const densityPool = useMemo<DensityPool>(
+    () => ({
+      hardFilters: {
+        types: params.types.length > 0 ? params.types : undefined,
+        solvedMysteriesOnly: params.solvedMysteriesOnly || undefined,
+        multiSubtype:
+          params.multiSubtype !== "all" ? params.multiSubtype : undefined,
+        hideToolCaches: params.hideToolCaches || undefined,
+        difficulty: narrowRange(params.difficulty),
+        terrain: narrowRange(params.terrain),
+      },
+      includeAdventuresInClustering: planSettings.includeAdventuresInClustering,
+      excludeSavedTourCaches: planSettings.excludeSavedTourCaches,
+    }),
+    [
+      params.types,
+      params.solvedMysteriesOnly,
+      params.multiSubtype,
+      params.hideToolCaches,
+      params.difficulty,
+      params.terrain,
+      planSettings.includeAdventuresInClustering,
+      planSettings.excludeSavedTourCaches,
+    ],
+  );
   const importBatch = useImportBatch();
   const alSync = useAlSync();
   const freshArea = useMemo(() => {
@@ -2579,6 +2613,10 @@ export default function App(): JSX.Element {
           >
             <LanduseLayer params={params} />
             <DataAgeLayer enabled={showDataAge && !walkMode} />
+            <DensityLayer
+              enabled={mapOverlay === "density" && !walkMode}
+              pool={densityPool}
+            />
             <DrawAreaLayer
               ring={
                 activeStep === "clusters" ||
@@ -2859,20 +2897,13 @@ export default function App(): JSX.Element {
             </button>
           )}
           {!walkMode && (
-            <button
-              type="button"
-              className={`map-data-age-btn${showDataAge ? " map-data-age-btn--on" : ""}`}
-              onClick={() => setShowDataAge(!showDataAge)}
-              aria-pressed={showDataAge}
-              aria-label="Data age"
-              title={
-                showDataAge
-                  ? "Hide how old your cache data is"
-                  : "Show where your cache data is old"
-              }
-            >
-              <Hexagon size={20} aria-hidden="true" />
-            </button>
+            <MapOverlayMenu value={mapOverlay} onChange={setMapOverlay} />
+          )}
+          {mapOverlay === "density" && !walkMode && (
+            <DensityLegend
+              excludesSavedTours={planSettings.excludeSavedTourCaches}
+              onClose={() => setMapOverlay("none")}
+            />
           )}
           {showDataAge && !walkMode && (
             <DataAgeLegend

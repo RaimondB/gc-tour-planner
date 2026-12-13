@@ -567,6 +567,7 @@ Full design — session model, guard swap, the normative public-endpoint invento
 | `GET /adventure-labs/sync/:jobId` | session | — | Poll sync progress (owner-scoped; cross-user → 404); `requestsDone`/`requestsTotal` while running, `complete` once done (FR-I22) |
 | `GET /adventure-labs/coverage?lng&lat&radiusM` | session | — | Share of the area covered by the caller's syncs in the last 14 days: `{ enabled, coveredFraction, lastSyncedAt, windowDays }` (FR-I22) |
 | `GET /caches/freshness-grid?west&south&east&north&res` | session | — | Age of the caller's cache data in the view as H3 cells (res 4–9): `{ res, cells: [{ h3, boundary, count, stale, p75AgeDays, oldestDate, band }] }`, only cells holding caches; 400 for a bad bbox/res or a view over 20 000 cells (FR-I22) |
+| `POST /tours/density-grid` | session | yes | Cache density in the view as H3 cells (res 4–8): body `{ west, south, east, north, res, hardFilters?, includeAdventuresInClustering?, excludeSavedTourCaches? }` → `{ res, cells: [{ h3, boundary, count, band }] }`; `count` = the caller's caches (discovery's pool: hard filters, found and optionally saved-tour caches out, one per adventure or no labs) in the res-8 cell plus its ring of six, max over children at coarser res; only cells with `count ≥ 5`; 400 for a bad body or a view over 20 000 cells (FR-M17, ADR-0050) |
 | `GET /gpx/latest-import` | session | — | `{ latest }`: the caller's latest cache import (Adventure Lab syncs excluded) or `null` (FR-I22) |
 
 ```ts

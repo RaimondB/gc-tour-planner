@@ -88,6 +88,8 @@ roughly nearest-first by adventure start, not strictly.
    default map shows (no archived, disabled, found or Adventure Lab).
    Hexagons don't take taps (a tap in *Find caches* still moves the search
    circle, and the notice then gives the details); desktop hover shows them.
+   (Later: the switch became *Data age* in a Map overlay menu, next to
+   *Cache density* — [ADR-0050](0050-cache-density-overlay.md).)
 
 ## Consequences
 
