@@ -22,11 +22,13 @@ import {
   type GpxZipUploadResult,
   type ParsedGpx,
   type UploadStats,
+  type LatestImport,
 } from "@gctp/shared/gpx";
 import type { Queue } from "bullmq";
 import type { WalkingPrecomputeJobData } from "../jobs/walking-precompute/walking-precompute.types.js";
 import { QUEUE_WALKING_PRECOMPUTE } from "../queues/queue.tokens.js";
 import { GpxRepository } from "./gpx.repository.js";
+import { AL_SYNC_FILENAME } from "./import-names.js";
 import { GpxStorageService } from "./gpx-storage.service.js";
 import { PhaseTimer } from "./phase-timer.js";
 
@@ -69,6 +71,19 @@ export class GpxService {
     @InjectQueue(QUEUE_WALKING_PRECOMPUTE)
     private readonly walkingQueue: Queue<WalkingPrecomputeJobData>,
   ) {}
+
+  /** The latest cache import (Adventure Lab syncs excluded), FR-I22. */
+  async latestImport(ownerId: string): Promise<LatestImport | null> {
+    const r = await this.repo.findLatestParsedUpload(ownerId, AL_SYNC_FILENAME);
+    return r
+      ? {
+          filename: r.filename,
+          uploadedAt: r.uploadedAt.toISOString(),
+          exportedAt: r.exportedAt ? r.exportedAt.toISOString() : null,
+          cacheCount: r.parsedCount,
+        }
+      : null;
+  }
 
   async ingest(
     ownerId: string,

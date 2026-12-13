@@ -351,6 +351,13 @@ CREATE TABLE account_deletions (                             -- 1789000000002
   user_id     UUID PRIMARY KEY,                 -- no FK: the user is gone
   deleted_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );  -- id-only journal: pruned after PRIVACY_BACKUP_RETENTION_DAYS; re-applied after a restore
+
+CREATE TABLE adventure_lab_sync_areas (                      -- 1789000000003
+  id         BIGSERIAL PRIMARY KEY,
+  owner_id   UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  area       GEOMETRY (Polygon, 4326) NOT NULL,   -- a circle the area sync fetched completely
+  synced_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);  -- FR-I22 coverage; GIST (area) + (owner_id, synced_at); pruned after 60 days on write
 ```
 
 Every table with a foreign key to `users` cascades on delete; `apps/api/src/privacy/personal-data.ts` lists them for the data export, and an integration test keeps that list equal to the schema's foreign keys.

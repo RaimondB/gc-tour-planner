@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
+import { importFiles } from "./import-files.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(__dirname, "fixtures", "smoke-pq.gpx");
@@ -73,12 +74,7 @@ test("upload → discover clusters → focus → plan a loop", async ({ page }) 
   });
 
   // --- precondition: caches must exist before Discover does anything ---
-  await page.locator('input[type="file"]').setInputFiles(FIXTURE);
-  // Fresh "3 caches" OR "Already uploaded" (the dev DB may already hold the
-  // fixture from a prior run) — both leave the caches present.
-  await expect(page.locator(".dropzone__success")).toBeVisible({
-    timeout: 15_000,
-  });
+  await importFiles(page, FIXTURE);
 
   // The journey rail's "Pick a cluster" step unlocks once caches exist.
   const clustersChip = page.getByRole("button", { name: /Pick a cluster/ });

@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { importFiles } from "./import-files.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(here, "fixtures", "smoke-pq.gpx");
@@ -92,12 +93,7 @@ test("map renders caches, then cluster centroids + emphasis rings, with no MapLi
   await hookMapErrors(page);
 
   // — Plain caches —
-  await page.locator('input[type="file"]').setInputFiles(FIXTURE);
-  // Either a fresh "3 caches" upload or "Already uploaded" (the dev DB may
-  // already hold the fixture) — both mean the caches are present.
-  await expect(page.locator(".dropzone__success")).toBeVisible({
-    timeout: 15_000,
-  });
+  await importFiles(page, FIXTURE);
   // The cache base + centre-glyph layers must exist (a broken generated image /
   // expression would leave them missing).
   await expect

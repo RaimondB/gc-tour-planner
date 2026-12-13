@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
+import { openYourCaches } from "./import-files.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(__dirname, "fixtures", "smoke-pq.gpx");
@@ -31,7 +32,8 @@ test("GPX upload ingests caches and unlocks the Pick-a-cluster step", async ({
   const clustersChip = page.getByRole("button", { name: /Pick a cluster/ });
   await expect(clustersChip).toBeDisabled(); // no caches yet → step is gated
 
-  await page.locator('input[type="file"]').setInputFiles(FIXTURE);
+  const panel = await openYourCaches(page);
+  await panel.locator('input[type="file"]').setInputFiles(FIXTURE);
 
   // The dropzone swaps to a success summary with the FR-I11 stats. Our fixture
   // has three traditional caches. Assert the total only — re-running the smoke

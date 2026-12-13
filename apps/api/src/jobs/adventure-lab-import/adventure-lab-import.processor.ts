@@ -8,6 +8,7 @@ import type { Job } from "bullmq";
 import { CachesRepository } from "../../caches/caches.repository.js";
 import { QUEUE_ADVENTURE_LAB_IMPORT } from "../../queues/queue.tokens.js";
 import { AdventureLabEnricher } from "../../sources/adventure-lab/al-enricher.service.js";
+import { AdventureLabAreaSync } from "../../sources/adventure-lab/al-area-sync.service.js";
 import { coordKey, groupStagesForBackfill } from "./adventure-lab-backfill.js";
 import type {
   AdventureLabBackfillJobData,
@@ -39,6 +40,7 @@ export class AdventureLabImportProcessor extends WorkerHost {
 
   constructor(
     private readonly enricher: AdventureLabEnricher,
+    private readonly areaSync: AdventureLabAreaSync,
     private readonly cachesRepo: CachesRepository,
   ) {
     super();
@@ -74,31 +76,27 @@ export class AdventureLabImportProcessor extends WorkerHost {
 
   /**
    * FR-I19 area sync: refresh every Adventure Lab in the area from Lab2Gpx and
-   * cross off the user's completed stages, reporting coarse progress phases so
-   * the web button can show a live status. Reuses the enricher (same import path
-   * as the admin bulk import); idempotent, so a retry is safe.
+   * cross off the user's completed stages, reporting progress (phase + request
+   * n of m) so the web can show a live status. A big area is fetched as
+   * smaller circles and its coverage recorded (FR-I22, ADR-0049); idempotent,
+   * so a retry is safe.
    */
   private async syncArea(
     job: Job,
     data: AdventureLabSyncJobData,
   ): Promise<AdventureLabSyncJobResult> {
     await job.updateProgress({ phase: "queued" });
-    const result = await this.enricher.enrich(
+    const result = await this.areaSync.sync(
       data.ownerId,
       { center: data.center, radiusM: data.radiusM },
-      {},
-      (phase) => void job.updateProgress({ phase }),
+      (p) => void job.updateProgress(p),
     );
-    await job.updateProgress({ phase: "done" });
-    const out = {
-      importedCaches: result?.importedCaches ?? 0,
-      crossedOff: result?.crossedOff ?? 0,
-    };
-    this.logger.log(
-      `Adventure Lab sync (owner=${data.ownerId}, r=${data.radiusM}m): ` +
-        `${out.importedCaches} stage(s) upserted, ${out.crossedOff} crossed off`,
-    );
-    return out;
+    await job.updateProgress({
+      phase: "done",
+      requestsDone: result.requests,
+      requestsTotal: result.requests,
+    });
+    return result;
   }
 
   /**

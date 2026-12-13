@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { importFiles } from "./import-files.js";
 
 /**
  * Saved tours recognizable on the map (ADR-0047). Reported on UAT: a dense
@@ -66,10 +67,7 @@ async function deleteFixtureTours(page: Page): Promise<void> {
 
 /** Upload the fixture and save a tour over two of its three caches. */
 async function saveFixtureTour(page: Page): Promise<Map<string, number>> {
-  await page.locator('input[type="file"]').setInputFiles(FIXTURE);
-  await expect(page.locator(".dropzone__success")).toBeVisible({
-    timeout: 15_000,
-  });
+  await importFiles(page, FIXTURE);
   const list = await api<{ caches: { id: number; code: string }[] }>(
     page,
     `/caches?lng=${CENTER[0]}&lat=${CENTER[1]}&radiusM=2000`,

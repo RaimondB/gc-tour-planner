@@ -37,5 +37,6 @@ export function tourCachesToSummaries(
     stageSequence: null,
     stageTotal: null,
     adventureSequential: null,
+    dataDate: null,
   }));
 }

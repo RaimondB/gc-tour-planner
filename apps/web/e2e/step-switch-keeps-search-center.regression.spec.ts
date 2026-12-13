@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { importFiles } from "./import-files.js";
 
 /**
  * Regression (reported on UAT, 2026-12-12): going from "Pick a cluster" back
@@ -117,10 +118,7 @@ async function roundTrip(
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
   });
-  await page.locator('input[type="file"]').setInputFiles(FIXTURE);
-  await expect(page.locator(".dropzone__success")).toBeVisible({
-    timeout: 15_000,
-  });
+  await importFiles(page, FIXTURE);
   await cameraSettled(page);
   const before = await storedCenter(page);
   expect(near((await centres(page)).dot, before)).toBe(true);

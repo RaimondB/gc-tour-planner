@@ -1,0 +1,33 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { expect, type Locator, type Page } from "@playwright/test";
+
+type Files = Parameters<Locator["setInputFiles"]>[0];
+
+/** Open the "Your caches" panel (ADR-0049) from the header, desktop or phone. */
+export async function openYourCaches(page: Page): Promise<Locator> {
+  await page
+    .getByRole("button", { name: /^Your caches/ })
+    .filter({ visible: true })
+    .first()
+    .click();
+  const panel = page.getByRole("dialog", { name: "Your caches" });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/**
+ * Import files through the "Your caches" panel, wait until the import is done
+ * (a fresh upload or "Already uploaded" — both leave the caches present), and
+ * close the panel again.
+ */
+export async function importFiles(page: Page, files: Files): Promise<void> {
+  const panel = await openYourCaches(page);
+  await panel.locator('input[type="file"]').setInputFiles(files);
+  await expect(panel.locator(".dropzone__success")).toBeVisible({
+    timeout: 15_000,
+  });
+  await panel.getByRole("button", { name: "Close" }).click();
+  await expect(panel).toBeHidden();
+}

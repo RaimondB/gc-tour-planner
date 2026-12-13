@@ -580,6 +580,40 @@ export class GpxRepository {
   }
 
   /**
+   * The owner's latest parsed upload that carried caches, other than
+   * `excludeFilename` (the Adventure Lab sync's), for the "Your caches" panel
+   * (FR-I22).
+   */
+  async findLatestParsedUpload(
+    ownerId: string,
+    excludeFilename: string,
+  ): Promise<{
+    filename: string;
+    uploadedAt: Date;
+    exportedAt: Date | null;
+    parsedCount: number;
+  } | null> {
+    const row = await this.db
+      .selectFrom("gpx_uploads")
+      .select(["filename", "uploaded_at", "exported_at", "parsed_count"])
+      .where("owner_id", "=", ownerId)
+      .where("status", "=", "parsed")
+      .where("filename", "<>", excludeFilename)
+      // A Pocket Query zip's waypoints file goes up last and holds no caches.
+      .where("parsed_count", ">", 0)
+      .orderBy("uploaded_at", "desc")
+      .limit(1)
+      .executeTakeFirst();
+    if (!row) return null;
+    return {
+      filename: row.filename,
+      uploadedAt: row.uploaded_at,
+      exportedAt: row.exported_at,
+      parsedCount: row.parsed_count,
+    };
+  }
+
+  /**
    * Look up an upload's owner + raw-storage metadata for the reprocess
    * path. Returns `null` if the upload doesn't exist for this owner —
    * intentionally indistinguishable from "exists but belongs to someone

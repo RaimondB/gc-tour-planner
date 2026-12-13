@@ -46,5 +46,48 @@ export const AdventureLabSyncStatus = z.object({
   /** Completed stages crossed off (0 when no GC GUID is set). Present once done. */
   crossedOff: z.number().int().nonnegative().nullable().default(null),
   error: z.string().nullable().default(null),
+  /**
+   * Lab2Gpx requests made so far / planned so far (FR-I22: a big area is split
+   * into smaller circles, fetched one at a time). Null before the first one.
+   */
+  requestsDone: z.number().int().nonnegative().nullable().default(null),
+  requestsTotal: z.number().int().nonnegative().nullable().default(null),
+  /**
+   * Once done: whether the whole area was fetched. False when the request
+   * ceiling was reached or a part failed — the user should narrow the area or
+   * update again. Null while running.
+   */
+  complete: z.boolean().nullable().default(null),
 });
 export type AdventureLabSyncStatus = z.infer<typeof AdventureLabSyncStatus>;
+
+/**
+ * Adventure Lab sync coverage of an area (FR-I22, ADR-0049): how much of the
+ * circle the user's area syncs fully fetched within the last
+ * {@link AL_SYNC_FRESH_DAYS} days. Drives the "Adventure Labs here not updated"
+ * signal.
+ */
+export const AdventureLabCoverageQuery = z.object({
+  center: LngLat,
+  radiusM: z.number().positive().max(50_000),
+});
+export type AdventureLabCoverageQuery = z.infer<
+  typeof AdventureLabCoverageQuery
+>;
+
+export const AdventureLabCoverage = z.object({
+  /** False when Adventure Lab sync is off on this server: no signal then. */
+  enabled: z.boolean(),
+  /** Share (0–1) of the area covered by syncs within the window. */
+  coveredFraction: z.number().min(0).max(1),
+  /** Latest sync touching the area (any age still kept), ISO; null if none. */
+  lastSyncedAt: z.string().nullable(),
+  /** The window, in days. */
+  windowDays: z.number().int().positive(),
+});
+export type AdventureLabCoverage = z.infer<typeof AdventureLabCoverage>;
+
+/** A lab sync older than this no longer counts as covering an area. */
+export const AL_SYNC_FRESH_DAYS = 14;
+/** An area is up to date for Adventure Labs when at least this share is covered. */
+export const AL_COVERED_ENOUGH = 0.75;

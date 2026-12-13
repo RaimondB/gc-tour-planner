@@ -74,6 +74,7 @@ type CacheSummaryDTO = {
   stageCount: number;
   parkingPoints: [number, number][];
   requiresTool: boolean; // = hasToolRequirement(attributeIds, descriptionHints), server-computed
+  dataDate: string | null; // FR-I22: PQ date (source_exported_at), else last_seen_at — YYYY-MM-DD
 };
 ```
 
@@ -563,7 +564,9 @@ Full design — session model, guard swap, the normative public-endpoint invento
 | `DELETE /tours/:id/share` | session | yes | Revoke (old URL 404s) |
 | `GET /shared/:slug` | public | — | Read-only snapshot; no owner identity ([ADR-0022](../adr/0022-tour-sharing-link-security.md)) |
 | `POST /adventure-labs/sync` | session | yes | Enqueue an Adventure Lab sync for an area; returns a job id (FR-I19) |
-| `GET /adventure-labs/sync/:jobId` | session | — | Poll sync progress (owner-scoped; cross-user → 404) |
+| `GET /adventure-labs/sync/:jobId` | session | — | Poll sync progress (owner-scoped; cross-user → 404); `requestsDone`/`requestsTotal` while running, `complete` once done (FR-I22) |
+| `GET /adventure-labs/coverage?lng&lat&radiusM` | session | — | Share of the area covered by the caller's syncs in the last 14 days: `{ enabled, coveredFraction, lastSyncedAt, windowDays }` (FR-I22) |
+| `GET /gpx/latest-import` | session | — | `{ latest }`: the caller's latest cache import (Adventure Lab syncs excluded) or `null` (FR-I22) |
 
 ```ts
 const SaveTourInput = z.object({

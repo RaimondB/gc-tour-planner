@@ -124,7 +124,7 @@ and `urt` (api time) per request, so `rt − urt` is the upload transfer.
 
 ### 4. Pocket Queries deeplink
 
-The upload screen and the freshness reminder (FR-W7) link to
+The upload screen (and, per [ADR-0049](0049-import-panel-and-data-freshness.md), the *Your caches* panel) link to
 `https://www.geocaching.com/pocket/` (new tab). It's a plain link the user taps;
 GCTP doesn't access geocaching.com. From there the PQ downloads, and the user
 shares it back. The URL lives in one shared constant.

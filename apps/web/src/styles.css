@@ -245,6 +245,72 @@ body,
   background: #f3f4f6;
 }
 
+/* "Your caches" (ADR-0049): the header entry, with a dot when the planned
+   area's data may be out of date. */
+.app-header__your-caches,
+.app-header__your-caches-quick {
+  position: relative;
+}
+
+.attention-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: #f59e0b;
+  vertical-align: middle;
+}
+
+.app-header__your-caches-quick .attention-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  margin: 0;
+}
+
+.your-caches__section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin-bottom: var(--space-4);
+}
+
+.your-caches__section h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.your-caches__status {
+  margin: 0;
+  font-size: 0.85rem;
+}
+
+/* Stale data in the planned area (FR-I22). */
+.freshness-notice {
+  padding: var(--space-2) var(--space-3);
+  border-left: 3px solid #f59e0b;
+  border-radius: 0 6px 6px 0;
+  background: #fffbeb;
+  color: #92400e;
+  font-size: 0.85rem;
+}
+
+.freshness-notice p {
+  margin: 0;
+}
+
+.freshness-notice p + p {
+  margin-top: 0.25rem;
+}
+
+.import-hint {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
 /* Mobile hamburger + dropdown. The wrapper is hidden at desktop widths. */
 .app-header__menu-wrap {
   display: none;

@@ -11,6 +11,7 @@ import {
   StaleCacheListResponse,
 } from "@gctp/shared/admin";
 import {
+  AdventureLabCoverage,
   type AdventureLabSyncRequest,
   AdventureLabSyncResponse,
   AdventureLabSyncStatus,
@@ -29,7 +30,11 @@ import {
   type CachesQuery,
 } from "@gctp/shared/caches";
 import type { BoundingBox } from "@gctp/shared/geo";
-import { GpxZipUploadResult, type GpxUploadResult } from "@gctp/shared/gpx";
+import {
+  GpxZipUploadResult,
+  type GpxUploadResult,
+  type LatestImport,
+} from "@gctp/shared/gpx";
 import { LanduseResponse, type LanduseKind } from "@gctp/shared/landuse";
 import { LanduseProfilesResponse } from "@gctp/shared/landuse-profiles";
 import { WalkReplanResult, type WalkReplanInput } from "@gctp/shared/walks";
@@ -749,6 +754,31 @@ export async function getAdventureLabSyncStatus(
 ): Promise<AdventureLabSyncStatus> {
   const raw = await request<unknown>(`/adventure-labs/sync/${jobId}`);
   return AdventureLabSyncStatus.parse(raw);
+}
+
+/** How much of a circle the user's recent Adventure Lab syncs cover (FR-I22). */
+export async function fetchAdventureLabCoverage(
+  center: [number, number],
+  radiusM: number,
+  signal?: AbortSignal,
+): Promise<AdventureLabCoverage> {
+  const qs = new URLSearchParams({
+    lng: String(center[0]),
+    lat: String(center[1]),
+    radiusM: String(Math.round(radiusM)),
+  });
+  const raw = await request<unknown>(`/adventure-labs/coverage?${qs}`, {
+    signal,
+  });
+  return AdventureLabCoverage.parse(raw);
+}
+
+/** The user's latest cache import, or null (FR-I22). */
+export async function fetchLatestImport(): Promise<LatestImport | null> {
+  const raw = await request<{ latest: LatestImport | null }>(
+    "/gpx/latest-import",
+  );
+  return raw.latest;
 }
 
 /** The signed-in user's editable profile settings (FR-I19). */

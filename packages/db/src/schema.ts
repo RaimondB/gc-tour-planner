@@ -575,6 +575,19 @@ export interface AccountDeletionsTable {
   deleted_at: Generated<Date>;
 }
 
+/**
+ * One circle a user's Adventure Lab area sync fetched completely (FR-I22,
+ * ADR-0049). Personal data; pruned after 60 days.
+ * `packages/db/migrations/1789000000003_adventure_lab_sync_areas.sql`.
+ */
+export interface AdventureLabSyncAreasTable {
+  id: Generated<string>;
+  owner_id: string;
+  /** PostGIS Polygon (4326); write with ST_ fragments, read as geometry. */
+  area: unknown;
+  synced_at: Generated<Date>;
+}
+
 export interface Database {
   users: UsersTable;
   caches: CachesTable;
@@ -595,6 +608,7 @@ export interface Database {
   device_pairings: DevicePairingsTable;
   user_consents: UserConsentsTable;
   account_deletions: AccountDeletionsTable;
+  adventure_lab_sync_areas: AdventureLabSyncAreasTable;
   cache_landuse: CacheLanduseTable;
   cache_precompute_state: CachePrecomputeStateTable;
   v_cache_precompute_state: CachePrecomputeStateView;

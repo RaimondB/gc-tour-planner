@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
+import { importFiles } from "./import-files.js";
 
 /**
  * Draw your own area (ADR-0048): in Pick a cluster, drawing a lasso on the map
@@ -110,10 +111,7 @@ test("draw an area, plan it, and keep it across a reload", async ({ page }) => {
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
   });
-  await page.locator('input[type="file"]').setInputFiles(FIXTURE);
-  await expect(page.locator(".dropzone__success")).toBeVisible({
-    timeout: 15_000,
-  });
+  await importFiles(page, FIXTURE);
   // A tour left by another spec would hold two of the three caches.
   const tours = await api<{ id: string; name: string }[]>(page, "/tours");
   for (const t of tours.filter((t) => t.name === TOUR_NAME))

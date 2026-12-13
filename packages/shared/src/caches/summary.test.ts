@@ -38,11 +38,18 @@ describe("toCacheSummary", () => {
       stageCount: 0,
       parkingPoints: [[5.123, 52.092]],
       requiresTool: false,
+      dataDate: null,
     });
     // The heavy/popup-only fields must not leak onto the wire shape.
     expect("attributeIds" in s).toBe(false);
     expect("descriptionHints" in s).toBe(false);
     expect("difficulty" in s).toBe(false);
+  });
+
+  it("carries the data date (FR-I22)", () => {
+    expect(toCacheSummary({ ...base, dataDate: "2026-12-01" }).dataDate).toBe(
+      "2026-12-01",
+    );
   });
 
   it("sets requiresTool from a tool attribute id (id 51)", () => {

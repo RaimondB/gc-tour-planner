@@ -187,3 +187,16 @@ export function orderGpxFiles<T extends { kind: GpxFileKind; name: string }>(
     )
     .map(({ f }) => f);
 }
+
+/**
+ * The user's latest cache import (FR-I22): shown in the "Your caches" panel.
+ * Adventure Lab syncs are not imports here. `GET /gpx/latest-import` → this or
+ * `null` when the user has none.
+ */
+export interface LatestImport {
+  filename: string;
+  uploadedAt: string;
+  /** When Groundspeak generated the Pocket Query (`<gpx><time>`), if known. */
+  exportedAt: string | null;
+  cacheCount: number;
+}

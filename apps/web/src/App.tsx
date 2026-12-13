@@ -123,7 +123,19 @@ import {
   haloRadiusMeters,
   mergeCachesById,
 } from "./features/planning/halo-caches.js";
-import { UploadDropzone } from "./features/upload/UploadDropzone.js";
+import { useImportBatch } from "./features/upload/use-import-batch.js";
+import {
+  YourCachesPanel,
+  type YourCachesSection,
+} from "./features/data/YourCachesPanel.js";
+import { FreshnessNotice } from "./features/data/FreshnessNotice.js";
+import { useAlSync } from "./features/data/use-al-sync.js";
+import {
+  cacheFreshness,
+  cachesStale,
+  circleAround,
+  labsStale,
+} from "./features/data/freshness.js";
 import { SharedImportDialog } from "./features/upload/SharedImportDialog.js";
 import { PqReturnCard } from "./features/upload/PqReturnCard.js";
 import {
@@ -137,8 +149,10 @@ import {
   Wrench,
   Footprints,
   Lasso,
+  Database,
 } from "lucide-react";
 import { parkingNavTarget } from "./lib/maps.js";
+import { fetchAdventureLabCoverage } from "./lib/api.js";
 import { haversineMeters } from "@gctp/shared/geo";
 import { analyticsEnabled } from "./lib/cloudflare-analytics.js";
 import { Logo } from "./features/shell/Logo.js";
@@ -1181,6 +1195,100 @@ export default function App(): JSX.Element {
     if (!online || !areaIds || areaIds.length < 2) return;
     planMutation.mutate({ clusterId: "area", cacheIds: areaIds });
   }, [online, areaIds, planMutation]);
+  // ── Your caches: import + update, and the freshness of the planned area
+  // (FR-I22, ADR-0049). "The area" is the search circle; in Pick a cluster
+  // the drawn area or the chosen cluster when there is one.
+  const [yourCaches, setYourCaches] = useState<YourCachesSection | null>(null);
+  const importBatch = useImportBatch();
+  const alSync = useAlSync();
+  const freshArea = useMemo(() => {
+    const search = {
+      circle: { center: params.center, radiusM: params.radiusM },
+      caches: cachesQuery.data?.caches ?? [],
+      label: "here",
+      panelLabel: "this search area",
+    };
+    if (activeStep !== "clusters") return search;
+    if (drawnArea && areaCand) {
+      const ids = new Set(areaCand.ids);
+      return {
+        circle: ringSearchCircle(drawnArea),
+        caches: (areaCachesQuery.data?.caches ?? []).filter((c) =>
+          ids.has(c.id),
+        ),
+        label: "in your area",
+        panelLabel: "your drawn area",
+      };
+    }
+    const chosen = clusters?.find((c) => c.clusterId === chosenClusterId);
+    if (chosen) {
+      const ids = new Set(chosen.cacheIds);
+      const members = (cachesQuery.data?.caches ?? []).filter((c) =>
+        ids.has(c.id),
+      );
+      const circle = circleAround(members.map((c) => c.location.coordinates));
+      if (circle)
+        return {
+          circle,
+          caches: members,
+          label: "in this cluster",
+          panelLabel: "this cluster",
+        };
+    }
+    return search;
+  }, [
+    activeStep,
+    params.center,
+    params.radiusM,
+    cachesQuery.data,
+    drawnArea,
+    areaCand,
+    areaCachesQuery.data,
+    clusters,
+    chosenClusterId,
+  ]);
+  const cachesFreshness = useMemo(
+    () => cacheFreshness(freshArea.caches, new Date()),
+    [freshArea.caches],
+  );
+  const labsWanted =
+    params.types.length === 0 || params.types.includes("Adventure Lab");
+  const coverageKey = [
+    Number(freshArea.circle.center[0].toFixed(3)),
+    Number(freshArea.circle.center[1].toFixed(3)),
+    Math.max(100, Math.round(freshArea.circle.radiusM / 100) * 100),
+  ] as const;
+  const coverageQuery = useQuery({
+    queryKey: ["al-coverage", ...coverageKey],
+    queryFn: ({ signal }) =>
+      fetchAdventureLabCoverage(
+        [coverageKey[0], coverageKey[1]],
+        coverageKey[2],
+        signal,
+      ),
+    enabled: online && !!user,
+    staleTime: 60_000,
+    placeholderData: (prev) => prev,
+  });
+  const labsCoverage = labsWanted ? coverageQuery.data : null;
+  const dataStale = cachesStale(cachesFreshness) || labsStale(labsCoverage);
+  const freshCircle = freshArea.circle;
+  const { start: startAlSync } = alSync;
+  const updateLabs = useCallback(
+    () => startAlSync(freshCircle),
+    [startAlSync, freshCircle],
+  );
+  const freshnessNotice = (
+    <FreshnessNotice
+      caches={cachesFreshness}
+      labs={labsCoverage}
+      areaLabel={freshArea.label}
+      labSyncRunning={alSync.running}
+      onUpdateCaches={() => setYourCaches("caches")}
+      onUpdateLabs={updateLabs}
+    />
+  );
+
   const extraMapCaches = useMemo(
     () =>
       mergeCachesById(
@@ -2063,7 +2171,19 @@ export default function App(): JSX.Element {
       return (
         <>
           {profileBar("caches")}
-          <UploadDropzone />
+          {freshnessNotice}
+          {cacheCount === 0 && !cachesQuery.isFetching && (
+            <div className="empty-hint import-hint">
+              No caches here yet.{" "}
+              <button
+                type="button"
+                className="primary"
+                onClick={() => setYourCaches("caches")}
+              >
+                Import caches
+              </button>
+            </div>
+          )}
           <FilterSidebar
             value={params}
             onChange={handleParamsChange}
@@ -2082,6 +2202,7 @@ export default function App(): JSX.Element {
             tours={skippedSaved.tours}
             onOpen={openTour}
           />
+          {freshnessNotice}
           <PlannerSidebar
             search={params}
             settings={planSettings}
@@ -2217,6 +2338,20 @@ export default function App(): JSX.Element {
             )}
             {user && (
               <div className="app-header__user">
+                <button
+                  type="button"
+                  className="app-header__tours app-header__your-caches"
+                  onClick={() => setYourCaches("caches")}
+                  title="Import and update your caches and Adventure Labs"
+                >
+                  Your caches
+                  {dataStale && (
+                    <span
+                      className="attention-dot"
+                      aria-label="(some data may be out of date)"
+                    />
+                  )}
+                </button>
                 <Link
                   to="/tours"
                   className="app-header__tours"
@@ -2245,6 +2380,21 @@ export default function App(): JSX.Element {
               </div>
             )}
           </div>
+
+          {user && (
+            <button
+              type="button"
+              className="app-header__tours-quick app-header__your-caches-quick"
+              onClick={() => setYourCaches("caches")}
+              aria-label="Your caches"
+              title="Import and update your caches and Adventure Labs"
+            >
+              <Database size={20} aria-hidden="true" />
+              {dataStale && (
+                <span className="attention-dot" aria-hidden="true" />
+              )}
+            </button>
+          )}
 
           {/* My Tours stays a first-class, always-visible action (icon on mobile,
             where the rest collapse into the hamburger). */}
@@ -2745,6 +2895,18 @@ export default function App(): JSX.Element {
           )}
         </CommandPanel>
       </div>
+      {yourCaches !== null && (
+        <YourCachesPanel
+          focus={yourCaches}
+          onClose={() => setYourCaches(null)}
+          batch={importBatch}
+          area={freshArea.circle}
+          areaLabel={freshArea.panelLabel}
+          coverage={coverageQuery.data}
+          sync={alSync}
+          online={online}
+        />
+      )}
       {profilePanelOpen && (
         <ProfilePanel
           profile={plannerSettings.savedProfile ?? null}
