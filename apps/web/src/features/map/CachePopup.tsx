@@ -6,6 +6,7 @@ import { classifyMulti } from "@gctp/shared/caches";
 import type { CacheType } from "@gctp/shared/caches";
 import type { Tours } from "@gctp/shared";
 import { AttributeChips } from "../caches/AttributeChips.js";
+import type { SavedTourRef } from "../tours/saved-tour-footprints.js";
 
 /**
  * Human copy for why a cache was left out of the current tour. `null` when the
@@ -114,6 +115,10 @@ export interface CachePopupProps {
   neededMinutes?: number | null;
   /** During an ad-hoc walk: make this the next stop (FR-T18). */
   onGoHereNext?: () => void;
+  /** The user's saved tours this cache is in (ADR-0047). */
+  savedTours?: readonly SavedTourRef[];
+  /** Open one of those saved tours. */
+  onOpenSavedTour?: (tourId: string) => void;
 }
 
 export function CachePopup({
@@ -141,6 +146,8 @@ export function CachePopup({
   neededBudgetMeters = null,
   neededMinutes = null,
   onGoHereNext,
+  savedTours = [],
+  onOpenSavedTour,
 }: CachePopupProps): JSX.Element {
   const [busy, setBusy] = useState(false);
   const [clearingSolved, setClearingSolved] = useState(false);
@@ -202,6 +209,23 @@ export function CachePopup({
           {dropReasonCopy(dropReason, neededBudgetMeters, neededMinutes)}
         </div>
       )}
+      {savedTours.map((t) => (
+        <div key={t.id} className="cache-popup__meta cache-popup__saved-tour">
+          In saved tour: “{t.name}”
+          {onOpenSavedTour && (
+            <>
+              {" · "}
+              <button
+                type="button"
+                className="cache-popup__inline-link"
+                onClick={() => onOpenSavedTour(t.id)}
+              >
+                Open
+              </button>
+            </>
+          )}
+        </div>
+      ))}
       {solved && (
         <div className="cache-popup__meta cache-popup__meta--muted">
           Plotted at your solved coordinate.

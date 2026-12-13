@@ -179,7 +179,6 @@ export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
 export interface PlannerSidebarProps {
   search: SearchParams;
   settings: PlanSettings;
-  onSettingsChange: (next: PlanSettings) => void;
   clusters: ClusterCandidate[] | null;
   onClustersChange: (next: ClusterCandidate[] | null) => void;
   diagnostics: ClusterDiagnostics | null;
@@ -269,7 +268,6 @@ export interface PlannerSidebarProps {
 export function PlannerSidebar({
   search,
   settings,
-  onSettingsChange,
   clusters,
   onClustersChange,
   diagnostics,
@@ -370,24 +368,6 @@ export function PlannerSidebar({
         carousel at the top of the drawer to plan its loop. Distance, time and
         Adventure Labs are set above; everything else is in the profile.
       </p>
-
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={settings.showSavedTours}
-          onChange={(e) =>
-            onSettingsChange({
-              ...settings,
-              showSavedTours: e.target.checked,
-            })
-          }
-        />
-        Show my saved tours on the map
-        <small className="muted">
-          Dim dashed footprints of your saved loops. Click one to open it.
-        </small>
-      </label>
-
       {!hideDebugOverlays && (
         <DebugOverlaysPanel
           search={search}

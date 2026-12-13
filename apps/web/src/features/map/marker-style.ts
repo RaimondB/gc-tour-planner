@@ -256,6 +256,44 @@ export function ensureSolvedBadgeIcon(map: maplibregl.Map): boolean {
   return true;
 }
 
+/** Saved-tour colour (ADR-0047): indigo — off the cache palette, the tour
+ *  accent, the cluster orange and the search circle's blue. */
+export const SAVED_TOUR_COLOR = "#3949ab";
+
+/** addImage id for the canvas-drawn "in a saved tour" badge. */
+export const SAVED_TOUR_BADGE_ICON = "gctp-saved-tour-badge";
+
+/**
+ * Draw (once) the "in a saved tour" adornment: an indigo disc with a white
+ * ring — a loop (ADR-0047). An icon, like the other status badges, so it can't
+ * be read as a type letter. Returns false when no 2D canvas is available.
+ */
+export function ensureSavedTourBadgeIcon(map: maplibregl.Map): boolean {
+  if (map.hasImage(SAVED_TOUR_BADGE_ICON)) return true;
+  const size = 30;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return false;
+  const c = size / 2;
+  ctx.beginPath();
+  ctx.arc(c, c, c - 1.5, 0, Math.PI * 2);
+  ctx.fillStyle = SAVED_TOUR_COLOR;
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#ffffff";
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(c, c, size * 0.2, 0, Math.PI * 2);
+  ctx.lineWidth = size * 0.13;
+  ctx.stroke();
+  map.addImage(SAVED_TOUR_BADGE_ICON, ctx.getImageData(0, 0, size, size), {
+    pixelRatio: 2,
+  });
+  return true;
+}
+
 /** addImage id for the canvas-drawn tool-required wrench badge. */
 export const TOOL_BADGE_ICON = "gctp-tool-wrench";
 

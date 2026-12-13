@@ -77,6 +77,34 @@ export const DEFAULT_PLANNER_SETTINGS: PlannerSettingsState = {
   },
 };
 
+/**
+ * A stored state, made whole: every part that's missing or malformed falls back
+ * to the defaults, so an older or damaged entry can't crash the planner. Null
+ * when it isn't a version-2 state at all (the caller migrates legacy keys).
+ */
+export function restoreStored(stored: unknown): PlannerSettingsState | null {
+  if (!stored || typeof stored !== "object") return null;
+  const s = stored as Partial<PlannerSettingsState>;
+  if (s.version !== 2) return null;
+  const d = DEFAULT_PLANNER_SETTINGS;
+  const profile = RouteProfileSettings.safeParse(s.profile ?? {});
+  const center =
+    Array.isArray(s.center) &&
+    s.center.length === 2 &&
+    s.center.every((n) => typeof n === "number")
+      ? s.center
+      : d.center;
+  return {
+    version: 2,
+    profileId: typeof s.profileId === "string" ? s.profileId : null,
+    profile: profile.success ? profile.data : d.profile,
+    unsaved: s.unsaved === true,
+    tweaks: s.tweaks && typeof s.tweaks === "object" ? s.tweaks : {},
+    center,
+    display: { ...d.display, ...(s.display ?? {}) },
+  };
+}
+
 /** The quick-tweak values a profile sets by default. */
 export function profileTweakValues(
   p: RouteProfileSettings,

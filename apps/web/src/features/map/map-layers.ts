@@ -35,9 +35,11 @@ export const MAP_LAYER_ORDER: readonly string[] = [
   "gctp-start-pick-circle",
   "gctp-start-pick-label",
 
-  // — Saved-tour footprints (faint dashed loops, background context) —
+  // — Saved tours (ADR-0047): casing + indigo line, below clusters and caches —
+  "gctp-saved-tours-casing",
   "gctp-saved-tours-line",
   "gctp-saved-tours-hit",
+  "gctp-saved-tours-start",
 
   // — Cluster preview loops (an "area shape" hint, below the caches) —
   "gctp-cluster-preview-lines",
@@ -59,6 +61,7 @@ export const MAP_LAYER_ORDER: readonly string[] = [
   "gctp-caches-disabled-label",
   "gctp-caches-solved-badge",
   "gctp-caches-tool-badge",
+  "gctp-caches-saved-tour-badge",
   "gctp-caches-center-label",
 
   // — Cluster emphasis: member halos + centroids (above caches, below the tour) —

@@ -30,6 +30,11 @@ import {
   updateTour,
 } from "./lib/api.js";
 import { planToGpxRoute, planToGpxTrack } from "./lib/gpx-export.js";
+import {
+  skippedBySavedTour,
+  useSavedTourFootprints,
+} from "./features/tours/saved-tour-footprints.js";
+import { SkippedSavedToursNote } from "./features/tours/SkippedSavedToursNote.js";
 import { downloadGpx } from "./lib/gpx-download.js";
 import { suggestTourName, tourFilename } from "./lib/tour-filename.js";
 import { captureMapSnapshot } from "./lib/map-snapshot.js";
@@ -308,6 +313,7 @@ export default function App(): JSX.Element {
     error: tourError,
     closeTour,
     markPreviewCaptured,
+    openTour,
   } = useTourSession();
   // A freshly planned cluster wins over an opened tour (matches the old
   // clear-on-plan behaviour — now a derivation, not a side-effect).
@@ -1080,6 +1086,31 @@ export default function App(): JSX.Element {
   // resolves to a marker / coordinate (camera-fit, preview, carousel, export,
   // GPX). Halo is only present once clusters are discovered; before that this is
   // just the base set.
+  // Saved tours on the map (ADR-0047): badges follow the map switch; the
+  // skipped note in Pick a cluster explains discovery, so it doesn't.
+  const savedTours = useSavedTourFootprints();
+  const savedTourCacheIds = useMemo(
+    () =>
+      planSettings.showSavedTours
+        ? new Set(savedTours.byCacheId.keys())
+        : undefined,
+    [planSettings.showSavedTours, savedTours.byCacheId],
+  );
+  const skippedSaved = useMemo(
+    () =>
+      planSettings.excludeSavedTourCaches
+        ? skippedBySavedTour(
+            (cachesQuery.data?.caches ?? []).map((c) => c.id),
+            savedTours.footprints,
+          )
+        : { total: 0, tours: [] },
+    [
+      planSettings.excludeSavedTourCaches,
+      cachesQuery.data,
+      savedTours.footprints,
+    ],
+  );
+
   const caches = useMemo(
     () =>
       mergeCachesById(
@@ -1918,10 +1949,14 @@ export default function App(): JSX.Element {
       return (
         <>
           {profileBar("clusters")}
+          <SkippedSavedToursNote
+            total={skippedSaved.total}
+            tours={skippedSaved.tours}
+            onOpen={openTour}
+          />
           <PlannerSidebar
             search={params}
             settings={planSettings}
-            onSettingsChange={plannerSettings.editPlan}
             hideClusterLab
             hideDebugOverlays
             clusters={clusters}
@@ -2265,6 +2300,9 @@ export default function App(): JSX.Element {
                 walk.session ? (id) => void goHereNext(id) : undefined
               }
               popupsEnabled={!(walkSetup && walkPickTarget !== null)}
+              savedTourCacheIds={savedTourCacheIds}
+              savedToursByCacheId={savedTours.byCacheId}
+              onOpenSavedTour={openTour}
             />
             <ClustersPreviewLayer
               candidates={walkMode ? null : clusters}
@@ -2477,6 +2515,25 @@ export default function App(): JSX.Element {
             </p>
           )}
 
+          <button
+            type="button"
+            className={`map-saved-tours-btn${planSettings.showSavedTours ? " map-saved-tours-btn--on" : ""}`}
+            onClick={() =>
+              plannerSettings.editPlan({
+                ...planSettings,
+                showSavedTours: !planSettings.showSavedTours,
+              })
+            }
+            aria-pressed={planSettings.showSavedTours}
+            aria-label="Saved tours"
+            title={
+              planSettings.showSavedTours
+                ? "Hide your saved tours on the map"
+                : "Show your saved tours on the map"
+            }
+          >
+            <Route size={20} aria-hidden="true" />
+          </button>
           <button
             type="button"
             className="map-frame-btn"

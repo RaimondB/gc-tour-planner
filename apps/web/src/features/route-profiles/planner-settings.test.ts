@@ -16,6 +16,7 @@ import {
   syncWithSaved,
   tweakValues,
   withTweaks,
+  restoreStored,
 } from "./planner-settings.js";
 import { profileFromPlanner } from "./profile-mapping.js";
 
@@ -220,5 +221,32 @@ describe("filter summary", () => {
         }),
       ),
     ).toEqual(["Traditional", "D ≤ 2.5", "Finds hidden", "Landuse: water"]);
+  });
+});
+
+describe("restoring stored planner settings", () => {
+  // Found while writing the ADR-0047 e2e: a stored state that's only partly
+  // there (an older or damaged entry) crashed the app on load — "Cannot read
+  // properties of undefined (reading 'search')".
+  it("fills a partial stored state from the defaults, keeping what's there", () => {
+    const r = restoreStored({ version: 2, center: [5.1, 52.1] });
+    expect(r).not.toBeNull();
+    expect(r!.center).toEqual([5.1, 52.1]);
+    expect(r!.profile.search.radiusM).toBe(
+      DEFAULT_PLANNER_SETTINGS.profile.search.radiusM,
+    );
+    expect(r!.tweaks).toEqual({});
+    expect(r!.display).toEqual(DEFAULT_PLANNER_SETTINGS.display);
+  });
+
+  it("keeps a full stored state as it is", () => {
+    const full = setTweak(DEFAULT_PLANNER_SETTINGS, "radiusM", 1500);
+    expect(restoreStored(JSON.parse(JSON.stringify(full)))).toEqual(full);
+  });
+
+  it("ignores anything that isn't a version-2 state", () => {
+    expect(restoreStored(null)).toBeNull();
+    expect(restoreStored({ version: 1 })).toBeNull();
+    expect(restoreStored("x")).toBeNull();
   });
 });

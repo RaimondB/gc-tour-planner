@@ -52,6 +52,8 @@ export interface TourFootprintRow {
   name: string;
   /** GeoJSON LineString string from ST_AsGeoJSON(ST_Simplify(geom)). */
   geom_geojson: string;
+  /** bigint[] — node-pg returns the elements as strings. */
+  cache_ids: (string | number)[];
 }
 
 /** Full row for detail / just-saved responses. */
@@ -254,7 +256,8 @@ export class SavedToursRepository {
       SELECT
         id,
         name,
-        ST_AsGeoJSON(ST_Simplify(geom::geometry, 0.00005)) AS geom_geojson
+        ST_AsGeoJSON(ST_Simplify(geom::geometry, 0.00005)) AS geom_geojson,
+        cache_ids
       FROM tours
       WHERE owner_id = ${ownerId}
       ORDER BY created_at DESC

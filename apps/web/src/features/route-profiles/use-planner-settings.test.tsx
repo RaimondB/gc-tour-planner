@@ -53,6 +53,18 @@ describe("usePlannerSettings storage (ADR-0046)", () => {
     );
   });
 
+  it("loads a partial stored state instead of crashing", () => {
+    // Regression: an incomplete `gctp:planner-settings` (older or damaged)
+    // crashed the app — "Cannot read properties of undefined (reading 'search')".
+    localStorage.setItem(
+      "gctp:planner-settings",
+      JSON.stringify({ version: 2, center: [5.1, 52.1] }),
+    );
+    const { result } = renderHook(() => usePlannerSettings(), { wrapper });
+    expect(result.current.params.center).toEqual([5.1, 52.1]);
+    expect(result.current.params.radiusM).toBe(DEFAULT_SEARCH.radiusM);
+  });
+
   it("remembers quick tweaks across a reload", async () => {
     const first = renderHook(() => usePlannerSettings(), { wrapper });
     act(() =>

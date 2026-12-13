@@ -24,6 +24,8 @@ import {
   TYPE_GLYPH,
   dimOpacityExpression,
   ensureSolvedBadgeIcon,
+  ensureSavedTourBadgeIcon,
+  SAVED_TOUR_BADGE_ICON,
   SOLVED_BADGE_ICON,
   ensureToolBadgeIcon,
   TOOL_BADGE_ICON,
@@ -36,6 +38,7 @@ import { useMap } from "./MapContext.js";
 import { CachePopup } from "./CachePopup.js";
 import { PARKING_MIN_ZOOM } from "./parking-zoom.js";
 import { isDragGesture } from "./pointer-drag.js";
+import type { SavedTourRef } from "../tours/saved-tour-footprints.js";
 
 const CACHES_SOURCE = "gctp-caches";
 const CACHES_CIRCLE_LAYER = "gctp-caches-circle";
@@ -51,6 +54,7 @@ const CACHES_HIT_LAYER = "gctp-caches-hit";
 const CACHES_DISABLED_LABEL_LAYER = "gctp-caches-disabled-label";
 const CACHES_SOLVED_BADGE_LAYER = "gctp-caches-solved-badge";
 const CACHES_TOOL_BADGE_LAYER = "gctp-caches-tool-badge";
+const CACHES_SAVED_TOUR_BADGE_LAYER = "gctp-caches-saved-tour-badge";
 // Unified centre-slot label (ADR-0035): the type letter for a regular cache,
 // "S{n}"/"L{n}" stage-id for an AL stage. Driven by the per-feature `centerText`.
 const CACHES_CENTER_LABEL_LAYER = "gctp-caches-center-label";
@@ -164,6 +168,9 @@ interface CacheProps {
    *  candidate). TourLayer draws it instead, so the caches layer hides its
    *  VISIBLE marker (the hit target stays, so the popup still opens). */
   tourOwned: number;
+  /** 1 when the cache is in one of the user's saved tours and saved tours are
+   *  shown (ADR-0047) — drives the indigo loop badge. */
+  inSavedTour: number;
 }
 
 /** Props for a collapsed Adventure Lab pin (one per on-screen overlap cluster). */
@@ -237,6 +244,15 @@ export interface CachesLayerProps {
   onGoHereNext?: (cacheId: number) => void;
   /** False while the map is used to pick a point: taps don't open popups. */
   popupsEnabled?: boolean;
+  /**
+   * Caches in a saved tour to badge (ADR-0047); absent when saved tours are
+   * switched off on the map.
+   */
+  savedTourCacheIds?: ReadonlySet<number>;
+  /** The saved tours each cache is in — the popup's "In saved tour" line. */
+  savedToursByCacheId?: ReadonlyMap<number, SavedTourRef[]>;
+  /** Open a saved tour from the popup. */
+  onOpenSavedTour?: (tourId: string) => void;
 }
 
 export function CachesLayer({
@@ -250,6 +266,9 @@ export function CachesLayer({
   droppedById,
   onGoHereNext,
   popupsEnabled = true,
+  savedTourCacheIds,
+  savedToursByCacheId,
+  onOpenSavedTour,
 }: CachesLayerProps): null {
   const { map, ready } = useMap();
   const queryClient = useQueryClient();
@@ -265,6 +284,10 @@ export function CachesLayer({
   onGoHereNextRef.current = onGoHereNext;
   const popupsEnabledRef = useRef(popupsEnabled);
   popupsEnabledRef.current = popupsEnabled;
+  const savedToursByCacheIdRef = useRef(savedToursByCacheId);
+  savedToursByCacheIdRef.current = savedToursByCacheId;
+  const onOpenSavedTourRef = useRef(onOpenSavedTour);
+  onOpenSavedTourRef.current = onOpenSavedTour;
 
   // Latest rendered caches, for the popup's Adventure-Lab completion rollup
   // (FR-I19) — the click handler can't see `renderCaches`'s local `caches`.
@@ -469,6 +492,32 @@ export function CachesLayer({
           "icon-image": TOOL_BADGE_ICON,
           "icon-offset": cornerIconOffset("TR"),
           "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.55, 14, 0.95],
+          "icon-allow-overlap": true,
+          "icon-ignore-placement": true,
+        },
+        paint: { "icon-opacity": dimOpacityExpression() },
+      });
+    }
+    // In-a-saved-tour cue (ADR-0047): an indigo loop badge in the BR corner —
+    // free outside an active tour, where TourLayer draws the cache instead.
+    if (
+      ensureSavedTourBadgeIcon(map) &&
+      !map.getLayer(CACHES_SAVED_TOUR_BADGE_LAYER)
+    ) {
+      map.addLayer({
+        id: CACHES_SAVED_TOUR_BADGE_LAYER,
+        type: "symbol",
+        source: CACHES_SOURCE,
+        filter: [
+          "all",
+          ["==", ["get", "inSavedTour"], 1],
+          ["!=", ["get", "alHidden"], 1],
+          ["==", ["get", "tourOwned"], 0],
+        ],
+        layout: {
+          "icon-image": SAVED_TOUR_BADGE_ICON,
+          "icon-offset": cornerIconOffset("BR"),
+          "icon-size": ["interpolate", ["linear"], ["zoom"], 9, 0.5, 14, 0.85],
           "icon-allow-overlap": true,
           "icon-ignore-placement": true,
         },
@@ -755,6 +804,7 @@ export function CachesLayer({
           hasTool: c.requiresTool ? 1 : 0,
           centerText: centerTextFor(c),
           tourOwned: tourOwnedIds?.has(c.id) ? 1 : 0,
+          inSavedTour: savedTourCacheIds?.has(c.id) ? 1 : 0,
         },
       }));
       upsertGeoJsonSource(map, CACHES_SOURCE, cachesFeatures);
@@ -770,7 +820,15 @@ export function CachesLayer({
     return () => {
       map.off("zoomend", renderCaches);
     };
-  }, [map, ready, query.data, extraCaches, selectedCacheIds, tourOwnedIds]);
+  }, [
+    map,
+    ready,
+    query.data,
+    extraCaches,
+    selectedCacheIds,
+    tourOwnedIds,
+    savedTourCacheIds,
+  ]);
 
   // Click handler — bound once. Reads from current source data, not the
   // closure, so it stays correct as the query refreshes.
@@ -869,6 +927,15 @@ export function CachesLayer({
             dropReason={drop?.reason ?? null}
             neededBudgetMeters={drop?.neededBudgetMeters ?? null}
             neededMinutes={drop?.neededMinutes ?? null}
+            savedTours={savedToursByCacheIdRef.current?.get(id) ?? []}
+            onOpenSavedTour={
+              onOpenSavedTourRef.current
+                ? (tourId) => {
+                    onOpenSavedTourRef.current?.(tourId);
+                    popup.remove();
+                  }
+                : undefined
+            }
             onGoHereNext={
               onGoHereNextRef.current
                 ? () => {

@@ -135,6 +135,8 @@ describe("saved-tours api client", () => {
     const prints = await listTourFootprints();
     expect(prints).toHaveLength(1);
     expect(prints[0]!.geometry.type).toBe("LineString");
+    // An API without cacheIds (before ADR-0047) still parses.
+    expect(prints[0]!.cacheIds).toEqual([]);
     expect(fetchMock.mock.calls[0]![0]).toBe("/api/tours/footprints");
   });
 
