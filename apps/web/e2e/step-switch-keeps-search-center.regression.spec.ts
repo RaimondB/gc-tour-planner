@@ -20,15 +20,22 @@ const FIXTURE = join(__dirname, "fixtures", "smoke-pq.gpx");
 
 type LngLat = [number, number];
 
-/** Wait until the camera has stopped moving for a moment. */
+/**
+ * Wait until the camera has stayed still for a moment. Sampled, not checked
+ * twice: `isMoving()` reads false between an `easeTo` call and its first frame,
+ * and a step change can frame twice (before and after the sheet settles).
+ */
 async function cameraSettled(page: Page): Promise<void> {
   await page.waitForFunction(
     async () => {
       const map = (window as any).__gctp?.map;
       if (!map?.getSource("gctp-search-center")) return false;
-      if (map.isMoving() || !map.loaded()) return false;
-      await new Promise((r) => setTimeout(r, 500));
-      return !map.isMoving();
+      if (!map.loaded()) return false;
+      for (let i = 0; i < 12; i++) {
+        if (map.isMoving()) return false;
+        await new Promise((r) => setTimeout(r, 60));
+      }
+      return true;
     },
     null,
     { timeout: 20_000, polling: 250 },

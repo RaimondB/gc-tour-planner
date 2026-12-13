@@ -12,12 +12,13 @@ import {
 import type * as maplibregl from "maplibre-gl";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type {
-  ClusterCandidate,
-  ClusterDiagnostics,
-  PlanResult,
-  SavedTourDetail,
-  SavedTourSummary,
+import {
+  MAX_LOOP_CACHES,
+  type ClusterCandidate,
+  type ClusterDiagnostics,
+  type PlanResult,
+  type SavedTourDetail,
+  type SavedTourSummary,
 } from "@gctp/shared/tours";
 import {
   augmentClusterLabs,
@@ -35,6 +36,13 @@ import {
   useSavedTourFootprints,
 } from "./features/tours/saved-tour-footprints.js";
 import { SkippedSavedToursNote } from "./features/tours/SkippedSavedToursNote.js";
+import { DrawAreaLayer } from "./features/map/DrawAreaLayer.js";
+import { DrawnAreaCard } from "./features/planning/DrawnAreaCard.js";
+import {
+  areaCandidate,
+  ringSearchCircle,
+  type Ring,
+} from "./features/planning/drawn-area.js";
 import { downloadGpx } from "./lib/gpx-download.js";
 import { suggestTourName, tourFilename } from "./lib/tour-filename.js";
 import { captureMapSnapshot } from "./lib/map-snapshot.js";
@@ -128,6 +136,7 @@ import {
   Save,
   Wrench,
   Footprints,
+  Lasso,
 } from "lucide-react";
 import { parkingNavTarget } from "./lib/maps.js";
 import { haversineMeters } from "@gctp/shared/geo";
@@ -231,6 +240,9 @@ function discoverInputKey(p: SearchParams, s: PlanSettings): string {
 /** Shared tooltip for online-only controls disabled while offline. */
 const OFFLINE_REASON = "Unavailable offline — reconnect to continue.";
 
+/** How long a phone's bottom sheet gets to settle before a step change frames the map. */
+const SHEET_SETTLE_MS = 150;
+
 export default function App(): JSX.Element {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
@@ -333,6 +345,20 @@ export default function App(): JSX.Element {
     if (openedDetail)
       setEditingTour({ id: openedDetail.id, name: openedDetail.name });
   }, [openedDetail]);
+  /** The drawn area (lasso, ADR-0048), kept on this device until cleared. */
+  const [drawnArea, setDrawnArea] = useLocalStorageState<Ring | null>(
+    "drawn-area",
+    null,
+  );
+  const [drawingArea, setDrawingArea] = useState(false);
+  const stopDrawing = useCallback(() => setDrawingArea(false), []);
+  const finishDrawing = useCallback(
+    (ring: Ring) => {
+      setDrawnArea(ring);
+      setDrawingArea(false);
+    },
+    [setDrawnArea],
+  );
   /** Manual cluster selection (shift-click markers) — drives the Cluster Lab. */
   const [selectedCacheIds, setSelectedCacheIds] = useState<ReadonlySet<number>>(
     () => new Set(),
@@ -436,6 +462,12 @@ export default function App(): JSX.Element {
     "ui:active-step",
     "caches",
   );
+  // Drawing belongs to Pick a cluster: leaving the step ends it.
+  const [drawingStep, setDrawingStep] = useState(activeStep);
+  if (drawingStep !== activeStep) {
+    setDrawingStep(activeStep);
+    if (drawingArea) setDrawingArea(false);
+  }
   const [toolsOpen, setToolsOpen] = useState(false);
   // Mobile header overflow → collapse the nav actions into a hamburger menu.
   const [menuOpen, setMenuOpen] = useState(false);
@@ -946,6 +978,21 @@ export default function App(): JSX.Element {
     placeholderData: (prev) => prev,
   });
 
+  // The drawn area's caches (ADR-0048): the same filters as the map, over the
+  // circle that covers the area — it may lie outside the search circle — and
+  // without found caches, like discovery.
+  const areaCacheInput = useMemo<ListCachesParams | null>(() => {
+    if (!drawnArea) return null;
+    const { center, radiusM } = ringSearchCircle(drawnArea);
+    return { ...debouncedCacheInput, center, radiusM, excludeFound: true };
+  }, [drawnArea, debouncedCacheInput]);
+  const areaCachesQuery = useQuery({
+    queryKey: ["caches", areaCacheInput],
+    queryFn: ({ signal }) => listCaches(areaCacheInput!, signal),
+    enabled: areaCacheInput !== null && online,
+    placeholderData: (prev) => prev,
+  });
+
   const handleParamsChange = useCallback(
     (next: SearchParams, opts?: { fly?: boolean }) => {
       editSearch(next);
@@ -1111,6 +1158,38 @@ export default function App(): JSX.Element {
     ],
   );
 
+  const areaCand = useMemo(
+    () =>
+      drawnArea
+        ? areaCandidate(drawnArea, areaCachesQuery.data?.caches ?? [], {
+            skipIds: planSettings.excludeSavedTourCaches
+              ? new Set(savedTours.byCacheId.keys())
+              : undefined,
+            max: MAX_LOOP_CACHES,
+          })
+        : null,
+    [
+      drawnArea,
+      areaCachesQuery.data,
+      planSettings.excludeSavedTourCaches,
+      savedTours.byCacheId,
+    ],
+  );
+  /** Plan the drawn area's candidate (ADR-0048). */
+  const areaIds = areaCand?.ids;
+  const planArea = useCallback(() => {
+    if (!online || !areaIds || areaIds.length < 2) return;
+    planMutation.mutate({ clusterId: "area", cacheIds: areaIds });
+  }, [online, areaIds, planMutation]);
+  const extraMapCaches = useMemo(
+    () =>
+      mergeCachesById(
+        tourCaches ?? undefined,
+        drawnArea ? areaCachesQuery.data?.caches : undefined,
+      ),
+    [tourCaches, drawnArea, areaCachesQuery.data],
+  );
+
   const caches = useMemo(
     () =>
       mergeCachesById(
@@ -1262,12 +1341,25 @@ export default function App(): JSX.Element {
     () => (planResult ? replanCacheIds(planResult) : []),
     [planResult],
   );
-  const canReplan = chosenCluster !== null || fallbackReplanIds.length >= 2;
+  // A plan of the drawn area replans the whole area, so caches a tweak now
+  // lets in come back (ADR-0048).
+  const replanArea = chosenClusterId === "area" && (areaIds?.length ?? 0) >= 2;
+  const canReplan =
+    replanArea || chosenCluster !== null || fallbackReplanIds.length >= 2;
   const replan = useCallback(() => {
-    if (chosenCluster) planCluster(chosenCluster);
+    if (replanArea) planArea();
+    else if (chosenCluster) planCluster(chosenCluster);
     else if (online && fallbackReplanIds.length >= 2)
       planMutation.mutate({ clusterId: "manual", cacheIds: fallbackReplanIds });
-  }, [chosenCluster, planCluster, online, fallbackReplanIds, planMutation]);
+  }, [
+    replanArea,
+    planArea,
+    chosenCluster,
+    planCluster,
+    online,
+    fallbackReplanIds,
+    planMutation,
+  ]);
 
   // "Find clusters →" on the Find step: navigate straight to the carousel when
   // clusters already exist and are fresh (no recompute); otherwise discover.
@@ -1402,26 +1494,43 @@ export default function App(): JSX.Element {
   // reload honors the persisted viewport.
   //
   // A phase change also folds the phone's bottom sheet back to its peek, and
-  // the visible map's new size reaches `mapBottomInset` a moment later — so a
-  // change of it shortly after the phase change frames again.
+  // the visible map's new size reaches `mapBottomInset` a moment later. Framing
+  // with the old step's sheet height would zoom far out and back (a tall
+  // cluster panel leaves almost no map), so on a phone the frame waits for the
+  // sheet to settle; a later change of it, shortly after, frames again.
   const activeStepRef = useRef(activeStep);
   activeStepRef.current = activeStep;
   const frameStepRef = useRef(frameStep);
   frameStepRef.current = frameStep;
+  const mapBottomInsetRef = useRef(mapBottomInset);
+  mapBottomInsetRef.current = mapBottomInset;
   const didMountRef = useRef(false);
   const reframeUntilRef = useRef(0);
+  const settleTimerRef = useRef<number | undefined>(undefined);
+  const frameWhenSettled = useCallback(() => {
+    window.clearTimeout(settleTimerRef.current);
+    if (mapBottomInsetRef.current === 0) {
+      // Desktop: no sheet to wait for.
+      frameStepRef.current(activeStepRef.current);
+      return;
+    }
+    settleTimerRef.current = window.setTimeout(
+      () => frameStepRef.current(activeStepRef.current),
+      SHEET_SETTLE_MS,
+    );
+  }, []);
+  useEffect(() => () => window.clearTimeout(settleTimerRef.current), []);
   useEffect(() => {
     if (!didMountRef.current) {
       didMountRef.current = true;
       return;
     }
     reframeUntilRef.current = performance.now() + 1000;
-    frameStepRef.current(activeStep);
-  }, [activeStep]);
+    frameWhenSettled();
+  }, [activeStep, frameWhenSettled]);
   useEffect(() => {
-    if (performance.now() < reframeUntilRef.current)
-      frameStepRef.current(activeStepRef.current);
-  }, [mapBottomInset]);
+    if (performance.now() < reframeUntilRef.current) frameWhenSettled();
+  }, [mapBottomInset, frameWhenSettled]);
 
   // Fit the camera to the search circle when its radius changes in the Find
   // step, so growing/shrinking the circle zooms to keep it framed. Debounced so
@@ -1534,6 +1643,25 @@ export default function App(): JSX.Element {
       const selectedIds = [...selectedCacheIds];
       return (
         <div className="step-peek step-peek--stack">
+          <DrawnAreaCard
+            drawing={drawingArea}
+            candidate={areaCand}
+            loading={areaCachesQuery.isFetching && !areaCachesQuery.data}
+            max={MAX_LOOP_CACHES}
+            planning={planMutation.isPending}
+            planDisabledReason={
+              !online
+                ? OFFLINE_REASON
+                : needsPickedStart
+                  ? "Pick a start point first"
+                  : null
+            }
+            onStartDrawing={() => setDrawingArea(true)}
+            onCancelDrawing={stopDrawing}
+            onPlan={planArea}
+            onEditByHand={() => setSelectedCacheIds(new Set(areaIds ?? []))}
+            onClear={() => setDrawnArea(null)}
+          />
           {selectedCacheIds.size > 0 && (
             <div className="selected-set">
               <div className="selected-set__head">
@@ -2265,6 +2393,17 @@ export default function App(): JSX.Element {
             onBasemapError={recheckConnectivity}
           >
             <LanduseLayer params={params} />
+            <DrawAreaLayer
+              ring={
+                activeStep === "clusters" ||
+                (activeStep === "tour" && chosenClusterId === "area")
+                  ? drawnArea
+                  : null
+              }
+              drawing={drawingArea && activeStep === "clusters"}
+              onDrawn={finishDrawing}
+              onCancel={stopDrawing}
+            />
             <SavedToursLayer
               enabled={planSettings.showSavedTours}
               editingTourId={editingTour?.id ?? null}
@@ -2289,7 +2428,7 @@ export default function App(): JSX.Element {
             />
             <CachesLayer
               queryInput={debouncedCacheInput}
-              extraCaches={tourCaches ?? undefined}
+              extraCaches={extraMapCaches}
               selectedCacheIds={selectedCacheIds}
               tourOwnedIds={tourOwnedIds}
               onSelectionChange={setSelectedCacheIds}
@@ -2299,7 +2438,9 @@ export default function App(): JSX.Element {
               onGoHereNext={
                 walk.session ? (id) => void goHereNext(id) : undefined
               }
-              popupsEnabled={!(walkSetup && walkPickTarget !== null)}
+              popupsEnabled={
+                !(walkSetup && walkPickTarget !== null) && !drawingArea
+              }
               savedTourCacheIds={savedTourCacheIds}
               savedToursByCacheId={savedTours.byCacheId}
               onOpenSavedTour={openTour}
@@ -2515,6 +2656,22 @@ export default function App(): JSX.Element {
             </p>
           )}
 
+          {activeStep === "clusters" && (
+            <button
+              type="button"
+              className={`map-draw-area-btn${drawingArea ? " map-draw-area-btn--on" : ""}`}
+              onClick={() => setDrawingArea((d) => !d)}
+              aria-pressed={drawingArea}
+              aria-label="Draw an area"
+              title={
+                drawingArea
+                  ? "Stop drawing"
+                  : "Draw around caches to plan them as your own cluster"
+              }
+            >
+              <Lasso size={20} aria-hidden="true" />
+            </button>
+          )}
           <button
             type="button"
             className={`map-saved-tours-btn${planSettings.showSavedTours ? " map-saved-tours-btn--on" : ""}`}

@@ -45,7 +45,7 @@ const STEPS: readonly Step[] = [
   {
     n: 2,
     title: "Pick a cluster",
-    body: "The planner discovers dense clusters of caches that fit a walking-loop distance and time budget, and ranks the best candidates — or build your own set by hand and plan that instead.",
+    body: "The planner discovers dense clusters of caches that fit a walking-loop distance and time budget, and ranks the best candidates — or draw around an area on the map, or build your own set by hand, and plan that instead.",
     img: "/landing/step-2-cluster.webp",
     alt: "Discovered cache clusters previewed on the map, ready to choose from.",
   },
@@ -82,7 +82,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Cluster discovery — or build your own",
-    body: "Automatically detects dense clusters of caches that admit a closed walking loop within your budget, or hand-pick a set on the map and plan it. Discovery favours clusters near the centre of your search and skips caches already in your saved tours, so it keeps finding new ground — both adjustable. When a cache is left out, the planner tells you why.",
+    body: "Automatically detects dense clusters of caches that admit a closed walking loop within your budget, or draw your own area on the map — the planner trims it to your budget, and a bigger budget fits more of it in — or hand-pick a set. Discovery favours clusters near the centre of your search and skips caches already in your saved tours, so it keeps finding new ground — both adjustable. When a cache is left out, the planner tells you why.",
   },
   {
     title: "Adventure Lab aware",
