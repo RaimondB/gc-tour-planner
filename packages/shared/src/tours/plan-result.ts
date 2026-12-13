@@ -52,10 +52,22 @@ export type PlanTotals = z.infer<typeof PlanTotals>;
  * Each candidate carries enough state to render itself + to be picked
  * in place of the picker's selection without another OSRM round trip.
  */
+/**
+ * Inclusive vertex ranges `[start, end]` of a leg geometry that follow no
+ * mapped way (ADR-0051): the walk from the path to a cache or parking spot
+ * off the network, or straight across between caches closer to each other
+ * than to any path. The map draws them dotted. Absent on tours saved before.
+ */
+export const OffPathRanges = z.array(
+  z.tuple([z.number().int().nonnegative(), z.number().int().nonnegative()]),
+);
+export type OffPathRanges = z.infer<typeof OffPathRanges>;
+
 export const PlanLegAlternative = z.object({
   meters: z.number().finite().nonnegative(),
   seconds: z.number().finite().nonnegative(),
   geometry: GeoJsonLineString,
+  offPath: OffPathRanges.optional(),
 });
 export type PlanLegAlternative = z.infer<typeof PlanLegAlternative>;
 
@@ -79,6 +91,7 @@ export const PlanLeg = z.object({
   meters: z.number().finite().nonnegative(),
   seconds: z.number().finite().nonnegative(),
   geometry: GeoJsonLineString,
+  offPath: OffPathRanges.optional(),
   alternatives: z.array(PlanLegAlternative).min(1),
   selectedAlternativeIndex: z.number().int().nonnegative(),
 });

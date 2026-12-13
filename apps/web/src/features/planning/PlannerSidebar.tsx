@@ -7,6 +7,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { parkingNavTarget } from "../../lib/maps.js";
 import type { CacheSummaryDTO, CacheType } from "@gctp/shared/caches";
 import {
+  offPathMeters,
   summarizeAdventureCompletion,
   type ClusterCandidate,
   type ClusterDiagnostics,
@@ -37,6 +38,9 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { narrowRange, type SearchParams } from "../../lib/search-params.js";
 import { AdvancedSection } from "../shell/AdvancedSection.js";
+
+/** Off-path runs shorter than this are a few steps to a cache, not news. */
+const OFF_PATH_NOTE_MIN_M = 25;
 
 export interface PlanSettings {
   distanceBudgetMeters: number;
@@ -521,6 +525,12 @@ export function PlanResultPanel({
         }
       : result.polyline;
   const km = editedLegMetrics.meters / 1000;
+  // Stretches with no mapped way (ADR-0051), drawn dotted. Runs under 25 m
+  // (a cache a few steps off the path) are normal and not worth a note.
+  const offPathM = offPathMeters(
+    result.legs.map((leg) => resolvePick(leg, legPicks[leg.index])),
+    OFF_PATH_NOTE_MIN_M,
+  );
   // Convert distance → walking minutes at the user's pace. OSRM's own seconds
   // were profile-default (~5 km/h) — we ignore them so the user sees their
   // own pace's totals without having to re-run /tours/plan.
@@ -693,6 +703,12 @@ export function PlanResultPanel({
           </a>
         </dd>
       </dl>
+      {offPathM > 0 && (
+        <div className="plan-warning plan-warning--off-path">
+          Dotted on the map: about {Math.round(offPathM / 10) * 10} m with no
+          mapped path. It may not be walkable — check on the spot.
+        </div>
+      )}
       {result.droppedCaches.some((d) => d.reason === "unreachable") && (
         <div className="plan-warning">
           {

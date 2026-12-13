@@ -87,7 +87,31 @@ function toPlanLike(shared: SharedTour): PlanResult {
       fallback: shared.parking == null,
     },
     scoreBreakdown: {},
-    legs: [],
+    // One leg carrying the polyline's off-path ranges, so the map dots the
+    // stretches with no mapped way (ADR-0051). Without them it draws the
+    // polyline as before.
+    legs: shared.offPath
+      ? [
+          {
+            index: 0,
+            fromCacheId: 0,
+            toCacheId: 0,
+            meters: shared.totals.meters,
+            seconds: shared.totals.seconds,
+            geometry: shared.polyline,
+            offPath: shared.offPath,
+            alternatives: [
+              {
+                meters: shared.totals.meters,
+                seconds: shared.totals.seconds,
+                geometry: shared.polyline,
+                offPath: shared.offPath,
+              },
+            ],
+            selectedAlternativeIndex: 0,
+          },
+        ]
+      : [],
   };
 }
 

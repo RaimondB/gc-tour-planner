@@ -7,6 +7,7 @@ export * from "./cluster-candidate.js";
 export * from "./cluster-growth.js";
 export * from "./density.js";
 export * from "./explain-cluster.js";
+export * from "./off-path.js";
 export * from "./parking-options.js";
 export * from "./plan-input.js";
 export * from "./plan-loop-input.js";

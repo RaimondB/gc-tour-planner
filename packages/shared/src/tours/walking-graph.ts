@@ -4,6 +4,7 @@
 import { z } from "zod";
 import { GeoJsonLineString, LngLat } from "../geo/index.js";
 import { HardFilters } from "./plan-input.js";
+import { OffPathRanges } from "./plan-result.js";
 
 /**
  * Request the sparse walking graph the planner would build for a search area.
@@ -117,6 +118,7 @@ export const ViaRouteResponse = z.object({
       meters: z.number().nonnegative(),
       seconds: z.number().nonnegative(),
       geometry: GeoJsonLineString,
+      offPath: OffPathRanges.optional(),
     })
     .nullable(),
 });

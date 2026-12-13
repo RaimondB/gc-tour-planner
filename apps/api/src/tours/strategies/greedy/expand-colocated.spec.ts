@@ -67,6 +67,10 @@ describe("expandColocatedRoute", () => {
     );
     expect(synth).toBeDefined();
     expect(synth!.meters).toBeLessThan(20);
+    // A straight line between co-located stops is not a mapped way: the map
+    // draws it dotted (ADR-0051).
+    expect(synth!.offPath).toEqual([[0, 1]]);
+    expect(synth!.alternatives[0]!.offPath).toEqual([[0, 1]]);
     // The inter-group leg is relabelled from the group's last member (11) → 20.
     expect(
       allLegs.some((l) => l.fromCacheId === 11 && l.toCacheId === 20),

@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { OffPathRange } from "../../../routing/off-path.js";
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import type { Caches, Geo, Routing, Tours } from "@gctp/shared";
 import { Tsp } from "@gctp/shared";
@@ -70,6 +71,8 @@ function solverLoopWeight(): number {
  *  so the solver path can surface them in PlanResult.legs (manual-edit UI) and
  *  feed {@link expandColocatedRoute}, which requires ≥1 alternative per leg. */
 type LegWithAlternatives = Routing.Leg & {
+  /** Off-path vertex ranges of `geometry` (ADR-0051). */
+  offPath?: OffPathRange[];
   alternatives: OsrmLeg[];
   selectedIndex: number;
 };
@@ -606,6 +609,7 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
       meters: ptf.picked.meters,
       seconds: ptf.picked.seconds,
       geometry: ptf.picked.geometry,
+      offPath: ptf.picked.offPath,
       alternatives: ptf.alternatives,
       selectedIndex: ptf.selectedIndex,
     };
@@ -634,6 +638,7 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
           meters: picked.picked.meters,
           seconds: picked.picked.seconds,
           geometry: picked.picked.geometry,
+          offPath: picked.picked.offPath,
           alternatives: picked.alternatives,
           selectedIndex: picked.selectedIndex,
         });
@@ -663,6 +668,7 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
       meters: ltp.picked.meters,
       seconds: ltp.picked.seconds,
       geometry: ltp.picked.geometry,
+      offPath: ltp.picked.offPath,
       alternatives: ltp.alternatives,
       selectedIndex: ltp.selectedIndex,
     };
@@ -727,10 +733,12 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
       meters: round2(l.meters),
       seconds: round2(l.seconds),
       geometry: l.geometry,
+      ...(l.offPath ? { offPath: l.offPath } : {}),
       alternatives: l.alternatives.map((a) => ({
         meters: round2(a.meters),
         seconds: round2(a.seconds),
         geometry: a.geometry,
+        ...(a.offPath ? { offPath: a.offPath } : {}),
       })),
       selectedAlternativeIndex: l.selectedIndex,
     }));

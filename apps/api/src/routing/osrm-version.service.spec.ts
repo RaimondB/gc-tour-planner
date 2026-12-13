@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   OsrmVersionService,
+  ROUTE_RULES_REV,
   UNKNOWN_OSRM_VERSION,
 } from "./osrm-version.service.js";
 
@@ -33,14 +34,14 @@ describe("OsrmVersionService", () => {
     process.env.OSRM_VERSION_FILE = path;
     const svc = new OsrmVersionService();
     svc.onModuleInit();
-    expect(svc.getVersion()).toBe("deadbeefcafe1234");
+    expect(svc.getVersion()).toBe(`deadbeefcafe1234${ROUTE_RULES_REV}`);
   });
 
   it("falls back to UNKNOWN when the file is missing", () => {
     process.env.OSRM_VERSION_FILE = join(dir, "missing.txt");
     const svc = new OsrmVersionService();
     svc.onModuleInit();
-    expect(svc.getVersion()).toBe(UNKNOWN_OSRM_VERSION);
+    expect(svc.getVersion()).toBe(`${UNKNOWN_OSRM_VERSION}${ROUTE_RULES_REV}`);
   });
 
   it("falls back to UNKNOWN when the file is empty", () => {
@@ -49,7 +50,7 @@ describe("OsrmVersionService", () => {
     process.env.OSRM_VERSION_FILE = path;
     const svc = new OsrmVersionService();
     svc.onModuleInit();
-    expect(svc.getVersion()).toBe(UNKNOWN_OSRM_VERSION);
+    expect(svc.getVersion()).toBe(`${UNKNOWN_OSRM_VERSION}${ROUTE_RULES_REV}`);
   });
 
   it("picks up an extract rebuild without a restart", () => {
@@ -58,9 +59,9 @@ describe("OsrmVersionService", () => {
     process.env.OSRM_VERSION_FILE = path;
     const svc = new OsrmVersionService();
     svc.onModuleInit();
-    expect(svc.getVersion()).toBe("v1-aaaaaaaaaaaaaaaa");
+    expect(svc.getVersion()).toBe(`v1-aaaaaaaaaaaaaaaa${ROUTE_RULES_REV}`);
 
     writeFileSync(path, "v2-bbbbbbbbbbbbbbbb\n");
-    expect(svc.getVersion()).toBe("v2-bbbbbbbbbbbbbbbb");
+    expect(svc.getVersion()).toBe(`v2-bbbbbbbbbbbbbbbb${ROUTE_RULES_REV}`);
   });
 });

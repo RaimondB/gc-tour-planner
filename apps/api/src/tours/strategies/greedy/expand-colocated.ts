@@ -1,12 +1,15 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { OffPathRange } from "../../../routing/off-path.js";
 import type { Geo, Routing } from "@gctp/shared";
 import type { OsrmLeg } from "../../../routing/osrm.client.js";
 import { distanceMeters, makeEquirectangular } from "./equirectangular.js";
 
 /** A routed leg with the alternatives the picker considered + the selected one. */
 export type LegWithAlternatives = Routing.Leg & {
+  /** Off-path vertex ranges of `geometry` (ADR-0051). */
+  offPath?: OffPathRange[];
   alternatives: OsrmLeg[];
   selectedIndex: number;
 };
@@ -57,8 +60,10 @@ export function expandColocatedRoute(
       meters: m,
       seconds,
       geometry,
+      // A straight line between co-located stops, not a mapped way.
+      offPath: [[0, 1]],
       // PlanLeg requires ≥1 alternative; a co-located leg is its own.
-      alternatives: [{ meters: m, seconds, geometry }],
+      alternatives: [{ meters: m, seconds, geometry, offPath: [[0, 1]] }],
       selectedIndex: 0,
     };
   };

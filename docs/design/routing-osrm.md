@@ -6,6 +6,14 @@ Lives at `apps/api/src/routing/`.
 - `getMatrix(ids[])` reads/writes `route_legs` pairwise; falls back to OSRM `/table/v1/foot/{coords}` for fresh full matrices when no rows are cached.
 - Foot profile only at MVP. Other profiles deferred to post-MVP.
 
+## Off-path stretches ([ADR-0051](../adr/0051-off-path-stretches.md))
+
+OSRM joins each coordinate to the nearest mapped way and measures between the join points. `HttpOsrmClient` adds the rest back, using the join distances OSRM returns (`/table` `sources[i].distance` / `destinations[j].distance`, `/route` first and last `waypoints[k].distance`) — helpers in [off-path.ts](../../apps/api/src/routing/off-path.ts):
+
+- **Distance + time:** each end's join distance is added (seconds at 1.4 m/s). When the two points are closer to each other than the sum of their join distances, the cell / leg is the straight line between them instead (not for `routeMulti`, whose middle points shape the route).
+- **Geometry:** a leg gets the requested endpoint prepended / appended when it's ≥ 1 m off, and `offPath` lists those segments' vertex ranges (the straight-across case is one off-path segment). The planners copy `offPath` into `PlanLeg`; the co-located-stop leg is marked too.
+- **Cache version:** `OsrmVersionService.getVersion()` returns the extract hash plus `ROUTE_RULES_REV` (`+offpath1`), so `route_legs` rows computed before this miss and are recomputed. Bump it whenever the API changes how OSRM answers become distances.
+
 ## Concurrency control
 
 - **API → OSRM (inbound).** `HttpOsrmClient` ([apps/api/src/routing/osrm.client.ts](../../apps/api/src/routing/osrm.client.ts)) wraps every public method (`route`, `routeAlternatives`, `routeMulti`, `table`, `nearest`) in a global FIFO semaphore. At most `OSRM_MAX_CONCURRENCY` requests (default 8) are in flight; surplus queues. Singleton provider, so the counter is process-global, not per-controller. Stops bursty multi-user planner clicks from overwhelming the single-process `osrm-routed`.

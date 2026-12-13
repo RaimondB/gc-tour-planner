@@ -330,6 +330,7 @@ export async function viaRoute(
           meters: round2(route.meters),
           seconds: round2(route.seconds),
           geometry: route.geometry,
+          ...(route.offPath ? { offPath: route.offPath } : {}),
         }
       : null,
   };

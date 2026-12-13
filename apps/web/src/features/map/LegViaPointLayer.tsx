@@ -4,7 +4,7 @@
 import { useEffect, useRef } from "react";
 import type * as maplibregl from "maplibre-gl";
 import type { GeoJsonLineString } from "@gctp/shared/geo";
-import type { ViaRouteResponse } from "@gctp/shared/tours";
+import type { OffPathRanges, ViaRouteResponse } from "@gctp/shared/tours";
 import { fetchViaRoute } from "../../lib/api.js";
 import { applyLayerOrder } from "./map-layers.js";
 import { useMap } from "./MapContext.js";
@@ -69,7 +69,12 @@ export function LegViaPointLayer({
    * (commits into `legPicks` as a `{ kind: "via" }` entry).
    */
   onCommit: (
-    final: { meters: number; seconds: number; geometry: GeoJsonLineString },
+    final: {
+      meters: number;
+      seconds: number;
+      geometry: GeoJsonLineString;
+      offPath?: OffPathRanges;
+    },
     position: [number, number],
   ) => void;
 }): null {

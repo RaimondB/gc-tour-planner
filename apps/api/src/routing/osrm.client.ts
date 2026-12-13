@@ -4,11 +4,19 @@
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Geo, Routing } from "@gctp/shared";
+import {
+  cellWithOffPath,
+  legWithOffPath,
+  type OffPathRange,
+} from "./off-path.js";
 
 export interface OsrmLeg {
   meters: number;
   seconds: number;
+  /** Runs from the requested endpoints, including any off-path stretch. */
   geometry: Geo.GeoJsonLineString;
+  /** Vertex ranges of `geometry` that follow no mapped way (ADR-0051). */
+  offPath?: OffPathRange[];
 }
 
 export interface OsrmMatrixEntry {
@@ -81,6 +89,11 @@ export interface TableOptions {
 
 export const OSRM_CLIENT = Symbol.for("@gctp/api/routing/OSRM_CLIENT");
 
+/** Where OSRM joined a coordinate to the network; `distance` is how far off. */
+interface OsrmWaypoint {
+  distance?: number;
+}
+
 interface OsrmRouteResponse {
   code: string;
   routes?: Array<{
@@ -88,12 +101,41 @@ interface OsrmRouteResponse {
     duration: number;
     geometry: Geo.GeoJsonLineString | { type: string; coordinates: unknown };
   }>;
+  waypoints?: OsrmWaypoint[];
 }
 
 interface OsrmTableResponse {
   code: string;
   durations?: (number | null)[][];
   distances?: (number | null)[][];
+  sources?: OsrmWaypoint[];
+  destinations?: OsrmWaypoint[];
+}
+
+const snapOf = (w: OsrmWaypoint | undefined): number =>
+  w && Number.isFinite(w.distance) ? w.distance! : 0;
+
+/** The routed leg extended to the requested endpoints (ADR-0051). */
+function toLeg(
+  json: OsrmRouteResponse,
+  r: NonNullable<OsrmRouteResponse["routes"]>[number],
+  from: [number, number],
+  to: [number, number],
+  allowDirect = true,
+): OsrmLeg {
+  const wps = json.waypoints ?? [];
+  return legWithOffPath(
+    {
+      meters: r.distance,
+      seconds: r.duration,
+      geometry: r.geometry as Geo.GeoJsonLineString,
+    },
+    from,
+    to,
+    snapOf(wps[0]),
+    snapOf(wps[wps.length - 1]),
+    allowDirect,
+  );
 }
 
 /**
@@ -172,11 +214,7 @@ export class HttpOsrmClient implements OsrmClient {
         return null;
       const r = json.routes[0]!;
       if (r.geometry.type !== "LineString") return null;
-      return {
-        meters: r.distance,
-        seconds: r.duration,
-        geometry: r.geometry as Geo.GeoJsonLineString,
-      };
+      return toLeg(json, r, from, to);
     });
   }
 
@@ -209,11 +247,12 @@ export class HttpOsrmClient implements OsrmClient {
       const legs: OsrmLeg[] = [];
       for (const r of json.routes) {
         if (r.geometry.type !== "LineString") continue;
-        legs.push({
-          meters: r.distance,
-          seconds: r.duration,
-          geometry: r.geometry as Geo.GeoJsonLineString,
-        });
+        const leg = toLeg(json, r, from, to);
+        legs.push(leg);
+        // Straight across (closer to each other than to any path): the
+        // network alternatives don't apply.
+        if (leg.offPath?.length === 1 && leg.geometry.coordinates.length === 2)
+          break;
       }
       return legs;
     });
@@ -238,11 +277,9 @@ export class HttpOsrmClient implements OsrmClient {
         return null;
       const r = json.routes[0]!;
       if (r.geometry.type !== "LineString") return null;
-      return {
-        meters: r.distance,
-        seconds: r.duration,
-        geometry: r.geometry as Geo.GeoJsonLineString,
-      };
+      // Middle coordinates shape the route (via nudges) — only the ends
+      // get off-path stretches.
+      return toLeg(json, r, coords[0]!, coords[coords.length - 1]!, false);
     });
   }
 
@@ -285,7 +322,15 @@ export class HttpOsrmClient implements OsrmClient {
           if (d === null || d === undefined || t === null || t === undefined) {
             row.push(null);
           } else {
-            row.push({ meters: d, seconds: t });
+            row.push(
+              cellWithOffPath(
+                { meters: d, seconds: t },
+                coords[rows[i]!]!,
+                coords[cols[j]!]!,
+                snapOf(json.sources?.[i]),
+                snapOf(json.destinations?.[j]),
+              ),
+            );
           }
         }
         out.push(row);
