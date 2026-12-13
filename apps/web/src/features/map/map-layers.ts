@@ -41,6 +41,10 @@ export const MAP_LAYER_ORDER: readonly string[] = [
   "gctp-saved-tours-hit",
   "gctp-saved-tours-start",
 
+  // — Drawn area (lasso, ADR-0048): a candidate cluster's outline —
+  "gctp-drawn-area-fill",
+  "gctp-drawn-area-line",
+
   // — Cluster preview loops (an "area shape" hint, below the caches) —
   "gctp-cluster-preview-lines",
 
@@ -133,6 +137,7 @@ export const MAP_LAYER_ORDER: readonly string[] = [
   "gctp-radius-handle-hit",
   "gctp-radius-handle",
   "gctp-radius-handle-label",
+  "gctp-drawn-area-draft",
 ];
 
 /**

@@ -2271,6 +2271,75 @@ p.error,
   border-color: #3949ab;
 }
 
+/* Pick a cluster: draw your own area (ADR-0048) — above the saved-tours switch. */
+.map-draw-area-btn {
+  position: absolute;
+  right: 12px;
+  bottom: 252px;
+  z-index: 5;
+  width: 42px;
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--color-border);
+  background: rgba(255, 255, 255, 0.96);
+  box-shadow: var(--shadow-2);
+  cursor: pointer;
+  color: var(--color-text-muted, #64748b);
+}
+
+.map-draw-area-btn--on {
+  color: #c2410c;
+  border-color: #fb923c;
+  background: #fff7ed;
+}
+
+.drawn-area {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid #fdba74;
+  border-left: 3px solid #fb923c;
+  border-radius: 8px;
+  background: #fff7ed;
+}
+
+.drawn-area--drawing {
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.85rem;
+}
+
+.drawn-area__head {
+  font-size: 0.85rem;
+}
+
+.drawn-area__note {
+  margin: 0;
+  font-size: 0.8rem;
+}
+
+.drawn-area__note--muted {
+  color: var(--color-text-muted, #64748b);
+}
+
+.drawn-area__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.drawn-area__start {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  align-self: flex-start;
+}
+
 /* Pick a cluster: caches discovery skips because they're in a saved tour. */
 .skipped-saved-tours {
   margin: 0;
@@ -2494,6 +2563,11 @@ p.error,
 
   .map-saved-tours-btn {
     top: calc(var(--space-3) + 52px + var(--tap-min) + var(--space-2));
+    bottom: auto;
+  }
+
+  .map-draw-area-btn {
+    top: calc(var(--space-3) + 52px + 2 * (var(--tap-min) + var(--space-2)));
     bottom: auto;
   }
 

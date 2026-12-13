@@ -57,3 +57,4 @@ We use lightweight ADRs (Michael Nygard style) to record decisions whose _why_ i
 | [0045](0045-privacy-policy-consent-and-data-deletion.md) | Privacy policy, consent and data deletion | Accepted |
 | [0046](0046-planner-settings-profile-and-quick-tweaks.md) | Planner settings: profile for what stays, quick tweaks per tour | Accepted |
 | [0047](0047-saved-tours-recognizable-on-the-map.md) | Saved tours recognizable on the map | Accepted |
+| [0048](0048-draw-your-own-area.md) | Draw your own area (lasso) as a candidate cluster | Accepted |
