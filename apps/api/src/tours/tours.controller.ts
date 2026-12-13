@@ -13,6 +13,7 @@ import { Tours } from "@gctp/shared";
 import { AdminGuard } from "../auth/admin.guard.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthUser } from "../auth/auth.types.js";
+import { DensityGridService } from "./density-grid.service.js";
 import { ToursService } from "./tours.service.js";
 
 /**
@@ -21,11 +22,39 @@ import { ToursService } from "./tours.service.js";
  *   POST /tours/plan             — Pass 2: routed closed loop on chosen cache ids.
  *   POST /tours/clusters/explain — diagnose an arbitrary cache selection
  *                                  (manual cluster picks or candidate-minus-caches).
+ *   POST /tours/density-grid     — cache-density map overlay (ADR-0050).
  */
 @ApiTags("tours")
 @Controller("tours")
 export class ToursController {
-  constructor(private readonly service: ToursService) {}
+  constructor(
+    private readonly service: ToursService,
+    private readonly density: DensityGridService,
+  ) {}
+
+  @Post("density-grid")
+  @ApiOperation({
+    summary:
+      "Caches a short walk reaches around each spot in the view, as H3 hexagons (FR-M17)",
+  })
+  @ApiResponse({ status: 201, description: "Hexagons reaching 5+ caches." })
+  @ApiResponse({
+    status: 400,
+    description: "Invalid input, or the view is too large for the resolution.",
+  })
+  async densityGrid(
+    @CurrentUser() user: AuthUser,
+    @Body() body: unknown,
+  ): Promise<Tours.DensityGrid> {
+    const parsed = Tours.DensityGridInput.safeParse(body);
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    try {
+      return await this.density.grid(user.id, parsed.data);
+    } catch (e) {
+      if (e instanceof RangeError) throw new BadRequestException(e.message);
+      throw e;
+    }
+  }
 
   @Post("clusters")
   @ApiOperation({

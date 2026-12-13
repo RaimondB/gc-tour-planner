@@ -5,6 +5,7 @@ export * from "./adventure-completion.js";
 export * from "./augment-cluster.js";
 export * from "./cluster-candidate.js";
 export * from "./cluster-growth.js";
+export * from "./density.js";
 export * from "./explain-cluster.js";
 export * from "./parking-options.js";
 export * from "./plan-input.js";

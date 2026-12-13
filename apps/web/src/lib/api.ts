@@ -31,6 +31,7 @@ import {
 } from "@gctp/shared/caches";
 import type { BoundingBox } from "@gctp/shared/geo";
 import { FreshnessGrid } from "@gctp/shared/caches";
+import { DensityGrid, type DensityGridInput } from "@gctp/shared/tours";
 import {
   GpxZipUploadResult,
   type GpxUploadResult,
@@ -791,6 +792,20 @@ export async function fetchFreshnessGrid(
     signal,
   });
   return FreshnessGrid.parse(raw);
+}
+
+/** Caches a short walk reaches around each spot in the view, as H3 hexagons (FR-M17). */
+export async function fetchDensityGrid(
+  input: DensityGridInput,
+  signal?: AbortSignal,
+): Promise<DensityGrid> {
+  const raw = await request<unknown>("/tours/density-grid", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+    signal,
+  });
+  return DensityGrid.parse(raw);
 }
 
 /** The user's latest cache import, or null (FR-I22). */

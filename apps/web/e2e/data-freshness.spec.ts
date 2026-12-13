@@ -27,6 +27,8 @@ async function start(page: Page): Promise<void> {
     );
     localStorage.setItem("gctp:ui:active-step", JSON.stringify("caches"));
     localStorage.removeItem("gctp:drawn-area");
+    localStorage.removeItem("gctp:map-overlay");
+    localStorage.removeItem("gctp:show-data-age");
   }, CENTER);
   await page.reload();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
@@ -86,9 +88,11 @@ test("the data-age map shows where cache data is old, and stays on", async ({
   );
   const legend = page.getByRole("region", { name: "Data age" });
   await expect(legend).toBeVisible();
+  await page.getByRole("button", { name: "Map overlay" }).click();
   await expect(
-    page.getByRole("button", { name: "Data age", exact: true }),
-  ).toHaveAttribute("aria-pressed", "true");
+    page.getByRole("menuitemradio", { name: /^Data age/ }),
+  ).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
   // The link goes once the map shows it.
   await expect(
     note.getByRole("button", { name: "Show where on the map" }),
@@ -99,9 +103,10 @@ test("the data-age map shows where cache data is old, and stays on", async ({
 
   await legend.getByRole("button", { name: "Hide data age" }).click();
   await expect(legend).toBeHidden();
+  await page.getByRole("button", { name: "Map overlay" }).click();
   await expect(
-    page.getByRole("button", { name: "Data age", exact: true }),
-  ).toHaveAttribute("aria-pressed", "false");
+    page.getByRole("menuitemradio", { name: /^No overlay/ }),
+  ).toHaveAttribute("aria-checked", "true");
 });
 
 test.describe("on a phone", () => {

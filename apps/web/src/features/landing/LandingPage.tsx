@@ -82,7 +82,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Cluster discovery — or build your own",
-    body: "Automatically detects dense clusters of caches that admit a closed walking loop within your budget, or draw your own area on the map — the planner trims it to your budget, and a bigger budget fits more of it in — or hand-pick a set. Discovery favours clusters near the centre of your search and skips caches already in your saved tours, so it keeps finding new ground — both adjustable. When a cache is left out, the planner tells you why.",
+    body: "Automatically detects dense clusters of caches that admit a closed walking loop within your budget, or draw your own area on the map — the planner trims it to your budget, and a bigger budget fits more of it in — or hand-pick a set. A cache-density map shows where caches bunch up with your filters, so you can spot a good area at a glance. Discovery favours clusters near the centre of your search and skips caches already in your saved tours, so it keeps finding new ground — both adjustable. When a cache is left out, the planner tells you why.",
   },
   {
     title: "Adventure Lab aware",

@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="utf-8"?>
+<gpx xmlns="http://www.topografix.com/GPX/1/0"
+     xmlns:groundspeak="http://www.groundspeak.com/cache/1/0/1">
+  <name>GCTP Density PQ</name>
+  <time>2026-05-24T08:05:56Z</time>
+  <!-- Eight caches within ~300 m, away from the other fixtures, so the
+       cache-density overlay (FR-M17) has one clear hotspot. -->
+  <wpt lat="52.1560" lon="5.3870">
+    <name>GCDEN01</name>
+    <groundspeak:cache id="901" available="True" archived="False">
+      <groundspeak:name>Density Cache 1</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.1565" lon="5.3880">
+    <name>GCDEN02</name>
+    <groundspeak:cache id="902" available="True" archived="False">
+      <groundspeak:name>Density Cache 2</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.1555" lon="5.3862">
+    <name>GCDEN03</name>
+    <groundspeak:cache id="903" available="True" archived="False">
+      <groundspeak:name>Density Cache 3</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.1570" lon="5.3875">
+    <name>GCDEN04</name>
+    <groundspeak:cache id="904" available="True" archived="False">
+      <groundspeak:name>Density Cache 4</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.1552" lon="5.3885">
+    <name>GCDEN05</name>
+    <groundspeak:cache id="905" available="True" archived="False">
+      <groundspeak:name>Density Cache 5</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.1562" lon="5.3895">
+    <name>GCDEN06</name>
+    <groundspeak:cache id="906" available="True" archived="False">
+      <groundspeak:name>Density Cache 6</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.1575" lon="5.3860">
+    <name>GCDEN07</name>
+    <groundspeak:cache id="907" available="True" archived="False">
+      <groundspeak:name>Density Cache 7</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.1548" lon="5.3872">
+    <name>GCDEN08</name>
+    <groundspeak:cache id="908" available="True" archived="False">
+      <groundspeak:name>Density Cache 8</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>
+</gpx>
