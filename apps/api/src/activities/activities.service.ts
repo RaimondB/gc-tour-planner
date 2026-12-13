@@ -1,0 +1,349 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+  type OnModuleInit,
+} from "@nestjs/common";
+import { Activities, type Tours } from "@gctp/shared";
+import { PlacesRepository } from "../osm/places.repository.js";
+import {
+  ConsentPurgeRegistry,
+  PrivacyService,
+} from "../privacy/privacy.service.js";
+import { SavedToursRepository } from "../tours/saved-tours.repository.js";
+import {
+  type ActivityRow,
+  ActivitiesRepository,
+  type NearCacheRow,
+} from "./activities.repository.js";
+
+/** A track point within this distance of a tour's route counts as on it. */
+const MATCH_RADIUS_M = 50;
+/** Points sampled from the track to rank tours. */
+const MATCH_SAMPLE = 200;
+const MATCH_LIMIT = 5;
+/** Longest accepted walk after thinning (~10 h at a point per 5 s is 7 200). */
+const MAX_POINTS = 20_000;
+
+interface ParsedWalk {
+  track: Activities.ParsedTrack;
+  line: { type: "LineString"; coordinates: [number, number][] };
+  near: NearCacheRow[];
+  stats: Activities.TrackStats;
+}
+
+/**
+ * Imported walks (FR-A1–FR-A5, ADR-0044): parse a recorded track, find the
+ * caches it visited and the saved tour it walked, store it with the user's
+ * consent. Track positions are never logged.
+ */
+@Injectable()
+export class ActivitiesService implements OnModuleInit {
+  constructor(
+    private readonly repo: ActivitiesRepository,
+    private readonly tours: SavedToursRepository,
+    private readonly places: PlacesRepository,
+    private readonly privacy: PrivacyService,
+    private readonly purges: ConsentPurgeRegistry,
+  ) {}
+
+  onModuleInit(): void {
+    this.purges.register("walks", (userId, trx) =>
+      this.repo.purgeWalks(userId, trx),
+    );
+  }
+
+  /** Parse and analyse a walk; stores nothing, so needs no consent. */
+  async preview(
+    ownerId: string,
+    xml: string,
+  ): Promise<Activities.ActivityPreview> {
+    const walk = await this.analyse(ownerId, xml);
+    const sample = sampleEvenly(walk.track.points, MATCH_SAMPLE).map(
+      (p): [number, number] => [p[1], p[2]],
+    );
+    const matches = await this.repo.matchTours(
+      ownerId,
+      sample,
+      MATCH_RADIUS_M,
+      MATCH_LIMIT,
+    );
+    const byId = new Map(walk.near.map((c) => [Number(c.id), c]));
+    return {
+      name: walk.track.name,
+      startedAt: walk.track.startedAt,
+      endedAt: endOf(walk.track),
+      points: walk.track.points,
+      meters: walk.stats.meters,
+      seconds: walk.stats.seconds,
+      movingKmh: walk.stats.movingKmh,
+      matches: matches.map((m) => ({
+        tourId: m.id,
+        name: m.name,
+        overlap: Math.round(m.overlap * 1000) / 1000,
+        createdAt: m.created_at.toISOString(),
+        cacheIds: m.cache_ids.map(Number),
+      })),
+      visits: walk.stats.visits.map((v) => {
+        const c = byId.get(v.cacheId)!;
+        return {
+          ...v,
+          code: c.code,
+          name: c.name,
+          type: c.type,
+          location: { type: "Point", coordinates: [c.lng, c.lat] },
+          foundByMe: c.found_by_me,
+          suggested: suggestOutcome(v, c.found_by_me),
+        };
+      }),
+    };
+  }
+
+  /**
+   * Store a walk (FR-A2): with `tourId` it joins that tour, without it a new ad
+   * hoc tour is made from the walk. Needs the walks consent (FR-A5).
+   */
+  async create(
+    ownerId: string,
+    xml: string,
+    source: Activities.ActivitySource,
+    fields: Activities.CreateActivityFields,
+  ): Promise<Activities.CreatedActivity> {
+    if (!(await this.privacy.hasConsent(ownerId, "walks"))) {
+      throw new ForbiddenException({
+        message: "Storing walks needs your consent",
+        code: "walks_consent_required",
+      });
+    }
+    const walk = await this.analyse(ownerId, xml);
+    if (fields.tourId && !(await this.tours.findById(ownerId, fields.tourId)))
+      throw new NotFoundException("Tour not found");
+
+    const chosen = new Map(fields.outcomes.map((o) => [o.cacheId, o.outcome]));
+    const found = new Map(walk.near.map((c) => [Number(c.id), c.found_by_me]));
+    const stats: Activities.ActivityStats = {
+      statsVersion: Activities.STATS_VERSION,
+      ...walk.stats,
+      visits: walk.stats.visits.map((v) => ({
+        ...v,
+        outcome:
+          chosen.get(v.cacheId) ??
+          suggestOutcome(v, found.get(v.cacheId) ?? false),
+      })),
+    };
+    const startedAt = new Date(walk.track.startedAt);
+    const endedAt = new Date(endOf(walk.track));
+
+    const adhoc = fields.tourId
+      ? null
+      : await this.adhocTour(ownerId, walk, stats, startedAt);
+    const row = await this.repo.transaction(async (trx) => {
+      const tourId = fields.tourId ?? (await this.tours.save(adhoc!, trx)).id;
+      return this.repo.insert(
+        {
+          ownerId,
+          tourId,
+          name: walk.track.name,
+          source,
+          startedAt,
+          endedAt,
+          points: walk.track.points,
+          geom: walk.line,
+          stats,
+        },
+        trx,
+      );
+    });
+    return { activity: toSummary(row), tourCreated: adhoc !== null };
+  }
+
+  async listForTour(
+    ownerId: string,
+    tourId: string,
+  ): Promise<Activities.ActivityDetail[]> {
+    if (!(await this.tours.findById(ownerId, tourId)))
+      throw new NotFoundException("Tour not found");
+    const rows = await this.repo.listForTour(ownerId, tourId);
+    return rows.map(toDetail);
+  }
+
+  async get(ownerId: string, id: string): Promise<Activities.ActivityDetail> {
+    const row = await this.repo.findById(ownerId, id);
+    if (!row) throw new NotFoundException("Walk not found");
+    return toDetail(row);
+  }
+
+  /** Move a walk to another of the user's tours and/or change outcomes. */
+  async update(
+    ownerId: string,
+    id: string,
+    input: Activities.UpdateActivityInput,
+  ): Promise<Activities.ActivityDetail> {
+    const current = await this.repo.findById(ownerId, id);
+    if (!current) throw new NotFoundException("Walk not found");
+    if (input.tourId && !(await this.tours.findById(ownerId, input.tourId)))
+      throw new NotFoundException("Tour not found");
+    let stats: Activities.ActivityStats | undefined;
+    if (input.outcomes) {
+      const old = Activities.ActivityStats.parse(current.stats);
+      const chosen = new Map(input.outcomes.map((o) => [o.cacheId, o.outcome]));
+      stats = {
+        ...old,
+        visits: old.visits.map((v) => ({
+          ...v,
+          outcome: chosen.get(v.cacheId) ?? v.outcome,
+        })),
+      };
+    }
+    const row = await this.repo.update(ownerId, id, {
+      ...(input.tourId ? { tourId: input.tourId } : {}),
+      ...(stats ? { stats } : {}),
+    });
+    if (!row) throw new NotFoundException("Walk not found");
+    return toDetail(row);
+  }
+
+  async delete(ownerId: string, id: string): Promise<void> {
+    if (!(await this.repo.delete(ownerId, id)))
+      throw new NotFoundException("Walk not found");
+  }
+
+  private async analyse(ownerId: string, xml: string): Promise<ParsedWalk> {
+    let track: Activities.ParsedTrack;
+    try {
+      track = Activities.parseGpxTrack(xml);
+    } catch (err) {
+      if (err instanceof Activities.TrackParseError)
+        throw new BadRequestException(err.message);
+      throw err;
+    }
+    if (track.points.length > MAX_POINTS)
+      throw new BadRequestException("This walk is too long to import.");
+    const line = {
+      type: "LineString" as const,
+      coordinates: track.points.map((p): [number, number] => [p[1], p[2]]),
+    };
+    const near = await this.repo.cachesNear(
+      ownerId,
+      line,
+      Activities.VISIT_RULES.radiusM,
+    );
+    const stats = Activities.computeTrackStats(
+      track.points,
+      near.map((c) => ({ id: Number(c.id), lng: c.lng, lat: c.lat })),
+    );
+    return { track, line, near, stats };
+  }
+
+  /**
+   * The tour a walk makes when it matches none of the user's tours (FR-A2):
+   * the track is the route, the caches visited (not walked past) in visit
+   * order are its caches, the start is its parking, named after the place.
+   */
+  private async adhocTour(
+    ownerId: string,
+    walk: ParsedWalk,
+    stats: Activities.ActivityStats,
+    startedAt: Date,
+  ) {
+    const [lng, lat] = walk.line.coordinates[0]!;
+    const visited = stats.visits.filter((v) => !v.passed);
+    const byId = new Map(walk.near.map((c) => [Number(c.id), c]));
+    const place = await this.places.resolvePlaceLabel(lng, lat);
+    const plan: Tours.StoredPlan = {
+      orderedCacheIds: visited.map((v) => v.cacheId),
+      droppedCacheIds: [],
+      droppedCaches: [],
+      polyline: walk.line,
+      totals: {
+        meters: stats.meters,
+        seconds: stats.seconds,
+        visitMinutes:
+          Math.round(
+            visited.reduce((s, v) => s + (v.leaveS - v.arriveS), 0) / 6,
+          ) / 10,
+      },
+      parking: {
+        type: "user",
+        point: { type: "Point", coordinates: [lng, lat] },
+        reason: "Start of the walk",
+        fallback: false,
+      },
+      scoreBreakdown: {},
+      legs: [],
+      ...(place ? { placeLabel: place } : {}),
+      caches: visited.map((v) => {
+        const c = byId.get(v.cacheId)!;
+        return {
+          id: v.cacheId,
+          code: c.code,
+          type: c.type,
+          name: c.name,
+          location: { type: "Point", coordinates: [c.lng, c.lat] },
+        };
+      }),
+    };
+    const day = startedAt.toISOString().slice(0, 10);
+    return {
+      ownerId,
+      name: `${walk.track.name ?? (place ? `Walk in ${place}` : "Walk")} · ${day}`.slice(
+        0,
+        120,
+      ),
+      startPoint: { lng, lat },
+      parkingPoint: { lng, lat },
+      cacheIds: plan.orderedCacheIds,
+      totalMeters: stats.meters,
+      totalSeconds: stats.seconds,
+      geom: walk.line,
+      scoreBreakdown: {},
+      plan,
+      origin: "adhoc" as const,
+    };
+  }
+}
+
+/** A cache already found → found; walked past → skipped; else found (FR-A2). */
+function suggestOutcome(
+  v: Pick<Activities.DetectedVisit, "passed">,
+  foundByMe: boolean,
+): Activities.VisitOutcome {
+  if (foundByMe) return "found";
+  return v.passed ? "skipped" : "found";
+}
+
+function endOf(track: Activities.ParsedTrack): string {
+  const last = track.points[track.points.length - 1]![0];
+  return new Date(Date.parse(track.startedAt) + last * 1000).toISOString();
+}
+
+function sampleEvenly<T>(xs: readonly T[], n: number): T[] {
+  if (xs.length <= n) return [...xs];
+  return Array.from(
+    { length: n },
+    (_, i) => xs[Math.round((i * (xs.length - 1)) / (n - 1))]!,
+  );
+}
+
+function toSummary(r: ActivityRow): Activities.ActivitySummary {
+  return {
+    id: r.id,
+    tourId: r.tour_id,
+    name: r.name,
+    source: r.source,
+    startedAt: r.started_at.toISOString(),
+    endedAt: r.ended_at.toISOString(),
+    stats: Activities.ActivityStats.parse(r.stats),
+  };
+}
+
+function toDetail(r: ActivityRow): Activities.ActivityDetail {
+  return {
+    ...toSummary(r),
+    points: Activities.ActivityPoints.parse(r.points),
+  };
+}

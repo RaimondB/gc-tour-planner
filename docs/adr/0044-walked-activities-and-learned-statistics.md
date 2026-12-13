@@ -75,3 +75,11 @@ There is no separate walks page. The Saved tours list shows per tour whether and
 - **Auto-updating profiles:** plans would drift without the user seeing why; suggestions keep the user in control.
 - **An own FIT decoder in this repository:** same licence question as the encoder (ADR-0043); the private service already exists.
 - **Search time from the user's logged find time:** geocaching.com logs carry a date, not a time — not precise enough.
+
+## Implementation notes (stage 1, GPX import)
+
+Built as designed in [design/activities.md](../design/activities.md), with three refinements found while building it:
+
+- **Stops** are runs that stay within 15 m of where they began for ≥ 60 s — the same "< 0.5 m/s for a minute", measured over the whole minute: GPS wanders a few metres around a standing walker, so the hop-by-hop speeds of §3 never drop below 0.5 m/s.
+- **Tour matching** uses route overlap only, no date rule: tours are often saved, or saved again, after the walk.
+- **Saved tours recording their route profile** (§4) moves to stage 3, where the suggestions use it.

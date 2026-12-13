@@ -155,11 +155,18 @@ export function PrivacyPolicy({
           navigate your tours.
         </li>
         <li>
-          <strong>Walks you import</strong> (only with your consent): the
-          timestamped positions of the walk, the time spent at each cache and
-          the statistics derived from them. <em>Why:</em> to show your walked
-          route and suggest planning values. You can withdraw this consent at
-          any time; your walks are then deleted.
+          <strong>Walks you import</strong> (only with your consent): the walk's
+          timestamped positions (thinned to about one every 5 seconds or 10
+          metres), the time you spent at each of your caches on it with what you
+          say happened there (found, didn't find, skipped), and statistics
+          derived from them (distance, duration, walking speed, stops); and,
+          when a walk matches none of your tours, the &ldquo;ad hoc&rdquo; tour
+          made from it. The uploaded file itself is not kept. <em>Why:</em> to
+          show your walked route next to the planned one and, later, to suggest
+          planning values such as your walking speed. Reading a walk to preview
+          it stores nothing. You can delete single walks, and withdraw this
+          consent at any time; all your walks and the ad hoc tours made from
+          them are then deleted.
         </li>
         <li>
           <strong>Your position in the app</strong> ("near me", following a

@@ -4288,3 +4288,135 @@ button.danger:hover:not(:disabled) {
   padding: 0;
   margin-top: var(--space-3);
 }
+
+/* ── Imported walks (ADR-0044) ─────────────────────────────────────────── */
+.tours-page__import-walk {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.badge--adhoc {
+  background: #fef3c7;
+  color: #92400e;
+}
+.badge--walked {
+  background: #fff7ed;
+  color: #9a3412;
+}
+.cache-popup__walk-visit {
+  /* Amber, like the walked track on the map. */
+  color: #92400e;
+  background: #fffbeb;
+  border-left: 3px solid #d97706;
+  padding: 0.3rem 0.45rem;
+}
+.walk-import {
+  width: min(34rem, 94vw);
+}
+.walk-import__file {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+.walk-import__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.walk-import__summary {
+  margin: 0;
+}
+.walk-import__tours {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-1, 6px);
+  padding: 0.4rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.walk-import__heading {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.walk-import__consent {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: var(--radius-1, 6px);
+  padding: 0.5rem 0.65rem;
+  font-size: 0.88rem;
+}
+.walk-import__consent p {
+  margin: 0 0 0.4rem;
+}
+.walk-visits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.walk-visits__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+}
+.walk-visits__cache {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tour-walks {
+  margin-top: var(--space-3, 1rem);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2, 0.5rem);
+}
+.tour-walks__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.tour-walks__head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.tour-walks__head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.tour-walks__list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.tour-walks__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border-left: 3px solid #d97706;
+  padding-left: 0.5rem;
+}
+.tour-walks__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tour-walks__legs {
+  font-size: 0.85rem;
+}
+.tour-walks__legs ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}

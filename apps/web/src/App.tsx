@@ -36,6 +36,11 @@ import {
   useSavedTourFootprints,
 } from "./features/tours/saved-tour-footprints.js";
 import { SkippedSavedToursNote } from "./features/tours/SkippedSavedToursNote.js";
+import type { ActivityDetail } from "@gctp/shared/activities";
+import { ImportWalkDialog } from "./features/activities/ImportWalkDialog.js";
+import { TourWalks } from "./features/activities/TourWalks.js";
+import { useTourWalks } from "./features/activities/use-tour-walks.js";
+import { WalkedTrackLayer } from "./features/map/WalkedTrackLayer.js";
 import { DrawAreaLayer } from "./features/map/DrawAreaLayer.js";
 import { DrawnAreaCard } from "./features/planning/DrawnAreaCard.js";
 import {
@@ -356,6 +361,14 @@ export default function App(): JSX.Element {
   // clear-on-plan behaviour — now a derivation, not a side-effect).
   const planResult = plannedResult ?? openedPlan;
   const viewingOpenedTour = plannedResult === null && openedPlan !== null;
+  // The opened tour's imported walks (ADR-0044): its Walks section, the walked
+  // track on the map and the visit line in cache popups.
+  const tourWalks = useTourWalks(openTourId, viewingOpenedTour && online);
+  const shownWalks = viewingOpenedTour ? tourWalks.walks : NO_WALKS;
+  const [walkImportFor, setWalkImportFor] = useState<{
+    id: string;
+    name: string;
+  } | null>(null);
 
   // The saved tour the current plan belongs to (FR-P2.4), so "Save changes" can
   // overwrite it. Set when a tour is opened; preserved across a re-plan *of that
@@ -689,6 +702,9 @@ export default function App(): JSX.Element {
     isShared: detail.isShared,
     hasPreview,
     startPoint: detail.startPoint,
+    origin: detail.origin,
+    walkCount: detail.walkCount,
+    lastWalkedAt: detail.lastWalkedAt,
     createdAt: detail.createdAt,
   });
 
@@ -2356,6 +2372,18 @@ export default function App(): JSX.Element {
         ) : (
           <p className="muted">Pick a cluster (step 2) to plan its loop.</p>
         )}
+        {viewingOpenedTour && openedDetail && openedPlan && (
+          <TourWalks
+            tourId={openedDetail.id}
+            plan={openedPlan}
+            caches={openedDetail.plan.caches}
+            walks={shownWalks}
+            online={online}
+            onImport={() =>
+              setWalkImportFor({ id: openedDetail.id, name: openedDetail.name })
+            }
+          />
+        )}
       </>
     );
   }
@@ -2668,6 +2696,9 @@ export default function App(): JSX.Element {
               savedTourCacheIds={savedTourCacheIds}
               savedToursByCacheId={savedTours.byCacheId}
               onOpenSavedTour={openTour}
+              walkVisitsByCacheId={
+                viewingOpenedTour ? tourWalks.visitsByCache : undefined
+              }
             />
             <ClustersPreviewLayer
               candidates={walkMode ? null : clusters}
@@ -2686,6 +2717,7 @@ export default function App(): JSX.Element {
               selectedLegIndex={selectedLegIndex}
               onLegSelect={setSelectedLegIndex}
             />
+            <WalkedTrackLayer walks={walkMode ? NO_WALKS : shownWalks} />
             <LegAlternativePreviewLayer
               result={planResult}
               selectedLegIndex={selectedLegIndex}
@@ -3029,6 +3061,15 @@ export default function App(): JSX.Element {
 
       <AboutDialog open={aboutOpen} onClose={() => setAboutOpen(false)} />
       <SharedImportDialog />
+      {walkImportFor && (
+        <ImportWalkDialog
+          tour={walkImportFor}
+          onClose={() => setWalkImportFor(null)}
+          onImported={(created) => {
+            if (created.tourCreated) openTour(created.activity.tourId);
+          }}
+        />
+      )}
       <PqReturnCard />
 
       <footer className="app-footer">
@@ -3047,6 +3088,8 @@ export default function App(): JSX.Element {
     </div>
   );
 }
+
+const NO_WALKS: readonly ActivityDetail[] = [];
 
 /** Human total duration (walking + visit) for the tour peek headline. */
 function formatDurationMin(totalMin: number): string {

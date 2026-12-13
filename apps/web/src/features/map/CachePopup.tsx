@@ -7,6 +7,8 @@ import type { CacheType } from "@gctp/shared/caches";
 import type { Tours } from "@gctp/shared";
 import { AttributeChips } from "../caches/AttributeChips.js";
 import type { SavedTourRef } from "../tours/saved-tour-footprints.js";
+import type { CacheWalkVisit } from "../activities/use-tour-walks.js";
+import { OUTCOME_LABEL } from "../activities/walk-format.js";
 
 /**
  * Human copy for why a cache was left out of the current tour. `null` when the
@@ -119,6 +121,8 @@ export interface CachePopupProps {
   savedTours?: readonly SavedTourRef[];
   /** Open one of those saved tours. */
   onOpenSavedTour?: (tourId: string) => void;
+  /** This cache's visits on the opened tour's imported walks (ADR-0044). */
+  walkVisits?: readonly CacheWalkVisit[];
 }
 
 export function CachePopup({
@@ -147,6 +151,7 @@ export function CachePopup({
   neededMinutes = null,
   onGoHereNext,
   savedTours = [],
+  walkVisits = [],
   onOpenSavedTour,
 }: CachePopupProps): JSX.Element {
   const [busy, setBusy] = useState(false);
@@ -224,6 +229,16 @@ export function CachePopup({
               </button>
             </>
           )}
+        </div>
+      ))}
+      {walkVisits.map((v) => (
+        <div
+          key={v.startedAt}
+          className="cache-popup__meta cache-popup__walk-visit"
+        >
+          On your walk of {new Date(v.startedAt).toLocaleDateString()}:{" "}
+          {v.passed ? "walked past" : `${Math.max(1, v.minutes)} min`} ·{" "}
+          {OUTCOME_LABEL[v.outcome]}
         </div>
       ))}
       {solved && (

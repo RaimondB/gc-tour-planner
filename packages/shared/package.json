@@ -63,6 +63,10 @@
       "types": "./dist/tsp/index.d.ts",
       "import": "./dist/tsp/index.js"
     },
+    "./activities": {
+      "types": "./dist/activities/index.d.ts",
+      "import": "./dist/activities/index.js"
+    },
     "./admin": {
       "types": "./dist/admin/index.d.ts",
       "import": "./dist/admin/index.js"

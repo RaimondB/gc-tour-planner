@@ -218,9 +218,31 @@ CREATE TABLE tours (
   -- and as the My-Tours thumbnail; served owner-scoped via GET /tours/:id/preview.
   preview_image   BYTEA,                                      -- nullable until captured/backfilled
   preview_mime    TEXT,                                       -- 'image/webp'
+  -- 'adhoc' = made from an imported walk that matched no tour (ADR-0044,
+  -- 1790000000000_tours_origin.sql); deleted when the walks consent is withdrawn.
+  origin          TEXT NOT NULL DEFAULT 'planned' CHECK (origin IN ('planned', 'adhoc')),
   created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX tours_owner_idx ON tours (owner_id);
+
+-- Imported walks (FR-A1–FR-A5, ADR-0044, 1790000000001_activities.sql). Stored
+-- only with the 'walks' consent; deleted with the tour, the account, or the
+-- consent. See design/activities.md.
+CREATE TABLE activities (
+  id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  owner_id    UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  tour_id     UUID NOT NULL REFERENCES tours (id) ON DELETE CASCADE,
+  started_at  TIMESTAMPTZ NOT NULL,
+  ended_at    TIMESTAMPTZ NOT NULL,
+  source      TEXT NOT NULL CHECK (source IN ('gpx', 'fit', 'device')),
+  name        TEXT,
+  points      JSONB NOT NULL,                     -- thinned track [[tOffsetS, lng, lat], …]
+  geom        GEOGRAPHY (LineString, 4326) NOT NULL,
+  stats       JSONB NOT NULL,                     -- ActivityStats incl. statsVersion + visits/outcomes
+  created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX activities_owner_started_idx ON activities (owner_id, started_at DESC);
+CREATE INDEX activities_tour_idx ON activities (tour_id);  -- per-tour list, walk counts, cascade
 
 -- No sessions table: M6 stores sessions in Valkey (ADR-0021). Only the
 -- stateless-JWT-with-denylist alternative would add a table here.

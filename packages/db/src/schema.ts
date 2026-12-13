@@ -517,6 +517,33 @@ export interface ToursTable {
   preview_image: ColumnType<Buffer | null, Buffer | null, Buffer | null>;
   /** MIME type of preview_image (the app writes `image/webp`). NULL until set. */
   preview_mime: ColumnType<string | null, string | null, string | null>;
+  /**
+   * 'planned' (saved from the planner) or 'adhoc' (made from an imported walk
+   * that matched no tour, ADR-0044). `1790000000000_tours_origin.sql`.
+   */
+  origin: Generated<"planned" | "adhoc">;
+  created_at: Generated<Date>;
+}
+
+/**
+ * Imported walks (FR-A1–FR-A5, ADR-0044): thinned track + computed stats, each
+ * linked to a saved tour. Stored only with the "walks" consent.
+ * `packages/db/migrations/1790000000001_activities.sql`.
+ */
+export interface ActivitiesTable {
+  id: Generated<string>;
+  owner_id: string;
+  tour_id: string;
+  started_at: Date;
+  ended_at: Date;
+  source: "gpx" | "fit" | "device";
+  name: string | null;
+  /** [[tOffsetS, lng, lat], …]. Validated app-side. */
+  points: JSONColumnType<number[][]>;
+  /** LineString (4326); write with ST_ fragments. */
+  geom: Geography;
+  /** ActivityStats in @gctp/shared. Validated app-side. */
+  stats: JSONColumnType<Record<string, unknown>>;
   created_at: Generated<Date>;
 }
 
@@ -604,6 +631,7 @@ export interface Database {
   route_profiles: RouteProfilesTable;
   route_legs: RouteLegsTable;
   tours: ToursTable;
+  activities: ActivitiesTable;
   device_tokens: DeviceTokensTable;
   device_pairings: DevicePairingsTable;
   user_consents: UserConsentsTable;

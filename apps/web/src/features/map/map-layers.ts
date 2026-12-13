@@ -85,6 +85,9 @@ export const MAP_LAYER_ORDER: readonly string[] = [
   "gctp-tour-halo",
   "gctp-tour-line",
   "gctp-tour-off-path",
+  // — Imported walks of the opened tour (ADR-0044): over the planned line —
+  "gctp-walked-track-casing",
+  "gctp-walked-track-line",
   "gctp-tour-arrows",
   "gctp-tour-parking-leader-line",
 

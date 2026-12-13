@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+export * as Activities from "./activities/index.js";
 export * as Admin from "./admin/index.js";
 export * as AdventureLabs from "./adventure-labs/index.js";
 export * as Auth from "./auth/index.js";

@@ -29,6 +29,8 @@ export interface SaveTourRow {
   scoreBreakdown: Record<string, number>;
   /** Full StoredPlan (PlanResult + cache snapshot). */
   plan: Tours.StoredPlan;
+  /** 'adhoc' for a tour made from an imported walk (ADR-0044). */
+  origin?: "planned" | "adhoc";
 }
 
 /** Lean row for the list endpoint. */
@@ -43,6 +45,9 @@ export interface TourSummaryRow {
   /** GeoJSON string from ST_AsGeoJSON(start_point) — the tour's start anchor,
    *  for client-side "distance from me" + nearest-first sort on the list. */
   start_geojson: string;
+  origin: "planned" | "adhoc";
+  walk_count: number;
+  last_walked_at: Date | null;
   created_at: Date;
 }
 
@@ -72,6 +77,9 @@ const SUMMARY_COLUMNS = sql`
   (share_slug IS NOT NULL) AS is_shared,
   (preview_image IS NOT NULL) AS has_preview,
   ST_AsGeoJSON(start_point) AS start_geojson,
+  origin,
+  (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count,
+  (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
   created_at
 `;
 
@@ -85,6 +93,9 @@ const DETAIL_COLUMNS = sql`
   created_at,
   ST_AsGeoJSON(start_point) AS start_geojson,
   ST_AsGeoJSON(parking_point) AS parking_geojson,
+  origin,
+  (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count,
+  (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
   plan
 `;
 
@@ -97,7 +108,14 @@ const DETAIL_COLUMNS = sql`
 export class SavedToursRepository {
   constructor(@Inject(KYSELY) private readonly db: Kysely<Database>) {}
 
-  async save(row: SaveTourRow): Promise<TourDetailRow> {
+  /**
+   * `db` lets a caller save inside its own transaction (an imported walk and
+   * the ad hoc tour it creates, ADR-0044).
+   */
+  async save(
+    row: SaveTourRow,
+    db: Kysely<Database> = this.db,
+  ): Promise<TourDetailRow> {
     const start = sql`ST_SetSRID(ST_MakePoint(${row.startPoint.lng}, ${row.startPoint.lat}), 4326)::geography`;
     const parking = row.parkingPoint
       ? sql`ST_SetSRID(ST_MakePoint(${row.parkingPoint.lng}, ${row.parkingPoint.lat}), 4326)::geography`
@@ -107,7 +125,7 @@ export class SavedToursRepository {
     const inserted = await sql<TourDetailRow>`
       INSERT INTO tours (
         owner_id, name, start_point, parking_point, cache_ids,
-        total_meters, total_seconds, geom, score_breakdown, plan
+        total_meters, total_seconds, geom, score_breakdown, plan, origin
       ) VALUES (
         ${row.ownerId},
         ${row.name},
@@ -118,10 +136,11 @@ export class SavedToursRepository {
         ${row.totalSeconds},
         ${geom},
         ${JSON.stringify(row.scoreBreakdown)}::jsonb,
-        ${JSON.stringify(row.plan)}::jsonb
+        ${JSON.stringify(row.plan)}::jsonb,
+        ${row.origin ?? "planned"}
       )
       RETURNING ${DETAIL_COLUMNS}
-    `.execute(this.db);
+    `.execute(db);
 
     return inserted.rows[0]!;
   }
@@ -328,7 +347,7 @@ export class SavedToursRepository {
     };
   }
 
-  /** Delete (CASCADE-free); returns true when a row was actually removed. */
+  /** Delete (its imported walks cascade); true when a row was removed. */
   async delete(ownerId: string, id: string): Promise<boolean> {
     const result = await this.db
       .deleteFrom("tours")

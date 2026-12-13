@@ -10,6 +10,7 @@ Concrete-level design — schemas, API shapes, algorithms. Read [../requirements
 - [Tour planning](tour-planning.md) — `GreedyTspPlanner` algorithm (Pass 1 + Pass 2)
 - [Privacy](privacy.md) — privacy policy page + operator config, consents, data export, account deletion (ADR-0045)
 - [Garmin devices](devices.md) — device-code pairing, per-device tokens, compact device API, FIT course contract, device names (ADR-0043)
+- [Walked activities](activities.md) — import a recorded walk (GPX), visits, stops, moving speed, matching it to a saved tour, ad hoc tours (ADR-0044)
 - [Walk planning](walk-planning.md) — ad-hoc walk replan: open-path orienteering to a return point before a deadline (ADR-0040)
 - [Precompute](precompute.md) — upload-triggered `walking-precompute` + `overpass-refresh` jobs and `cache_precompute_state` lifecycle
 - [GPX parsing](gpx-parsing.md) — Pocket Query + generic GPX

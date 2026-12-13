@@ -144,13 +144,30 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       scoreBreakdown: {},
       legs: [],
     };
-    await new SavedToursService(
+    const tour = await new SavedToursService(
       new SavedToursRepository(pg.db),
       new CachesRepository(pg.db),
     ).save(id, {
       name: "Privacy tour",
       plan,
     });
+    await pg.db
+      .insertInto("activities")
+      .values({
+        owner_id: id,
+        tour_id: tour.id,
+        started_at: new Date("2026-12-13T09:00:00Z"),
+        ended_at: new Date("2026-12-13T09:05:00Z"),
+        source: "gpx",
+        name: "Walk",
+        points: sql`${JSON.stringify([
+          [0, 5.9, 51.9],
+          [300, 5.901, 51.901],
+        ])}::jsonb` as unknown as number[][],
+        geom: sql<string>`ST_GeomFromText('LINESTRING(5.9 51.9, 5.901 51.901)', 4326)::geography`,
+        stats: sql`'{}'::jsonb` as unknown as Record<string, unknown>,
+      })
+      .execute();
     await pg.db
       .insertInto("route_profiles")
       .values({
