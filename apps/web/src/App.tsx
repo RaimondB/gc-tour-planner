@@ -2713,6 +2713,7 @@ export default function App(): JSX.Element {
                       meters: final.meters,
                       seconds: final.seconds,
                       geometry: final.geometry,
+                      offPath: final.offPath,
                     },
                   }));
                   return { ...v, position, live: final, status: "ok" };

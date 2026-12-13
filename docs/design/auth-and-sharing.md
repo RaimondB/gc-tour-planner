@@ -122,6 +122,9 @@ type SharedTour = {
   totalSeconds: number;
   // no scoreBreakdown — stripped from the public payload (ADR-0022 #4)
   geom: GeoJsonLineString; // the routed polyline
+  // Vertex ranges of the polyline with no mapped way, drawn dotted (ADR-0051).
+  // Ranges only — still no per-leg detail.
+  offPath?: [number, number][];
   parking: GeoJsonPoint | null;
   caches: Array<{
     // snapshot, not a live owner-scoped read

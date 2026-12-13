@@ -319,6 +319,54 @@ describe("M6-γ saved-tours persistence (PostGIS via Testcontainers)", () => {
     );
   });
 
+  it("a shared tour dots the stretches with no mapped path (ADR-0051)", async () => {
+    const plan = makePlan(cacheIds, park);
+    const [a, b, c] = plan.polyline.coordinates as [number, number][];
+    // Two legs joined into the polyline a→b→a; the second ends off-path.
+    plan.legs = [
+      {
+        index: 0,
+        fromCacheId: 0,
+        toCacheId: cacheIds[0]!,
+        meters: 70,
+        seconds: 50,
+        geometry: { type: "LineString", coordinates: [a!, b!] },
+        alternatives: [
+          {
+            meters: 70,
+            seconds: 50,
+            geometry: { type: "LineString", coordinates: [a!, b!] },
+          },
+        ],
+        selectedAlternativeIndex: 0,
+      },
+      {
+        index: 1,
+        fromCacheId: cacheIds[0]!,
+        toCacheId: 0,
+        meters: 70,
+        seconds: 50,
+        geometry: { type: "LineString", coordinates: [b!, c!] },
+        offPath: [[0, 1]],
+        alternatives: [
+          {
+            meters: 70,
+            seconds: 50,
+            geometry: { type: "LineString", coordinates: [b!, c!] },
+            offPath: [[0, 1]],
+          },
+        ],
+        selectedAlternativeIndex: 0,
+      },
+    ];
+    const saved = await service.save(ownerId, { name: "Field edge", plan });
+    const { slug } = await service.share(ownerId, saved.id);
+    const shared = await service.getSharedBySlug(slug);
+    // Ranges on the polyline only — still no per-leg detail.
+    expect(shared.offPath).toEqual([[1, 2]]);
+    expect(shared).not.toHaveProperty("legs");
+  });
+
   it("a fallback-parking tour shares with a null parking point", async () => {
     const saved = await service.save(ownerId, {
       name: "Centroid share",

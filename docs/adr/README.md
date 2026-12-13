@@ -60,3 +60,4 @@ We use lightweight ADRs (Michael Nygard style) to record decisions whose _why_ i
 | [0048](0048-draw-your-own-area.md) | Draw your own area (lasso) as a candidate cluster | Accepted |
 | [0049](0049-import-panel-and-data-freshness.md) | "Your caches" import panel and data-freshness signal | Accepted |
 | [0050](0050-cache-density-overlay.md) | Cache density overlay on H3 hexagons | Accepted |
+| [0051](0051-off-path-stretches.md) | Off-path stretches: count them as walking, draw them dotted | Accepted |

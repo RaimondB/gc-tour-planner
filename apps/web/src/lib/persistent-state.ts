@@ -3,7 +3,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { GeoJsonLineString } from "@gctp/shared/geo";
-import type { PlanResult } from "@gctp/shared/tours";
+import type { OffPathRanges, PlanResult } from "@gctp/shared/tours";
 
 const PREFIX = "gctp:";
 
@@ -153,6 +153,8 @@ export interface LegPickVia {
   meters: number;
   seconds: number;
   geometry: GeoJsonLineString;
+  /** Off-path vertex ranges of `geometry` (ADR-0051). */
+  offPath?: OffPathRanges;
 }
 
 export type LegPick = LegPickAlt | LegPickVia;
@@ -174,20 +176,28 @@ export function resolvePick(
     meters: number;
     seconds: number;
     geometry: GeoJsonLineString;
+    offPath?: OffPathRanges;
     alternatives: readonly {
       meters: number;
       seconds: number;
       geometry: GeoJsonLineString;
+      offPath?: OffPathRanges;
     }[];
     selectedAlternativeIndex: number;
   },
   pick: LegPick | number | undefined,
-): { meters: number; seconds: number; geometry: GeoJsonLineString } {
+): {
+  meters: number;
+  seconds: number;
+  geometry: GeoJsonLineString;
+  offPath?: OffPathRanges;
+} {
   if (pick && typeof pick === "object" && pick.kind === "via") {
     return {
       meters: pick.meters,
       seconds: pick.seconds,
       geometry: pick.geometry,
+      offPath: pick.offPath,
     };
   }
   const idx =
@@ -198,11 +208,21 @@ export function resolvePick(
         : leg.selectedAlternativeIndex;
   const alt = leg.alternatives[idx] ?? leg.alternatives[0];
   if (alt)
-    return { meters: alt.meters, seconds: alt.seconds, geometry: alt.geometry };
+    return {
+      meters: alt.meters,
+      seconds: alt.seconds,
+      geometry: alt.geometry,
+      offPath: alt.offPath,
+    };
   // Solver path — no alternatives surfaced. Use the leg envelope's own
   // meters/seconds/geometry, which `PlanResult.legs` carries verbatim
   // for the chosen pick.
-  return { meters: leg.meters, seconds: leg.seconds, geometry: leg.geometry };
+  return {
+    meters: leg.meters,
+    seconds: leg.seconds,
+    geometry: leg.geometry,
+    offPath: leg.offPath,
+  };
 }
 
 /**
@@ -239,6 +259,15 @@ export function buildEditedPolyline(
  * as the planner produced them (a leg edit changes the walk, not the stops).
  * Returns the plan unchanged when there are no edits.
  */
+/** The leg with its off-path ranges replaced (dropped when the pick has none). */
+function withOffPath<L extends { offPath?: OffPathRanges }>(
+  leg: L,
+  offPath: OffPathRanges | undefined,
+): L {
+  const { offPath: _old, ...rest } = leg;
+  return (offPath ? { ...rest, offPath } : rest) as L;
+}
+
 export function applyLegEdits(
   plan: PlanResult,
   legPicks: LegPicks,
@@ -256,10 +285,15 @@ export function applyLegEdits(
     if (pick && typeof pick === "object" && pick.kind === "via") {
       const alternatives = [
         ...leg.alternatives,
-        { meters: r.meters, seconds: r.seconds, geometry: r.geometry },
+        {
+          meters: r.meters,
+          seconds: r.seconds,
+          geometry: r.geometry,
+          ...(r.offPath ? { offPath: r.offPath } : {}),
+        },
       ];
       return {
-        ...leg,
+        ...withOffPath(leg, r.offPath),
         meters: r.meters,
         seconds: r.seconds,
         geometry: r.geometry,
@@ -280,7 +314,7 @@ export function applyLegEdits(
         ? altIndex
         : leg.selectedAlternativeIndex;
     return {
-      ...leg,
+      ...withOffPath(leg, r.offPath),
       meters: r.meters,
       seconds: r.seconds,
       geometry: r.geometry,

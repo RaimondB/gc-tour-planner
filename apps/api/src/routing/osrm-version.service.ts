@@ -20,6 +20,13 @@ import { Injectable, Logger, type OnModuleInit } from "@nestjs/common";
  */
 export const UNKNOWN_OSRM_VERSION = "unknown";
 
+/**
+ * Bumped when the API changes how it turns OSRM answers into distances, so
+ * cached `route_legs` rows computed the old way miss like a new extract.
+ * `+offpath1`: off-path stretches count as walking (ADR-0051).
+ */
+export const ROUTE_RULES_REV = "+offpath1";
+
 @Injectable()
 export class OsrmVersionService implements OnModuleInit {
   private readonly logger = new Logger(OsrmVersionService.name);
@@ -48,7 +55,7 @@ export class OsrmVersionService implements OnModuleInit {
       );
       this.cached = latest;
     }
-    return this.cached;
+    return `${this.cached}${ROUTE_RULES_REV}`;
   }
 
   private readFromDisk(): string {

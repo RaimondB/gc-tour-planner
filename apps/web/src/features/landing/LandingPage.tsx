@@ -94,7 +94,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Parking-aware loops",
-    body: "Frames each loop around real parking — GPX parking waypoints, OSM parking facilities, or the nearest routable road.",
+    body: "Frames each loop around real parking — GPX parking waypoints, OSM parking facilities, or the nearest routable road. Walking to a cache with no mapped path counts in the distance, and those stretches are drawn dotted on the map so you know to check them.",
   },
   {
     title: "Saved tours & Google sign-in",

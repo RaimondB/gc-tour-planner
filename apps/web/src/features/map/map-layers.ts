@@ -84,6 +84,7 @@ export const MAP_LAYER_ORDER: readonly string[] = [
   // — Tour: route line + arrows —
   "gctp-tour-halo",
   "gctp-tour-line",
+  "gctp-tour-off-path",
   "gctp-tour-arrows",
   "gctp-tour-parking-leader-line",
 

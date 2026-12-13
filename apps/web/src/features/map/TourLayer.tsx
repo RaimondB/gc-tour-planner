@@ -4,7 +4,7 @@
 import { useEffect } from "react";
 import type * as maplibregl from "maplibre-gl";
 import type { CacheSummaryDTO } from "@gctp/shared/caches";
-import type { PlanResult } from "@gctp/shared/tours";
+import { type PlanResult, splitByOffPath } from "@gctp/shared/tours";
 import { type LegPicks, resolvePick } from "../../lib/persistent-state.js";
 import { collapseByProximity } from "./marker-collapse.js";
 import { applyLayerOrder } from "./map-layers.js";
@@ -25,6 +25,8 @@ import { useMap } from "./MapContext.js";
 
 const TOUR_SOURCE = "gctp-tour";
 const TOUR_LAYER = "gctp-tour-line";
+/** Stretches with no mapped way, dotted (ADR-0051). */
+const TOUR_OFF_PATH_LAYER = "gctp-tour-off-path";
 const TOUR_HALO_LAYER = "gctp-tour-halo";
 const TOUR_ARROW_LAYER = "gctp-tour-arrows";
 /**
@@ -161,16 +163,24 @@ export function TourLayer({
       ? legs.length > 0
         ? {
             type: "FeatureCollection",
-            features: legs.map((leg) => {
+            // One feature per on-path / off-path piece of each leg; the
+            // off-path ones draw dotted (ADR-0051).
+            features: legs.flatMap((leg) => {
               const r = resolvePick(leg, legPicks?.[leg.index]);
-              return {
-                type: "Feature",
-                geometry: r.geometry,
-                properties: {
-                  legIndex: leg.index,
-                  selected: leg.index === selectedLegIndex ? 1 : 0,
-                },
-              };
+              return splitByOffPath(r.geometry.coordinates, r.offPath).map(
+                (piece) => ({
+                  type: "Feature" as const,
+                  geometry: {
+                    type: "LineString" as const,
+                    coordinates: piece.coordinates,
+                  },
+                  properties: {
+                    legIndex: leg.index,
+                    selected: leg.index === selectedLegIndex ? 1 : 0,
+                    offPath: piece.offPath ? 1 : 0,
+                  },
+                }),
+              );
             }),
           }
         : {
@@ -179,7 +189,7 @@ export function TourLayer({
               {
                 type: "Feature",
                 geometry: result.polyline,
-                properties: { legIndex: -1, selected: 0 },
+                properties: { legIndex: -1, selected: 0, offPath: 0 },
               },
             ],
           }
@@ -260,21 +270,37 @@ export function TourLayer({
         "line-opacity": 0.85,
       },
     });
+    // Selected leg renders amber so the user sees what the panel is
+    // currently editing without having to track the leg number.
+    const tourLineColor: maplibregl.ExpressionSpecification = [
+      "case",
+      ["==", ["get", "selected"], 1],
+      "#ffb300",
+      "#d84315",
+    ];
     addLayerSafe(TOUR_LAYER, {
       id: TOUR_LAYER,
       type: "line",
       source: TOUR_SOURCE,
+      filter: ["!=", ["get", "offPath"], 1],
       layout: { "line-cap": "round", "line-join": "round" },
       paint: {
-        // Selected leg renders amber so the user sees what the panel
-        // is currently editing without having to track the leg number.
-        "line-color": [
-          "case",
-          ["==", ["get", "selected"], 1],
-          "#ffb300",
-          "#d84315",
-        ],
+        "line-color": tourLineColor,
         "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2.5, 14, 5],
+      },
+    });
+    // No mapped way here (a cache or parking spot off the path, or straight
+    // across between caches): dots, so the walker knows to check it.
+    addLayerSafe(TOUR_OFF_PATH_LAYER, {
+      id: TOUR_OFF_PATH_LAYER,
+      type: "line",
+      source: TOUR_SOURCE,
+      filter: ["==", ["get", "offPath"], 1],
+      layout: { "line-cap": "round", "line-join": "round" },
+      paint: {
+        "line-color": tourLineColor,
+        "line-width": ["interpolate", ["linear"], ["zoom"], 9, 2.5, 14, 5],
+        "line-dasharray": [0.1, 2],
       },
     });
     // Direction arrows: a symbol layer placed along the line at a fixed

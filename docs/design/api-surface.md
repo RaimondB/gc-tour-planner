@@ -323,7 +323,10 @@ type PlanLeg = {
   // The alternative the picker chose — its meters/seconds/geometry.
   meters: number;
   seconds: number;
-  geometry: GeoJsonLineString;
+  geometry: GeoJsonLineString; // from the real endpoints, off-path stretches included
+  // Inclusive vertex ranges of `geometry` with no mapped way, drawn dotted
+  // (FR-M18, ADR-0051). Absent on tours saved before.
+  offPath?: [number, number][];
   alternatives: PlanLegAlternative[];
   selectedAlternativeIndex: number; // index into alternatives[]
 };
@@ -332,6 +335,7 @@ type PlanLegAlternative = {
   meters: number;
   seconds: number;
   geometry: GeoJsonLineString;
+  offPath?: [number, number][];
 };
 ```
 
@@ -562,7 +566,7 @@ Full design — session model, guard swap, the normative public-endpoint invento
 | `DELETE /tours/:id` | session | yes | Delete (revokes any share) |
 | `POST /tours/:id/share` | session | yes | Mint slug (idempotent) |
 | `DELETE /tours/:id/share` | session | yes | Revoke (old URL 404s) |
-| `GET /shared/:slug` | public | — | Read-only snapshot; no owner identity ([ADR-0022](../adr/0022-tour-sharing-link-security.md)) |
+| `GET /shared/:slug` | public | — | Read-only snapshot; no owner identity ([ADR-0022](../adr/0022-tour-sharing-link-security.md)); `offPath` = polyline vertex ranges with no mapped way ([ADR-0051](../adr/0051-off-path-stretches.md)) |
 | `POST /adventure-labs/sync` | session | yes | Enqueue an Adventure Lab sync for an area; returns a job id (FR-I19) |
 | `GET /adventure-labs/sync/:jobId` | session | — | Poll sync progress (owner-scoped; cross-user → 404); `requestsDone`/`requestsTotal` while running, `complete` once done (FR-I22) |
 | `GET /adventure-labs/coverage?lng&lat&radiusM` | session | — | Share of the area covered by the caller's syncs in the last 14 days: `{ enabled, coveredFraction, lastSyncedAt, windowDays }` (FR-I22) |

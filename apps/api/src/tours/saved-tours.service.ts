@@ -121,10 +121,12 @@ export class SavedToursService {
     const row = await this.repo.findBySlug(slug);
     if (!row) throw new NotFoundException("Shared tour not found");
     const plan = Tours.StoredPlan.parse(row.plan);
+    const offPath = Tours.polylineOffPath(plan.legs, plan.polyline);
     return {
       name: row.name,
       totals: plan.totals,
       polyline: plan.polyline,
+      ...(offPath ? { offPath } : {}),
       parking: plan.parking.fallback ? null : plan.parking.point,
       caches: plan.caches,
     };

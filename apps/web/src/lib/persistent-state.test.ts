@@ -117,6 +117,28 @@ describe("applyLegEdits", () => {
     expect(out.totals.meters).toBe(350);
   });
 
+  it("carries the chosen route's off-path stretches (ADR-0051)", () => {
+    const p = plan();
+    p.legs[0]!.offPath = [[0, 1]];
+    // The alt the user picks follows mapped ways all the way.
+    const alt = applyLegEdits(p, { 0: { kind: "alt", altIndex: 1 } });
+    expect(alt.legs[0]!.offPath).toBeUndefined();
+    // A via route ending off the path keeps its stretch, also on the
+    // appended alternative a reopen re-renders.
+    const via = applyLegEdits(p, {
+      1: {
+        kind: "via",
+        via: [1.5, 0.5],
+        meters: 250,
+        seconds: 150,
+        geometry: D,
+        offPath: [[1, 2]],
+      },
+    });
+    expect(via.legs[1]!.offPath).toEqual([[1, 2]]);
+    expect(via.legs[1]!.alternatives[1]!.offPath).toEqual([[1, 2]]);
+  });
+
   it("recomputes the polyline from the edited legs", () => {
     const picks: LegPicks = { 0: { kind: "alt", altIndex: 1 } };
     const out = applyLegEdits(plan(), picks);

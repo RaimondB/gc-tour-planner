@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { GeoJsonLineString, GeoJsonPoint } from "../geo/index.js";
-import { PlanTotals } from "./plan-result.js";
+import { OffPathRanges, PlanTotals } from "./plan-result.js";
 import { TourCacheSnapshot } from "./stored-plan.js";
 
 /**
@@ -32,6 +32,8 @@ export const SharedTour = z.object({
   totals: PlanTotals,
   /** Routed closed-loop polyline. */
   polyline: GeoJsonLineString,
+  /** Vertex ranges of `polyline` with no mapped way, drawn dotted (ADR-0051). */
+  offPath: OffPathRanges.optional(),
   /** Chosen parking/start point; null when the planner fell back to a centroid. */
   parking: GeoJsonPoint.nullable(),
   /** Ordered cache snapshot — id/code/type/name/location, as of save time. */
