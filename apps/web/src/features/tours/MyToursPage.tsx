@@ -203,27 +203,29 @@ export function MyToursPage(): JSX.Element {
   return (
     <div className="tours-page">
       <header className="tours-page__header">
-        <div>
+        <div className="tours-page__intro">
           <h1>My tours</h1>
           <p>Saved closed-loop tours. Open one to re-render it on the map.</p>
         </div>
-        <OfflineBadge />
-        <button
-          type="button"
-          className="tours-page__import-walk"
-          onClick={() => setWalkImport({ tour: null })}
-          disabled={!online}
-          title={
-            online
-              ? "Import a recorded walk (GPX) — it finds the tour you walked"
-              : "Importing needs a connection."
-          }
-        >
-          <Footprints size={16} aria-hidden="true" /> Import a walk
-        </button>
-        <Link to="/" className="tours-page__back">
-          ← Back to planner
-        </Link>
+        <div className="tours-page__header-actions">
+          <OfflineBadge />
+          <button
+            type="button"
+            className="tours-page__import-walk"
+            onClick={() => setWalkImport({ tour: null })}
+            disabled={!online}
+            title={
+              online
+                ? "Import a recorded walk (GPX) — it finds the tour you walked"
+                : "Importing needs a connection."
+            }
+          >
+            <Footprints size={16} aria-hidden="true" /> Import a walk
+          </button>
+          <Link to="/" className="tours-page__back">
+            ← Back to planner
+          </Link>
+        </div>
       </header>
 
       {toursQuery.isPending && <p className="muted">Loading…</p>}

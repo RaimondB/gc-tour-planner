@@ -2993,10 +2993,25 @@ p.error,
   }
   .tours-list__actions {
     justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  /* Open takes the rest of the row, the icon buttons keep their size. */
+  .tours-list__actions .primary {
+    flex: 1 1 auto;
+    min-height: 44px;
   }
   .icon-btn {
     width: 44px;
     height: 44px;
+  }
+  /* Title and intro full width; the actions on their own row below. */
+  .tours-page__header {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .tours-page__header-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 
@@ -4290,6 +4305,17 @@ button.danger:hover:not(:disabled) {
 }
 
 /* ── Imported walks (ADR-0044) ─────────────────────────────────────────── */
+/* Walk colour: cyan, apart from the orange planned route and indigo saved tours. */
+.tours-page__intro {
+  min-width: 0;
+}
+.tours-page__header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
 .tours-page__import-walk {
   display: inline-flex;
   align-items: center;
@@ -4302,14 +4328,14 @@ button.danger:hover:not(:disabled) {
   color: #92400e;
 }
 .badge--walked {
-  background: #fff7ed;
-  color: #9a3412;
+  background: #e0f7fa;
+  color: #01579b;
 }
 .cache-popup__walk-visit {
-  /* Amber, like the walked track on the map. */
-  color: #92400e;
-  background: #fffbeb;
-  border-left: 3px solid #d97706;
+  /* Cyan, like the walked track on the map. */
+  color: #01579b;
+  background: #e0f7fa;
+  border-left: 3px solid #00b8d4;
   padding: 0.3rem 0.45rem;
 }
 .walk-import {
@@ -4405,7 +4431,7 @@ button.danger:hover:not(:disabled) {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  border-left: 3px solid #d97706;
+  border-left: 3px solid #00b8d4;
   padding-left: 0.5rem;
 }
 .tour-walks__row {
