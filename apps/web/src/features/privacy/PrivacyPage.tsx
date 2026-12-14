@@ -168,6 +168,19 @@ export function PrivacyPolicy({
           consent at any time; all your walks and the ad hoc tours made from
           them are then deleted.
         </li>
+        {facts.services.garminSync && (
+          <li>
+            <strong>Your Garmin Connect link</strong> (only if you connect it,
+            and only with the walks consent): the Personal API key you create at
+            Garmin is passed once to this site&rsquo;s separate Garmin sync
+            service, which keeps it encrypted — this site itself does not keep
+            it. The service also keeps when the key expires, when it last
+            checked, how many walks it handed over and, for 30 days, which
+            Garmin activities it has already handled. <em>Why:</em> to import
+            your walks and hikes automatically. Disconnecting, withdrawing the
+            walks consent or deleting your account deletes the key.
+          </li>
+        )}
         <li>
           <strong>Your position in the app</strong> ("near me", following a
           tour) stays in your browser. It is sent to the server only to replan
@@ -239,6 +252,18 @@ export function PrivacyPolicy({
             <strong>Sign-up check:</strong> the registration page uses
             Cloudflare Turnstile to tell people from bots; it runs in your
             browser and Cloudflare sees that visit.
+          </li>
+        )}
+        {facts.services.garminSync && (
+          <li>
+            <strong>Garmin Connect:</strong> if you connected it, the sync
+            service uses your key to ask Garmin, from this site&rsquo;s server,
+            for your list of activities (type, name, start time, distance) and
+            the recorded tracks of your walks and hikes; nothing else is read,
+            and other activities are not stored. Garmin sees these requests,
+            under its own privacy terms. Garmin doesn&rsquo;t let a key be
+            limited to activities — it could read more of your Garmin data —
+            which is why only the sync service holds it.
           </li>
         )}
         <li>

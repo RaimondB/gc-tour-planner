@@ -516,6 +516,18 @@ Session + CSRF; owner-scoped (another user's walk or tour → `404`); bodies and
 
 `ActivitySummary = { id, tourId, name, source, startedAt, endedAt, stats: { statsVersion, meters, seconds, movingSeconds, movingKmh, stopSeconds, visits: [{ cacheId, arriveS, leaveS, passed, outcome, outcomeBy }] } }` — `outcome` (`found` \| `dnf` \| `skipped` \| `pending`) is resolved on read from the user's later syncs unless hand-set (`outcomeBy: "user" \| "auto"`); see [activities.md](activities.md#outcomes).
 
+## Garmin Connect walk sync (FR-A6, ADR-0052)
+
+Session + CSRF. Off (`available: false`, everything else `503`) unless the api has `GARMIN_SYNC_URL` and `GARMIN_SYNC_TOKEN`. The key is passed to the Garmin sync service and never stored, logged or returned. Design, including the service contract and the internal push route: [activities.md](activities.md#garmin-sync-service).
+
+| Method + path | Body → response |
+| --- | --- |
+| `GET /garmin/connection` | → `{ available, connected, expiresAt, expired, problem, lastSyncAt, importedWalks }`; `problem` = `key_rejected` \| `key_expired` \| `garmin_unavailable` \| `null` |
+| `PUT /garmin/connection` | `{ key, lifetimeDays: 30 \| 90 \| 180 \| 365 }` → the connection; `403 { code: "walks_consent_required" }`; `422 { code: "key_rejected" }`; `503` feature off or service down |
+| `DELETE /garmin/connection` | → `204`; imported walks stay |
+| `POST /garmin/sync` | → `200 { imported, ignored, problem }`; `404 { code: "not_connected" }`; `502 { code: "garmin_unavailable" }` |
+| `POST /internal/garmin/walks` | machine-auth, from the sync service only — see [activities.md](activities.md#garmin-sync-service) |
+
 ## Garmin devices (FR-D1/FR-D2, ADR-0043)
 
 Pairing (RFC 8628 device-code flow) and the compact device API. Full design: [devices.md](devices.md).

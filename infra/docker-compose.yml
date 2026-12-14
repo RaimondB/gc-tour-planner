@@ -329,6 +329,10 @@ services:
       # Garmin companion FIT courses (FR-D2, ADR-0043 §6): base URL of the
       # optional private course service. Unset = no FIT courses (device 404).
       FIT_COURSE_SERVICE_URL: ${FIT_COURSE_SERVICE_URL:-}
+      # Optional Garmin sync service (FR-A6, ADR-0052): both set = automatic
+      # walk import from Garmin Connect; unset = off.
+      GARMIN_SYNC_URL: ${GARMIN_SYNC_URL:-}
+      GARMIN_SYNC_TOKEN: ${GARMIN_SYNC_TOKEN:-}
       # Privacy policy facts (FR-P13, ADR-0045), served to the public /privacy page.
       # The retention values are ALSO what is enforced: the web container prunes
       # its logs with the same PRIVACY_LOG_RETENTION_DAYS; the operator's backup

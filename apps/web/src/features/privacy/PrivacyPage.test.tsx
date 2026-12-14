@@ -33,7 +33,11 @@ const facts: PolicyFacts = {
   hosting: "a rented server in the EU",
   logRetentionDays: 30,
   backupRetentionDays: 90,
-  services: { adventureLabs: "labs.example.org", googleSignIn: true },
+  services: {
+    adventureLabs: "labs.example.org",
+    googleSignIn: true,
+    garminSync: true,
+  },
 };
 const browser = {
   analytics: false,
@@ -98,6 +102,12 @@ describe("other services in the policy follow the configuration", () => {
         ?.textContent,
     ).toMatch(/device's key, your list of saved tours, and the route/);
     expect(screen.queryByText(/Sign-up check:/)).toBeNull();
+    expect(
+      screen.getByText(/^Your Garmin Connect link/).parentElement?.textContent,
+    ).toMatch(/this site itself does not keep\s+it/);
+    expect(
+      screen.getByText(/^Garmin Connect:$/).parentElement?.textContent,
+    ).toMatch(/tracks of your walks and hikes; nothing else is read/);
   });
 
   it("leaves out services this deployment doesn't use", () => {
@@ -105,7 +115,11 @@ describe("other services in the policy follow the configuration", () => {
       <PrivacyPolicy
         facts={{
           ...facts,
-          services: { adventureLabs: null, googleSignIn: false },
+          services: {
+            adventureLabs: null,
+            googleSignIn: false,
+            garminSync: false,
+          },
         }}
         browser={{ ...browser, turnstile: true }}
       />,
@@ -116,6 +130,8 @@ describe("other services in the policy follow the configuration", () => {
     expect(screen.queryByText(/\(it is sent to/)).toBeNull();
     expect(screen.queryByText(/Sign in with Google:/)).toBeNull();
     expect(screen.getByText(/Sign-up check:/)).toBeTruthy();
+    expect(screen.queryByText(/Garmin Connect link/)).toBeNull();
+    expect(screen.queryByText(/^Garmin Connect:$/)).toBeNull();
   });
 });
 

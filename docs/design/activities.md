@@ -38,7 +38,7 @@ All of it is pure and lives in `packages/shared/src/activities` (`track.ts`, `st
 
 ## Storage
 
-`activities` (migration `1790000000001`): owner, `tour_id` (cascade with the tour), start/end, `source` (`gpx` now; `fit`, `device` later), name, `points` JSONB (thinned track), `geom` LineString, `stats` JSONB (`ActivityStats`: totals, moving speed, stop time, visits with `foundBefore` and the user's hand-set `userOutcome`, if any). The uploaded file is not kept. `tours.origin` (`1790000000000`) marks ad hoc tours. See [data-model.md](data-model.md).
+`activities` (migration `1790000000001`): owner, `tour_id` (cascade with the tour), start/end, `source` (`gpx`, `garmin` — FR-A6; `fit`, `device` later), `external_id` (the Garmin activity id for `garmin`; unique per owner and source, migration `1790100000000`), name, `points` JSONB (thinned track), `geom` LineString, `stats` JSONB (`ActivityStats`: totals, moving speed, stop time, visits with `foundBefore` and the user's hand-set `userOutcome`, if any). The uploaded file is not kept. `tours.origin` (`1790000000000`) marks ad hoc tours. See [data-model.md](data-model.md).
 
 Privacy ([ADR-0045](../adr/0045-privacy-policy-consent-and-data-deletion.md)): storing needs the `walks` consent (`POST /activities` → `403 { code: "walks_consent_required" }` without it; the preview stores nothing and needs none). `ActivitiesService` registers the `walks` purge: withdrawing deletes every walk **and every ad hoc tour** in the withdraw transaction. `activities` is listed in `personal-data.ts` (export, account deletion). Track positions and request bodies are never logged.
 
@@ -53,6 +53,31 @@ A visit's outcome is not asked at import; it follows the user's later syncs (own
 5. else → *pending* ("not synced yet").
 
 A DNF never comes from a sync (pocket queries and Adventure Lab exports carry the user's finds, not their DNFs), so it is only hand-set. Since outcomes are resolved on read, no job revisits walks after a sync.
+
+## Garmin sync service
+
+Automatic import from Garmin Connect (FR-A6, [ADR-0052](../adr/0052-garmin-personal-api-walk-sync.md)). A separate service, outside this repository, keeps each user's Garmin Personal API key and pushes new walks and hikes to GCTP; GCTP never stores the key. It is on when the api has `GARMIN_SYNC_URL` (the service's internal base URL) and `GARMIN_SYNC_TOKEN` (a shared secret, ≥ 32 characters); otherwise `GET /garmin/connection` answers `available: false` and nothing else runs. Shapes: `@gctp/shared/garmin`.
+
+**GCTP → service** (`HttpGarminSync`, `Authorization: Bearer <GARMIN_SYNC_TOKEN>`; 30 s timeout, 120 s for a sync; every answer zod-checked):
+
+| Route | Body → answer |
+| --- | --- |
+| `PUT /connections/:userId` | `{ key, lifetimeDays }` → `SyncStatus`; `422 { code: "key_rejected" }` when Garmin refuses the key. The service starts the first sync (the last 30 days) by itself |
+| `GET /connections/:userId` | → `SyncStatus` (`connected`, `expiresAt`, `expired`, `problem`, `lastSyncAt`, `importedWalks`) — never the key |
+| `DELETE /connections/:userId` | → `204`; idempotent. Deletes the key and what the service keeps about the user |
+| `POST /connections/:userId/sync` | → `SyncResult { imported, ignored, problem }`; `404 { code: "not_connected" }` |
+| `GET /connections/:userId/export` | → `SyncExport { status, seen: [{ garminId, imported, seenAt }] }` |
+| `GET /connections` | → `KeyHolders { userIds }` (daily reconcile) |
+
+`problem` is `key_rejected`, `key_expired` or `garmin_unavailable`. Errors map to the browser as `422` (key rejected), `404` (not connected), `502` (Garmin unavailable) or `503 { code: "sync_unavailable" }` (service down).
+
+**Service → GCTP:** `POST /internal/garmin/walks`, `PushedWalk { userId, garminId, name, fixes: [[epochMs, lng, lat]] }` (2–50 000 fixes, JSON ≤ 4 MB) → `200 { result: "imported" | "ignored" }`; `403` no walks consent, `404` unknown user — the service then forgets that user. `@MachineAuth()` + `GarminSyncGuard` (constant-time compare of the SHA-256 of the bearer; `404` while the feature is off, `401` on a wrong token). nginx answers `404` for `/api/internal/` from outside.
+
+**Importing a pushed walk** (`ActivitiesService.importSynced`): `trackFromFixes` turns the fixes into the same `ParsedTrack` a GPX gives (sort, drop impossible fixes, clean, thin), then the pipeline above runs unchanged. The best tour match with overlap ≥ 0.5 (`AUTO_MATCH_OVERLAP`) gets the walk; otherwise an ad hoc tour if at least one cache was visited (not passed); otherwise `ignored`, and nothing is stored. A walk already stored (`(owner_id, source, external_id)` unique) is `ignored`. Without the walks consent → `no_consent` (403).
+
+**Housekeeping** (BullMQ `garmin-housekeeping`, 10 attempts, exponential backoff from 60 s): job `forget` after withdrawing the walks consent and after account deletion (hooks run after GCTP's own transaction commits — `ConsentPurgeRegistry.registerAfterPurge` / `registerAfterAccountDeletion`); job `reconcile` daily, which forgets key holders that no longer exist or lack the consent. The privacy export adds `services.garminSync` (`registerExport`); if the service doesn't answer, the export says so instead of failing.
+
+**Web:** Account → *Garmin Connect* (`GarminSection`, hidden when `available` is false): how to create a key (link to Garmin's key page), key + lifetime, the walks consent box when not yet given; once connected the state (valid until, last checked, walks imported, problem), a reminder from 7 days before expiry (`EXPIRY_REMINDER_DAYS`), *Sync now*, *Use a new key…* and *Disconnect* (walks stay).
 
 ## API
 

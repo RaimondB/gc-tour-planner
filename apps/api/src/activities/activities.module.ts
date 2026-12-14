@@ -15,5 +15,6 @@ import { ActivitiesService } from "./activities.service.js";
   imports: [DatabaseModule, ToursModule, OsmModule, PrivacyModule],
   controllers: [ActivitiesController],
   providers: [ActivitiesRepository, ActivitiesService],
+  exports: [ActivitiesService],
 })
 export class ActivitiesModule {}

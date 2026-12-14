@@ -35,6 +35,11 @@ import {
   CreatedActivity,
   type VisitOutcome,
 } from "@gctp/shared/activities";
+import {
+  GarminConnection,
+  SyncResult as GarminSyncResult,
+  type GarminConnectInput,
+} from "@gctp/shared/garmin";
 import type { BoundingBox } from "@gctp/shared/geo";
 import { FreshnessGrid } from "@gctp/shared/caches";
 import { DensityGrid, type DensityGridInput } from "@gctp/shared/tours";
@@ -970,4 +975,39 @@ export async function updateWalkOutcomes(
 
 export async function deleteWalk(id: string): Promise<void> {
   await request<void>(`/activities/${id}`, { method: "DELETE" });
+}
+
+// ── Garmin Connect walk sync (FR-A6, ADR-0052) ────────────────────────────
+
+/** Is Garmin connected, and how is the sync doing. `available:false` = off on this server. */
+export async function fetchGarminConnection(): Promise<GarminConnection> {
+  return GarminConnection.parse(await request<unknown>("/garmin/connection"));
+}
+
+/**
+ * Hand the user's Garmin Personal API key to the sync service. 403 with
+ * `walks_consent_required` until the walks consent is given; 422 when Garmin
+ * refuses the key.
+ */
+export async function connectGarmin(
+  input: GarminConnectInput,
+): Promise<GarminConnection> {
+  const raw = await request<unknown>("/garmin/connection", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return GarminConnection.parse(raw);
+}
+
+/** Forget the key; walks imported so far stay. */
+export async function disconnectGarmin(): Promise<void> {
+  await request<void>("/garmin/connection", { method: "DELETE" });
+}
+
+/** Fetch new walks from Garmin now instead of waiting for the next run. */
+export async function syncGarminNow(): Promise<GarminSyncResult> {
+  return GarminSyncResult.parse(
+    await request<unknown>("/garmin/sync", { method: "POST" }),
+  );
 }

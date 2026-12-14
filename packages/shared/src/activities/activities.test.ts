@@ -14,6 +14,7 @@ import {
   parseGpxTrack,
   STATS_VERSION,
   thinTrack,
+  trackFromFixes,
   trackMeters,
   TrackParseError,
   type TrackPoint,
@@ -306,3 +307,29 @@ function toLL(e: number, n: number) {
   const [lng, lat] = at(e, n);
   return { lng, lat };
 }
+
+describe("trackFromFixes (fixes from Garmin Connect, ADR-0052)", () => {
+  it("sorts, drops impossible fixes, thins and starts at the first kept fix", () => {
+    const t0 = Date.UTC(2030, 0, 1, 10);
+    const fixes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((s) => ({
+      t: t0 + s * 1000,
+      ...toLL(s * 1.25, 0),
+    }));
+    const shuffled = [...fixes].reverse();
+    shuffled.push({ t: t0 + 3_500, lng: 200, lat: 52 }); // out of range
+    shuffled.push({ t: Number.NaN, lng: 5, lat: 52 });
+    const track = trackFromFixes("Hike", shuffled);
+    expect(track.name).toBe("Hike");
+    expect(track.startedAt).toBe(new Date(t0).toISOString());
+    expect(track.points[0]![0]).toBe(0);
+    // thinned to one point per 5 s (or 10 m), the last fix kept
+    expect(track.points.map((p) => p[0])).toEqual([0, 5, 10, 12]);
+    expect(fixes).toHaveLength(13); // input untouched
+  });
+
+  it("refuses fewer than two usable fixes", () => {
+    expect(() => trackFromFixes(null, [{ t: 0, lng: 5, lat: 52 }])).toThrow(
+      TrackParseError,
+    );
+  });
+});

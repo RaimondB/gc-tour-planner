@@ -61,4 +61,4 @@ We use lightweight ADRs (Michael Nygard style) to record decisions whose _why_ i
 | [0049](0049-import-panel-and-data-freshness.md) | "Your caches" import panel and data-freshness signal | Accepted |
 | [0050](0050-cache-density-overlay.md) | Cache density overlay on H3 hexagons | Accepted |
 | [0051](0051-off-path-stretches.md) | Off-path stretches: count them as walking, draw them dotted | Accepted |
-| [0052](0052-garmin-personal-api-walk-sync.md) | Import walks from Garmin Connect; keys in a separate custodian service | Proposed |
+| [0052](0052-garmin-personal-api-walk-sync.md) | Import walks from Garmin Connect through a separate sync service that keeps the key | Proposed |

@@ -536,7 +536,9 @@ export interface ActivitiesTable {
   tour_id: string;
   started_at: Date;
   ended_at: Date;
-  source: "gpx" | "fit" | "device";
+  source: "gpx" | "fit" | "device" | "garmin";
+  /** Garmin's activity id for `source = 'garmin'` (ADR-0052), else null. */
+  external_id: string | null;
   name: string | null;
   /** [[tOffsetS, lng, lat], …]. Validated app-side. */
   points: JSONColumnType<number[][]>;

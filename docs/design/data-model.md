@@ -234,15 +234,19 @@ CREATE TABLE activities (
   tour_id     UUID NOT NULL REFERENCES tours (id) ON DELETE CASCADE,
   started_at  TIMESTAMPTZ NOT NULL,
   ended_at    TIMESTAMPTZ NOT NULL,
-  source      TEXT NOT NULL CHECK (source IN ('gpx', 'fit', 'device')),
+  source      TEXT NOT NULL CHECK (source IN ('gpx', 'fit', 'device', 'garmin')),
   name        TEXT,
   points      JSONB NOT NULL,                     -- thinned track [[tOffsetS, lng, lat], …]
   geom        GEOGRAPHY (LineString, 4326) NOT NULL,
   stats       JSONB NOT NULL,                     -- ActivityStats incl. statsVersion + visits/outcomes
+  external_id TEXT,                               -- Garmin activity id (source 'garmin', FR-A6, 1790100000000)
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX activities_owner_started_idx ON activities (owner_id, started_at DESC);
 CREATE INDEX activities_tour_idx ON activities (tour_id);  -- per-tour list, walk counts, cascade
+-- A pushed Garmin walk is stored once per owner (a repeat push is "ignored").
+CREATE UNIQUE INDEX activities_owner_external_idx ON activities (owner_id, source, external_id)
+  WHERE external_id IS NOT NULL;
 
 -- No sessions table: M6 stores sessions in Valkey (ADR-0021). Only the
 -- stateless-JWT-with-denylist alternative would add a table here.

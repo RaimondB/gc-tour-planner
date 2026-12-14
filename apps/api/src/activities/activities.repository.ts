@@ -58,6 +58,8 @@ export interface InsertActivityRow {
   /** GeoJSON LineString of the track. */
   geom: unknown;
   stats: Activities.StoredActivityStats;
+  /** Garmin's activity id for walks synced from Garmin (ADR-0052). */
+  externalId?: string | null;
 }
 
 const lineOf = (geojson: unknown) =>
@@ -169,9 +171,11 @@ export class ActivitiesRepository {
   ): Promise<ActivityRow> {
     const res = await sql<ActivityRow>`
       INSERT INTO activities (
-        owner_id, tour_id, name, source, started_at, ended_at, points, geom, stats
+        owner_id, tour_id, name, source, external_id, started_at, ended_at,
+        points, geom, stats
       ) VALUES (
         ${row.ownerId}, ${row.tourId}, ${row.name}, ${row.source},
+        ${row.externalId ?? null},
         ${row.startedAt}, ${row.endedAt},
         ${JSON.stringify(row.points)}::jsonb,
         ${lineOf(row.geom)}::geography,

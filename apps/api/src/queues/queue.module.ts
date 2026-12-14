@@ -6,6 +6,7 @@ import { Global, Module } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import {
   QUEUE_ADVENTURE_LAB_IMPORT,
+  QUEUE_GARMIN_HOUSEKEEPING,
   QUEUE_WALKING_PRECOMPUTE,
 } from "./queue.tokens.js";
 
@@ -59,6 +60,16 @@ import {
         // (upsert by code), so a retry can't double-insert.
         attempts: 2,
         backoff: { type: "exponential", delay: 10_000 },
+      },
+    }),
+    BullModule.registerQueue({
+      name: QUEUE_GARMIN_HOUSEKEEPING,
+      defaultJobOptions: {
+        removeOnComplete: { age: 3600, count: 100 },
+        removeOnFail: { age: 7 * 24 * 3600 },
+        // Forgetting a user at the sync service must happen: retry for ~a day.
+        attempts: 10,
+        backoff: { type: "exponential", delay: 60_000 },
       },
     }),
   ],

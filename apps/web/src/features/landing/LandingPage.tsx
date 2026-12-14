@@ -106,7 +106,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Import your walks",
-    body: "Walked a tour? Import the recorded walk (a GPX from Garmin Connect or your GPS app) and see the route you actually walked next to the plan, how long you spent at each cache, and your walking speed. A walk that matches none of your tours becomes a new one. Walks are stored only with your consent, visible only to you, and deleted when you ask.",
+    body: "Walked a tour? Import the recorded walk (a GPX from Garmin Connect or your GPS app) and see the route you actually walked next to the plan, how long you spent at each cache, and your walking speed. A walk that matches none of your tours becomes a new one. Record on a Garmin? Connect Garmin Connect once and your walks arrive by themselves. Walks are stored only with your consent, visible only to you, and deleted when you ask.",
   },
   {
     title: "Share a read-only link",

@@ -10,7 +10,7 @@ import { GeoJsonPoint } from "../geo/index.js";
 export * from "./track.js";
 export * from "./stats.js";
 
-export const ActivitySource = z.enum(["gpx", "fit", "device"]);
+export const ActivitySource = z.enum(["gpx", "fit", "device", "garmin"]);
 export type ActivitySource = z.infer<typeof ActivitySource>;
 
 /** What can be set by hand for a cache on a walk. */

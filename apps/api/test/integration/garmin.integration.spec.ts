@@ -1,0 +1,438 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Automatic walk import from Garmin Connect (FR-A6, ADR-0052) against real
+// PostGIS, with a fake Garmin sync service over HTTP: the key only passes
+// through, a walk handed over lands in the matching tour (or an ad hoc one,
+// or nowhere), never twice, only with the walks consent; withdrawing the
+// consent or deleting the account makes GCTP forget the user at the service;
+// the daily reconciliation catches leftovers. Synthetic tracks only.
+
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
+import {
+  ForbiddenException,
+  NotFoundException,
+  ServiceUnavailableException,
+  UnprocessableEntityException,
+  type ExecutionContext,
+  UnauthorizedException,
+} from "@nestjs/common";
+import { Privacy, type Garmin, type Tours } from "@gctp/shared";
+import type { Queue } from "bullmq";
+import { sql } from "kysely";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { ActivitiesRepository } from "../../src/activities/activities.repository.js";
+import { ActivitiesService } from "../../src/activities/activities.service.js";
+import { PasswordService } from "../../src/auth/password.service.js";
+import type { SessionService } from "../../src/auth/session.service.js";
+import { UsersRepository } from "../../src/auth/users.repository.js";
+import { CachesRepository } from "../../src/caches/caches.repository.js";
+import { HttpGarminSync } from "../../src/garmin/garmin-sync.client.js";
+import { GarminSyncGuard } from "../../src/garmin/garmin-sync.guard.js";
+import { GarminService, JOB_FORGET } from "../../src/garmin/garmin.service.js";
+import type { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
+import { PlacesRepository } from "../../src/osm/places.repository.js";
+import { PrivacyRepository } from "../../src/privacy/privacy.repository.js";
+import {
+  ConsentPurgeRegistry,
+  PrivacyService,
+} from "../../src/privacy/privacy.service.js";
+import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
+import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import {
+  type PostgresFixture,
+  startPostgres,
+  stopPostgres,
+} from "./postgres-fixture.js";
+
+const TOKEN = "s".repeat(40);
+const KEY = "a-personal-api-key-0123456789";
+const O: [number, number] = [5.2, 52.1];
+const at = (e: number, n = 0): [number, number] => [
+  O[0] + e / (111_320 * Math.cos((O[1] * Math.PI) / 180)),
+  O[1] + n / 110_574,
+];
+
+/** 1 Hz fixes: east 1.5 km at 1.25 m/s, 5 min searching at 400 m. */
+function walkFixes(offsetN = 0): [number, number, number][] {
+  const start = Date.UTC(2030, 5, 1, 9);
+  const out: [number, number, number][] = [];
+  let t = 0;
+  for (let e = 0; e <= 1500; e += 1.25) {
+    const pause = Math.abs(e - 400) < 0.6 ? 300 : 0;
+    for (let s = 0; s <= pause; s += 1) {
+      const [lng, lat] = at(e, offsetN);
+      out.push([start + (t + s) * 1000, lng, lat]);
+    }
+    t += pause + 1;
+  }
+  return out;
+}
+
+/** The sync service's side of the contract, in memory. */
+class FakeSync {
+  keys = new Map<string, string>();
+  holders: string[] = [];
+  deleted: string[] = [];
+  syncCalls: string[] = [];
+  private server: Server | null = null;
+
+  async start(): Promise<string> {
+    this.server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (c: Buffer) => chunks.push(c));
+      req.on("end", () => {
+        const send = (status: number, body?: unknown) => {
+          res.writeHead(status, { "Content-Type": "application/json" });
+          res.end(body === undefined ? "" : JSON.stringify(body));
+        };
+        if (req.headers.authorization !== `Bearer ${TOKEN}`)
+          return send(401, { code: "unauthorized" });
+        const parts = (req.url ?? "").split("/").filter(Boolean);
+        const status = (id: string): Garmin.SyncStatus => ({
+          connected: this.keys.has(id),
+          expiresAt: this.keys.has(id) ? "2031-01-01T00:00:00.000Z" : null,
+          expired: false,
+          problem: null,
+          lastSyncAt: null,
+          importedWalks: 0,
+        });
+        if (parts.length === 1 && req.method === "GET")
+          return send(200, { userIds: this.holders });
+        const id = parts[1]!;
+        if (parts.length === 2 && req.method === "PUT") {
+          const body = JSON.parse(Buffer.concat(chunks).toString()) as {
+            key: string;
+          };
+          if (body.key !== KEY) return send(422, { code: "key_rejected" });
+          this.keys.set(id, body.key);
+          return send(200, status(id));
+        }
+        if (parts.length === 2 && req.method === "GET")
+          return send(200, status(id));
+        if (parts.length === 2 && req.method === "DELETE") {
+          this.deleted.push(id);
+          this.keys.delete(id);
+          return send(204);
+        }
+        if (parts[2] === "sync") {
+          this.syncCalls.push(id);
+          return send(200, { imported: 0, ignored: 0, problem: null });
+        }
+        if (parts[2] === "export")
+          return send(200, {
+            status: status(id),
+            seen: [
+              {
+                garminId: "1",
+                imported: true,
+                seenAt: "2030-06-01T12:00:00.000Z",
+              },
+            ],
+          });
+        return send(404, { code: "not_found" });
+      });
+    });
+    await new Promise<void>((ok) => this.server!.listen(0, "127.0.0.1", ok));
+    return `http://127.0.0.1:${(this.server!.address() as AddressInfo).port}`;
+  }
+
+  async stop(): Promise<void> {
+    await new Promise<void>((ok) =>
+      this.server ? this.server.close(() => ok()) : ok(),
+    );
+  }
+}
+
+describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
+  let pg: PostgresFixture;
+  let privacy: PrivacyService;
+  let tours: SavedToursService;
+  let users: UsersRepository;
+  let garmin: GarminService;
+  let off: GarminService;
+  const fake = new FakeSync();
+  const jobs: { name: string; data: unknown }[] = [];
+  const queue = {
+    add: async (name: string, data: unknown) => {
+      jobs.push({ name, data });
+    },
+    upsertJobScheduler: async () => undefined,
+  } as unknown as Queue;
+
+  async function user(email: string, consent = true): Promise<string> {
+    const u = await users.create({
+      email,
+      displayName: email,
+      passwordHash: null,
+    });
+    if (consent) await privacy.grant(u!.id, "walks");
+    return u!.id;
+  }
+
+  async function cache(owner: string, code: string, e: number, n = 0) {
+    const [lng, lat] = at(e, n);
+    const row = await pg.db
+      .insertInto("caches")
+      .values({
+        owner_id: owner,
+        source: "gpx",
+        source_id: `${code}-${owner.slice(0, 6)}`,
+        code,
+        type: "Traditional",
+        name: `Cache ${code}`,
+        location: sql<string>`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography`,
+        raw: {},
+      })
+      .returning("id")
+      .executeTakeFirstOrThrow();
+    return Number(row.id);
+  }
+
+  async function tour(owner: string, line: [number, number][]) {
+    const plan: Tours.PlanResult = {
+      orderedCacheIds: [],
+      droppedCacheIds: [],
+      droppedCaches: [],
+      polyline: { type: "LineString", coordinates: line },
+      totals: { meters: 1500, seconds: 1200, visitMinutes: 0 },
+      parking: {
+        type: "user",
+        point: { type: "Point", coordinates: line[0]! },
+        reason: "test",
+        fallback: false,
+      },
+      scoreBreakdown: {},
+      legs: [],
+    };
+    return (await tours.save(owner, { name: "Planned", plan })).id;
+  }
+
+  const walksOf = (owner: string) =>
+    pg.db
+      .selectFrom("activities")
+      .select(["tour_id", "source", "external_id"])
+      .where("owner_id", "=", owner)
+      .execute();
+
+  beforeAll(async () => {
+    pg = await startPostgres();
+    users = new UsersRepository(pg.db);
+    const registry = new ConsentPurgeRegistry();
+    privacy = new PrivacyService(
+      new PrivacyRepository(pg.db),
+      registry,
+      users,
+      new PasswordService(),
+      { destroyAllForUser: async () => 0 } as unknown as SessionService,
+      { delete: async () => undefined } as unknown as GpxStorageService,
+      {
+        controller: null,
+        contact: null,
+        hosting: null,
+        logRetentionDays: 30,
+        backupRetentionDays: 90,
+        adventureLabsHost: null,
+        googleSignIn: false,
+        garminSync: false,
+      },
+    );
+    tours = new SavedToursService(
+      new SavedToursRepository(pg.db),
+      new CachesRepository(pg.db),
+    );
+    const activities = new ActivitiesService(
+      new ActivitiesRepository(pg.db),
+      new SavedToursRepository(pg.db),
+      new PlacesRepository(pg.db),
+      privacy,
+      registry,
+    );
+    activities.onModuleInit();
+    const url = await fake.start();
+    garmin = new GarminService(
+      new HttpGarminSync(url, TOKEN),
+      activities,
+      users,
+      privacy,
+      registry,
+      queue,
+    );
+    await garmin.onModuleInit();
+    off = new GarminService(
+      new HttpGarminSync(null, null),
+      activities,
+      users,
+      privacy,
+      new ConsentPurgeRegistry(),
+      queue,
+    );
+  }, 120_000);
+
+  afterAll(async () => {
+    await fake.stop();
+    await stopPostgres(pg);
+  });
+
+  beforeEach(() => {
+    jobs.length = 0;
+  });
+
+  it("is off, and says so, without a sync service", async () => {
+    const me = await user("garmin-off@gctp.local");
+    expect(await off.connection(me)).toMatchObject({
+      available: false,
+      connected: false,
+    });
+    await expect(
+      off.connect(me, { key: KEY, lifetimeDays: 90 }),
+    ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  it("passes a key through to the sync service only with the walks consent", async () => {
+    const me = await user("garmin-connect@gctp.local", false);
+    await expect(
+      garmin.connect(me, { key: KEY, lifetimeDays: 90 }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(fake.keys.has(me)).toBe(false);
+
+    await privacy.grant(me, "walks");
+    await expect(
+      garmin.connect(me, { key: "wrong-key-0123456789", lifetimeDays: 90 }),
+    ).rejects.toBeInstanceOf(UnprocessableEntityException);
+    const conn = await garmin.connect(me, { key: KEY, lifetimeDays: 90 });
+    expect(conn).toMatchObject({ available: true, connected: true });
+    expect(fake.keys.get(me)).toBe(KEY);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fake.syncCalls).toContain(me); // first sync started at once
+
+    // GCTP keeps nothing of the key.
+    const dump = JSON.stringify(await privacy.exportData(me));
+    expect(dump).not.toContain(KEY);
+  });
+
+  it("stores a handed-over walk in the tour it follows, once", async () => {
+    const me = await user("garmin-match@gctp.local");
+    const planned = await tour(me, [at(0), at(1500)]);
+    const walk = {
+      userId: me,
+      garminId: "1001",
+      name: "Morning hike",
+      fixes: walkFixes(),
+    };
+    expect(await garmin.importPushed(walk)).toEqual({ result: "imported" });
+    expect(await walksOf(me)).toEqual([
+      { tour_id: planned, source: "garmin", external_id: "1001" },
+    ]);
+    expect(await garmin.importPushed(walk)).toEqual({ result: "ignored" });
+    expect(await walksOf(me)).toHaveLength(1);
+  });
+
+  it("makes an ad hoc tour for a walk that visited a cache, and ignores one that didn't", async () => {
+    const me = await user("garmin-adhoc@gctp.local");
+    expect(
+      await garmin.importPushed({
+        userId: me,
+        garminId: "2001",
+        name: null,
+        fixes: walkFixes(),
+      }),
+    ).toEqual({ result: "ignored" });
+    expect(await walksOf(me)).toHaveLength(0);
+
+    await cache(me, "GCGARM1", 400, 5);
+    expect(
+      await garmin.importPushed({
+        userId: me,
+        garminId: "2002",
+        name: null,
+        fixes: walkFixes(),
+      }),
+    ).toEqual({ result: "imported" });
+    const saved = await tours.list(me);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]!.origin).toBe("adhoc");
+  });
+
+  it("refuses walks for unknown users or without the walks consent", async () => {
+    await expect(
+      garmin.importPushed({
+        userId: "00000000-0000-4000-8000-000000000000",
+        garminId: "3001",
+        name: null,
+        fixes: walkFixes(),
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    const me = await user("garmin-noconsent@gctp.local", false);
+    await expect(
+      garmin.importPushed({
+        userId: me,
+        garminId: "3002",
+        name: null,
+        fixes: walkFixes(),
+      }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("forgets the user at the service when the consent is withdrawn or the account deleted", async () => {
+    const me = await user("garmin-withdraw@gctp.local");
+    await garmin.importPushed({
+      userId: me,
+      garminId: "4001",
+      name: null,
+      fixes: walkFixes(),
+    });
+    await privacy.withdraw(me, "walks");
+    expect(jobs).toEqual([{ name: JOB_FORGET, data: { userId: me } }]);
+    expect(await walksOf(me)).toHaveLength(0);
+
+    jobs.length = 0;
+    const gone = await user("garmin-delete@gctp.local");
+    await privacy.deleteAccount(gone, { email: "garmin-delete@gctp.local" });
+    expect(jobs).toEqual([{ name: JOB_FORGET, data: { userId: gone } }]);
+
+    await garmin.forget(gone);
+    expect(fake.deleted).toContain(gone);
+  });
+
+  it("reconciles: forgets holders that are gone or without consent", async () => {
+    const keep = await user("garmin-keep@gctp.local");
+    const noConsent = await user("garmin-revoked@gctp.local", false);
+    const deleted = "11111111-1111-4111-8111-111111111111";
+    fake.holders = [keep, noConsent, deleted];
+    fake.deleted = [];
+    expect(await garmin.reconcile()).toBe(2);
+    expect(fake.deleted.sort()).toEqual([noConsent, deleted].sort());
+  });
+
+  it("includes what the sync service keeps in the data export", async () => {
+    const me = await user("garmin-export@gctp.local");
+    await garmin.connect(me, { key: KEY, lifetimeDays: 30 });
+    const data = (await privacy.exportData(me)) as {
+      services?: { garminSync?: Garmin.SyncExport };
+    };
+    expect(data.services?.garminSync?.status.connected).toBe(true);
+    expect(data.services?.garminSync?.seen).toHaveLength(1);
+    expect(Privacy.PRIVACY_VERSION).toBeTruthy();
+  });
+
+  it("guards the hand-over route with the service token", () => {
+    const ctx = (auth?: string) =>
+      ({
+        switchToHttp: () => ({
+          getRequest: () => ({ headers: auth ? { authorization: auth } : {} }),
+        }),
+      }) as unknown as ExecutionContext;
+    const guard = new GarminSyncGuard(new HttpGarminSync("http://x", TOKEN));
+    expect(guard.canActivate(ctx(`Bearer ${TOKEN}`))).toBe(true);
+    expect(() => guard.canActivate(ctx("Bearer nope"))).toThrow(
+      UnauthorizedException,
+    );
+    expect(() => guard.canActivate(ctx())).toThrow(UnauthorizedException);
+    const offGuard = new GarminSyncGuard(new HttpGarminSync(null, null));
+    expect(() => offGuard.canActivate(ctx(`Bearer ${TOKEN}`))).toThrow(
+      NotFoundException,
+    );
+  });
+});

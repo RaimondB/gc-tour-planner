@@ -133,6 +133,7 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
         backupRetentionDays: 90,
         adventureLabsHost: null,
         googleSignIn: false,
+        garminSync: false,
       },
     );
     tours = new SavedToursService(

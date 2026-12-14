@@ -64,6 +64,8 @@ export const PolicyFacts = z.object({
     adventureLabs: z.string().nullable(),
     /** "Continue with Google" is configured. */
     googleSignIn: z.boolean(),
+    /** Walks can be imported from Garmin Connect through a sync service (FR-A6). */
+    garminSync: z.boolean(),
   }),
 });
 export type PolicyFacts = z.infer<typeof PolicyFacts>;
