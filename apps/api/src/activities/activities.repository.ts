@@ -174,6 +174,42 @@ export class ActivitiesRepository {
       .execute();
   }
 
+  /**
+   * Is `tourId` an ad hoc tour holding no walks but `walkIds`? Then it was
+   * made from them, and a better recording of the outing rebuilds it.
+   */
+  async isAdhocOnlyFor(
+    ownerId: string,
+    tourId: string,
+    walkIds: readonly string[],
+  ): Promise<boolean> {
+    const row = await this.db
+      .selectFrom("tours as t")
+      .select(
+        sql<boolean>`t.origin = 'adhoc' AND NOT EXISTS (
+          SELECT 1 FROM activities a
+          WHERE a.tour_id = t.id AND NOT (a.id = ANY(${[...walkIds]}::uuid[]))
+        )`.as("only"),
+      )
+      .where("t.owner_id", "=", ownerId)
+      .where("t.id", "=", tourId)
+      .executeTakeFirst();
+    return row?.only === true;
+  }
+
+  /** Delete one of the owner's tours inside a caller's transaction. */
+  async deleteTour(
+    ownerId: string,
+    tourId: string,
+    db: Kysely<Database>,
+  ): Promise<void> {
+    await db
+      .deleteFrom("tours")
+      .where("owner_id", "=", ownerId)
+      .where("id", "=", tourId)
+      .execute();
+  }
+
   /** Delete the owner's walks by id, inside a caller's transaction. */
   async deleteMany(
     ownerId: string,

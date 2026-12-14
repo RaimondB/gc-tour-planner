@@ -313,13 +313,14 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
         found_at: new Date("2030-06-02T08:00:00Z"),
       })
       .execute();
-    expect(await outcomes()).toEqual({ [a]: "found", [b]: "skipped" });
+    // b: minutes at the cache and still unfound → looked for, not found.
+    expect(await outcomes()).toEqual({ [a]: "found", [b]: "dnf" });
 
     // Set by hand wins over the sync.
     await service.update(me, activity.id, {
-      outcomes: [{ cacheId: b, outcome: "dnf" }],
+      outcomes: [{ cacheId: b, outcome: "skipped" }],
     });
-    expect(await outcomes()).toEqual({ [a]: "found", [b]: "dnf" });
+    expect(await outcomes()).toEqual({ [a]: "found", [b]: "skipped" });
   });
 
   it("a walk without a tour makes an ad hoc tour; withdrawing the consent deletes walks and ad hoc tours", async () => {

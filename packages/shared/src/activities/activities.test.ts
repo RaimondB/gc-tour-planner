@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   StoredActivityStats,
   resolveVisitOutcome,
+  SEARCH_STOP_S,
   cleanTrack,
   compareLegs,
   computeTrackStats,
@@ -263,8 +264,19 @@ describe("resolveVisitOutcome", () => {
     expect(r({}, 30 * H, 30 * H).outcome).toBe("found");
   });
 
-  it("synced after the walk with the status unchanged is skipped", () => {
-    expect(r({}, null, 30 * H).outcome).toBe("skipped");
+  it("synced after the walk still unfound: a search stop is a didn't-find", () => {
+    // 5 minutes at the cache (seen on UAT: 21 minutes), still not
+    // found: looked for and not found, not skipped (owner, 2026-12-14).
+    expect(r({}, null, 30 * H).outcome).toBe("dnf");
+    expect(r({ leaveS: 600 + SEARCH_STOP_S }, null, 30 * H).outcome).toBe(
+      "dnf",
+    );
+  });
+
+  it("synced after the walk with a short stop, or found before, is skipped", () => {
+    expect(r({ leaveS: 600 + SEARCH_STOP_S - 1 }, null, 30 * H).outcome).toBe(
+      "skipped",
+    );
     // Already found before the walk: unchanged, even if the find was re-imported.
     expect(r({ foundBefore: true }, 30 * H, 30 * H).outcome).toBe("skipped");
   });

@@ -87,13 +87,17 @@ export interface CacheSyncState {
   dataAtMs: number | null;
 }
 
+/** A stop this long at a cache is a search for it (owner, 2026-12-14). */
+export const SEARCH_STOP_S = 120;
+
 /**
- * A visit's outcome (owner decision 2026-12-13): set by hand wins; else a
+ * A visit's outcome (owner decisions 2026-12-13/14): set by hand wins; else a
  * walk-by is skipped; a find recorded since the walk began (marked during the
  * walk, or brought in by a later cache / Adventure Lab sync) is found; a cache
- * whose data was synced after the walk with its status unchanged is skipped;
- * otherwise it waits for that sync (`pending`). Didn't-find is never in synced
- * data, so it is only ever set by hand. Pure.
+ * whose data was synced after the walk with its status unchanged is a
+ * didn't-find after a {@link SEARCH_STOP_S} stop (looked for, not found) and
+ * skipped after a shorter one or when found before; otherwise it waits for
+ * that sync (`pending`). Pure.
  */
 export function resolveVisitOutcome(
   v: StoredVisit,
@@ -108,7 +112,9 @@ export function resolveVisitOutcome(
   if (!v.foundBefore && foundAt !== null && foundAt >= walk.startedAtMs)
     return auto("found");
   const synced = state?.dataAtMs != null && state.dataAtMs > walk.endedAtMs;
-  return auto(synced ? "skipped" : "pending");
+  if (!synced) return auto("pending");
+  const searched = !v.foundBefore && v.leaveS - v.arriveS >= SEARCH_STOP_S;
+  return auto(searched ? "dnf" : "skipped");
 }
 
 /** A walk in a list: everything but the track. */

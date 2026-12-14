@@ -30,8 +30,6 @@ const MATCH_LIMIT = 5;
 const MAX_POINTS = 20_000;
 /** A synced walk joins a tour without asking when this share follows it. */
 export const AUTO_MATCH_OVERLAP = 0.5;
-/** A stop this long at a cache still to find is a search (ad hoc tours). */
-export const SEARCH_STOP_S = 120;
 
 /** What {@link ActivitiesService.importSynced} did with a synced walk. */
 export interface SyncedImport {
@@ -173,7 +171,7 @@ export class ActivitiesService implements OnModuleInit {
    * asking. Only a walk that visited a cache the user hadn't found before it
    * counts (so no stub recordings, walks that merely pass a tour, or everyday
    * walks that pause at old finds); a new ad hoc tour also takes a find or a
-   * {@link SEARCH_STOP_S} stop at such a cache. A walk the user deleted
+   * {@link Activities.SEARCH_STOP_S} stop at such a cache. A walk the user deleted
    * before is never imported again. Only one per
    * outing: when it overlaps stored walks in time it replaces them if it is
    * the better recording ({@link betterRecording}) and they came from the
@@ -219,7 +217,7 @@ export class ActivitiesService implements OnModuleInit {
     // a stop of SEARCH_STOP_S at a cache still to find (owner, 2026-12-14).
     const searched = open.some(
       (v) =>
-        v.leaveS - v.arriveS >= SEARCH_STOP_S ||
+        v.leaveS - v.arriveS >= Activities.SEARCH_STOP_S ||
         near.get(v.cacheId)?.found_at != null,
     );
 
@@ -249,8 +247,21 @@ export class ActivitiesService implements OnModuleInit {
       return ignored;
 
     let tourId: string | null;
+    let dropTour: string | undefined;
     if (same.length > 0) {
       tourId = same[0]!.tour_id;
+      // An ad hoc tour made from the replaced walks is rebuilt from this one
+      // (its name, route and caches came from the worse recording).
+      if (
+        await this.repo.isAdhocOnlyFor(
+          ownerId,
+          tourId,
+          same.map((w) => w.id),
+        )
+      ) {
+        dropTour = tourId;
+        tourId = null;
+      }
     } else {
       const best = (await this.matches(ownerId, walk))[0];
       tourId = best && best.overlap >= AUTO_MATCH_OVERLAP ? best.id : null;
@@ -264,6 +275,7 @@ export class ActivitiesService implements OnModuleInit {
         externalId: input.externalId,
         hasHeartRate: input.heartRate,
         replaces: same.map((w) => w.id),
+        dropTour,
       });
     } catch (err) {
       // Stored meanwhile (two syncs racing): the unique index refused it.
@@ -291,6 +303,8 @@ export class ActivitiesService implements OnModuleInit {
       hasHeartRate?: boolean;
       /** Walks of the same outing this one replaces, in the same transaction. */
       replaces?: readonly string[];
+      /** An ad hoc tour made from the replaced walks, rebuilt from this one. */
+      dropTour?: string;
     },
   ): Promise<Activities.CreatedActivity> {
     const chosen = new Map(opts.outcomes.map((o) => [o.cacheId, o.outcome]));
@@ -312,6 +326,8 @@ export class ActivitiesService implements OnModuleInit {
       : await this.adhocTour(ownerId, walk, stats, startedAt);
     const row = await this.repo.transaction(async (trx) => {
       await this.repo.deleteMany(ownerId, opts.replaces ?? [], trx);
+      if (opts.dropTour)
+        await this.repo.deleteTour(ownerId, opts.dropTour, trx);
       const tourId = opts.tourId ?? (await this.tours.save(adhoc!, trx)).id;
       return this.repo.insert(
         {

@@ -391,19 +391,51 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
         const { planned, walk, handheld, push, stored } = await outing(
           "garmin-gcname@gctp.local",
         );
-        expect(await push("3101", "Village Hiking", handheld, false)).toEqual(
-          { result: "imported", replaced: [] },
-        );
+        expect(await push("3101", "Village Hiking", handheld, false)).toEqual({
+          result: "imported",
+          replaced: [],
+        });
         expect(await push("3102", "GC Heath loop", walk, true)).toEqual({
           result: "imported",
           replaced: ["3101"],
         });
         expect(await stored()).toEqual([[planned, "3102"]]);
         // A later, longer handheld copy doesn't win it back.
-        expect(await push("3103", "Village Hiking", handheld, false)).toEqual(
-          { result: "ignored", replaced: [] },
-        );
+        expect(await push("3103", "Village Hiking", handheld, false)).toEqual({
+          result: "ignored",
+          replaced: [],
+        });
         expect(await stored()).toEqual([[planned, "3102"]]);
+      });
+
+      // Seen on UAT (2026-12-14): "GC Heath loop" replaced the
+      // handheld's walk but stayed in the ad hoc tour named after it.
+      it("rebuilds an ad hoc tour from the better recording", async () => {
+        const me = await user("garmin-rebuild@gctp.local");
+        await cache(me, "GCREBLD", 400, 5);
+        const walk = walkFixes();
+        const handheld = walk.map(([t, lng, lat]): [number, number, number] => [
+          t - 120_000,
+          lng + 1e-5,
+          lat,
+        ]);
+        const push = (
+          garminId: string,
+          name: string,
+          fixes: [number, number, number][],
+          heartRate: boolean,
+        ) =>
+          garmin.importPushed({ userId: me, garminId, name, fixes, heartRate });
+        await push("3151", "Village Hiking", handheld, false);
+        expect(await push("3152", "GC Heath loop", walk, true)).toEqual({
+          result: "imported",
+          replaced: ["3151"],
+        });
+        const saved = await tours.list(me);
+        expect(saved).toHaveLength(1);
+        expect(saved[0]!.origin).toBe("adhoc");
+        expect(saved[0]!.name).toMatch(/^GC Heath loop/);
+        expect((await walksOf(me)).map((w) => w.external_id)).toEqual(["3152"]);
       });
 
       it("prefers the watch (heart rate) over the handheld, even when shorter", async () => {
