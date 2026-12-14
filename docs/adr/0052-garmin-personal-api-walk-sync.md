@@ -46,8 +46,9 @@ The shapes are zod schemas in `@gctp/shared/garmin`; the routes are in [design/a
 The service decides only *which* activities are new walks or hikes (every 30 minutes and on *Sync now*; on connecting, the last 30 days; it re-reads a week back because watches upload late). GCTP decides what happens to each pushed walk:
 
 1. Its fixes go through ADR-0044's pipeline unchanged (clean, thin, visits, stops, moving speed).
-2. Tour: the best match when at least 50 % of the walk follows it; otherwise a new **ad hoc** tour if the walk visited at least one of the user's caches; otherwise it is **ignored** (not stored).
-3. The walk is stored with `source = 'garmin'` and the Garmin activity id in `external_id`, unique per owner: a walk pushed twice is ignored the second time.
+2. One walk per outing, and only real ones: a walk that visited none of the user's caches is **ignored** (not stored) — Garmin keeps stub recordings of a few seconds, and walks that only follow a tour's streets; so is a walk overlapping a stored one in time by at least half of the shorter (the same outing recorded on a second device, or uploaded before as a GPX). Seen on UAT: without these rules one outing showed as "walked 3×".
+3. Tour: the best match when at least 50 % of the walk follows it; otherwise a new **ad hoc** tour.
+4. The walk is stored with `source = 'garmin'` and the Garmin activity id in `external_id`, unique per owner: a walk pushed twice is ignored the second time.
 
 Outcomes follow the user's syncs, as for any walk. A walk imported this way is an ordinary walk: shown, edited, moved or deleted like an uploaded one.
 

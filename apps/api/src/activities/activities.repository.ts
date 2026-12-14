@@ -128,6 +128,32 @@ export class ActivitiesRepository {
   }
 
   /**
+   * Has the owner a walk covering at least half of the shorter of it and
+   * [startedAt, endedAt]? Then this is a second recording of the same outing
+   * (another device, or a GPX of it uploaded before). Uses
+   * activities_owner_started_idx.
+   */
+  async hasOverlappingWalk(
+    ownerId: string,
+    startedAt: string,
+    endedAt: string,
+  ): Promise<boolean> {
+    const row = await this.db
+      .selectFrom("activities")
+      .select("id")
+      .where("owner_id", "=", ownerId)
+      .where("started_at", "<", new Date(endedAt))
+      .where("ended_at", ">", new Date(startedAt))
+      .where(
+        sql<boolean>`EXTRACT(EPOCH FROM LEAST(ended_at, ${endedAt}::timestamptz) - GREATEST(started_at, ${startedAt}::timestamptz))
+          >= 0.5 * LEAST(EXTRACT(EPOCH FROM ended_at - started_at), EXTRACT(EPOCH FROM ${endedAt}::timestamptz - ${startedAt}::timestamptz))`,
+      )
+      .limit(1)
+      .executeTakeFirst();
+    return row !== undefined;
+  }
+
+  /**
    * The user's saved tours a walk may belong to (FR-A2): the share of `sample`
    * points within `radiusM` of each tour's route, best first, tours with no
    * point near left out.

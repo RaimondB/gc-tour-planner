@@ -161,6 +161,8 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
     upsertJobScheduler: async () => undefined,
   } as unknown as Queue;
 
+  let activities: ActivitiesService;
+
   async function user(email: string, consent = true): Promise<string> {
     const u = await users.create({
       email,
@@ -242,7 +244,7 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       new SavedToursRepository(pg.db),
       new CachesRepository(pg.db),
     );
-    const activities = new ActivitiesService(
+    activities = new ActivitiesService(
       new ActivitiesRepository(pg.db),
       new SavedToursRepository(pg.db),
       new PlacesRepository(pg.db),
@@ -315,6 +317,7 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
   it("stores a handed-over walk in the tour it follows, once", async () => {
     const me = await user("garmin-match@gctp.local");
     const planned = await tour(me, [at(0), at(1500)]);
+    await cache(me, "GCMATCH", 400, 5);
     const walk = {
       userId: me,
       garminId: "1001",
@@ -327,6 +330,86 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
     ]);
     expect(await garmin.importPushed(walk)).toEqual({ result: "ignored" });
     expect(await walksOf(me)).toHaveLength(1);
+  });
+
+  // Seen on UAT (2026-12-14): one outing showed as "walked 3×". Garmin also
+  // holds a few-second stub recorded at the end, a second recording of the
+  // same outing (another device), the same walk uploaded earlier as a GPX, and
+  // an unrelated recording along a tour without any cache visit.
+  describe("one walk per outing", () => {
+    async function walked(email: string) {
+      const me = await user(email);
+      const planned = await tour(me, [at(0), at(1500)]);
+      await cache(me, `GC${email.slice(7, 12).toUpperCase()}`, 400, 5);
+      const walk = walkFixes();
+      const push = (garminId: string, fixes: [number, number, number][]) =>
+        garmin.importPushed({ userId: me, garminId, name: null, fixes });
+      expect(await push("3001", walk)).toEqual({ result: "imported" });
+      const only = [
+        { tour_id: planned, source: "garmin", external_id: "3001" },
+      ];
+      return { me, walk, push, only };
+    }
+
+    it("ignores a few-second stub recorded at the end", async () => {
+      const { me, walk, push, only } = await walked("garmin-stubs@gctp.local");
+      const end = walk[walk.length - 1]!;
+      const stub: [number, number, number][] = [
+        [end[0] + 2_000, end[1], end[2]],
+        [end[0] + 5_000, end[1], end[2]],
+      ];
+      expect(await push("3002", stub)).toEqual({ result: "ignored" });
+      expect(await walksOf(me)).toEqual(only);
+    });
+
+    it("ignores a second recording of the same outing", async () => {
+      const { me, walk, push, only } = await walked("garmin-twice@gctp.local");
+      // Another device: starts later, ends together.
+      const second = walk
+        .filter((_, i) => i >= 600)
+        .map(([t, lng, lat]): [number, number, number] => [t, lng + 1e-5, lat]);
+      expect(await push("3003", second)).toEqual({ result: "ignored" });
+      expect(await walksOf(me)).toEqual(only);
+    });
+
+    it("ignores a walk along a tour that visited no cache", async () => {
+      const { me, walk, push, only } = await walked("garmin-passb@gctp.local");
+      // Another day, 40 m beside the tour (it matches), 45 m from the cache.
+      const day2 = walk[0]![0] + 86_400_000;
+      const passBy: [number, number, number][] = [];
+      for (let e = 0; e <= 1500; e += 5) {
+        const [lng, lat] = at(e, -40);
+        passBy.push([day2 + e * 1000, lng, lat]);
+      }
+      expect(await push("3004", passBy)).toEqual({ result: "ignored" });
+      expect(await walksOf(me)).toEqual(only);
+    });
+  });
+
+  it("does not import a walk already uploaded as a GPX", async () => {
+    const me = await user("garmin-gpx-first@gctp.local");
+    const planned = await tour(me, [at(0), at(1500)]);
+    await cache(me, "GCGPXFS", 400, 5);
+    const walk = walkFixes();
+    const gpx = `<?xml version="1.0"?><gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>${walk
+      .map(
+        ([t, lng, lat]) =>
+          `<trkpt lat="${lat}" lon="${lng}"><time>${new Date(t).toISOString()}</time></trkpt>`,
+      )
+      .join("")}</trkseg></trk></gpx>`;
+    await activities.create(me, gpx, "gpx", { tourId: planned, outcomes: [] });
+
+    expect(
+      await garmin.importPushed({
+        userId: me,
+        garminId: "4001",
+        name: null,
+        fixes: walk,
+      }),
+    ).toEqual({ result: "ignored" });
+    expect(await walksOf(me)).toEqual([
+      { tour_id: planned, source: "gpx", external_id: null },
+    ]);
   });
 
   it("makes an ad hoc tour for a walk that visited a cache, and ignores one that didn't", async () => {

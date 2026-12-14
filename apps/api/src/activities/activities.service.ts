@@ -135,10 +135,12 @@ export class ActivitiesService implements OnModuleInit {
 
   /**
    * Import a walk synced from elsewhere (Garmin Connect, ADR-0052) without
-   * asking: into the best-matching tour (≥ {@link AUTO_MATCH_OVERLAP} of the
-   * walk follows it), else as an ad hoc tour when it visited one of the
-   * user's caches; a walk near no tour and no cache is ignored. A walk
-   * already stored under this external id is not stored again.
+   * asking. Only a walk that visited one of the user's caches counts (so no
+   * stub recordings or walks that merely pass a tour), and only one per
+   * outing: a walk overlapping one already stored in time — a second device,
+   * or a GPX uploaded before — is ignored, as is one stored under this
+   * external id. It joins the best-matching tour (≥ {@link AUTO_MATCH_OVERLAP}
+   * of the walk follows it), else becomes an ad hoc tour.
    */
   async importSynced(
     ownerId: string,
@@ -159,9 +161,13 @@ export class ActivitiesService implements OnModuleInit {
     }
     if (track.points.length > MAX_POINTS) return "ignored";
     const walk = await this.analyseTrack(ownerId, track);
+    if (!walk.stats.visits.some((v) => !v.passed)) return "ignored";
+    if (
+      await this.repo.hasOverlappingWalk(ownerId, track.startedAt, endOf(track))
+    )
+      return "ignored";
     const best = (await this.matches(ownerId, walk))[0];
     const tourId = best && best.overlap >= AUTO_MATCH_OVERLAP ? best.id : null;
-    if (!tourId && !walk.stats.visits.some((v) => !v.passed)) return "ignored";
     try {
       await this.store(ownerId, walk, {
         source: input.source,
