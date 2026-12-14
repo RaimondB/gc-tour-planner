@@ -30,6 +30,39 @@ const MATCH_LIMIT = 5;
 const MAX_POINTS = 20_000;
 /** A synced walk joins a tour without asking when this share follows it. */
 export const AUTO_MATCH_OVERLAP = 0.5;
+
+/** What {@link ActivitiesService.importSynced} did with a synced walk. */
+export interface SyncedImport {
+  result: "imported" | "ignored" | "no_consent";
+  /** External ids of stored walks it replaced (the same outing, recorded worse). */
+  replaced: string[];
+}
+
+/** One recording of an outing, as far as choosing between recordings goes. */
+export interface Recording {
+  name: string | null;
+  heartRate: boolean;
+  seconds: number;
+}
+
+/** "GC …": the owner names the walks they mean after the geocaching tour. */
+const GC_NAME = /^gc/i;
+
+/**
+ * Is `a` the better of two recordings of one outing (owner decision,
+ * 2026-12-14)? A walk named "GC…" first; then one with heart rate — recorded
+ * on a worn device, a watch rather than a handheld; then the longer one.
+ */
+export function betterRecording(a: Recording, b: Recording): boolean {
+  const rank = (r: Recording): [number, number, number] => [
+    GC_NAME.test(r.name ?? "") ? 1 : 0,
+    r.heartRate ? 1 : 0,
+    r.seconds,
+  ];
+  const [x, y] = [rank(a), rank(b)];
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i]! > y[i]!;
+  return false;
+}
 const UNIQUE_VIOLATION = "23505";
 
 interface ParsedWalk {
@@ -137,10 +170,12 @@ export class ActivitiesService implements OnModuleInit {
    * Import a walk synced from elsewhere (Garmin Connect, ADR-0052) without
    * asking. Only a walk that visited one of the user's caches counts (so no
    * stub recordings or walks that merely pass a tour), and only one per
-   * outing: a walk overlapping one already stored in time — a second device,
-   * or a GPX uploaded before — is ignored, as is one stored under this
-   * external id. It joins the best-matching tour (≥ {@link AUTO_MATCH_OVERLAP}
-   * of the walk follows it), else becomes an ad hoc tour.
+   * outing: when it overlaps stored walks in time it replaces them if it is
+   * the better recording ({@link betterRecording}) and they came from the
+   * same source — joining their tour — else it is ignored. A walk the user
+   * uploaded is never replaced. Otherwise it joins the best-matching tour
+   * (≥ {@link AUTO_MATCH_OVERLAP} of the walk follows it), else becomes an ad
+   * hoc tour. One already stored under this external id is ignored.
    */
   async importSynced(
     ownerId: string,
@@ -148,40 +183,74 @@ export class ActivitiesService implements OnModuleInit {
       source: Activities.ActivitySource;
       externalId: string;
       name: string | null;
+      heartRate: boolean;
       fixes: readonly Activities.TimedFix[];
     },
-  ): Promise<"imported" | "ignored" | "no_consent"> {
-    if (!(await this.privacy.hasConsent(ownerId, "walks"))) return "no_consent";
+  ): Promise<SyncedImport> {
+    const ignored: SyncedImport = { result: "ignored", replaced: [] };
+    if (!(await this.privacy.hasConsent(ownerId, "walks")))
+      return { result: "no_consent", replaced: [] };
     let track: Activities.ParsedTrack;
     try {
       track = Activities.trackFromFixes(input.name, input.fixes);
     } catch (err) {
-      if (err instanceof Activities.TrackParseError) return "ignored";
+      if (err instanceof Activities.TrackParseError) return ignored;
       throw err;
     }
-    if (track.points.length > MAX_POINTS) return "ignored";
+    if (track.points.length > MAX_POINTS) return ignored;
     const walk = await this.analyseTrack(ownerId, track);
-    if (!walk.stats.visits.some((v) => !v.passed)) return "ignored";
+    if (!walk.stats.visits.some((v) => !v.passed)) return ignored;
+
+    const endedAt = endOf(track);
+    const same = await this.repo.overlappingWalks(
+      ownerId,
+      track.startedAt,
+      endedAt,
+    );
+    const candidate: Recording = {
+      name: track.name,
+      heartRate: input.heartRate,
+      seconds: (Date.parse(endedAt) - Date.parse(track.startedAt)) / 1000,
+    };
     if (
-      await this.repo.hasOverlappingWalk(ownerId, track.startedAt, endOf(track))
+      same.some(
+        (w) =>
+          w.source !== input.source ||
+          w.external_id === input.externalId ||
+          !betterRecording(candidate, {
+            name: w.name,
+            heartRate: w.has_heart_rate,
+            seconds: (w.ended_at.getTime() - w.started_at.getTime()) / 1000,
+          }),
+      )
     )
-      return "ignored";
-    const best = (await this.matches(ownerId, walk))[0];
-    const tourId = best && best.overlap >= AUTO_MATCH_OVERLAP ? best.id : null;
+      return ignored;
+
+    let tourId: string | null;
+    if (same.length > 0) {
+      tourId = same[0]!.tour_id;
+    } else {
+      const best = (await this.matches(ownerId, walk))[0];
+      tourId = best && best.overlap >= AUTO_MATCH_OVERLAP ? best.id : null;
+    }
     try {
       await this.store(ownerId, walk, {
         source: input.source,
         tourId,
         outcomes: [],
         externalId: input.externalId,
+        hasHeartRate: input.heartRate,
+        replaces: same.map((w) => w.id),
       });
     } catch (err) {
       // Stored meanwhile (two syncs racing): the unique index refused it.
-      if ((err as { code?: string }).code === UNIQUE_VIOLATION)
-        return "ignored";
+      if ((err as { code?: string }).code === UNIQUE_VIOLATION) return ignored;
       throw err;
     }
-    return "imported";
+    return {
+      result: "imported",
+      replaced: same.flatMap((w) => (w.external_id ? [w.external_id] : [])),
+    };
   }
 
   /**
@@ -196,6 +265,9 @@ export class ActivitiesService implements OnModuleInit {
       tourId: string | null;
       outcomes: Activities.CreateActivityFields["outcomes"];
       externalId?: string;
+      hasHeartRate?: boolean;
+      /** Walks of the same outing this one replaces, in the same transaction. */
+      replaces?: readonly string[];
     },
   ): Promise<Activities.CreatedActivity> {
     const chosen = new Map(opts.outcomes.map((o) => [o.cacheId, o.outcome]));
@@ -216,6 +288,7 @@ export class ActivitiesService implements OnModuleInit {
       ? null
       : await this.adhocTour(ownerId, walk, stats, startedAt);
     const row = await this.repo.transaction(async (trx) => {
+      await this.repo.deleteMany(ownerId, opts.replaces ?? [], trx);
       const tourId = opts.tourId ?? (await this.tours.save(adhoc!, trx)).id;
       return this.repo.insert(
         {
@@ -224,6 +297,7 @@ export class ActivitiesService implements OnModuleInit {
           name: walk.track.name,
           source: opts.source,
           externalId: opts.externalId ?? null,
+          hasHeartRate: opts.hasHeartRate ?? false,
           startedAt,
           endedAt,
           points: walk.track.points,

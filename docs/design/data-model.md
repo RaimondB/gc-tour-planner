@@ -240,6 +240,7 @@ CREATE TABLE activities (
   geom        GEOGRAPHY (LineString, 4326) NOT NULL,
   stats       JSONB NOT NULL,                     -- ActivityStats incl. statsVersion + visits/outcomes
   external_id TEXT,                               -- Garmin activity id (source 'garmin', FR-A6, 1790100000000)
+  has_heart_rate BOOLEAN NOT NULL DEFAULT false,  -- recording carries heart rate (picks between recordings; 1790100000001)
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX activities_owner_started_idx ON activities (owner_id, started_at DESC);

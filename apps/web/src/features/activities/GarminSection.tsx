@@ -71,7 +71,7 @@ export function GarminSection(): JSX.Element | null {
       setKey("");
       setReplacing(false);
       setNotice(
-        "Connected. GCTP now looks for walks from the last 30 days; they appear under My tours.",
+        "Connected. GCTP now looks for walks from the last 90 days; they appear under My tours.",
       );
       void qc.invalidateQueries({ queryKey: PRIVACY_STATUS_KEY });
     },
@@ -122,9 +122,11 @@ export function GarminSection(): JSX.Element | null {
       <h2 className="auth-card__title">Garmin Connect</h2>
       <p className="auth-card__subtitle">
         Import walks automatically: walks and hikes you record on a Garmin
-        device are picked up from Garmin Connect about every half hour. A walk
-        that follows one of your saved tours is added to it; one that passes
-        caches becomes a new tour; others are skipped.
+        device are picked up from Garmin Connect once a day, or straight away
+        with Sync now. A walk that follows one of your saved tours is added to
+        it; one that passes caches becomes a new tour; others are skipped. When
+        two devices recorded the same walk, the one named &ldquo;GC…&rdquo; is
+        kept, else the watch&rsquo;s.
       </p>
 
       {notice && (

@@ -20,7 +20,7 @@ The client and its credentials live outside this repo; GCTP exposes only the bea
 ### Walks from Garmin Connect (FR-A6 / ADR-0052)
 
 1. User → Account → *Garmin Connect* → `PUT /garmin/connection` `{ key, lifetimeDays }` (walks consent required). The api hands the key to the **Garmin sync service** (a separate service on the internal network, outside this repo) and keeps nothing of it.
-2. The service checks the key with Garmin, keeps it encrypted, and every 30 minutes looks for new walks and hikes.
+2. The service checks the key with Garmin, keeps it encrypted, and once a day (or on *Sync now*) looks for new walks and hikes.
 3. For each one: service → `POST /internal/garmin/walks` (shared bearer, internal network only) → `ActivitiesService.importSynced` → same pipeline as an uploaded walk; stored on the best-matching tour, as an ad hoc tour, or ignored.
 4. Withdrawing the walks consent or deleting the account queues a `forget` call to the service; a daily job reconciles the two sides.
 

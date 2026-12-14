@@ -129,15 +129,19 @@ export class GarminService implements OnModuleInit {
   async importPushed(walk: Garmin.PushedWalk): Promise<Garmin.PushResult> {
     if (!(await this.users.findById(walk.userId)))
       throw new NotFoundException("Unknown user");
-    const result = await this.activities.importSynced(walk.userId, {
-      source: "garmin",
-      externalId: walk.garminId,
-      name: walk.name,
-      fixes: walk.fixes.map(([t, lng, lat]) => ({ t, lng, lat })),
-    });
+    const { result, replaced } = await this.activities.importSynced(
+      walk.userId,
+      {
+        source: "garmin",
+        externalId: walk.garminId,
+        name: walk.name,
+        heartRate: walk.heartRate,
+        fixes: walk.fixes.map(([t, lng, lat]) => ({ t, lng, lat })),
+      },
+    );
     if (result === "no_consent")
       throw new ForbiddenException("No consent for storing walks");
-    return { result };
+    return { result, replaced };
   }
 
   /** Forget the user at the sync service (retried by the job). */

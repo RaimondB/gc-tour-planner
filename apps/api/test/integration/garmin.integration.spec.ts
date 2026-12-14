@@ -324,11 +324,17 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       name: "Morning hike",
       fixes: walkFixes(),
     };
-    expect(await garmin.importPushed(walk)).toEqual({ result: "imported" });
+    expect(await garmin.importPushed(walk)).toEqual({
+      result: "imported",
+      replaced: [],
+    });
     expect(await walksOf(me)).toEqual([
       { tour_id: planned, source: "garmin", external_id: "1001" },
     ]);
-    expect(await garmin.importPushed(walk)).toEqual({ result: "ignored" });
+    expect(await garmin.importPushed(walk)).toEqual({
+      result: "ignored",
+      replaced: [],
+    });
     expect(await walksOf(me)).toHaveLength(1);
   });
 
@@ -344,12 +350,93 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       const walk = walkFixes();
       const push = (garminId: string, fixes: [number, number, number][]) =>
         garmin.importPushed({ userId: me, garminId, name: null, fixes });
-      expect(await push("3001", walk)).toEqual({ result: "imported" });
+      expect(await push("3001", walk)).toEqual({
+        result: "imported",
+        replaced: [],
+      });
       const only = [
         { tour_id: planned, source: "garmin", external_id: "3001" },
       ];
       return { me, walk, push, only };
     }
+
+    // The owner's two devices record most outings (2026-12-14): a GC-named
+    // walk is the one they mean, else the watch's (it records heart rate),
+    // else the longer one — whichever Garmin hands over first.
+    describe("keeps the best recording of an outing", () => {
+      async function outing(email: string) {
+        const me = await user(email);
+        const planned = await tour(me, [at(0), at(1500)]);
+        await cache(me, `GC${email.slice(7, 12).toUpperCase()}`, 400, 5);
+        const walk = walkFixes();
+        // The handheld: started a little earlier, no heart rate.
+        const handheld = walk.map(([t, lng, lat]): [number, number, number] => [
+          t - 120_000,
+          lng + 1e-5,
+          lat,
+        ]);
+        const push = (
+          garminId: string,
+          name: string | null,
+          fixes: [number, number, number][],
+          heartRate: boolean,
+        ) =>
+          garmin.importPushed({ userId: me, garminId, name, fixes, heartRate });
+        const stored = async () =>
+          (await walksOf(me)).map((w) => [w.tour_id, w.external_id]);
+        return { me, planned, walk, handheld, push, stored };
+      }
+
+      it("prefers a walk named GC…", async () => {
+        const { planned, walk, handheld, push, stored } = await outing(
+          "garmin-gcname@gctp.local",
+        );
+        expect(await push("3101", "Village Hiking", handheld, false)).toEqual(
+          { result: "imported", replaced: [] },
+        );
+        expect(await push("3102", "GC Heath loop", walk, true)).toEqual({
+          result: "imported",
+          replaced: ["3101"],
+        });
+        expect(await stored()).toEqual([[planned, "3102"]]);
+        // A later, longer handheld copy doesn't win it back.
+        expect(await push("3103", "Village Hiking", handheld, false)).toEqual(
+          { result: "ignored", replaced: [] },
+        );
+        expect(await stored()).toEqual([[planned, "3102"]]);
+      });
+
+      it("prefers the watch (heart rate) over the handheld, even when shorter", async () => {
+        const { planned, walk, handheld, push, stored } = await outing(
+          "garmin-wrist@gctp.local",
+        );
+        expect(await push("3201", "Riverside Hiking", handheld, false)).toEqual(
+          { result: "imported", replaced: [] },
+        );
+        const shorter = walk.slice(0, walk.length - 60);
+        expect(await push("3202", "Riverside Hike", shorter, true)).toEqual({
+          result: "imported",
+          replaced: ["3201"],
+        });
+        expect(await stored()).toEqual([[planned, "3202"]]);
+      });
+
+      it("else keeps the longer recording", async () => {
+        const { planned, walk, push, stored } = await outing(
+          "garmin-longr@gctp.local",
+        );
+        const shorter = walk.slice(0, walk.length - 300);
+        expect(await push("3301", null, shorter, false)).toEqual({
+          result: "imported",
+          replaced: [],
+        });
+        expect(await push("3302", null, walk, false)).toEqual({
+          result: "imported",
+          replaced: ["3301"],
+        });
+        expect(await stored()).toEqual([[planned, "3302"]]);
+      });
+    });
 
     it("ignores a few-second stub recorded at the end", async () => {
       const { me, walk, push, only } = await walked("garmin-stubs@gctp.local");
@@ -358,7 +445,10 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
         [end[0] + 2_000, end[1], end[2]],
         [end[0] + 5_000, end[1], end[2]],
       ];
-      expect(await push("3002", stub)).toEqual({ result: "ignored" });
+      expect(await push("3002", stub)).toEqual({
+        result: "ignored",
+        replaced: [],
+      });
       expect(await walksOf(me)).toEqual(only);
     });
 
@@ -368,7 +458,10 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       const second = walk
         .filter((_, i) => i >= 600)
         .map(([t, lng, lat]): [number, number, number] => [t, lng + 1e-5, lat]);
-      expect(await push("3003", second)).toEqual({ result: "ignored" });
+      expect(await push("3003", second)).toEqual({
+        result: "ignored",
+        replaced: [],
+      });
       expect(await walksOf(me)).toEqual(only);
     });
 
@@ -381,7 +474,10 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
         const [lng, lat] = at(e, -40);
         passBy.push([day2 + e * 1000, lng, lat]);
       }
-      expect(await push("3004", passBy)).toEqual({ result: "ignored" });
+      expect(await push("3004", passBy)).toEqual({
+        result: "ignored",
+        replaced: [],
+      });
       expect(await walksOf(me)).toEqual(only);
     });
   });
@@ -406,7 +502,7 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
         name: null,
         fixes: walk,
       }),
-    ).toEqual({ result: "ignored" });
+    ).toEqual({ result: "ignored", replaced: [] });
     expect(await walksOf(me)).toEqual([
       { tour_id: planned, source: "gpx", external_id: null },
     ]);
@@ -421,7 +517,7 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
         name: null,
         fixes: walkFixes(),
       }),
-    ).toEqual({ result: "ignored" });
+    ).toEqual({ result: "ignored", replaced: [] });
     expect(await walksOf(me)).toHaveLength(0);
 
     await cache(me, "GCGARM1", 400, 5);
@@ -432,7 +528,7 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
         name: null,
         fixes: walkFixes(),
       }),
-    ).toEqual({ result: "imported" });
+    ).toEqual({ result: "imported", replaced: [] });
     const saved = await tours.list(me);
     expect(saved).toHaveLength(1);
     expect(saved[0]!.origin).toBe("adhoc");

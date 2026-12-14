@@ -539,6 +539,8 @@ export interface ActivitiesTable {
   source: "gpx" | "fit" | "device" | "garmin";
   /** Garmin's activity id for `source = 'garmin'` (ADR-0052), else null. */
   external_id: string | null;
+  /** The recording carries heart rate (a worn device); the values aren't kept. */
+  has_heart_rate: Generated<boolean>;
   name: string | null;
   /** [[tOffsetS, lng, lat], …]. Validated app-side. */
   points: JSONColumnType<number[][]>;

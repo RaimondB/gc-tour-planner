@@ -60,6 +60,20 @@ export interface InsertActivityRow {
   stats: Activities.StoredActivityStats;
   /** Garmin's activity id for walks synced from Garmin (ADR-0052). */
   externalId?: string | null;
+  /** The recording carries heart rate (ADR-0052). */
+  hasHeartRate?: boolean;
+}
+
+/** A stored walk recorded at the same time as another one (ADR-0052). */
+export interface OverlappingWalkRow {
+  id: string;
+  tour_id: string;
+  source: Activities.ActivitySource;
+  external_id: string | null;
+  name: string | null;
+  started_at: Date;
+  ended_at: Date;
+  has_heart_rate: boolean;
 }
 
 const lineOf = (geojson: unknown) =>
@@ -128,19 +142,27 @@ export class ActivitiesRepository {
   }
 
   /**
-   * Has the owner a walk covering at least half of the shorter of it and
-   * [startedAt, endedAt]? Then this is a second recording of the same outing
-   * (another device, or a GPX of it uploaded before). Uses
-   * activities_owner_started_idx.
+   * The owner's walks covering at least half of the shorter of it and
+   * [startedAt, endedAt]: recordings of the same outing (another device, or a
+   * GPX of it uploaded before). Uses activities_owner_started_idx.
    */
-  async hasOverlappingWalk(
+  async overlappingWalks(
     ownerId: string,
     startedAt: string,
     endedAt: string,
-  ): Promise<boolean> {
-    const row = await this.db
+  ): Promise<OverlappingWalkRow[]> {
+    return this.db
       .selectFrom("activities")
-      .select("id")
+      .select([
+        "id",
+        "tour_id",
+        "source",
+        "external_id",
+        "name",
+        "started_at",
+        "ended_at",
+        "has_heart_rate",
+      ])
       .where("owner_id", "=", ownerId)
       .where("started_at", "<", new Date(endedAt))
       .where("ended_at", ">", new Date(startedAt))
@@ -148,9 +170,22 @@ export class ActivitiesRepository {
         sql<boolean>`EXTRACT(EPOCH FROM LEAST(ended_at, ${endedAt}::timestamptz) - GREATEST(started_at, ${startedAt}::timestamptz))
           >= 0.5 * LEAST(EXTRACT(EPOCH FROM ended_at - started_at), EXTRACT(EPOCH FROM ${endedAt}::timestamptz - ${startedAt}::timestamptz))`,
       )
-      .limit(1)
-      .executeTakeFirst();
-    return row !== undefined;
+      .orderBy("started_at")
+      .execute();
+  }
+
+  /** Delete the owner's walks by id, inside a caller's transaction. */
+  async deleteMany(
+    ownerId: string,
+    ids: readonly string[],
+    db: Kysely<Database> = this.db,
+  ): Promise<void> {
+    if (ids.length === 0) return;
+    await db
+      .deleteFrom("activities")
+      .where("owner_id", "=", ownerId)
+      .where("id", "in", [...ids])
+      .execute();
   }
 
   /**
@@ -197,11 +232,11 @@ export class ActivitiesRepository {
   ): Promise<ActivityRow> {
     const res = await sql<ActivityRow>`
       INSERT INTO activities (
-        owner_id, tour_id, name, source, external_id, started_at, ended_at,
-        points, geom, stats
+        owner_id, tour_id, name, source, external_id, has_heart_rate,
+        started_at, ended_at, points, geom, stats
       ) VALUES (
         ${row.ownerId}, ${row.tourId}, ${row.name}, ${row.source},
-        ${row.externalId ?? null},
+        ${row.externalId ?? null}, ${row.hasHeartRate ?? false},
         ${row.startedAt}, ${row.endedAt},
         ${JSON.stringify(row.points)}::jsonb,
         ${lineOf(row.geom)}::geography,

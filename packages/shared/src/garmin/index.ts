@@ -92,12 +92,15 @@ export const MAX_PUSHED_FIXES = 50_000;
 
 /**
  * A walk the sync service hands to GCTP (POST /internal/garmin/walks):
- * Garmin's activity id, its name and the recorded fixes `[epochMs, lng, lat]`.
+ * Garmin's activity id, its name, whether the recording carries heart rate
+ * (a worn device — a watch rather than a handheld) and the recorded fixes
+ * `[epochMs, lng, lat]`.
  */
 export const PushedWalk = z.object({
   userId: z.guid(),
   garminId: z.string().regex(/^\d{1,20}$/),
   name: z.string().max(200).nullable(),
+  heartRate: z.boolean().default(false),
   fixes: z
     .array(z.tuple([z.number(), z.number(), z.number()]))
     .min(2)
@@ -105,6 +108,13 @@ export const PushedWalk = z.object({
 });
 export type PushedWalk = z.infer<typeof PushedWalk>;
 
-/** GCTP's answer: stored, or deliberately not (near no tour and no cache). */
-export const PushResult = z.object({ result: z.enum(["imported", "ignored"]) });
+/**
+ * GCTP's answer: stored, or deliberately not (no cache visited, or a better
+ * recording of the same outing is stored). `replaced`: Garmin ids of stored
+ * walks this one replaced (worse recordings of the same outing).
+ */
+export const PushResult = z.object({
+  result: z.enum(["imported", "ignored"]),
+  replaced: z.array(z.string()).default([]),
+});
 export type PushResult = z.infer<typeof PushResult>;

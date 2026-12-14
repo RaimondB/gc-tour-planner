@@ -43,12 +43,13 @@ The shapes are zod schemas in `@gctp/shared/garmin`; the routes are in [design/a
 
 ### 4. All walk logic stays in GCTP
 
-The service decides only *which* activities are new walks or hikes (every 30 minutes and on *Sync now*; on connecting, the last 30 days; it re-reads a week back because watches upload late). GCTP decides what happens to each pushed walk:
+The service decides only *which* activities are new walks or hikes — once a day and on *Sync now* (owner decision 2026-12-14: a daily run is enough when *Sync now* is at hand); on connecting, the last 90 days; later runs re-read 30 days back, because devices upload late (a handheld synced by cable showed up two weeks after the walk). GCTP decides what happens to each pushed walk:
 
 1. Its fixes go through ADR-0044's pipeline unchanged (clean, thin, visits, stops, moving speed).
-2. One walk per outing, and only real ones: a walk that visited none of the user's caches is **ignored** (not stored) — Garmin keeps stub recordings of a few seconds, and walks that only follow a tour's streets; so is a walk overlapping a stored one in time by at least half of the shorter (the same outing recorded on a second device, or uploaded before as a GPX). Seen on UAT: without these rules one outing showed as "walked 3×".
-3. Tour: the best match when at least 50 % of the walk follows it; otherwise a new **ad hoc** tour.
-4. The walk is stored with `source = 'garmin'` and the Garmin activity id in `external_id`, unique per owner: a walk pushed twice is ignored the second time.
+2. Only real walks: one that visited none of the user's caches is **ignored** (not stored) — Garmin keeps stub recordings of a few seconds, and walks that only follow a tour's streets.
+3. One walk per outing: walks overlapping in time by at least half of the shorter are recordings of the same outing (two devices, or a GPX uploaded before). The **best recording** is kept: a name starting with "GC" first (the owner names the walks they mean after the tour), then one with heart rate (a worn watch rather than a handheld; the Personal API doesn't name the device, and in the owner's data heart rate separated them every time), then the longer. A better recording arriving later replaces the stored one in its tour; a walk the user uploaded is never replaced. Seen on UAT: without these rules one outing showed as "walked 3×".
+4. Tour: the best match when at least 50 % of the walk follows it; otherwise a new **ad hoc** tour.
+5. The walk is stored with `source = 'garmin'` and the Garmin activity id in `external_id`, unique per owner: a walk pushed twice is ignored the second time.
 
 Outcomes follow the user's syncs, as for any walk. A walk imported this way is an ordinary walk: shown, edited, moved or deleted like an uploaded one.
 
@@ -76,7 +77,7 @@ The privacy policy names Garmin Connect and the sync service: what is read (the 
 
 ## Consequences
 
-- Walks recorded on a Garmin device arrive in GCTP within about half an hour, without exporting anything.
+- Walks recorded on a Garmin device arrive in GCTP within a day, or at once with *Sync now*, without exporting anything.
 - GCTP's database and backups hold no Garmin credential; a compromise of the api can, while it lasts, hand keys to the service but not read them back.
 - One more service to run, outside this repository (CLAUDE.md: "a modular monolith + workers" — a deliberate exception, for the key alone). A deployment without it simply lacks the feature.
 - Deletion crosses two databases, so it is retried and reconciled daily instead of atomic.
