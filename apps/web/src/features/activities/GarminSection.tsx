@@ -124,9 +124,9 @@ export function GarminSection(): JSX.Element | null {
         Import walks automatically: walks and hikes you record on a Garmin
         device are picked up from Garmin Connect once a day, or straight away
         with Sync now. A walk that follows one of your saved tours is added to
-        it; one that passes caches becomes a new tour; others are skipped. When
-        two devices recorded the same walk, the one named &ldquo;GC…&rdquo; is
-        kept, else the watch&rsquo;s.
+        it; one where you looked for a cache you hadn't found becomes a new
+        tour; others are skipped. When two devices recorded the same walk, the
+        one named &ldquo;GC…&rdquo; is kept, else the watch&rsquo;s.
       </p>
 
       {notice && (

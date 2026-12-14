@@ -438,6 +438,34 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       });
     });
 
+    // Seen on UAT after reaching 90 days back (2026-12-14): everyday walks
+    // near home pause ~45 s at caches found long ago; one became an ad hoc
+    // tour "walked 5×". Revisiting old finds is no geocaching walk.
+    it("ignores a walk that only visited caches found before it", async () => {
+      const me = await user("garmin-oldfinds@gctp.local");
+      const found = await cache(me, "GCOLDFD", 400, 5);
+      await pg.db
+        .insertInto("cache_finds")
+        .values({
+          cache_id: found,
+          user_id: me,
+          source: "gpx",
+          found_at: new Date("2029-01-01T12:00:00Z"),
+        })
+        .execute();
+      expect(
+        await garmin.importPushed({
+          userId: me,
+          garminId: "3501",
+          name: "Riverside Walk",
+          heartRate: true,
+          fixes: walkFixes(),
+        }),
+      ).toEqual({ result: "ignored", replaced: [] });
+      expect(await walksOf(me)).toEqual([]);
+      expect(await tours.list(me)).toEqual([]);
+    });
+
     it("ignores a few-second stub recorded at the end", async () => {
       const { me, walk, push, only } = await walked("garmin-stubs@gctp.local");
       const end = walk[walk.length - 1]!;

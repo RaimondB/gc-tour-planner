@@ -168,8 +168,9 @@ export class ActivitiesService implements OnModuleInit {
 
   /**
    * Import a walk synced from elsewhere (Garmin Connect, ADR-0052) without
-   * asking. Only a walk that visited one of the user's caches counts (so no
-   * stub recordings or walks that merely pass a tour), and only one per
+   * asking. Only a walk that visited a cache the user hadn't found before it
+   * counts (so no stub recordings, walks that merely pass a tour, or everyday
+   * walks that pause at old finds), and only one per
    * outing: when it overlaps stored walks in time it replaces them if it is
    * the better recording ({@link betterRecording}) and they came from the
    * same source — joining their tour — else it is ignored. A walk the user
@@ -199,7 +200,15 @@ export class ActivitiesService implements OnModuleInit {
     }
     if (track.points.length > MAX_POINTS) return ignored;
     const walk = await this.analyseTrack(ownerId, track);
-    if (!walk.stats.visits.some((v) => !v.passed)) return ignored;
+    // A geocaching walk visits a cache the user hadn't found yet: no stubs,
+    // no walks that pass a tour, no everyday walks past old finds.
+    const startedMs = Date.parse(track.startedAt);
+    const near = new Map(walk.near.map((c) => [Number(c.id), c]));
+    const searched = walk.stats.visits.some((v) => {
+      const foundAt = near.get(v.cacheId)?.found_at ?? null;
+      return !v.passed && (foundAt === null || foundAt.getTime() >= startedMs);
+    });
+    if (!searched) return ignored;
 
     const endedAt = endOf(track);
     const same = await this.repo.overlappingWalks(
