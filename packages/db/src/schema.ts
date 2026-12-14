@@ -549,6 +549,8 @@ export interface ActivitiesTable {
   external_id: string | null;
   /** The recording carries heart rate (a worn device); the values aren't kept. */
   has_heart_rate: Generated<boolean>;
+  /** Walked or cycled (`ActivitySport`); CHECK-constrained. */
+  sport: Generated<"walking" | "cycling">;
   name: string | null;
   /** [[tOffsetS, lng, lat], …]. Validated app-side. */
   points: JSONColumnType<number[][]>;

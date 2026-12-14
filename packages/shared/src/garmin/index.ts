@@ -8,6 +8,7 @@
 // ↔ api shapes; see docs/design/activities.md#garmin-sync-service.
 
 import { z } from "zod";
+import { ActivitySport } from "../activities/index.js";
 
 const isoDateTime = z.iso.datetime({ offset: true });
 
@@ -101,6 +102,8 @@ export const PushedWalk = z.object({
   garminId: z.string().regex(/^\d{1,20}$/),
   name: z.string().max(200).nullable(),
   heartRate: z.boolean().default(false),
+  /** Walked or cycled (Garmin's activity type). */
+  sport: ActivitySport.default("walking"),
   fixes: z
     .array(z.tuple([z.number(), z.number(), z.number()]))
     .min(2)

@@ -15,7 +15,7 @@ import { AccountPage } from "./features/auth/AccountPage.js";
 import { LoginPage } from "./features/auth/LoginPage.js";
 import { RegisterPage } from "./features/auth/RegisterPage.js";
 import { LandingPage } from "./features/landing/LandingPage.js";
-import { MyToursPage } from "./features/tours/MyToursPage.js";
+import { MyToursPage, type ToursSearch } from "./features/tours/MyToursPage.js";
 import { SharedTourPage } from "./features/tours/SharedTourPage.js";
 import { PrivacyNotice } from "./features/privacy/PrivacyNotice.js";
 import { PrivacyPage } from "./features/privacy/PrivacyPage.js";
@@ -69,6 +69,12 @@ const registerRoute = createRoute({
 const toursRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/tours",
+  // `?walked=yes|no` filters the list (walked / not walked); absent = all.
+  validateSearch: (search: Record<string, unknown>): ToursSearch => ({
+    ...(search.walked === "yes" || search.walked === "no"
+      ? { walked: search.walked }
+      : {}),
+  }),
   beforeLoad: ({ context }) => {
     if (!context.auth.isAuthenticated) {
       throw redirect({ to: "/login" });

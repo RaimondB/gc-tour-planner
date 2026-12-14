@@ -704,6 +704,7 @@ export default function App(): JSX.Element {
     startPoint: detail.startPoint,
     origin: detail.origin,
     walkCount: detail.walkCount,
+    walkedDays: detail.walkedDays,
     lastWalkedAt: detail.lastWalkedAt,
     createdAt: detail.createdAt,
   });

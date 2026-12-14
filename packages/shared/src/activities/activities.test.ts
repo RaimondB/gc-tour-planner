@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 import {
   StoredActivityStats,
   resolveVisitOutcome,
+  outingStats,
   SEARCH_STOP_S,
   cleanTrack,
   compareLegs,
@@ -81,6 +82,16 @@ describe("parseGpxTrack", () => {
     expect(parsed.points.length).toBeGreaterThan(75);
     expect(parsed.points.length).toBeLessThan(110);
     expect(trackMeters(parsed.points)).toBeCloseTo(500, -1);
+  });
+
+  it("reads a ride from the track's type; anything else is a walk", () => {
+    const pts = walkEast(500, 4);
+    const typed = (type: string) =>
+      gpx(pts).replace("<trkseg>", `<type>${type}</type><trkseg>`);
+    expect(parseGpxTrack(gpx(pts)).sport).toBe("walking");
+    expect(parseGpxTrack(typed("hiking")).sport).toBe("walking");
+    for (const ride of ["cycling", "road_biking", "Mountain Bike", "Ride"])
+      expect(parseGpxTrack(typed(ride)).sport).toBe("cycling");
   });
 
   it("rejects a course without times and a file without a track", () => {
@@ -343,5 +354,28 @@ describe("trackFromFixes (fixes from Garmin Connect, ADR-0052)", () => {
     expect(() => trackFromFixes(null, [{ t: 0, lng: 5, lat: 52 }])).toThrow(
       TrackParseError,
     );
+  });
+});
+
+describe("outingStats", () => {
+  it("counts each cache once, with the best outcome of any recording", () => {
+    expect(
+      outingStats([
+        { cacheId: 1, outcome: "skipped" },
+        { cacheId: 1, outcome: "found" },
+        { cacheId: 2, outcome: "dnf" },
+        { cacheId: 2, outcome: "pending" },
+        { cacheId: 3, outcome: "skipped" },
+        { cacheId: 4, outcome: "pending" },
+        { cacheId: 4, outcome: "skipped" },
+      ]),
+    ).toEqual({ caches: 4, found: 1, dnf: 1, skipped: 1, pending: 1 });
+    expect(outingStats([])).toEqual({
+      caches: 0,
+      found: 0,
+      dnf: 0,
+      skipped: 0,
+      pending: 0,
+    });
   });
 });

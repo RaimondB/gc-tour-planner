@@ -121,6 +121,19 @@ export class ActivitiesController {
     return this.service.listForTour(user.id, tourId);
   }
 
+  // Before `activities/:id`, which would take "outings" as an id.
+  @Get("activities/outings")
+  @ApiOperation({ summary: "Each walked tour's latest outing, counted" })
+  @ApiResponse({
+    status: 200,
+    description: "TourOuting[]: caches, found, dnf, skipped, pending per tour.",
+  })
+  async outings(
+    @CurrentUser() user: AuthUser,
+  ): Promise<Activities.TourOuting[]> {
+    return this.service.outings(user.id);
+  }
+
   @Get("activities/:id")
   @ApiOperation({ summary: "One walk with its track" })
   async get(

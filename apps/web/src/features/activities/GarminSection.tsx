@@ -34,7 +34,7 @@ const day = (iso: string | null) =>
 
 /**
  * Account → Garmin Connect (FR-A6, ADR-0052): hand GCTP's Garmin sync service
- * a Personal API key once; walks and hikes recorded on a Garmin device then
+ * a Personal API key once; walks, hikes and rides recorded on a Garmin device then
  * arrive by themselves. Hidden when the server has no sync service.
  */
 export function GarminSection(): JSX.Element | null {
@@ -121,12 +121,13 @@ export function GarminSection(): JSX.Element | null {
     <section className="auth-card garmin-section">
       <h2 className="auth-card__title">Garmin Connect</h2>
       <p className="auth-card__subtitle">
-        Import walks automatically: walks and hikes you record on a Garmin
-        device are picked up from Garmin Connect once a day, or straight away
-        with Sync now. A walk that follows one of your saved tours is added to
-        it; one where you looked for a cache you hadn't found becomes a new
-        tour; others are skipped. When two devices recorded the same walk, the
-        one named &ldquo;GC…&rdquo; is kept, else the watch&rsquo;s.
+        Import walks automatically: walks, hikes and bike rides you record on a
+        Garmin device are picked up from Garmin Connect once a day, or straight
+        away with Sync now. A walk that follows one of your saved tours is added
+        to it; one where you looked for a cache you hadn't found becomes a new
+        tour, and a recording you stopped and restarted the same day joins it;
+        others are skipped. When two devices recorded the same walk, the one
+        named &ldquo;GC…&rdquo; is kept, else the watch&rsquo;s.
       </p>
 
       {notice && (
@@ -217,9 +218,9 @@ export function GarminSection(): JSX.Element | null {
           <p className="garmin-section__note">
             The key lets its holder read your Garmin Connect data. GCTP passes
             it to its separate Garmin sync service, which keeps it encrypted and
-            uses it only to fetch your walks and hikes; GCTP itself doesn't keep
-            it. Disconnect here or delete the key at Garmin any time. See the{" "}
-            <Link to="/privacy">privacy policy</Link>.
+            uses it only to fetch your walks, hikes and rides; GCTP itself
+            doesn't keep it. Disconnect here or delete the key at Garmin any
+            time. See the <Link to="/privacy">privacy policy</Link>.
           </p>
 
           <label className="auth-field">

@@ -177,14 +177,15 @@ export function PrivacyPolicy({
             it. The service also keeps when the key expires, when it last
             checked, how many walks it handed over and, for 60 days, which
             Garmin activities it has already handled. With a walk from Garmin
-            this site keeps its name and whether the device recorded heart rate
-            (not the heart rate itself), to keep the best of two recordings of
-            one walk. When you delete a walk from Garmin, or its tour, its
-            Garmin activity id is kept so it isn&rsquo;t imported again; it is
-            deleted with the walks consent or your account. <em>Why:</em> to
-            import your walks and hikes automatically. Disconnecting,
-            withdrawing the walks consent or deleting your account deletes the
-            key.
+            this site keeps its name, whether it was walked or cycled, and
+            whether the device recorded heart rate (not the heart rate itself),
+            to keep the best of two recordings of one walk and to learn your
+            walking speed from walks only. When you delete a walk from Garmin,
+            or its tour, its Garmin activity id is kept so it isn&rsquo;t
+            imported again; it is deleted with the walks consent or your
+            account. <em>Why:</em> to import your walks, hikes and rides
+            automatically. Disconnecting, withdrawing the walks consent or
+            deleting your account deletes the key.
           </li>
         )}
         <li>
@@ -266,8 +267,8 @@ export function PrivacyPolicy({
             service uses your key to ask Garmin, from this site&rsquo;s server,
             for your list of activities (type, name, start time, distance,
             average heart rate — of which only whether there is one is passed
-            on) and the recorded tracks of your walks and hikes; nothing else is
-            read, and other activities are not stored. Garmin sees these
+            on) and the recorded tracks of your walks, hikes and rides; nothing
+            else is read, and other activities are not stored. Garmin sees these
             requests, under its own privacy terms. Garmin doesn&rsquo;t let a
             key be limited to activities — it could read more of your Garmin
             data — which is why only the sync service holds it.

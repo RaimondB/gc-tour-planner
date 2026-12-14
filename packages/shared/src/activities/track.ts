@@ -13,6 +13,8 @@ export interface ParsedTrack {
   /** ISO time of the first kept point. */
   startedAt: string;
   points: TrackPoint[];
+  /** From the file's `<trk><type>` (Garmin, Strava write it); else walking. */
+  sport: "walking" | "cycling";
 }
 
 /** The file has no usable recorded track (FR-A1): the message is user-facing. */
@@ -54,7 +56,11 @@ export function parseGpxTrack(xml: string): ParsedTrack {
   let doc: {
     gpx?: {
       metadata?: { name?: unknown };
-      trk?: { name?: unknown; trkseg?: { trkpt?: GpxTrkpt[] }[] }[];
+      trk?: {
+        name?: unknown;
+        type?: unknown;
+        trkseg?: { trkpt?: GpxTrkpt[] }[];
+      }[];
     };
   };
   try {
@@ -92,7 +98,12 @@ export function parseGpxTrack(xml: string): ParsedTrack {
   }
   const name =
     textOf(doc.gpx.trk?.[0]?.name) ?? textOf(doc.gpx.metadata?.name) ?? null;
-  return trackFromFixes(name, timed);
+  const type = textOf(doc.gpx.trk?.[0]?.type) ?? "";
+  return trackFromFixes(
+    name,
+    timed,
+    /cycl|bik|ride/i.test(type) ? "cycling" : "walking",
+  );
 }
 
 /** A position with its time (epoch ms), as recorded. */
@@ -111,6 +122,7 @@ export interface TimedFix {
 export function trackFromFixes(
   name: string | null,
   fixes: readonly TimedFix[],
+  sport: ParsedTrack["sport"] = "walking",
 ): ParsedTrack {
   const timed = fixes.filter(
     (p) =>
@@ -132,6 +144,7 @@ export function trackFromFixes(
     name: name === null ? null : textOf(name),
     startedAt: new Date(t0 + shift * 1000).toISOString(),
     points: shift === 0 ? points : points.map(([t, x, y]) => [t - shift, x, y]),
+    sport,
   };
 }
 

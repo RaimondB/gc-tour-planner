@@ -33,6 +33,7 @@ import {
   ActivityDetail,
   ActivityPreview,
   CreatedActivity,
+  TourOuting,
   type VisitOutcome,
 } from "@gctp/shared/activities";
 import {
@@ -958,6 +959,12 @@ export async function importWalk(
 export async function listTourWalks(tourId: string): Promise<ActivityDetail[]> {
   const raw = await request<unknown>(`/tours/${tourId}/activities`);
   return z.array(ActivityDetail).parse(raw);
+}
+
+/** Each walked tour's latest outing, counted (found / not found / skipped). */
+export async function fetchWalkOutings(): Promise<TourOuting[]> {
+  const raw = await request<unknown>("/activities/outings");
+  return z.array(TourOuting).parse(raw);
 }
 
 /** Set a walk's visit outcomes by hand; `auto` = follow finds and syncs again. */

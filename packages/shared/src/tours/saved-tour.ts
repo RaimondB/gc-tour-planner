@@ -60,6 +60,11 @@ export const SavedTourSummary = z.object({
   origin: z.enum(["planned", "adhoc"]).default("planned"),
   /** Imported walks of this tour (FR-A2). */
   walkCount: z.number().int().nonnegative().default(0),
+  /**
+   * Days with a walk of this tour: one outing per day, however many
+   * recordings (a second device, a restarted recording).
+   */
+  walkedDays: z.number().int().nonnegative().default(0),
   /** Start of the latest imported walk; null when never walked. */
   lastWalkedAt: z.string().nullable().default(null),
   createdAt: z.string(),

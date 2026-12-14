@@ -438,6 +438,101 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
         expect((await walksOf(me)).map((w) => w.external_id)).toEqual(["3152"]);
       });
 
+      it("joins an ad hoc tour only on the same day, remade as one outing", async () => {
+        const me = await user("garmin-sameday@gctp.local");
+        const a = await cache(me, "GCDAY1", 400, 5);
+        const b = await cache(me, "GCDAY2", 2400, 5);
+        const day = 86_400_000;
+        const first = walkFixes();
+        // Stopped at 1 500 m, started again 15 minutes later on to 3 000 m.
+        const restart = first[first.length - 1]![0] + 15 * 60_000;
+        const second = walkFixes().map(
+          ([t, , lat], i, all): [number, number, number] => {
+            const [lng] = at(1500 + (1500 * i) / (all.length - 1), 0);
+            return [restart + (t - all[0]![0]), lng, lat];
+          },
+        );
+        const push = (
+          garminId: string,
+          name: string,
+          fixes: [number, number, number][],
+        ) =>
+          garmin.importPushed({
+            userId: me,
+            garminId,
+            name,
+            fixes,
+            heartRate: true,
+          });
+        const tourRows = () =>
+          pg.db
+            .selectFrom("tours")
+            .select(["id", "name", "cache_ids"])
+            .where("owner_id", "=", me)
+            .orderBy("created_at")
+            .execute();
+
+        await push("3301", "GC Day out", first);
+        const [made] = await tourRows();
+        expect(await push("3302", "Hiking", second)).toEqual({
+          result: "imported",
+          replaced: [],
+        });
+        const [outing] = await tourRows();
+        expect(outing!.id).toBe(made!.id);
+        expect(outing!.name).toMatch(/^GC Day out · 2030-06-01/);
+        expect(outing!.cache_ids.map(Number)).toEqual([a, b]);
+        const [listed] = await tours.list(me);
+        expect([listed!.walkCount, listed!.walkedDays]).toEqual([2, 1]);
+
+        // The same loop a day later is another outing.
+        await push(
+          "3303",
+          "GC Day out again",
+          first.map(([t, lng, lat]) => [t + day, lng, lat]),
+        );
+        const all = await tourRows();
+        expect(all).toHaveLength(2);
+        expect(all[1]!.name).toMatch(/^GC Day out again · 2030-06-02/);
+        // Each tour's latest outing, its recordings together; no sync yet.
+        const outings = await activities.outings(me);
+        const pending = { found: 0, dnf: 0, skipped: 0 };
+        expect(outings.find((o) => o.tourId === made!.id)).toEqual({
+          tourId: made!.id,
+          day: "2030-06-01",
+          caches: 2,
+          pending: 2,
+          ...pending,
+        });
+        expect(outings.find((o) => o.tourId === all[1]!.id)).toMatchObject({
+          day: "2030-06-02",
+          caches: 1,
+          pending: 1,
+        });
+        expect((await walksOf(me)).map((w) => w.tour_id).sort()).toEqual(
+          [made!.id, made!.id, all[1]!.id].sort(),
+        );
+      });
+
+      it("imports a ride and keeps it apart as cycled", async () => {
+        const me = await user("garmin-ride@gctp.local");
+        await cache(me, "GCRIDE", 400, 5);
+        expect(
+          await garmin.importPushed({
+            userId: me,
+            garminId: "3401",
+            name: null,
+            heartRate: true,
+            sport: "cycling",
+            fixes: walkFixes(),
+          }),
+        ).toEqual({ result: "imported", replaced: [] });
+        const [tour] = await tours.list(me);
+        expect(tour!.name).toMatch(/^Ride( in .+)? · 2030-06-01$/);
+        const [ride] = await activities.listForTour(me, tour!.id);
+        expect(ride!.sport).toBe("cycling");
+      });
+
       it("prefers the watch (heart rate) over the handheld, even when shorter", async () => {
         const { planned, walk, handheld, push, stored } = await outing(
           "garmin-wrist@gctp.local",

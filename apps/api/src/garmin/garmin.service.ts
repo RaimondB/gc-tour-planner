@@ -136,6 +136,7 @@ export class GarminService implements OnModuleInit {
         externalId: walk.garminId,
         name: walk.name,
         heartRate: walk.heartRate,
+        sport: walk.sport,
         fixes: walk.fixes.map(([t, lng, lat]) => ({ t, lng, lat })),
       },
     );

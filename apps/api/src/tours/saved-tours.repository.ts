@@ -47,6 +47,7 @@ export interface TourSummaryRow {
   start_geojson: string;
   origin: "planned" | "adhoc";
   walk_count: number;
+  walked_days: number;
   last_walked_at: Date | null;
   created_at: Date;
 }
@@ -79,6 +80,8 @@ const SUMMARY_COLUMNS = sql`
   ST_AsGeoJSON(start_point) AS start_geojson,
   origin,
   (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count,
+  (SELECT count(DISTINCT (a.started_at AT TIME ZONE 'UTC')::date)::int
+     FROM activities a WHERE a.tour_id = tours.id) AS walked_days,
   (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
   created_at
 `;
@@ -95,6 +98,8 @@ const DETAIL_COLUMNS = sql`
   ST_AsGeoJSON(parking_point) AS parking_geojson,
   origin,
   (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count,
+  (SELECT count(DISTINCT (a.started_at AT TIME ZONE 'UTC')::date)::int
+     FROM activities a WHERE a.tour_id = tours.id) AS walked_days,
   (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
   plan
 `;
@@ -156,6 +161,7 @@ export class SavedToursRepository {
     ownerId: string,
     id: string,
     row: Omit<SaveTourRow, "ownerId">,
+    db: Kysely<Database> = this.db,
   ): Promise<TourDetailRow | null> {
     const start = sql`ST_SetSRID(ST_MakePoint(${row.startPoint.lng}, ${row.startPoint.lat}), 4326)::geography`;
     const parking = row.parkingPoint
@@ -176,7 +182,7 @@ export class SavedToursRepository {
         plan = ${JSON.stringify(row.plan)}::jsonb
       WHERE owner_id = ${ownerId} AND id = ${id}
       RETURNING ${DETAIL_COLUMNS}
-    `.execute(this.db);
+    `.execute(db);
 
     return updated.rows[0] ?? null;
   }

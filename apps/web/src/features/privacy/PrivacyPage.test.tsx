@@ -107,7 +107,7 @@ describe("other services in the policy follow the configuration", () => {
     ).toMatch(/this site itself does not keep\s+it/);
     expect(
       screen.getByText(/^Garmin Connect:$/).parentElement?.textContent,
-    ).toMatch(/tracks of your walks and hikes; nothing else is read/);
+    ).toMatch(/tracks of your walks, hikes and rides; nothing else is read/);
   });
 
   it("leaves out services this deployment doesn't use", () => {

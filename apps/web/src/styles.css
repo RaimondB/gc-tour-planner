@@ -2924,6 +2924,10 @@ p.error,
   gap: 0.4rem;
   flex-wrap: wrap;
 }
+.tours-list__outing {
+  font-size: 0.85rem;
+  color: #0e7490;
+}
 .tours-list__actions {
   display: flex;
   align-items: center;

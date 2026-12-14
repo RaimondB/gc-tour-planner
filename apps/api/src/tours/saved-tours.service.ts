@@ -210,6 +210,7 @@ export class SavedToursService {
       ) as Tours.SavedTourSummary["startPoint"],
       origin: r.origin,
       walkCount: r.walk_count,
+      walkedDays: r.walked_days,
       lastWalkedAt: r.last_walked_at?.toISOString() ?? null,
       createdAt: r.created_at.toISOString(),
     };

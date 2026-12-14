@@ -510,6 +510,7 @@ Session + CSRF; owner-scoped (another user's walk or tour → `404`); bodies and
 | `POST /activities/preview` | multipart `file` (GPX, ≤ 25 MB) → `200` `{ name, startedAt, endedAt, points: [[tOffsetS, lng, lat]], meters, seconds, movingKmh, matches: [{ tourId, name, overlap, createdAt, cacheIds }], visits: [{ cacheId, code, name, type, location, arriveS, leaveS, passed, foundByMe, outcome }] }`. Stores nothing; `400` when the file is no recorded walk (or is FIT/zip) |
 | `POST /activities` | multipart `file`, `tourId?` (absent → a new ad hoc tour), `outcomes?` (JSON `[{ cacheId, outcome: "found" \| "dnf" \| "skipped" }]`, hand-set; usually omitted) → `201` `{ activity, tourCreated }`; `403 { code: "walks_consent_required" }` without the walks consent; `404` unknown tour |
 | `GET /tours/:tourId/activities` | → `[ActivityDetail]` (summary + `points`), newest first |
+| `GET /activities/outings` | session | — | Each walked tour's latest outing (`TourOuting[]`: `tourId`, `day`, `caches`, `found`, `dnf`, `skipped`, `pending`; FR-A3) |
 | `GET /activities/:id` | → `ActivityDetail` |
 | `PATCH /activities/:id` | `{ tourId?, outcomes?: [{ cacheId, outcome: "found" \| "dnf" \| "skipped" \| "auto" }] }` → `ActivityDetail`; `"auto"` clears the hand-set outcome |
 | `DELETE /activities/:id` | → `204` |
@@ -586,7 +587,7 @@ Full design — session model, guard swap, the normative public-endpoint invento
 | `POST /auth/profile` | session | yes | Update profile (GC account GUID for AL completion, FR-I19) |
 | `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3) |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
-| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `lastWalkedAt` (ADR-0044) |
+| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |
 | `PATCH /tours/:id` | session | yes | Rename |
 | `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug, preview |

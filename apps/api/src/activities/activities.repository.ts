@@ -41,6 +41,7 @@ export interface ActivityRow {
   tour_id: string;
   name: string | null;
   source: Activities.ActivitySource;
+  sport: Activities.ActivitySport;
   started_at: Date;
   ended_at: Date;
   stats: unknown;
@@ -62,6 +63,8 @@ export interface InsertActivityRow {
   externalId?: string | null;
   /** The recording carries heart rate (ADR-0052). */
   hasHeartRate?: boolean;
+  /** Walked (default) or cycled. */
+  sport?: Activities.ActivitySport;
 }
 
 /** A stored walk recorded at the same time as another one (ADR-0052). */
@@ -84,6 +87,7 @@ const SUMMARY = [
   "tour_id",
   "name",
   "source",
+  "sport",
   "started_at",
   "ended_at",
   "stats",
@@ -174,40 +178,53 @@ export class ActivitiesRepository {
       .execute();
   }
 
-  /**
-   * Is `tourId` an ad hoc tour holding no walks but `walkIds`? Then it was
-   * made from them, and a better recording of the outing rebuilds it.
-   */
-  async isAdhocOnlyFor(
-    ownerId: string,
-    tourId: string,
-    walkIds: readonly string[],
-  ): Promise<boolean> {
+  /** Is `tourId` one of the owner's ad hoc tours (made from walks)? */
+  async isAdhoc(ownerId: string, tourId: string): Promise<boolean> {
     const row = await this.db
-      .selectFrom("tours as t")
-      .select(
-        sql<boolean>`t.origin = 'adhoc' AND NOT EXISTS (
-          SELECT 1 FROM activities a
-          WHERE a.tour_id = t.id AND NOT (a.id = ANY(${[...walkIds]}::uuid[]))
-        )`.as("only"),
-      )
-      .where("t.owner_id", "=", ownerId)
-      .where("t.id", "=", tourId)
-      .executeTakeFirst();
-    return row?.only === true;
-  }
-
-  /** Delete one of the owner's tours inside a caller's transaction. */
-  async deleteTour(
-    ownerId: string,
-    tourId: string,
-    db: Kysely<Database>,
-  ): Promise<void> {
-    await db
-      .deleteFrom("tours")
+      .selectFrom("tours")
+      .select("origin")
       .where("owner_id", "=", ownerId)
       .where("id", "=", tourId)
-      .execute();
+      .executeTakeFirst();
+    return row?.origin === "adhoc";
+  }
+
+  /**
+   * The owner's ad hoc tour with a walk that started on the same UTC day as
+   * `startedAt`, whose route comes within `radiusM` of a sampled point: the
+   * recording was stopped and started again (owner, 2026-12-14). Ad hoc tours
+   * are one outing each, so another day never joins them. The tour touched by
+   * the most sampled points wins. Uses activities_owner_started_idx.
+   */
+  async sameDayAdhocTour(
+    ownerId: string,
+    startedAt: string,
+    sample: readonly [number, number][],
+    radiusM: number,
+  ): Promise<string | null> {
+    if (sample.length === 0) return null;
+    const day = startedAt.slice(0, 10);
+    const res = await sql<{ id: string }>`
+      WITH pts AS (
+        SELECT ST_SetSRID(ST_MakePoint(x, y), 4326)::geography AS g
+        FROM unnest(${sql.val(sample.map((p) => p[0]))}::float8[],
+                    ${sql.val(sample.map((p) => p[1]))}::float8[]) AS u(x, y)
+      ),
+      near AS (
+        SELECT t.id,
+          (SELECT count(*) FROM pts WHERE ST_DWithin(pts.g, t.geom, ${radiusM})) AS n
+        FROM tours t
+        WHERE t.owner_id = ${ownerId} AND t.origin = 'adhoc'
+          AND EXISTS (
+            SELECT 1 FROM activities a
+            WHERE a.tour_id = t.id AND a.owner_id = ${ownerId}
+              AND a.started_at >= (${day}::date)::timestamp AT TIME ZONE 'UTC'
+              AND a.started_at < (${day}::date + 1)::timestamp AT TIME ZONE 'UTC'
+          )
+      )
+      SELECT id FROM near WHERE n > 0 ORDER BY n DESC LIMIT 1
+    `.execute(this.db);
+    return res.rows[0]?.id ?? null;
   }
 
   /** Delete the owner's walks by id, inside a caller's transaction. */
@@ -234,6 +251,7 @@ export class ActivitiesRepository {
     sample: readonly [number, number][],
     radiusM: number,
     limit: number,
+    opts: { plannedOnly?: boolean } = {},
   ): Promise<TourMatchRow[]> {
     if (sample.length === 0) return [];
     const lngs = sample.map((p) => p[0]);
@@ -249,6 +267,7 @@ export class ActivitiesRepository {
             / ${sample.length} AS overlap
         FROM tours t
         WHERE t.owner_id = ${ownerId}
+          AND (${!opts.plannedOnly} OR t.origin <> 'adhoc')
       ) m
       WHERE m.overlap > 0
       ORDER BY m.overlap DESC, m.created_at DESC
@@ -268,19 +287,30 @@ export class ActivitiesRepository {
   ): Promise<ActivityRow> {
     const res = await sql<ActivityRow>`
       INSERT INTO activities (
-        owner_id, tour_id, name, source, external_id, has_heart_rate,
+        owner_id, tour_id, name, source, external_id, has_heart_rate, sport,
         started_at, ended_at, points, geom, stats
       ) VALUES (
         ${row.ownerId}, ${row.tourId}, ${row.name}, ${row.source},
         ${row.externalId ?? null}, ${row.hasHeartRate ?? false},
+        ${row.sport ?? "walking"},
         ${row.startedAt}, ${row.endedAt},
         ${JSON.stringify(row.points)}::jsonb,
         ${lineOf(row.geom)}::geography,
         ${JSON.stringify(row.stats)}::jsonb
       )
-      RETURNING id, tour_id, name, source, started_at, ended_at, stats, points
+      RETURNING id, tour_id, name, source, sport, started_at, ended_at, stats, points
     `.execute(db);
     return res.rows[0]!;
+  }
+
+  /** All the owner's walks without their tracks, newest first. */
+  async listSummaries(ownerId: string): Promise<ActivityRow[]> {
+    return this.db
+      .selectFrom("activities")
+      .select([...SUMMARY])
+      .where("owner_id", "=", ownerId)
+      .orderBy("started_at", "desc")
+      .execute();
   }
 
   /** A tour's walks with their tracks, newest first. */
