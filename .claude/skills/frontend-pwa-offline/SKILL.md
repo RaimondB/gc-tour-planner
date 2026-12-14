@@ -60,7 +60,12 @@ Each rule below is a real incident that cost UAT round-trips.
   ChromeOS); not iOS, not Edge-Android (shortcut install), not desktop.
 - **Offline only works in a production build.** `devOptions.enabled:false` keeps
   the SW out of `pnpm dev`. Verify with `pnpm --filter @gctp/web build` then
-  preview, DevTools → Network → Offline. After deploy, a stale SW persists
+  `pnpm --filter @gctp/web check:pwa [waitMs] [single|twice|waiting-on-load|hard-refresh]`
+  (real SW in Chromium, stub API: saved-tours fresh online + cached offline,
+  update → Reload reloads), or preview + DevTools → Network → Offline.
+- **API reads the user changes are `NetworkFirst`, never `StaleWhileRevalidate`.**
+  SWR answers with the *previous* response: after a deploy a list without a new
+  field ("walked 0×"), after a sync/delete a list one step behind. After deploy, a stale SW persists
   (`prompt` strategy) until the user clears site data / reinstalls.
 - Symptom decoder: *"works in another browser / Edge but not Chrome", or "the
   origin log shows zero requests"* → suspect the SW serving from cache. Grab a

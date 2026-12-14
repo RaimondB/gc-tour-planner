@@ -69,3 +69,20 @@ describe("Web Share Target (FR-I21)", () => {
     );
   });
 });
+
+describe("saved-tour reads in the service worker", () => {
+  const VITE = readFileSync(
+    new URL("../../vite.config.ts", import.meta.url),
+    "utf8",
+  );
+
+  it("are network-first: fresh online, the cached answer only offline", () => {
+    // Stale-while-revalidate answered every list with the previous response:
+    // after a deploy "walked 0×" (a field the old answer lacked), after a
+    // sync or delete the list one step behind (2026-12-14).
+    expect(VITE).toMatch(
+      /handler: "NetworkFirst",\s*options: \{\s*cacheName: "saved-tours",\s*networkTimeoutSeconds: \d+,/,
+    );
+    expect(VITE).not.toMatch(/StaleWhileRevalidate/);
+  });
+});

@@ -53,7 +53,7 @@ with a follow-up ADR.
   edge-handled or auth-callback path is added here in the same PR. A navigation
   the SW must not answer locally is the litmus test.
 - **`/api/*` is `NetworkOnly`** except the saved-tour reads
-  (`StaleWhileRevalidate`) and `GET /auth/me` (`NetworkFirst`) — see ADR-0028.
+  (`NetworkFirst`, since 2026-12-14; was `StaleWhileRevalidate`) and `GET /auth/me` (`NetworkFirst`) — see ADR-0028.
 - **Offline is only testable in a production build** (`pnpm --filter @gctp/web
   build && preview`); `devOptions.enabled:false` keeps the SW out of `pnpm dev`.
 - **`prompt` update strategy** (ADR-0028) means a client can sit on a stale SW.
