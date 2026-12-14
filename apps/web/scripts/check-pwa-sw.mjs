@@ -3,9 +3,11 @@
 //
 // Checks the real service worker (repro of 2026-12-14): (1) /api/tours is
 // fresh online and cached offline; (2) "Update available → Reload" reloads,
-// also long after load, after a second deploy, or with an update waiting.
+// also long after load, after a second deploy, with an update waiting, or on
+// the page the service worker was first installed from.
 // Run after `pnpm --filter @gctp/web build`: `pnpm --filter @gctp/web check:pwa`
-// [waitBeforeUpdateMs] [single|twice|waiting-on-load|hard-refresh]. Serves dist/
+// [waitBeforeUpdateMs] [single|twice|waiting-on-load|hard-refresh|first-visit].
+// Serves dist/
 // with a stub API and drives the real service worker in Chromium (skill
 // frontend-pwa-offline: SW behaviour is only testable in a production build).
 import { createServer } from "node:http";
@@ -64,7 +66,10 @@ const browser = await chromium.launch();
 const page = await browser.newPage();
 await page.goto("http://localhost:4310/welcome");
 await page.evaluate(() => navigator.serviceWorker.ready);
-await page.reload();
+// first-visit: the page that installed the service worker is only claimed by
+// it (clientsClaim) — it loaded uncontrolled, like a first visit, a hard
+// refresh, or the session-reconnect path that unregisters the worker.
+if (mode !== "first-visit") await page.reload();
 await page.waitForFunction(() => !!navigator.serviceWorker.controller);
 if (mode === "hard-refresh") {
   // Ctrl+Shift+R: the page loads past the service worker, uncontrolled.
@@ -142,6 +147,15 @@ if (mode === "waiting-on-load") {
 await page.evaluate(() => {
   window.__beforeReload = true;
 });
+let loads = 0;
+let toastAfterReload = false;
+page.on("load", () => {
+  loads++;
+  void reload
+    .isVisible()
+    .then((v) => (toastAfterReload ||= v))
+    .catch(() => {});
+});
 await reload.click();
 let reloaded = false;
 for (let i = 0; i < 20 && !reloaded; i++) {
@@ -150,9 +164,16 @@ for (let i = 0; i < 20 && !reloaded; i++) {
     .evaluate(() => !window.__beforeReload)
     .catch(() => false);
 }
+// Let a second (unwanted) reload or a returning toast show itself.
+await new Promise((ok) => setTimeout(ok, 4000));
+toastAfterReload ||= await reload.isVisible().catch(() => false);
 console.log(
-  `open ${Math.round((Date.now() - t0) / 1000)} s, Reload clicked → ${reloaded ? "RELOADED" : "NOTHING HAPPENED"}`,
+  `open ${Math.round((Date.now() - t0) / 1000)} s, Reload clicked → ${reloaded ? "RELOADED" : "NOTHING HAPPENED"}, page loads: ${loads}, toast after reload: ${toastAfterReload ? "YES" : "no"}`,
 );
 await browser.close();
 server.close();
-process.exit(second === 2 && offline === 2 && reloaded ? 0 : 1);
+process.exit(
+  second === 2 && offline === 2 && reloaded && loads === 1 && !toastAfterReload
+    ? 0
+    : 1,
+);

@@ -60,13 +60,18 @@ Each rule below is a real incident that cost UAT round-trips.
   ChromeOS); not iOS, not Edge-Android (shortcut install), not desktop.
 - **Offline only works in a production build.** `devOptions.enabled:false` keeps
   the SW out of `pnpm dev`. Verify with `pnpm --filter @gctp/web build` then
-  `pnpm --filter @gctp/web check:pwa [waitMs] [single|twice|waiting-on-load|hard-refresh]`
+  `pnpm --filter @gctp/web check:pwa [waitMs] [single|twice|waiting-on-load|hard-refresh|first-visit]`
   (real SW in Chromium, stub API: saved-tours fresh online + cached offline,
   update → Reload reloads), or preview + DevTools → Network → Offline.
 - **API reads the user changes are `NetworkFirst`, never `StaleWhileRevalidate`.**
   SWR answers with the *previous* response: after a deploy a list without a new
   field ("walked 0×"), after a sync/delete a list one step behind. After deploy, a stale SW persists
   (`prompt` strategy) until the user clears site data / reinstalls.
+- Symptom decoder: *"every F5 flashes the update toast, then reloads again by
+  itself"* → DevTools → Application → Service workers → **"Update on reload"** is
+  ticked (forces a reinstall + activation on each reload). Not an app bug;
+  untick it before judging update behaviour. *"Page loads hit the origin
+  despite the SW"* → "Bypass for network" ticked, or a hard refresh.
 - Symptom decoder: *"works in another browser / Edge but not Chrome", or "the
   origin log shows zero requests"* → suspect the SW serving from cache. Grab a
   Chrome trace / DevTools → Application → Service Workers.
@@ -80,6 +85,12 @@ Each rule below is a real incident that cost UAT round-trips.
   a bottom install toast. The "update available" toast stays (lifecycle in
   `PwaUpdatePrompt`, view split into `pwa-update-toast.tsx`), but on mobile it's a
   full-width, safe-area-aware bottom bar, not a centred pill.
+- **Reload reloads on `controllerchange` itself** (`reload-into-update.ts`), not
+  via vite-plugin-pwa/workbox: those reload only if the page was controlled *at
+  registration* (`isUpdate`). A page that loaded uncontrolled — first visit, hard
+  refresh, the reconnect path that unregisters the SW — is claimed later
+  (`clientsClaim`) and the click silently activated the update while the toast
+  stayed (Edge desktop, 2026-12-14; `check:pwa 0 first-visit`).
 - **Validate these layouts by screenshot without the full stack.** The dev visual
   harness `apps/web/dev/pwa-preview.html` (entry `dev/pwa-preview.tsx`) renders
   the header/menu + update bar with the real CSS — no API, auth, or SW. Run
