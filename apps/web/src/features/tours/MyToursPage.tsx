@@ -194,7 +194,12 @@ export function MyToursPage(): JSX.Element {
         ? ""
         : ` and its ${tour.walkCount === 1 ? "walk" : `${tour.walkCount} walks`}`;
     if (
-      window.confirm(`Delete "${tour.name}"${walks}? This can't be undone.`)
+      window.confirm(
+        `Delete "${tour.name}"${walks}? This can't be undone.` +
+          (tour.walkCount > 0
+            ? " Walks from Garmin Connect won't be imported again."
+            : ""),
+      )
     ) {
       deleteMutation.mutate(tour.id);
     }

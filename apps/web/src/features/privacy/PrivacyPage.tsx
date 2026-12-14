@@ -179,9 +179,12 @@ export function PrivacyPolicy({
             Garmin activities it has already handled. With a walk from Garmin
             this site keeps its name and whether the device recorded heart rate
             (not the heart rate itself), to keep the best of two recordings of
-            one walk. <em>Why:</em> to import your walks and hikes
-            automatically. Disconnecting, withdrawing the walks consent or
-            deleting your account deletes the key.
+            one walk. When you delete a walk from Garmin, or its tour, its
+            Garmin activity id is kept so it isn&rsquo;t imported again; it is
+            deleted with the walks consent or your account. <em>Why:</em> to
+            import your walks and hikes automatically. Disconnecting,
+            withdrawing the walks consent or deleting your account deletes the
+            key.
           </li>
         )}
         <li>

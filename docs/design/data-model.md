@@ -245,6 +245,14 @@ CREATE TABLE activities (
 );
 CREATE INDEX activities_owner_started_idx ON activities (owner_id, started_at DESC);
 CREATE INDEX activities_tour_idx ON activities (tour_id);  -- per-tour list, walk counts, cascade
+-- Synced walks the user deleted, never imported again (FR-A6, 1790100000002).
+CREATE TABLE dismissed_walks (
+  owner_id     UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  source       TEXT NOT NULL,
+  external_id  TEXT NOT NULL,
+  dismissed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner_id, source, external_id)
+);
 -- A pushed Garmin walk is stored once per owner (a repeat push is "ignored").
 CREATE UNIQUE INDEX activities_owner_external_idx ON activities (owner_id, source, external_id)
   WHERE external_id IS NOT NULL;

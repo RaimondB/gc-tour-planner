@@ -286,14 +286,40 @@ export class ActivitiesRepository {
     return row ?? null;
   }
 
+  /**
+   * Delete a walk; one synced from elsewhere is remembered as dismissed in
+   * the same statement, so the sync never imports it again (FR-A6).
+   */
   async delete(ownerId: string, id: string): Promise<boolean> {
+    const res = await sql<{ id: string }>`
+      WITH gone AS (
+        DELETE FROM activities WHERE owner_id = ${ownerId} AND id = ${id}
+        RETURNING id, owner_id, source, external_id
+      ), dismissed AS (
+        INSERT INTO dismissed_walks (owner_id, source, external_id)
+        SELECT owner_id, source, external_id FROM gone
+        WHERE external_id IS NOT NULL
+        ON CONFLICT DO NOTHING
+      )
+      SELECT id FROM gone
+    `.execute(this.db);
+    return res.rows.length > 0;
+  }
+
+  /** Did the user delete this synced walk before (FR-A6)? Primary-key lookup. */
+  async isDismissed(
+    ownerId: string,
+    source: Activities.ActivitySource,
+    externalId: string,
+  ): Promise<boolean> {
     const row = await this.db
-      .deleteFrom("activities")
+      .selectFrom("dismissed_walks")
+      .select("external_id")
       .where("owner_id", "=", ownerId)
-      .where("id", "=", id)
-      .returning("id")
+      .where("source", "=", source)
+      .where("external_id", "=", externalId)
       .executeTakeFirst();
-    return !!row;
+    return row !== undefined;
   }
 
   /**
@@ -302,6 +328,10 @@ export class ActivitiesRepository {
    */
   async purgeWalks(userId: string, trx: Transaction<Database>): Promise<void> {
     await trx.deleteFrom("activities").where("owner_id", "=", userId).execute();
+    await trx
+      .deleteFrom("dismissed_walks")
+      .where("owner_id", "=", userId)
+      .execute();
     await trx
       .deleteFrom("tours")
       .where("owner_id", "=", userId)

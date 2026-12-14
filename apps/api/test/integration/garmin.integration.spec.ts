@@ -54,13 +54,13 @@ const at = (e: number, n = 0): [number, number] => [
   O[1] + n / 110_574,
 ];
 
-/** 1 Hz fixes: east 1.5 km at 1.25 m/s, 5 min searching at 400 m. */
-function walkFixes(offsetN = 0): [number, number, number][] {
+/** 1 Hz fixes: east 1.5 km at 1.25 m/s, searching `stopS` (5 min) at 400 m. */
+function walkFixes(offsetN = 0, stopS = 300): [number, number, number][] {
   const start = Date.UTC(2030, 5, 1, 9);
   const out: [number, number, number][] = [];
   let t = 0;
   for (let e = 0; e <= 1500; e += 1.25) {
-    const pause = Math.abs(e - 400) < 0.6 ? 300 : 0;
+    const pause = Math.abs(e - 400) < 0.6 ? stopS : 0;
     for (let s = 0; s <= pause; s += 1) {
       const [lng, lat] = at(e, offsetN);
       out.push([start + (t + s) * 1000, lng, lat]);
@@ -560,6 +560,98 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
     const saved = await tours.list(me);
     expect(saved).toHaveLength(1);
     expect(saved[0]!.origin).toBe("adhoc");
+  });
+
+  // Owner, 2026-12-14: a walk that only waited ~a minute near a cache it
+  // didn't find is no geocaching walk worth a tour of its own.
+  it("makes an ad hoc tour only for a walk with a real search or a find", async () => {
+    const me = await user("garmin-search@gctp.local");
+    const target = await cache(me, "GCSEARC", 400, 5);
+    const push = (garminId: string, fixes: [number, number, number][]) =>
+      garmin.importPushed({ userId: me, garminId, name: null, fixes });
+
+    // Walked past without stopping (about a minute within 40 m), found nothing.
+    expect(await push("3601", walkFixes(0, 0))).toEqual({
+      result: "ignored",
+      replaced: [],
+    });
+    expect(await walksOf(me)).toEqual([]);
+
+    // The same walk-through, but the cache was found (marked during the walk).
+    const day2 = (f: [number, number, number][]) =>
+      f.map(([t, lng, lat]): [number, number, number] => [
+        t + 86_400_000,
+        lng,
+        lat,
+      ]);
+    const fixes = day2(walkFixes(0, 0));
+    await pg.db
+      .insertInto("cache_finds")
+      .values({
+        cache_id: target,
+        user_id: me,
+        source: "manual",
+        found_at: new Date(fixes[600]![0]),
+      })
+      .execute();
+    expect(await push("3602", fixes)).toEqual({
+      result: "imported",
+      replaced: [],
+    });
+    expect(await walksOf(me)).toHaveLength(1);
+  });
+
+  // Owner, 2026-12-14: deleting a walk that wasn't geocaching — or its tour —
+  // must stick, also when Garmin hands it over again.
+  it("doesn't import a Garmin walk again after the user deleted it or its tour", async () => {
+    const me = await user("garmin-dismiss@gctp.local");
+    await cache(me, "GCDISMS", 400, 5);
+    const push = (garminId: string, offsetDays: number) =>
+      garmin.importPushed({
+        userId: me,
+        garminId,
+        name: null,
+        fixes: walkFixes().map(([t, lng, lat]): [number, number, number] => [
+          t + offsetDays * 86_400_000,
+          lng,
+          lat,
+        ]),
+      });
+
+    expect(await push("3701", 0)).toEqual({ result: "imported", replaced: [] });
+    const [walk] = await pg.db
+      .selectFrom("activities")
+      .select(["id", "tour_id"])
+      .where("owner_id", "=", me)
+      .execute();
+    await activities.delete(me, walk!.id);
+    expect(await push("3701", 0)).toEqual({ result: "ignored", replaced: [] });
+
+    expect(await push("3702", 1)).toEqual({ result: "imported", replaced: [] });
+    const [second] = await pg.db
+      .selectFrom("activities")
+      .select("tour_id")
+      .where("owner_id", "=", me)
+      .execute();
+    await tours.delete(me, second!.tour_id);
+    expect(await walksOf(me)).toEqual([]);
+    expect(await push("3702", 1)).toEqual({ result: "ignored", replaced: [] });
+
+    // Kept as personal data: exported, and gone with the walks consent.
+    const data = (await privacy.exportData(me)) as {
+      tables: Record<string, { external_id: string }[]>;
+    };
+    expect(
+      data.tables.dismissed_walks?.map((r) => r.external_id).sort(),
+    ).toEqual(["3701", "3702"]);
+    await privacy.withdraw(me, "walks");
+    expect(
+      await pg.db
+        .selectFrom("dismissed_walks")
+        .select("external_id")
+        .where("owner_id", "=", me)
+        .execute(),
+    ).toEqual([]);
   });
 
   it("refuses walks for unknown users or without the walks consent", async () => {

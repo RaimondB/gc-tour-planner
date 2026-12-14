@@ -348,13 +348,28 @@ export class SavedToursRepository {
   }
 
   /** Delete (its imported walks cascade); true when a row was removed. */
+  /**
+   * Delete a tour; its walks go with it (cascade). Walks synced from elsewhere
+   * are remembered as dismissed in the same statement — the CTE reads them
+   * before the cascade — so the sync never imports them again (FR-A6).
+   */
   async delete(ownerId: string, id: string): Promise<boolean> {
-    const result = await this.db
-      .deleteFrom("tours")
-      .where("owner_id", "=", ownerId)
-      .where("id", "=", id)
-      .returning("id")
-      .executeTakeFirst();
-    return !!result;
+    const res = await sql<{ id: string }>`
+      WITH synced AS (
+        SELECT owner_id, source, external_id FROM activities
+        WHERE owner_id = ${ownerId} AND tour_id = ${id}
+          AND external_id IS NOT NULL
+      ), gone AS (
+        DELETE FROM tours WHERE owner_id = ${ownerId} AND id = ${id}
+        RETURNING id
+      ), dismissed AS (
+        INSERT INTO dismissed_walks (owner_id, source, external_id)
+        SELECT owner_id, source, external_id FROM synced
+        WHERE EXISTS (SELECT 1 FROM gone)
+        ON CONFLICT DO NOTHING
+      )
+      SELECT id FROM gone
+    `.execute(this.db);
+    return res.rows.length > 0;
   }
 }

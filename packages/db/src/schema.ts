@@ -530,6 +530,14 @@ export interface ToursTable {
  * linked to a saved tour. Stored only with the "walks" consent.
  * `packages/db/migrations/1790000000001_activities.sql`.
  */
+/** Synced walks the user deleted: never imported again (FR-A6, ADR-0052). */
+export interface DismissedWalksTable {
+  owner_id: string;
+  source: string;
+  external_id: string;
+  dismissed_at: Generated<Date>;
+}
+
 export interface ActivitiesTable {
   id: Generated<string>;
   owner_id: string;
@@ -636,6 +644,7 @@ export interface Database {
   route_legs: RouteLegsTable;
   tours: ToursTable;
   activities: ActivitiesTable;
+  dismissed_walks: DismissedWalksTable;
   device_tokens: DeviceTokensTable;
   device_pairings: DevicePairingsTable;
   user_consents: UserConsentsTable;

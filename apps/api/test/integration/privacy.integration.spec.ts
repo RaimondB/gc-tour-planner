@@ -169,6 +169,10 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       })
       .execute();
     await pg.db
+      .insertInto("dismissed_walks")
+      .values({ owner_id: id, source: "garmin", external_id: "123456" })
+      .execute();
+    await pg.db
       .insertInto("route_profiles")
       .values({
         owner_id: id,

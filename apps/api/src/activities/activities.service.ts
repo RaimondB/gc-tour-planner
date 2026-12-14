@@ -30,6 +30,8 @@ const MATCH_LIMIT = 5;
 const MAX_POINTS = 20_000;
 /** A synced walk joins a tour without asking when this share follows it. */
 export const AUTO_MATCH_OVERLAP = 0.5;
+/** A stop this long at a cache still to find is a search (ad hoc tours). */
+export const SEARCH_STOP_S = 120;
 
 /** What {@link ActivitiesService.importSynced} did with a synced walk. */
 export interface SyncedImport {
@@ -170,7 +172,9 @@ export class ActivitiesService implements OnModuleInit {
    * Import a walk synced from elsewhere (Garmin Connect, ADR-0052) without
    * asking. Only a walk that visited a cache the user hadn't found before it
    * counts (so no stub recordings, walks that merely pass a tour, or everyday
-   * walks that pause at old finds), and only one per
+   * walks that pause at old finds); a new ad hoc tour also takes a find or a
+   * {@link SEARCH_STOP_S} stop at such a cache. A walk the user deleted
+   * before is never imported again. Only one per
    * outing: when it overlaps stored walks in time it replaces them if it is
    * the better recording ({@link betterRecording}) and they came from the
    * same source — joining their tour — else it is ignored. A walk the user
@@ -191,6 +195,8 @@ export class ActivitiesService implements OnModuleInit {
     const ignored: SyncedImport = { result: "ignored", replaced: [] };
     if (!(await this.privacy.hasConsent(ownerId, "walks")))
       return { result: "no_consent", replaced: [] };
+    if (await this.repo.isDismissed(ownerId, input.source, input.externalId))
+      return ignored;
     let track: Activities.ParsedTrack;
     try {
       track = Activities.trackFromFixes(input.name, input.fixes);
@@ -204,11 +210,18 @@ export class ActivitiesService implements OnModuleInit {
     // no walks that pass a tour, no everyday walks past old finds.
     const startedMs = Date.parse(track.startedAt);
     const near = new Map(walk.near.map((c) => [Number(c.id), c]));
-    const searched = walk.stats.visits.some((v) => {
+    const open = walk.stats.visits.filter((v) => {
       const foundAt = near.get(v.cacheId)?.found_at ?? null;
       return !v.passed && (foundAt === null || foundAt.getTime() >= startedMs);
     });
-    if (!searched) return ignored;
+    if (open.length === 0) return ignored;
+    // A tour of its own takes a real search: a find since the walk began, or
+    // a stop of SEARCH_STOP_S at a cache still to find (owner, 2026-12-14).
+    const searched = open.some(
+      (v) =>
+        v.leaveS - v.arriveS >= SEARCH_STOP_S ||
+        near.get(v.cacheId)?.found_at != null,
+    );
 
     const endedAt = endOf(track);
     const same = await this.repo.overlappingWalks(
@@ -241,6 +254,7 @@ export class ActivitiesService implements OnModuleInit {
     } else {
       const best = (await this.matches(ownerId, walk))[0];
       tourId = best && best.overlap >= AUTO_MATCH_OVERLAP ? best.id : null;
+      if (!tourId && !searched) return ignored;
     }
     try {
       await this.store(ownerId, walk, {

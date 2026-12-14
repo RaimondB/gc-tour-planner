@@ -106,7 +106,13 @@ export function TourWalks({
                     aria-label={`Delete the walk of ${walkDate(w.startedAt)}`}
                     title="Delete this walk"
                     onClick={() => {
-                      if (window.confirm("Delete this walk?"))
+                      if (
+                        window.confirm(
+                          w.source === "garmin"
+                            ? "Delete this walk? It won't be imported from Garmin Connect again."
+                            : "Delete this walk?",
+                        )
+                      )
                         remove.mutate(w.id);
                     }}
                   >
