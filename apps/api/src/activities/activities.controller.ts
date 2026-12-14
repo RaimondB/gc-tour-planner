@@ -26,6 +26,7 @@ import {
 import { Activities } from "@gctp/shared";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthUser } from "../auth/auth.types.js";
+import { FreshnessInterceptor } from "../freshness/freshness.interceptor.js";
 import { ActivitiesService } from "./activities.service.js";
 
 /** A day's walk recorded every second is a few MB of GPX. */
@@ -112,6 +113,7 @@ export class ActivitiesController {
   }
 
   @Get("tours/:tourId/activities")
+  @UseInterceptors(FreshnessInterceptor)
   @ApiOperation({ summary: "A saved tour's walks with their tracks" })
   @ApiResponse({ status: 200, description: "ActivityDetail[], newest first." })
   async listForTour(
@@ -123,6 +125,7 @@ export class ActivitiesController {
 
   // Before `activities/:id`, which would take "outings" as an id.
   @Get("activities/outings")
+  @UseInterceptors(FreshnessInterceptor)
   @ApiOperation({ summary: "Each walked tour's latest outing, counted" })
   @ApiResponse({
     status: 200,
@@ -135,6 +138,7 @@ export class ActivitiesController {
   }
 
   @Get("activities/:id")
+  @UseInterceptors(FreshnessInterceptor)
   @ApiOperation({ summary: "One walk with its track" })
   async get(
     @CurrentUser() user: AuthUser,

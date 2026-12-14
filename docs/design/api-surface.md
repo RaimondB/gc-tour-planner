@@ -505,6 +505,8 @@ Session + CSRF on every route except the public `GET /privacy/policy`; the polic
 
 Session + CSRF; owner-scoped (another user's walk or tour → `404`); bodies and positions are never logged. Design: [activities.md](activities.md).
 
+**Freshness check ([ADR-0053](../adr/0053-freshness-check-for-tour-and-walk-reads.md)).** `GET /tours`, `/tours/footprints`, `/tours/:id`, `/tours/:tourId/activities`, `/activities/outings` and `/activities/:id` send `ETag: W/"<user data version>"` and `Cache-Control: private, no-cache`; a request whose `If-None-Match` matches gets `304 Not Modified` without the read being built. The browser does this by itself.
+
 | Method + path | Body → response |
 | --- | --- |
 | `POST /activities/preview` | multipart `file` (GPX, ≤ 25 MB) → `200` `{ name, startedAt, endedAt, points: [[tOffsetS, lng, lat]], meters, seconds, movingKmh, matches: [{ tourId, name, overlap, createdAt, cacheIds }], visits: [{ cacheId, code, name, type, location, arriveS, leaveS, passed, foundByMe, outcome }] }`. Stores nothing; `400` when the file is no recorded walk (or is FIT/zip) |
@@ -576,6 +578,8 @@ type ParkingFacilityFeature = {
 ## Auth, saved tours, and sharing (M6)
 
 Full design — session model, guard swap, the normative public-endpoint inventory, sharing-link mechanics — lives in [auth-and-sharing.md](auth-and-sharing.md). Endpoint summary:
+
+The saved-tour reads carry the freshness check (ETag → `304`) described under *Imported walks*.
 
 | Method + path | Auth | CSRF | Notes |
 | --- | --- | --- | --- |

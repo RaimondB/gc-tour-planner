@@ -14,12 +14,14 @@ import {
   Put,
   Req,
   Res,
+  UseInterceptors,
 } from "@nestjs/common";
 import { ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import type { Request, Response } from "express";
 import { Tours } from "@gctp/shared";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthUser } from "../auth/auth.types.js";
+import { FreshnessInterceptor } from "../freshness/freshness.interceptor.js";
 import { SavedToursService } from "./saved-tours.service.js";
 
 /** Max accepted map-snapshot size. WebP at ~modest quality is tens of KB. */
@@ -58,6 +60,7 @@ export class SavedToursController {
   }
 
   @Get()
+  @UseInterceptors(FreshnessInterceptor)
   @ApiOperation({ summary: "List the caller's saved tours (FR-P2.1)" })
   @ApiResponse({ status: 200, description: "Lean summaries, newest first." })
   async list(@CurrentUser() user: AuthUser): Promise<Tours.SavedTourSummary[]> {
@@ -68,6 +71,7 @@ export class SavedToursController {
   // declared before the param route or `/tours/footprints` resolves to
   // `getById("footprints")` and 404s.
   @Get("footprints")
+  @UseInterceptors(FreshnessInterceptor)
   @ApiOperation({
     summary: "Lean footprints of the caller's saved tours for the map layer",
   })
@@ -82,6 +86,7 @@ export class SavedToursController {
   }
 
   @Get(":id")
+  @UseInterceptors(FreshnessInterceptor)
   @ApiOperation({ summary: "Open a saved tour in full detail (FR-P2.2)" })
   @ApiResponse({ status: 200, description: "Full tour incl. stored plan." })
   @ApiResponse({ status: 404, description: "Not found or not yours." })

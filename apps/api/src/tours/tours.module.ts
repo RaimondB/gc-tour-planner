@@ -5,6 +5,7 @@ import { DensityGridService } from "./density-grid.service.js";
 import { Module, type Provider } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Tours } from "@gctp/shared";
+import { FreshnessModule } from "../freshness/freshness.module.js";
 import { DatabaseModule } from "../database/database.module.js";
 import { CachesModule } from "../caches/caches.module.js";
 import { CachesRepository } from "../caches/caches.repository.js";
@@ -143,6 +144,7 @@ const tourPlannerProvider: Provider = {
     OsmModule,
     LanduseProfilesModule,
     AdventureLabModule,
+    FreshnessModule,
   ],
   controllers: [ToursController, SavedToursController, SharedTourController],
   providers: [

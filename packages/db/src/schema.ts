@@ -523,6 +523,8 @@ export interface ToursTable {
    */
   origin: Generated<"planned" | "adhoc">;
   created_at: Generated<Date>;
+  /** Set by trigger on every UPDATE (ADR-0053 freshness). */
+  updated_at: Generated<Date>;
 }
 
 /**
@@ -559,6 +561,8 @@ export interface ActivitiesTable {
   /** ActivityStats in @gctp/shared. Validated app-side. */
   stats: JSONColumnType<Record<string, unknown>>;
   created_at: Generated<Date>;
+  /** Set by trigger on every UPDATE (ADR-0053 freshness). */
+  updated_at: Generated<Date>;
 }
 
 /**

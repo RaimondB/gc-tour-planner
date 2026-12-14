@@ -21,6 +21,7 @@ import { PasswordService } from "../../src/auth/password.service.js";
 import type { SessionService } from "../../src/auth/session.service.js";
 import { UsersRepository } from "../../src/auth/users.repository.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
+import { FreshnessRepository } from "../../src/freshness/freshness.repository.js";
 import type { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
 import { PlacesRepository } from "../../src/osm/places.repository.js";
 import { PrivacyRepository } from "../../src/privacy/privacy.repository.js";
@@ -321,6 +322,50 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
       outcomes: [{ cacheId: b, outcome: "skipped" }],
     });
     expect(await outcomes()).toEqual({ [a]: "found", [b]: "skipped" });
+  });
+
+  it("the data version moves with every change a tour or walk read shows (ADR-0053)", async () => {
+    const freshness = new FreshnessRepository(pg.db);
+    const me = await user("walk-fresh@gctp.local");
+    await privacy.grant(me, "walks");
+    const a = await cache(me, "GCWF1", 400, 0);
+    const t = await tour(me, "Fresh loop", [at(0), at(1500), at(0, 20)]);
+    const { activity } = await service.create(me, xml, "gpx", {
+      tourId: t,
+      outcomes: [],
+    });
+    const seen = [await freshness.version(me)];
+    const moved = async (what: string) => {
+      const v = await freshness.version(me);
+      expect(seen, what).not.toContain(v);
+      seen.push(v);
+    };
+    expect(await freshness.version(me)).toBe(seen[0]); // nothing changed
+
+    await tours.rename(me, t, "Fresh loop, renamed");
+    await moved("rename (tours.updated_at trigger)");
+    await service.update(me, activity.id, {
+      outcomes: [{ cacheId: a, outcome: "dnf" }],
+    });
+    await moved("outcome set by hand (activities.updated_at trigger)");
+    await pg.db
+      .insertInto("cache_finds")
+      .values({
+        cache_id: a,
+        user_id: me,
+        source: "gpx-finds-import",
+        found_at: new Date("2031-01-01T08:00:00Z"),
+      })
+      .execute();
+    await moved("a find");
+    await pg.db
+      .updateTable("caches")
+      .set({ source_exported_at: new Date("2031-01-02T08:00:00Z") })
+      .where("id", "=", a)
+      .execute();
+    await moved("fresher cache data");
+    await service.delete(me, activity.id);
+    await moved("walk deleted");
   });
 
   it("a walk without a tour makes an ad hoc tour; withdrawing the consent deletes walks and ad hoc tours", async () => {

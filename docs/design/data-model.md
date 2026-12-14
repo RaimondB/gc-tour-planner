@@ -221,7 +221,8 @@ CREATE TABLE tours (
   -- 'adhoc' = made from an imported walk that matched no tour (ADR-0044,
   -- 1790000000000_tours_origin.sql); deleted when the walks consent is withdrawn.
   origin          TEXT NOT NULL DEFAULT 'planned' CHECK (origin IN ('planned', 'adhoc')),
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()  -- trigger on UPDATE; feeds the freshness check (ADR-0053, 1790100000004)
 );
 CREATE INDEX tours_owner_idx ON tours (owner_id);
 
@@ -242,6 +243,7 @@ CREATE TABLE activities (
   external_id TEXT,                               -- Garmin activity id (source 'garmin', FR-A6, 1790100000000)
   has_heart_rate BOOLEAN NOT NULL DEFAULT false,  -- recording carries heart rate (picks between recordings; 1790100000001)
   sport           TEXT NOT NULL DEFAULT 'walking' CHECK (sport IN ('walking','cycling')),  -- walked or cycled (1790100000003)
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),  -- trigger on UPDATE; feeds the freshness check (ADR-0053, 1790100000004)
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX activities_owner_started_idx ON activities (owner_id, started_at DESC);
