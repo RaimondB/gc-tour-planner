@@ -1,6 +1,6 @@
 # Garmin companion — pairing, device API, course contract
 
-Concrete design for [FR-D1/FR-D2](../requirements/devices.md); the why is [ADR-0043](../adr/0043-garmin-companion-app.md). Code: `apps/api/src/devices/`, wire shapes in `packages/shared/src/devices/`, the Account page section in `apps/web/src/features/devices/`.
+Concrete design for [FR-D1–FR-D5](../requirements/devices.md); the why is [ADR-0043](../adr/0043-garmin-companion-app.md). Code: `apps/api/src/devices/`, wire shapes in `packages/shared/src/devices/`, the Account page section in `apps/web/src/features/devices/`.
 
 ## 1. Pairing (RFC 8628 device-code flow)
 
@@ -83,7 +83,12 @@ On the device (outside this repository) a background service registered with `Ba
 
 ## 4b. Tours kept on the device (FR-D4)
 
-The device app (outside this repository) keeps the not-yet-walked tours as native courses so they start offline. Connect IQ lets an app store courses (`HTTP_RESPONSE_CONTENT_TYPE_FIT` downloads into `PersistedContent`) only in the foreground, so the refresh runs whenever the app opens with a connection: fetch `GET /device/v1/tours?w=0`, download the course of every row whose `rev` or name differs from what it stored, and remove its own courses (`PersistedContent.getAppCourses()` → `remove()`) whose tour is gone from the list. The list and the tour → course mapping live in the app's storage, so the list and *Start* work offline. Off (*Keep tours on the device*): the app removes its courses and downloads a course when a tour is started, as before. *Show walked tours* lists `?w=1` instead: the same not-walked rows plus the walked ones, which the app marks (a green bar instead of the orange one, "walked" in the detail line, from the row's `walks`) and lists after the not-walked ones and never keeps as courses. With a position (`Position.getInfo()`, then a one-shot fix; *Positioning* permission) the app shows the distance to each start and sorts nearest first, open tours before walked ones; the position stays on the device.
+The device app (outside this repository, which keeps its own design notes) keeps the not-yet-walked tours as native courses so they start offline. Connect IQ lets an app store courses (`HTTP_RESPONSE_CONTENT_TYPE_FIT` downloads into `PersistedContent`) only in the foreground, so the refresh runs whenever the app opens with a connection: fetch `GET /device/v1/tours?w=0`, download the course of every row whose `rev` or name differs from what it stored, and remove its own courses (`PersistedContent.getAppCourses()` → `remove()`) whose tour is gone, walked or changed. The list and the tour → course mapping live in the app's storage, so the list and *Start* work offline. Off (*Keep tours on the device*): the app removes its courses and downloads a course when a tour is started.
+
+- **Course identity.** The app keeps, per tour, the **course's own id** (`Course.getId()`) with the `rev` and name it was built from, and finds, reuses, replaces and removes courses by that id — never by name, since two tours may share a course name (§3). After a download it takes the app's course of the tour's name that wasn't there before the request: the response's iterator holds the new course on the Fenix 8 but every course on the GPSMAP 67i (ADR-0043 stage 0). Starting a tour uses its stored course when it is still up to date (FR-D4.6), so a second start never adds a copy.
+- *Show walked tours* lists `?w=1` instead: the same not-walked rows plus the walked ones, which the app marks walked (from the row's `walks`) and lists after the not-walked ones and never keeps as courses.
+- With a position (`Position.getInfo()`, then a one-shot fix; *Positioning* permission) the app shows the distance to each start and sorts nearest first, open tours before walked ones; the position stays on the device.
+- **The list (FR-D5).** Touch devices use the system `CustomMenu` (native drag and flick) with the tour's state as the row's icon in the gutter left of the divider (`DIVIDER_TYPE_ICON`, CIQ 5.0.1+); the rows draw the name (ticker when too long) and the stats line themselves, so the name gets the full width. The GPSMAP 67i keeps a hand-drawn list (ADR-0043 §8) with a coloured bar per row.
 
 ## 5. Data
 

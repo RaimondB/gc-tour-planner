@@ -106,7 +106,8 @@ The owner asked for two things after using the MVP: walks back in GCTP right aft
 
 - **Walk sync (FR-D3).** A Connect IQ app cannot read the recording of a native activity, so the device does not upload the walk itself. It asks GCTP to run the existing Garmin import now (`POST /device/v1/walks/sync`, ADR-0052): from a background service on `Background.registerForActivityCompletedEvent()` (API 3.0.10; both target devices) when its setting is on (default on), and from *Sync now*. Because the activity reaches Garmin Connect only after the phone uploaded it, GCTP retries a few times over ~15 minutes and stops at the first import. The route needs a new token scope, `device:walks:sync`; the guard now checks a scope per route and answers a missing scope with 403 (a 401 makes the app unpair). Existing pairings received the scope by migration rather than a forced re-pair: the request carries no data and only triggers the import of the user's own walks through a connection and consent the user set up in GCTP.
 - **Tours on the device (FR-D4).** The app keeps the not-yet-walked tours (≤ 30) as native courses. Connect IQ stores downloaded courses (`PersistedContent`) only from the foreground, so the refresh runs when the app opens with a connection; the tour list carries a revision so only new or changed tours are downloaded, and the app removes its own courses (`getAppCourses()`) whose tour is gone. The courses also appear in the device's own Courses list, so a tour can be started even without the app. A setting (default on) turns it off and removes them.
-- **Lists that scroll like the system's.** On touch devices (Fenix 8) the app uses the system `Menu2`, which scrolls by drag and flick like the native apps; the GPSMAP 67i (no touch) keeps the hand-drawn list (§8: `Menu2`'s focus is hard to see there and `CustomMenu` crashed it).
+- **Lists that scroll like the system's.** On touch devices (Fenix 8) the app uses the system `CustomMenu`, which scrolls by drag and flick like the native apps, with the tour's state as an icon in the gutter left of the divider like the native menus (`Menu2` cuts labels short and reserves a wide icon slot); the GPSMAP 67i (no touch) keeps the hand-drawn list (§8: `Menu2`'s focus is hard to see there and `CustomMenu` crashed it). The list shows the full tour name (a `label` in the list row), with distance to the start, length and caches as icons, nearest first (FR-D5).
+- **Course names from the tour alone; courses known by id.** The short course name (≤ 16, stage 0) no longer gets `·2`, `·3` when another tour would share it: that numbering depended on the user's other tours, so saving or deleting one renamed another's course. Names now come from the tour alone (owner decision 2026-12-16) and may repeat; the app tells its courses apart by the course's own id (`Course.getId()`), and finds a downloaded course by the ids that were there before the download, since the GPSMAP's download iterator holds every course (stage 0).
 
 ## Stage 0 results (2026-12-06)
 
@@ -119,9 +120,9 @@ Measured with a throwaway sideloaded app on the owner's devices (Fenix 8, firmwa
 | Walk-replan JSON, verbose (5.4 KB) vs compact (0.5 KB) | same latency; 13 KB vs 1.4 KB device memory | same | Compact shapes (§5) |
 | FIT course download | native course | native course | One format: FIT for both |
 | GPX course download | app crashes (request never sent) | track + plain waypoints | No GPX courses |
-| Download iterator | the new course | **all** courses on the device | Find the downloaded course by name |
+| Download iterator | the new course | **all** courses on the device | Find the downloaded course by name (since §9: the app's course not there before the download) |
 | `exitTo(course.toIntent())` | "Launch Course?" prompt | same | Call once, from a settled view; a second call while pending throws |
-| Course names | ~30 chars shown | ~24 chars shown | Short, distinct names (≤ 16) |
+| Course names | ~30 chars shown | ~24 chars shown | Short names (≤ 16; distinct until §9) |
 | UI | — | system menu focus hard to see; `WatchUi.CustomMenu` crashes at launch; up/down arrive only as keys | Plain hand-drawn views; handle `KEY_UP`/`KEY_DOWN` |
 | Geocache GPX in `Garmin/GPX` | — | broke Geocaching Live downloads | §3 deferred |
 
