@@ -75,6 +75,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
   let ownerId: string;
   let otherId: string;
   let tourId: string;
+  let plan: Tours.PlanResult;
 
   beforeAll(async () => {
     pg = await startPostgres();
@@ -113,7 +114,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
         .executeTakeFirstOrThrow();
       cacheIds.push(Number(row.id));
     }
-    const plan: Tours.PlanResult = {
+    plan = {
       orderedCacheIds: cacheIds,
       droppedCacheIds: [],
       polyline: {
@@ -303,6 +304,55 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     expect(meters).toBe(600);
     expect(caches).toBe(2);
     expect((await tours.list(otherId)).t).toEqual([]);
+  });
+
+  it("lists not-walked tours, or those plus the walked ones, with walk counts (FR-D4)", async () => {
+    const walker = (
+      await pg.db
+        .insertInto("users")
+        .values({ email: "dev-walker@gctp.local", display_name: "Walker" })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    const saver = new SavedToursService(
+      new SavedToursRepository(pg.db),
+      new CachesRepository(pg.db),
+    );
+    const open = await saver.save(walker, { name: "Open loop", plan });
+    const walked = await saver.save(walker, { name: "Walked loop", plan });
+    for (const day of ["2026-12-01", "2026-12-08"]) {
+      await pg.db
+        .insertInto("activities")
+        .values({
+          owner_id: walker,
+          tour_id: walked.id,
+          started_at: new Date(`${day}T10:00:00Z`),
+          ended_at: new Date(`${day}T12:00:00Z`),
+          source: "gpx",
+          points: JSON.stringify([]),
+          geom: sql<string>`ST_GeogFromText('LINESTRING(5.9 51.9, 5.902 51.901)')`,
+          stats: JSON.stringify({}),
+        })
+        .execute();
+    }
+    const tours = new DeviceToursService(
+      new SavedToursRepository(pg.db),
+      new FakeCourseService(true),
+    );
+    const rows = async (mode?: Parameters<typeof tours.list>[1]) =>
+      (await tours.list(walker, mode)).t.map(([id, , , , , w]) => [id, w]);
+
+    expect(await rows("open")).toEqual([[open.id, 0]]);
+    // Still to walk first, though the walked tour is newer.
+    expect(await rows("both")).toEqual([
+      [open.id, 0],
+      [walked.id, 2],
+    ]);
+    // Without `w` (clients before FR-D4): simply newest first.
+    expect(await rows()).toEqual([
+      [walked.id, 2],
+      [open.id, 0],
+    ]);
   });
 
   it("builds a FIT course with one course point per cache, in tour order", async () => {

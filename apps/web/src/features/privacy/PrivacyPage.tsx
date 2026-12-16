@@ -149,13 +149,16 @@ export function PrivacyPolicy({
           <strong>Paired Garmin devices:</strong> the name you gave the device
           and when it was paired and last used; the device's key only as a
           one-way hash. On the device itself, the GCTP device app keeps its key,
-          its settings, the list of your tours not yet walked and their courses
-          (route and cache positions) — or, with{" "}
+          its settings, the list of your tours not yet walked (with{" "}
+          <em>Show walked tours</em> on, the walked ones too) and the courses
+          (route and cache positions) of the tours not yet walked — or, with{" "}
           <em>Keep tours on the device</em> off, only the courses you start. The
-          app removes the courses of tours you walked or deleted; courses it can
-          no longer reach (after unpairing) stay in the device's Courses until
-          you delete them there. <em>Why:</em> so the device can show and
-          navigate your tours, also without a connection.
+          app removes the courses of tours you walked or deleted the next time
+          it opens with a connection, and all its courses and lists when you
+          unpair it. If you delete the app without unpairing, its courses may
+          stay in the device's Courses until you delete them there.{" "}
+          <em>Why:</em> so the device can show and navigate your tours, also
+          without a connection.
         </li>
         <li>
           <strong>Walks you import</strong> (only with your consent): the walk's

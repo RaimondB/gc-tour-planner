@@ -6,6 +6,7 @@ import {
   DeviceSyncRequest,
   DeviceSyncResult,
   ApproveDeviceInput,
+  DeviceTourList,
   normalizeUserCode,
   TokenResponse,
 } from "./index.js";
@@ -58,5 +59,23 @@ describe("device walk sync wire shapes (FR-D3)", () => {
     expect(DeviceSyncResult.safeParse({ s: "ok", n: 1, l: true }).success).toBe(
       false,
     );
+  });
+});
+
+describe("device tour list wire shape (FR-D2, FR-D4)", () => {
+  it("rows carry rev and a walk count", () => {
+    const ok = {
+      v: 1,
+      t: [["id-1", "Bospa…doost 6.2k", 6200, 12, 1765000000, 2]],
+    };
+    expect(DeviceTourList.parse(ok)).toEqual(ok);
+    // The pre-FR-D4 five-element row, and a negative walk count, are refused.
+    expect(
+      DeviceTourList.safeParse({ v: 1, t: [["id-1", "x", 1, 1, 1]] }).success,
+    ).toBe(false);
+    expect(
+      DeviceTourList.safeParse({ v: 1, t: [["id-1", "x", 1, 1, 1, -1]] })
+        .success,
+    ).toBe(false);
   });
 });

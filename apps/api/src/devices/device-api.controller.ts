@@ -49,13 +49,15 @@ export class DeviceApiController {
   @ApiQuery({
     name: "w",
     required: false,
-    description: "`0`: only tours not walked yet (the ones a watch keeps).",
+    description:
+      "`0`: only tours not walked yet (the ones a watch keeps); `1`: those plus the walked ones.",
   })
   async list(
     @CurrentDevice() device: DeviceActor,
     @Query("w") walked?: string,
   ): Promise<Devices.DeviceTourList> {
-    return this.tours.list(device.userId, walked === "0");
+    const mode = walked === "0" ? "open" : walked === "1" ? "both" : "all";
+    return this.tours.list(device.userId, mode);
   }
 
   @Post("walks/sync")

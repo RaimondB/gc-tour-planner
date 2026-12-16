@@ -67,6 +67,8 @@ export function deviceNames(
   return out;
 }
 
+export type DeviceTourListMode = "all" | "open" | "both";
+
 /** The device API's view of the user's saved tours (FR-D2). Owner-scoped. */
 @Injectable()
 export class DeviceToursService {
@@ -77,25 +79,37 @@ export class DeviceToursService {
     @Inject(COURSE_SERVICE) private readonly courses: CourseService,
   ) {}
 
-  /** Newest first; `notWalked` keeps only tours without a walk (FR-D4). */
+  /**
+   * Newest first, at most DEVICE_TOUR_LIMIT tours per part (FR-D2, FR-D4):
+   * `open` the tours not walked yet, `both` those and then the walked ones,
+   * `all` the newest of every tour (clients before FR-D4).
+   */
   async list(
     userId: string,
-    notWalked = false,
+    mode: DeviceTourListMode = "all",
   ): Promise<Devices.DeviceTourList> {
     const rows = await this.tours.list(userId); // newest first
     const names = await this.names(userId, rows);
+    const limit = Devices.DEVICE_TOUR_LIMIT;
+    let picked = rows.slice(0, limit);
+    if (mode !== "all") {
+      const open = rows.filter((r) => r.walk_count === 0).slice(0, limit);
+      const walked =
+        mode === "both"
+          ? rows.filter((r) => r.walk_count > 0).slice(0, limit)
+          : [];
+      picked = [...open, ...walked];
+    }
     return {
       v: 1,
-      t: rows
-        .filter((r) => !notWalked || r.walk_count === 0)
-        .slice(0, Devices.DEVICE_TOUR_LIMIT)
-        .map((r) => [
-          r.id,
-          names.get(r.id)!,
-          Math.round(Number(r.total_meters)),
-          r.cache_count,
-          Math.floor(new Date(r.updated_at).getTime() / 1000),
-        ]),
+      t: picked.map((r) => [
+        r.id,
+        names.get(r.id)!,
+        Math.round(Number(r.total_meters)),
+        r.cache_count,
+        Math.floor(new Date(r.updated_at).getTime() / 1000),
+        r.walk_count,
+      ]),
     };
   }
 
