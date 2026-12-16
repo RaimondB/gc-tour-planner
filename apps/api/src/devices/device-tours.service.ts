@@ -67,6 +67,14 @@ export function deviceNames(
   return out;
 }
 
+/** `[lat, lon]` of the tour's start anchor, 5 decimals (~1 m). */
+function startOf(geojson: string): [number, number] {
+  const [lon, lat] = (JSON.parse(geojson) as { coordinates: [number, number] })
+    .coordinates;
+  const r = (v: number) => Math.round(v * 1e5) / 1e5;
+  return [r(lat), r(lon)];
+}
+
 export type DeviceTourListMode = "all" | "open" | "both";
 
 /** The device API's view of the user's saved tours (FR-D2). Owner-scoped. */
@@ -109,6 +117,7 @@ export class DeviceToursService {
         r.cache_count,
         Math.floor(new Date(r.updated_at).getTime() / 1000),
         r.walk_count,
+        ...startOf(r.start_geojson),
       ]),
     };
   }

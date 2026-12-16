@@ -303,6 +303,8 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     expect(name).toBe("A rat…creen 0.6k");
     expect(meters).toBe(600);
     expect(caches).toBe(2);
+    // The start anchor (the plan's user parking point), [lat, lon].
+    expect(mine.t[0]!.slice(6)).toEqual([51.9, 5.9]);
     expect((await tours.list(otherId)).t).toEqual([]);
   });
 

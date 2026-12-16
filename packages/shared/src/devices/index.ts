@@ -108,11 +108,14 @@ export const DEVICE_NAME_MAX = 16;
 export const DEVICE_TOUR_LIMIT = 30;
 
 /**
- * `GET /device/v1/tours`: flat rows `[id, name, meters, caches, rev, walks]`,
+ * `GET /device/v1/tours`: flat rows `[id, name, meters, caches, rev, walks,
+ * lat, lon]`,
  * newest first. `?w=0` lists only tours not walked yet (the ones a watch keeps
  * as courses, FR-D4); `?w=1` those and then the walked ones, each part at most
  * DEVICE_TOUR_LIMIT. `rev` (seconds) changes whenever the tour does, so a watch
- * knows a course it stored is out of date; `walks` counts the tour's walks. Flat arrays + short keys: the
+ * knows a course it stored is out of date; `walks` counts the tour's walks;
+ * `lat, lon` is the tour's start (5 decimals), for "distance to the start" and
+ * nearest-first on the device. Flat arrays + short keys: the
  * relay's binary form scales with objects/keys.
  */
 export const DeviceTourRow = z.tuple([
@@ -122,6 +125,8 @@ export const DeviceTourRow = z.tuple([
   z.number().int(),
   z.number().int(),
   z.number().int().nonnegative(),
+  z.number().min(-90).max(90),
+  z.number().min(-180).max(180),
 ]);
 export const DeviceTourList = z.object({
   v: z.literal(1),

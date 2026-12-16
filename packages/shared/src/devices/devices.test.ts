@@ -63,18 +63,23 @@ describe("device walk sync wire shapes (FR-D3)", () => {
 });
 
 describe("device tour list wire shape (FR-D2, FR-D4)", () => {
-  it("rows carry rev and a walk count", () => {
+  it("rows carry rev, a walk count and the start", () => {
     const ok = {
       v: 1,
-      t: [["id-1", "Bospa…doost 6.2k", 6200, 12, 1765000000, 2]],
+      t: [["id-1", "Bospa…doost 6.2k", 6200, 12, 1765000000, 2, 51.9, 5.9]],
     };
     expect(DeviceTourList.parse(ok)).toEqual(ok);
-    // The pre-FR-D4 five-element row, and a negative walk count, are refused.
+    // The pre-FR-D4 five-element row, a negative walk count and a start off
+    // the globe are refused.
     expect(
       DeviceTourList.safeParse({ v: 1, t: [["id-1", "x", 1, 1, 1]] }).success,
     ).toBe(false);
     expect(
-      DeviceTourList.safeParse({ v: 1, t: [["id-1", "x", 1, 1, 1, -1]] })
+      DeviceTourList.safeParse({ v: 1, t: [["id-1", "x", 1, 1, 1, -1, 0, 0]] })
+        .success,
+    ).toBe(false);
+    expect(
+      DeviceTourList.safeParse({ v: 1, t: [["id-1", "x", 1, 1, 1, 0, 91, 0]] })
         .success,
     ).toBe(false);
   });

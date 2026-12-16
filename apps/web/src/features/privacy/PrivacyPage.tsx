@@ -156,9 +156,11 @@ export function PrivacyPolicy({
           app removes the courses of tours you walked or deleted the next time
           it opens with a connection, and all its courses and lists when you
           unpair it. If you delete the app without unpairing, its courses may
-          stay in the device's Courses until you delete them there.{" "}
-          <em>Why:</em> so the device can show and navigate your tours, also
-          without a connection.
+          stay in the device's Courses until you delete them there. To show how
+          far each tour starts from you and list the nearest first, the app
+          reads the device's position; it stays on the device and is never sent
+          to this site. <em>Why:</em> so the device can show and navigate your
+          tours, also without a connection.
         </li>
         <li>
           <strong>Walks you import</strong> (only with your consent): the walk's
