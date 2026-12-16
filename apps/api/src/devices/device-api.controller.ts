@@ -50,7 +50,7 @@ export class DeviceApiController {
     name: "w",
     required: false,
     description:
-      "`0`: only tours not walked yet (the ones a watch keeps); `1`: those plus the walked ones.",
+      "`0`: only tours not walked yet (the ones a device app keeps); `1`: those plus the walked ones.",
   })
   async list(
     @CurrentDevice() device: DeviceActor,

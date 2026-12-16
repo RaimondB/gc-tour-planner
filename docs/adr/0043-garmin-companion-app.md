@@ -6,6 +6,8 @@
 - **Requirements:** [FR-D1–FR-D4](../requirements/devices.md); design: [design/devices.md](../design/devices.md).
 - **Related:** [ADR-0033](0033-machine-ingestion-api.md) (machine auth, PAT seam — extended here), [ADR-0021](0021-auth-and-session-strategy.md) (auth contract), [ADR-0015](0015-isolated-network-dedicated-cloudflare-tunnel.md) / [ADR-0023](0023-staged-cloudflare-access-tunnel-removal.md) (edge access gate), [ADR-0037](0037-location-awareness-and-follow-mode.md) (follow mode), [ADR-0040](0040-ad-hoc-walk-planning.md) (ad-hoc walk), [ADR-0041](0041-e2e-in-ci-with-fake-osrm.md) (e2e in CI); [FR-T18](../requirements/tour-planning.md), [FR-W6](../requirements/web-app.md).
 
+> **Scope (2026-12-16).** This record keeps the decisions that shape the **integration** — the repository split, pairing, the device API, the course contract, edge access, walk sync and kept tours. The device app's own design (its screens, Connect IQ specifics, device findings that only concern the app) lives with the app, outside this repository. The integration is meant to serve other device brands too (§10).
+
 ## Context
 
 The owner navigates tours with a Garmin watch and a GPSMAP 67i handheld. Today the phone does all of it:
@@ -37,7 +39,7 @@ A device app (not a widget or data field: only device apps can record activities
 The app lists the user's saved tours, the open plan and a running ad-hoc walk; per item the user picks:
 
 - **(A) Navigate in GCTP.** The app records a Walk/Hike activity (keeps GPS alive, lands in Garmin Connect), shows bearing and distance to the next cache, the stop list, Found / DNF / Skip, and vibrates on arrival. For an ad-hoc walk it also shows the deadline guard and replans via `POST /device/walks/replan`. Found/DNF/Skip are queued on the device and sent when the phone link is up.
-- **(B) Navigate natively.** The app downloads the tour as a native course — **FIT on both the watch and the GPSMAP 67i** (stage 0: both turn a FIT download into a native course; a GPX download crashed the app on the Fenix 8 and became a plain track + waypoints on the GPSMAP) — and hands over to Garmin's course navigation (`exitTo(toIntent())`). Caches are course points (FIT `course_point` type `checkpoint`, named with the GC code), so the device's "Up Ahead" / approach alerts fire per cache. Our app is not running during (B); logging finds happens afterwards in GCTP.
+- **(B) Navigate natively.** The app downloads the tour as a native course — **FIT on both the watch and the GPSMAP 67i** (stage 0: both turn a FIT download into a native course; a GPX download crashed the app on the Fenix 8 and became a plain track + waypoints on the GPSMAP) — and hands over to Garmin's course navigation. Caches are course points (FIT `course_point` type `checkpoint`, named with the GC code), so the device's "Up Ahead" / approach alerts fire per cache. Our app is not running during (B); logging finds happens afterwards in GCTP.
 
 ### 3. Geocache-compatible export for the GPSMAP — deferred
 
@@ -57,7 +59,7 @@ Following RFC 8628 (device authorization grant), not Connect IQ OAuth:
 
 1. The app calls `POST /device/v1/pair` → `{ userCode, deviceCode, expiresIn, interval }` and shows the short `userCode`.
 2. The user enters it on the **Account → Devices** page (signed-in session) and approves; the page names the device.
-3. The app polls `POST /device/v1/token` with `deviceCode` → a random bearer token, scoped to the device routes, stored in `Application.Storage`. Poll answers are HTTP 200 with a `status` (`pending` / `expired` / `ok`): the phone relay doesn't reliably pass an error response's body to the app.
+3. The app polls `POST /device/v1/token` with `deviceCode` → a random bearer token, scoped to the device routes, kept on the device. Poll answers are HTTP 200 with a `status` (`pending` / `expired` / `ok`): the phone relay doesn't reliably pass an error response's body to the app.
 
 This is the per-user token store ADR-0033 deferred: tokens are stored **hashed** (a verifier, like passwords — consistent with the "no auth tokens in the DB" rule as ADR-0033 §5 clarifies), listed and **revocable** per device on the Account page, and scoped (`device:tours:read` now; `device:walk` with mode A). Routes use `@MachineAuth()` with a device-token guard and join the machine-auth inventory test. Sideloaded apps keep the token in unencrypted storage (Connect IQ encrypts only store-signed apps); revocation and narrow scope bound the damage.
 
@@ -96,18 +98,20 @@ The device routes must reach the API without a browser login, and a device can't
 ### 8. Build and test
 
 - **This repository:** pairing, device API, GPX courses, geocache GPX and the course-service client are tested like everything else: unit + integration in CI, and an e2e/contract test of the device endpoints (an interface change under ADR-0041) with a fake course service.
-- **Private repository:** the watch app and the course service. Garmin's SDKs, device files and the developer signing key stay out of every repository and image. The watch app is built, and driven in Garmin's **simulator** (run headless in a local container with the SDK, device files and fonts mounted, never baked into an image), on the owner's machine; a self-hosted CI runner can come later. The course service is tested against the contract above.
-- Device behaviour (memory, Bluetooth limits, GPS, native navigation) is validated on the owner's watch and GPSMAP; the simulator makes real HTTP requests but doesn't reproduce the relay's limits.
+- **Private repository:** the device app and the course service, built and tested there (Garmin's simulator, the owner's devices); Garmin's SDKs, device files and signing key stay out of every repository and image. The course service is tested against the contract above.
 - Distribution starts as a **sideloaded** build; Connect IQ Store publication (with privacy policy, opt-in location, no Groundspeak/Garmin marks) is a later decision.
 
 ### 9. Walk sync and tours kept on the device (amended 2026-12-16)
 
 The owner asked for two things after using the MVP: walks back in GCTP right after a tour, and tours that start without a phone connection.
 
-- **Walk sync (FR-D3).** A Connect IQ app cannot read the recording of a native activity, so the device does not upload the walk itself. It asks GCTP to run the existing Garmin import now (`POST /device/v1/walks/sync`, ADR-0052): from a background service on `Background.registerForActivityCompletedEvent()` (API 3.0.10; both target devices) when its setting is on (default on), and from *Sync now*. Because the activity reaches Garmin Connect only after the phone uploaded it, GCTP retries a few times over ~15 minutes and stops at the first import. The route needs a new token scope, `device:walks:sync`; the guard now checks a scope per route and answers a missing scope with 403 (a 401 makes the app unpair). Existing pairings received the scope by migration rather than a forced re-pair: the request carries no data and only triggers the import of the user's own walks through a connection and consent the user set up in GCTP.
-- **Tours on the device (FR-D4).** The app keeps the not-yet-walked tours (≤ 30) as native courses. Connect IQ stores downloaded courses (`PersistedContent`) only from the foreground, so the refresh runs when the app opens with a connection; the tour list carries a revision so only new or changed tours are downloaded, and the app removes its own courses (`getAppCourses()`) whose tour is gone. The courses also appear in the device's own Courses list, so a tour can be started even without the app. A setting (default on) turns it off and removes them.
-- **Lists that scroll like the system's.** On touch devices (Fenix 8) the app uses the system `CustomMenu`, which scrolls by drag and flick like the native apps, with the tour's state as an icon in the gutter left of the divider like the native menus (`Menu2` cuts labels short and reserves a wide icon slot); the GPSMAP 67i (no touch) keeps the hand-drawn list (§8: `Menu2`'s focus is hard to see there and `CustomMenu` crashed it). The list shows the full tour name (a `label` in the list row), with distance to the start, length and caches as icons, nearest first (FR-D5).
-- **Course names from the tour alone; courses known by id.** The short course name (≤ 16, stage 0) no longer gets `·2`, `·3` when another tour would share it: that numbering depended on the user's other tours, so saving or deleting one renamed another's course. Names now come from the tour alone (owner decision 2026-12-16) and may repeat; the app tells its courses apart by the course's own id (`Course.getId()`), and finds a downloaded course by the ids that were there before the download, since the GPSMAP's download iterator holds every course (stage 0).
+- **Walk sync (FR-D3).** A Connect IQ app cannot read the recording of a native activity, so the device does not upload the walk itself. It asks GCTP to run the existing Garmin import now (`POST /device/v1/walks/sync`, ADR-0052) when an activity ends (`a: 1`) and on the user's *Sync now*. Because the activity reaches Garmin Connect only after the phone uploaded it, GCTP retries a few times over ~15 minutes and stops at the first import. The route needs a new token scope, `device:walks:sync`; the guard now checks a scope per route and answers a missing scope with 403 (a 401 makes the app unpair). Existing pairings received the scope by migration rather than a forced re-pair: the request carries no data and only triggers the import of the user's own walks through a connection and consent the user set up in GCTP.
+- **Tours on the device (FR-D4).** The app keeps the not-yet-walked tours (≤ 30) as native courses. Devices store downloaded courses only while the app runs (Connect IQ: foreground only), so the app, not GCTP, drives the refresh; the list says which tours to keep (`?w=0`), carries a revision so only new or changed tours are downloaded, the walk count, and the tour's start so the device can show distances and sort nearest first without sending its position. The courses also appear in the device's own Courses list, so a tour can be started even without the app.
+- **Names from the tour alone.** The list row carries the full name to show (`label`) next to the short course name (≤ 16, stage 0). The course name no longer gets `·2`, `·3` when another tour would share it: that numbering depended on the user's other tours, so saving or deleting one renamed another's course. Both names now come from the tour alone (owner decision 2026-12-16) and may repeat; a device app tells its stored courses apart by its own handle, never by name.
+
+### 10. Other device brands
+
+Nothing in the integration is specific to Garmin except the course format (FIT, from the course service) and the walk source (Garmin Connect, ADR-0052): pairing, the tour list and the walk-sync trigger are written for any small-screen device behind a phone relay. A second brand would bring its own device app and course format (another `course.<ext>` route) and, for walk sync, its own activity source ([design/devices.md §7](../design/devices.md#7-other-device-brands)).
 
 ## Stage 0 results (2026-12-06)
 
@@ -120,13 +124,10 @@ Measured with a throwaway sideloaded app on the owner's devices (Fenix 8, firmwa
 | Walk-replan JSON, verbose (5.4 KB) vs compact (0.5 KB) | same latency; 13 KB vs 1.4 KB device memory | same | Compact shapes (§5) |
 | FIT course download | native course | native course | One format: FIT for both |
 | GPX course download | app crashes (request never sent) | track + plain waypoints | No GPX courses |
-| Download iterator | the new course | **all** courses on the device | Find the downloaded course by name (since §9: the app's course not there before the download) |
-| `exitTo(course.toIntent())` | "Launch Course?" prompt | same | Call once, from a settled view; a second call while pending throws |
 | Course names | ~30 chars shown | ~24 chars shown | Short names (≤ 16; distinct until §9) |
-| UI | — | system menu focus hard to see; `WatchUi.CustomMenu` crashes at launch; up/down arrive only as keys | Plain hand-drawn views; handle `KEY_UP`/`KEY_DOWN` |
 | Geocache GPX in `Garmin/GPX` | — | broke Geocaching Live downloads | §3 deferred |
 
-Not yet measured: alerts at course points while walking, GPS + recording with the app inactive, battery.
+Findings that concern only the device app (how a download is returned, launching a course, which system menus work) are kept with the app. Not yet measured: alerts at course points while walking, GPS + recording with the app inactive, battery.
 
 ## Consequences
 

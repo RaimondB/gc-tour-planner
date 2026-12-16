@@ -50,16 +50,16 @@ function middleCut(s: string, max: number): string {
 /**
  * The tour's native course name (≤ DEVICE_NAME_MAX): `<place> <km>`. From the
  * tour alone, so it never changes because of another tour; two tours of the
- * same place and distance may share it (a watch tells its courses apart by
- * the course's own id).
+ * same place and distance may share it (a device app must not tell its
+ * stored courses apart by name).
  */
 export function deviceName(name: string, meters: number): string {
   return `${middleCut(placePart(name), PLACE_MAX)} ${kmLabel(meters)}`.trim();
 }
 
 /**
- * The name a watch lists (≤ DEVICE_LABEL_MAX): the whole place part, without
- * the distance (the watch shows that on its own line). From the tour alone,
+ * The name a device app lists (≤ DEVICE_LABEL_MAX): the whole place part,
+ * without the distance (the row carries that separately). From the tour alone,
  * like deviceName().
  */
 export function deviceLabel(name: string): string {

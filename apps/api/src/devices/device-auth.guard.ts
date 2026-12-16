@@ -68,7 +68,7 @@ export class DeviceAuthGuard implements CanActivate {
         [context.getHandler(), context.getClass()],
       ) ?? "device:tours:read";
     if (!row) throw new UnauthorizedException("Invalid device token");
-    // 403, not 401: the watch forgets its pairing on a 401.
+    // 403, not 401: a device app forgets its pairing on a 401.
     if (!row.scopes.includes(scope)) {
       throw new ForbiddenException(`This device may not use ${scope}`);
     }

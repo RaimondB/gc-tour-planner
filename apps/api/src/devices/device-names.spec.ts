@@ -39,7 +39,7 @@ describe("device tour names (FR-D2: short, from the tour alone)", () => {
   });
 
   it("never depends on other tours: same place and distance give the same name", () => {
-    // A watch tells such courses apart by the course's own id, so the name
+    // A device app must not tell its courses apart by name, so the name
     // can stay a function of the tour and never change because of another.
     expect(deviceName("Ede 17c 7km", 7000)).toBe("Ede 7.0k");
     expect(deviceName("Ede 20c 7km", 7000)).toBe("Ede 7.0k");

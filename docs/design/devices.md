@@ -1,6 +1,6 @@
-# Garmin companion — pairing, device API, course contract
+# Companion devices — pairing, device API, course contract
 
-Concrete design for [FR-D1–FR-D5](../requirements/devices.md); the why is [ADR-0043](../adr/0043-garmin-companion-app.md). Code: `apps/api/src/devices/`, wire shapes in `packages/shared/src/devices/`, the Account page section in `apps/web/src/features/devices/`.
+Concrete design for [FR-D1–FR-D4](../requirements/devices.md); the why is [ADR-0043](../adr/0043-garmin-companion-app.md). This is the **integration** side only, kept brand-neutral: the device apps (today the GCTP app for Garmin devices) live outside this repository with their own design, and are bound only by the contract below (§7). Code: `apps/api/src/devices/`, wire shapes in `packages/shared/src/devices/`, the Account page section in `apps/web/src/features/devices/`.
 
 ## 1. Pairing (RFC 8628 device-code flow)
 
@@ -52,9 +52,9 @@ Both names come from **the tour alone** — never from the user's other tours �
 2. Cut it to 11 characters in the middle (`Bospark noordoost` → `Bospa…doost`) — tours in one place usually differ at the end.
 3. Append the measured distance (`6.2k`; `12k` from 10 km).
 
-Two tours of the same place and distance can share that name. The watch app doesn't rely on it being unique: it keeps, per tour, the id of the course it downloaded (`PersistedContent.Course.getId()`), and finds, replaces and removes courses by that id. The name stays short because a device may shorten long course names in its own course list.
+Two tours of the same place and distance can share that name, so a device app must tell its stored courses apart by its own handle for them (Garmin: the course's id), never by name. The name stays short because devices shorten long course names in their own course lists (ADR-0043 stage 0: ~24–30 characters shown).
 
-`deviceLabel()` gives the list row's `label`, the name the watch shows: the whole `placePart` (cut in the middle beyond 40 characters), without the distance — the watch shows that on the row's second line, and runs a label that doesn't fit as a ticker.
+`deviceLabel()` gives the list row's `label`, the name for an app to list: the whole `placePart` (cut in the middle beyond 40 characters), without the distance, which the row carries separately.
 
 ## 4. Course contract (FIT course service)
 
@@ -79,16 +79,18 @@ Content-Type: application/json
 
 After an activity (`a: 1`) with nothing imported — the phone usually needs a minute or two to upload the activity to Garmin Connect — it queues a follow-up job (`follow-up` on the `garmin-housekeeping` queue) with waits `FOLLOW_UP_WAITS_MS` = 1, 2, 4, 8 minutes (tries at about 1, 3, 7, 15 minutes). Each try syncs; it queues the next only while nothing came in, and stops on `not_connected` or a key problem. Job ids `follow-up-<user>-<attempt>` keep one chain per user: a second activity inside the window joins the running chain.
 
-On the device (outside this repository) a background service registered with `Background.registerForActivityCompletedEvent()` sends the request for walking, hiking and cycling activities when the app's *Sync walks after an activity* setting is on (default on); *Sync now* in the app's settings sends it without `a`.
+A device app sends `a: 1` when an activity has just ended on the device (the Garmin app: from a background service, when its user setting allows) and no `a` for a user's *Sync now*.
 
 ## 4b. Tours kept on the device (FR-D4)
 
-The device app (outside this repository, which keeps its own design notes) keeps the not-yet-walked tours as native courses so they start offline. Connect IQ lets an app store courses (`HTTP_RESPONSE_CONTENT_TYPE_FIT` downloads into `PersistedContent`) only in the foreground, so the refresh runs whenever the app opens with a connection: fetch `GET /device/v1/tours?w=0`, download the course of every row whose `rev` or name differs from what it stored, and remove its own courses (`PersistedContent.getAppCourses()` → `remove()`) whose tour is gone, walked or changed. The list and the tour → course mapping live in the app's storage, so the list and *Start* work offline. Off (*Keep tours on the device*): the app removes its courses and downloads a course when a tour is started.
+What the list gives a device app that keeps the not-yet-walked tours as native courses, so they start offline:
 
-- **Course identity.** The app keeps, per tour, the **course's own id** (`Course.getId()`) with the `rev` and name it was built from, and finds, reuses, replaces and removes courses by that id — never by name, since two tours may share a course name (§3). After a download it takes the app's course of the tour's name that wasn't there before the request: the response's iterator holds the new course on the Fenix 8 but every course on the GPSMAP 67i (ADR-0043 stage 0). Starting a tour uses its stored course when it is still up to date (FR-D4.6), so a second start never adds a copy.
-- *Show walked tours* lists `?w=1` instead: the same not-walked rows plus the walked ones, which the app marks walked (from the row's `walks`) and lists after the not-walked ones and never keeps as courses.
-- With a position (`Position.getInfo()`, then a one-shot fix; *Positioning* permission) the app shows the distance to each start and sorts nearest first, open tours before walked ones; the position stays on the device.
-- **The list (FR-D5).** Touch devices use the system `CustomMenu` (native drag and flick) with the tour's state as the row's icon in the gutter left of the divider (`DIVIDER_TYPE_ICON`, CIQ 5.0.1+); the rows draw the name (ticker when too long) and the stats line themselves, so the name gets the full width. The GPSMAP 67i keeps a hand-drawn list (ADR-0043 §8) with a coloured bar per row.
+- **Which:** `?w=0` → the tours not walked yet (≤ 30, newest first) — keep these; `?w=1` → those, then the walked ones (≤ 30 each), for an app that lists walked tours too (it can mark them from `walks` and download their course only when started).
+- **When to download:** a course whose `rev` or `name` differs from the one the app stored is out of date; a stored course whose tour is no longer in the `?w=0` list (walked, deleted, past the 30) can be removed. One course download at a time, as for every device request.
+- **Telling courses apart:** by the app's own handle for the stored course, not by name (§3).
+- **Distance and nearest first:** from the row's start (`lat, lon`) and the device's own position, computed on the device; the API takes no position.
+
+How an app does this (when it refreshes, its settings, its storage, its list) is the app's own design, outside this repository.
 
 ## 5. Data
 
@@ -100,3 +102,13 @@ The device app (outside this repository, which keeps its own design notes) keeps
 - Integration (PostGIS): the pairing lifecycle (pending → approve → token once → spent), refusals (unknown/expired/approved codes), the guard with active/revoked tokens and per-route scopes (403 without the scope), owner scoping of the tour list and course, 404 without a course service. DI wiring spec for the module slice (incl. `GarminModule` exporting `GarminService`). The walk sync from a device (statuses, follow-up chain) is in `garmin.integration.spec.ts`.
 - E2E (`device-pairing.smoke.spec.ts`): pair through the API as the device does, approve on the Account page, use the device API, revoke.
 - Inventories: `public-inventory.spec.ts` (pair, token) and `machine-auth-inventory.spec.ts` (tours, course.fit, walks/sync).
+
+## 7. Other device brands
+
+The integration is not Garmin-specific. A device app for another brand would reuse, unchanged:
+
+- pairing (RFC 8628 user code on a small screen, per-device token, revocation on the Account page — §1);
+- the tour list and its semantics (§2, §3, §4b) and the walk-sync trigger (§4a);
+- the response rules shaped by the weakest link (small, flat payloads; errors as `200` + status where a relay may drop bodies).
+
+Brand-specific are only: the **course format** (FIT for Garmin, via the optional course service of §4 — another brand would add its format as another `course.<ext>` route, e.g. GPX, behind its own adapter) and the **activity source** the walk sync imports from (Garmin Connect today, ADR-0052; another brand needs its own source connection). The Account page section is named for Garmin today ("Garmin devices"); it lists every paired device.

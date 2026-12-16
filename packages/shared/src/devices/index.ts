@@ -100,14 +100,13 @@ export type DeviceList = z.infer<typeof DeviceList>;
 
 /**
  * Longest tour name sent to a device; also the native course name. Short so it
- * fits a watch's list row and the device's course list without truncation.
+ * fits the device's course list without truncation.
  */
 export const DEVICE_NAME_MAX = 16;
 
 /**
- * Longest tour name a watch lists (the row's `label`): the whole place part,
- * which the watch runs as a ticker when it doesn't fit. The course keeps the
- * short name.
+ * Longest tour name a device app lists (the row's `label`): the whole place
+ * part, without the distance. The course keeps the short name.
  */
 export const DEVICE_LABEL_MAX = 40;
 
@@ -117,9 +116,9 @@ export const DEVICE_TOUR_LIMIT = 30;
 /**
  * `GET /device/v1/tours`: flat rows `[id, name, meters, caches, rev, walks,
  * lat, lon, label]`,
- * newest first. `?w=0` lists only tours not walked yet (the ones a watch keeps
+ * newest first. `?w=0` lists only tours not walked yet (the ones a device app keeps
  * as courses, FR-D4); `?w=1` those and then the walked ones, each part at most
- * DEVICE_TOUR_LIMIT. `rev` (seconds) changes whenever the tour does, so a watch
+ * DEVICE_TOUR_LIMIT. `rev` (seconds) changes whenever the tour does, so a device app
  * knows a course it stored is out of date; `walks` counts the tour's walks;
  * `lat, lon` is the tour's start (5 decimals), for "distance to the start" and
  * nearest-first on the device; `label` is the full name to list (`name`
@@ -145,7 +144,7 @@ export type DeviceTourList = z.infer<typeof DeviceTourList>;
 
 /**
  * `POST /device/v1/walks/sync` (FR-D3): fetch the user's new walks from Garmin
- * now. `a: 1` when the watch sends it because an activity just ended — the
+ * now. `a: 1` when the device sends it because an activity just ended — the
  * walk reaches Garmin Connect only once the phone uploaded it, so the server
  * tries again a few times over the next minutes.
  */
