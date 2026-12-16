@@ -306,7 +306,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     // The start anchor (the plan's user parking point), [lat, lon].
     expect(mine.t[0]!.slice(6, 8)).toEqual([51.9, 5.9]);
     // The watch lists (nearly) the whole name; the course keeps the short one.
-    expect(mine.t[0]![8]).toBe("A rather long tour…for a small screen");
+    expect(mine.t[0]![8]).toBe("A rather long tour n…for a small screen");
     expect((await tours.list(otherId)).t).toEqual([]);
   });
 

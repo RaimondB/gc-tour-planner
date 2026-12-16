@@ -48,47 +48,22 @@ function middleCut(s: string, max: number): string {
 }
 
 /**
- * Short, distinct device names (≤ DEVICE_NAME_MAX) for a user's tours, keyed by
- * id: `<place> <km>`, and `·2`, `·3`… on newer tours that would otherwise
- * collide. Input oldest first so an existing tour keeps its name.
+ * The tour's native course name (≤ DEVICE_NAME_MAX): `<place> <km>`. From the
+ * tour alone, so it never changes because of another tour; two tours of the
+ * same place and distance may share it (a watch tells its courses apart by
+ * the course's own id).
  */
-export function deviceNames(
-  tours: readonly { id: string; name: string; meters: number }[],
-): Map<string, string> {
-  const out = new Map<string, string>();
-  const seen = new Map<string, number>();
-  for (const t of tours) {
-    const base =
-      `${middleCut(placePart(t.name), PLACE_MAX)} ${kmLabel(t.meters)}`.trim();
-    const n = (seen.get(base) ?? 0) + 1;
-    seen.set(base, n);
-    out.set(t.id, n === 1 ? base : `${base}·${n}`);
-  }
-  return out;
+export function deviceName(name: string, meters: number): string {
+  return `${middleCut(placePart(name), PLACE_MAX)} ${kmLabel(meters)}`.trim();
 }
 
 /**
- * The names a watch lists (≤ DEVICE_LABEL_MAX), keyed by id: the whole place
- * part, without the distance (the watch shows that on its own line), and
- * `·2`, `·3`… on newer tours with the same place and distance. Input oldest
- * first, like deviceNames().
+ * The name a watch lists (≤ DEVICE_LABEL_MAX): the whole place part, without
+ * the distance (the watch shows that on its own line). From the tour alone,
+ * like deviceName().
  */
-export function deviceLabels(
-  tours: readonly { id: string; name: string; meters: number }[],
-): Map<string, string> {
-  const out = new Map<string, string>();
-  const seen = new Map<string, number>();
-  for (const t of tours) {
-    const place = middleCut(
-      placePart(t.name) || t.name.trim(),
-      Devices.DEVICE_LABEL_MAX - 3,
-    );
-    const key = `${place} ${kmLabel(t.meters)}`;
-    const n = (seen.get(key) ?? 0) + 1;
-    seen.set(key, n);
-    out.set(t.id, n === 1 ? place : `${place}·${n}`);
-  }
-  return out;
+export function deviceLabel(name: string): string {
+  return middleCut(placePart(name) || name.trim(), Devices.DEVICE_LABEL_MAX);
 }
 
 /** `[lat, lon]` of the tour's start anchor, 5 decimals (~1 m). */
@@ -97,16 +72,6 @@ function startOf(geojson: string): [number, number] {
     .coordinates;
   const r = (v: number) => Math.round(v * 1e5) / 1e5;
   return [r(lat), r(lon)];
-}
-
-function oldestFirst(
-  rows: readonly { id: string; name: string; total_meters: unknown }[],
-): { id: string; name: string; meters: number }[] {
-  return [...rows].reverse().map((r) => ({
-    id: r.id,
-    name: r.name,
-    meters: Number(r.total_meters),
-  }));
 }
 
 export type DeviceTourListMode = "all" | "open" | "both";
@@ -131,8 +96,6 @@ export class DeviceToursService {
     mode: DeviceTourListMode = "all",
   ): Promise<Devices.DeviceTourList> {
     const rows = await this.tours.list(userId); // newest first
-    const names = await this.names(userId, rows);
-    const labels = deviceLabels(oldestFirst(rows));
     const limit = Devices.DEVICE_TOUR_LIMIT;
     let picked = rows.slice(0, limit);
     if (mode !== "all") {
@@ -147,24 +110,15 @@ export class DeviceToursService {
       v: 1,
       t: picked.map((r) => [
         r.id,
-        names.get(r.id)!,
+        deviceName(r.name, Number(r.total_meters)),
         Math.round(Number(r.total_meters)),
         r.cache_count,
         Math.floor(new Date(r.updated_at).getTime() / 1000),
         r.walk_count,
         ...startOf(r.start_geojson),
-        labels.get(r.id)!,
+        deviceLabel(r.name),
       ]),
     };
-  }
-
-  /** Device names over ALL the user's tours, so a name never changes with the list cut. */
-  private async names(
-    userId: string,
-    rows?: Awaited<ReturnType<SavedToursRepository["list"]>>,
-  ): Promise<Map<string, string>> {
-    const all = rows ?? (await this.tours.list(userId));
-    return deviceNames(oldestFirst(all));
   }
 
   /** The tour as a native FIT course: path + one course point per cache (GC code). */
@@ -189,7 +143,7 @@ export class DeviceToursService {
       ];
     });
     const legsTotal = plan.legs.reduce((sum, l) => sum + l.meters, 0);
-    const name = (await this.names(userId)).get(tourId) ?? placePart(row.name);
+    const name = deviceName(row.name, Number(row.total_meters));
     const req = buildCourse(
       name,
       plan.polyline.coordinates,

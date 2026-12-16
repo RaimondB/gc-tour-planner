@@ -44,16 +44,17 @@ The device API is versioned (`/device/v1`) because installed device apps update 
 
 ## 3. Device names
 
-`deviceNames()` (in `device-tours.service.ts`) gives every tour of the user a name of at most 16 characters, computed over **all** their tours (oldest first) so a name never depends on the list cut:
+Both names come from **the tour alone** — never from the user's other tours — so a tour's names change only when the tour itself does (renamed, or re-planned to another distance), never because another tour was saved or deleted.
+
+`deviceName()` (in `device-tours.service.ts`) names the native course, at most 16 characters:
 
 1. `placePart(name)`: drop distance tokens (`8.3 km`, `10km`), cache-count tokens (`12 caches`, `15c`, `40cal`) and separators (`—`, `·`, `-`, `_`, …).
 2. Cut it to 11 characters in the middle (`Bospark noordoost` → `Bospa…doost`) — tours in one place usually differ at the end.
 3. Append the measured distance (`6.2k`; `12k` from 10 km).
-4. A name already taken by an older tour gets `·2`, `·3`, …
 
-The FIT course is named the same, so the app finds its download among the courses already on the device by name. That name stays short and stable: a longer or changed name would make every watch download its courses again, and a device that shortens long course names would break the match.
+Two tours of the same place and distance can share that name. The watch app doesn't rely on it being unique: it keeps, per tour, the id of the course it downloaded (`PersistedContent.Course.getId()`), and finds, replaces and removes courses by that id. The name stays short because a device may shorten long course names in its own course list.
 
-The list row also carries a `label` (`deviceLabels()`) for the watch to show: the whole `placePart` (cut in the middle beyond 40 characters), without the distance, plus `·2`, `·3`, … for a newer tour with the same place **and** distance. The watch shows the distance on the row's second line and runs a label that doesn't fit as a ticker.
+`deviceLabel()` gives the list row's `label`, the name the watch shows: the whole `placePart` (cut in the middle beyond 40 characters), without the distance — the watch shows that on the row's second line, and runs a label that doesn't fit as a ticker.
 
 ## 4. Course contract (FIT course service)
 
