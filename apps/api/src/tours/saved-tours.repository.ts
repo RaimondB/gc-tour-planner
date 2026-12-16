@@ -50,6 +50,8 @@ export interface TourSummaryRow {
   walked_days: number;
   last_walked_at: Date | null;
   created_at: Date;
+  /** Bumped by a trigger on every change (rename, edit) — a course's version. */
+  updated_at: Date;
 }
 
 /** Lean row for the planner-map footprints layer (Feature 1). */
@@ -83,7 +85,8 @@ const SUMMARY_COLUMNS = sql`
   (SELECT count(DISTINCT (a.started_at AT TIME ZONE 'UTC')::date)::int
      FROM activities a WHERE a.tour_id = tours.id) AS walked_days,
   (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
-  created_at
+  created_at,
+  updated_at
 `;
 
 /** Summary columns + the geometry/plan a detail row carries. Reused by every

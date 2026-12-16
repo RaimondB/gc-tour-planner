@@ -68,6 +68,8 @@ const EXPECTED_MACHINE = new Set<string>([
   // Device API (FR-D2, ADR-0043): DeviceAuthGuard, per-device hashed tokens.
   "GET /device/v1/tours",
   "GET /device/v1/tours/:id/course.fit",
+  // FR-D3: same guard, scope device:walks:sync.
+  "POST /device/v1/walks/sync",
   // Garmin sync service hand-over (FR-A6, ADR-0052): GarminSyncGuard, env token.
   "POST /internal/garmin/walks",
 ]);

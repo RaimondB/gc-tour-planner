@@ -120,6 +120,10 @@ const FEATURES: readonly { title: string; body: string }[] = [
     title: "Find tours near you & follow on foot",
     body: "Turn on your location to see your position on the map, how far each saved tour is, and which are closest — then follow a tour stop-by-stop with walking directions handed to your phone’s maps app. Your location stays on your device.",
   },
+  {
+    title: "Tours on your Garmin",
+    body: "Pair the GCTP app on a Garmin watch or handheld once: the tours you haven't walked yet wait on it as native courses, with an alert at every cache, and start even without a phone connection. Finish the walk and it's back in GCTP within minutes, finds and all.",
+  },
 ];
 
 /**

@@ -30,7 +30,12 @@ import { UsersRepository } from "../../src/auth/users.repository.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { HttpGarminSync } from "../../src/garmin/garmin-sync.client.js";
 import { GarminSyncGuard } from "../../src/garmin/garmin-sync.guard.js";
-import { GarminService, JOB_FORGET } from "../../src/garmin/garmin.service.js";
+import {
+  FOLLOW_UP_WAITS_MS,
+  GarminService,
+  JOB_FOLLOW_UP,
+  JOB_FORGET,
+} from "../../src/garmin/garmin.service.js";
 import type { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
 import { PlacesRepository } from "../../src/osm/places.repository.js";
 import { PrivacyRepository } from "../../src/privacy/privacy.repository.js";
@@ -76,6 +81,10 @@ class FakeSync {
   holders: string[] = [];
   deleted: string[] = [];
   syncCalls: string[] = [];
+  /** Walks the next syncs import, in turn (then 0). */
+  imports: number[] = [];
+  /** The next sync fails as if Garmin were down. */
+  down = false;
   private server: Server | null = null;
 
   async start(): Promise<string> {
@@ -118,7 +127,13 @@ class FakeSync {
         }
         if (parts[2] === "sync") {
           this.syncCalls.push(id);
-          return send(200, { imported: 0, ignored: 0, problem: null });
+          if (!this.keys.has(id)) return send(404, { code: "not_connected" });
+          if (this.down) {
+            this.down = false;
+            return send(502, { code: "garmin_unavailable" });
+          }
+          const imported = this.imports.shift() ?? 0;
+          return send(200, { imported, ignored: 0, problem: null });
         }
         if (parts[2] === "export")
           return send(200, {
@@ -153,10 +168,10 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
   let garmin: GarminService;
   let off: GarminService;
   const fake = new FakeSync();
-  const jobs: { name: string; data: unknown }[] = [];
+  const jobs: { name: string; data: unknown; opts?: { delay?: number } }[] = [];
   const queue = {
-    add: async (name: string, data: unknown) => {
-      jobs.push({ name, data });
+    add: async (name: string, data: unknown, opts?: { delay?: number }) => {
+      jobs.push(opts ? { name, data, opts } : { name, data });
     },
     upsertJobScheduler: async () => undefined,
   } as unknown as Queue;
@@ -841,6 +856,90 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
     expect(data.services?.garminSync?.status.connected).toBe(true);
     expect(data.services?.garminSync?.seen).toHaveLength(1);
     expect(Privacy.PRIVACY_VERSION).toBeTruthy();
+  });
+
+  describe("sync from a paired watch (FR-D3)", () => {
+    const delays = () =>
+      jobs.filter((j) => j.name === JOB_FOLLOW_UP).map((j) => j.opts?.delay);
+
+    /** Connect, and let the connect's own first sync finish before scripting. */
+    async function connected(email: string): Promise<string> {
+      const me = await user(email);
+      await garmin.connect(me, { key: KEY, lifetimeDays: 90 });
+      for (let i = 0; i < 100 && !fake.syncCalls.includes(me); i++)
+        await new Promise((ok) => setTimeout(ok, 10));
+      await new Promise((ok) => setTimeout(ok, 50));
+      jobs.length = 0;
+      return me;
+    }
+
+    it("says when Garmin isn't connected, or the import is off", async () => {
+      const me = await user("watch-unconnected@gctp.local");
+      expect(await garmin.syncFromDevice(me, true)).toEqual({
+        s: "not_connected",
+        n: 0,
+        l: 0,
+      });
+      expect(await off.syncFromDevice(me, false)).toEqual({
+        s: "unavailable",
+        n: 0,
+        l: 0,
+      });
+      expect(delays()).toEqual([]);
+    });
+
+    it("Sync now: imports at once, no follow-ups", async () => {
+      const me = await connected("watch-sync-now@gctp.local");
+      fake.imports = [2];
+      expect(await garmin.syncFromDevice(me, false)).toEqual({
+        s: "ok",
+        n: 2,
+        l: 0,
+      });
+      expect(delays()).toEqual([]);
+    });
+
+    it("after an activity: tries again at about 1, 3, 7 and 15 minutes until the walk is in", async () => {
+      const me = await connected("watch-activity@gctp.local");
+      fake.imports = [0]; // the phone hasn't uploaded the walk yet
+      expect(await garmin.syncFromDevice(me, true)).toEqual({
+        s: "ok",
+        n: 0,
+        l: 1,
+      });
+      expect(jobs).toEqual([
+        {
+          name: JOB_FOLLOW_UP,
+          data: { userId: me, attempt: 0 },
+          opts: expect.objectContaining({ delay: FOLLOW_UP_WAITS_MS[0] }),
+        },
+      ]);
+
+      // Still nothing; then Garmin is down; then the walk is in → the chain stops.
+      fake.imports = [0];
+      expect(await garmin.followUp(me, 0)).toBe(0);
+      fake.down = true;
+      expect(await garmin.followUp(me, 1)).toBe(0);
+      fake.imports = [1];
+      expect(await garmin.followUp(me, 2)).toBe(1);
+      expect(delays()).toEqual(FOLLOW_UP_WAITS_MS.slice(0, 3));
+
+      // The last try queues no more.
+      jobs.length = 0;
+      expect(await garmin.followUp(me, FOLLOW_UP_WAITS_MS.length - 1)).toBe(0);
+      expect(delays()).toEqual([]);
+    });
+
+    it("an activity whose walk is already in needs no follow-up", async () => {
+      const me = await connected("watch-activity-fast@gctp.local");
+      fake.imports = [1];
+      expect(await garmin.syncFromDevice(me, true)).toEqual({
+        s: "ok",
+        n: 1,
+        l: 0,
+      });
+      expect(delays()).toEqual([]);
+    });
   });
 
   it("guards the hand-over route with the service token", () => {

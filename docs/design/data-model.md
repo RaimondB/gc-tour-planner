@@ -410,7 +410,7 @@ CREATE TABLE device_tokens (                                   -- 1788000000000
   user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name          TEXT NOT NULL,                  -- user-chosen ("Fenix 8")
   token_hash    TEXT NOT NULL UNIQUE,           -- SHA-256 hex of the bearer; guard lookup
-  scopes        TEXT[] NOT NULL,                -- {device:tours:read}
+  scopes        TEXT[] NOT NULL,                -- {device:tours:read, device:walks:sync}
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_used_at  TIMESTAMPTZ,                    -- stamped at most once a minute
   revoked_at    TIMESTAMPTZ                     -- set on revoke; row kept

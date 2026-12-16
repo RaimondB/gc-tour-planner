@@ -542,8 +542,9 @@ Pairing (RFC 8628 device-code flow) and the compact device API. Full design: [de
 | `POST /devices/approve` | session + CSRF | `{ userCode, name }` → `204`; `404` unknown/expired/used |
 | `GET /devices` | session | → `[{ id, name, createdAt, lastUsedAt }]` |
 | `DELETE /devices/:id` | session + CSRF | → `204` (revoke) |
-| `GET /device/v1/tours` | device bearer | → `{ v: 1, t: [[id, name, meters, caches], …] }` |
+| `GET /device/v1/tours` | device bearer | `?w=0` only tours not walked yet → `{ v: 1, t: [[id, name, meters, caches, rev], …] }` (`rev`: the tour's `updated_at` in seconds) |
 | `GET /device/v1/tours/:id/course.fit` | device bearer | → `application/vnd.ant.fit`; `404` unknown tour or no course service |
+| `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | `{ a?: 1 }` (1 = an activity just ended) → always `200` `{ s: "ok" \| "not_connected" \| "key_problem" \| "unavailable", n, l: 0 \| 1 }` — `n` walks imported, `l` more tries follow (FR-D3) |
 
 ## `GET /parking-facilities` (ADR-0011)
 

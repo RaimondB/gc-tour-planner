@@ -72,8 +72,10 @@ export function DevicesSection(): JSX.Element {
       <h2 className="auth-card__title">Garmin devices</h2>
       <p className="auth-card__subtitle">
         Pair the GCTP app on a Garmin watch or handheld: open the app on the
-        device, then enter the code it shows. The device can then list your
-        saved tours and start one as a native course.
+        device, then enter the code it shows. The device then keeps your tours
+        not yet walked as native courses (they start without a connection) and,
+        after an activity, asks GCTP to fetch the walk from Garmin Connect —
+        both can be switched off in the app's Settings.
       </p>
 
       <form onSubmit={onSubmit} noValidate>

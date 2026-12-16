@@ -22,5 +22,6 @@ import { GarminService } from "./garmin.service.js";
     GarminService,
     GarminHousekeepingProcessor,
   ],
+  exports: [GarminService],
 })
 export class GarminModule {}

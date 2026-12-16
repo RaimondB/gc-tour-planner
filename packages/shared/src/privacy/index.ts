@@ -11,7 +11,7 @@ import { z } from "zod";
  * as any change to what personal data is stored or why (FR-P13); signed-in
  * users whose `privacyVersionSeen` differs get a one-time notice.
  */
-export const PRIVACY_VERSION = "2026-12-17";
+export const PRIVACY_VERSION = "2026-12-18";
 
 /** Purposes whose legal basis is consent (FR-P14). */
 export const ConsentPurpose = z.enum(["walks"]);

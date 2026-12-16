@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-06
 - **Deciders:** Raimond Brookman (owner)
-- **Requirements:** [FR-D1, FR-D2](../requirements/devices.md); design: [design/devices.md](../design/devices.md).
+- **Requirements:** [FR-D1–FR-D4](../requirements/devices.md); design: [design/devices.md](../design/devices.md).
 - **Related:** [ADR-0033](0033-machine-ingestion-api.md) (machine auth, PAT seam — extended here), [ADR-0021](0021-auth-and-session-strategy.md) (auth contract), [ADR-0015](0015-isolated-network-dedicated-cloudflare-tunnel.md) / [ADR-0023](0023-staged-cloudflare-access-tunnel-removal.md) (edge access gate), [ADR-0037](0037-location-awareness-and-follow-mode.md) (follow mode), [ADR-0040](0040-ad-hoc-walk-planning.md) (ad-hoc walk), [ADR-0041](0041-e2e-in-ci-with-fake-osrm.md) (e2e in CI); [FR-T18](../requirements/tour-planning.md), [FR-W6](../requirements/web-app.md).
 
 ## Context
@@ -99,6 +99,14 @@ The device routes must reach the API without a browser login, and a device can't
 - **Private repository:** the watch app and the course service. Garmin's SDKs, device files and the developer signing key stay out of every repository and image. The watch app is built, and driven in Garmin's **simulator** (run headless in a local container with the SDK, device files and fonts mounted, never baked into an image), on the owner's machine; a self-hosted CI runner can come later. The course service is tested against the contract above.
 - Device behaviour (memory, Bluetooth limits, GPS, native navigation) is validated on the owner's watch and GPSMAP; the simulator makes real HTTP requests but doesn't reproduce the relay's limits.
 - Distribution starts as a **sideloaded** build; Connect IQ Store publication (with privacy policy, opt-in location, no Groundspeak/Garmin marks) is a later decision.
+
+### 9. Walk sync and tours kept on the device (amended 2026-12-16)
+
+The owner asked for two things after using the MVP: walks back in GCTP right after a tour, and tours that start without a phone connection.
+
+- **Walk sync (FR-D3).** A Connect IQ app cannot read the recording of a native activity, so the device does not upload the walk itself. It asks GCTP to run the existing Garmin import now (`POST /device/v1/walks/sync`, ADR-0052): from a background service on `Background.registerForActivityCompletedEvent()` (API 3.0.10; both target devices) when its setting is on (default on), and from *Sync now*. Because the activity reaches Garmin Connect only after the phone uploaded it, GCTP retries a few times over ~15 minutes and stops at the first import. The route needs a new token scope, `device:walks:sync`; the guard now checks a scope per route and answers a missing scope with 403 (a 401 makes the app unpair). Existing pairings received the scope by migration rather than a forced re-pair: the request carries no data and only triggers the import of the user's own walks through a connection and consent the user set up in GCTP.
+- **Tours on the device (FR-D4).** The app keeps the not-yet-walked tours (≤ 30) as native courses. Connect IQ stores downloaded courses (`PersistedContent`) only from the foreground, so the refresh runs when the app opens with a connection; the tour list carries a revision so only new or changed tours are downloaded, and the app removes its own courses (`getAppCourses()`) whose tour is gone. The courses also appear in the device's own Courses list, so a tour can be started even without the app. A setting (default on) turns it off and removes them.
+- **Lists that scroll like the system's.** On touch devices (Fenix 8) the app uses the system `Menu2`, which scrolls by drag and flick like the native apps; the GPSMAP 67i (no touch) keeps the hand-drawn list (§8: `Menu2`'s focus is hard to see there and `CustomMenu` crashed it).
 
 ## Stage 0 results (2026-12-06)
 

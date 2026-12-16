@@ -43,7 +43,7 @@ The shapes are zod schemas in `@gctp/shared/garmin`; the routes are in [design/a
 
 ### 4. All walk logic stays in GCTP
 
-The service decides only *which* activities are new walks, hikes or rides (geocaching rounds by bike count too, owner 2026-12-14; indoor rides have no track and are left out; the sport goes with the walk) — once a day and on *Sync now* (owner decision 2026-12-14: a daily run is enough when *Sync now* is at hand); on connecting, the last 90 days; later runs re-read 30 days back, because devices upload late (a handheld synced by cable showed up two weeks after the walk). GCTP decides what happens to each pushed walk:
+The service decides only *which* activities are new walks, hikes or rides (geocaching rounds by bike count too, owner 2026-12-14; indoor rides have no track and are left out; the sport goes with the walk) — once a day, on *Sync now*, and when a paired watch reports a finished activity (FR-D3, [ADR-0043 §9](0043-garmin-companion-app.md); then again over the next ~15 minutes while the phone uploads it) (owner decision 2026-12-14: a daily run is enough when *Sync now* is at hand); on connecting, the last 90 days; later runs re-read 30 days back, because devices upload late (a handheld synced by cable showed up two weeks after the walk). GCTP decides what happens to each pushed walk:
 
 1. Its fixes go through ADR-0044's pipeline unchanged (clean, thin, visits, stops, moving speed).
 2. Only geocaching walks: one that visited no cache the user hadn't found before it is **ignored** (not stored) — Garmin keeps stub recordings of a few seconds, walks that only follow a tour's streets, and everyday walks that pause at old finds.
@@ -77,7 +77,7 @@ The privacy policy names Garmin Connect and the sync service: what is read (the 
 
 ## Consequences
 
-- Walks recorded on a Garmin device arrive in GCTP within a day, or at once with *Sync now*, without exporting anything.
+- Walks recorded on a Garmin device arrive in GCTP within a day, at once with *Sync now*, or minutes after the activity when the GCTP watch app is installed (FR-D3), without exporting anything.
 - GCTP's database and backups hold no Garmin credential; a compromise of the api can, while it lasts, hand keys to the service but not read them back.
 - One more service to run, outside this repository (CLAUDE.md: "a modular monolith + workers" — a deliberate exception, for the key alone). A deployment without it simply lacks the feature.
 - Deletion crosses two databases, so it is retried and reconciled daily instead of atomic.

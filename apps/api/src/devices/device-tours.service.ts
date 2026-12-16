@@ -77,18 +77,24 @@ export class DeviceToursService {
     @Inject(COURSE_SERVICE) private readonly courses: CourseService,
   ) {}
 
-  async list(userId: string): Promise<Devices.DeviceTourList> {
+  /** Newest first; `notWalked` keeps only tours without a walk (FR-D4). */
+  async list(
+    userId: string,
+    notWalked = false,
+  ): Promise<Devices.DeviceTourList> {
     const rows = await this.tours.list(userId); // newest first
     const names = await this.names(userId, rows);
     return {
       v: 1,
       t: rows
+        .filter((r) => !notWalked || r.walk_count === 0)
         .slice(0, Devices.DEVICE_TOUR_LIMIT)
         .map((r) => [
           r.id,
           names.get(r.id)!,
           Math.round(Number(r.total_meters)),
           r.cache_count,
+          Math.floor(new Date(r.updated_at).getTime() / 1000),
         ]),
     };
   }

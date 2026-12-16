@@ -3,6 +3,8 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  DeviceSyncRequest,
+  DeviceSyncResult,
   ApproveDeviceInput,
   normalizeUserCode,
   TokenResponse,
@@ -37,5 +39,24 @@ describe("device pairing wire shapes (FR-D1)", () => {
       status: "pending",
     });
     expect(TokenResponse.safeParse({ status: "ok" }).success).toBe(false);
+  });
+});
+
+describe("device walk sync wire shapes (FR-D3)", () => {
+  it("takes an empty body or the after-activity flag, nothing else", () => {
+    expect(DeviceSyncRequest.parse({})).toEqual({});
+    expect(DeviceSyncRequest.parse({ a: 1 })).toEqual({ a: 1 });
+    expect(DeviceSyncRequest.safeParse({ a: 2 }).success).toBe(false);
+  });
+
+  it("answers a status, the walks imported and whether more tries follow", () => {
+    expect(DeviceSyncResult.parse({ s: "ok", n: 2, l: 0 })).toEqual({
+      s: "ok",
+      n: 2,
+      l: 0,
+    });
+    expect(DeviceSyncResult.safeParse({ s: "ok", n: 1, l: true }).success).toBe(
+      false,
+    );
   });
 });

@@ -6,17 +6,22 @@
 // against real PostGIS.
 
 import {
+  ForbiddenException,
   NotFoundException,
   UnauthorizedException,
   type ExecutionContext,
 } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
 import { Devices, Tours } from "@gctp/shared";
 import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import type { CourseRequest } from "../../src/devices/course-geometry.js";
 import type { CourseService } from "../../src/devices/course-service.client.js";
-import { DeviceAuthGuard } from "../../src/devices/device-auth.guard.js";
+import {
+  DeviceAuthGuard,
+  DeviceScope,
+} from "../../src/devices/device-auth.guard.js";
 import {
   DevicePairingService,
   hashSecret,
@@ -40,7 +45,10 @@ class FakeCourseService implements CourseService {
   }
 }
 
-function contextWith(authorization?: string): {
+function contextWith(
+  authorization?: string,
+  scope?: Devices.DeviceScope,
+): {
   ctx: ExecutionContext;
   req: { headers: Record<string, string>; deviceActor?: unknown };
 } {
@@ -48,8 +56,13 @@ function contextWith(authorization?: string): {
     headers: Record<string, string>;
     deviceActor?: unknown;
   };
+  // A route handler, marked with the scope it needs (as @DeviceScope does).
+  const handler = (): void => undefined;
+  if (scope) DeviceScope(scope)(handler);
   const ctx = {
     switchToHttp: () => ({ getRequest: () => req }),
+    getHandler: () => handler,
+    getClass: () => Object,
   } as unknown as ExecutionContext;
   return { ctx, req };
 }
@@ -134,7 +147,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
 
     repo = new DevicesRepository(pg.db);
     pairing = new DevicePairingService(repo);
-    guard = new DeviceAuthGuard(repo);
+    guard = new DeviceAuthGuard(repo, new Reflector());
   }, 120_000);
 
   afterAll(async () => {
@@ -182,8 +195,13 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
       stored.find((r) => r.token_hash === hashSecret(token)),
     ).toMatchObject({
       name: "Fenix 8",
-      scopes: ["device:tours:read"],
+      scopes: ["device:tours:read", "device:walks:sync"],
     });
+    expect(
+      await guard.canActivate(
+        contextWith(`Bearer ${token}`, "device:walks:sync").ctx,
+      ),
+    ).toBe(true);
   });
 
   it("refuses unknown, already approved and expired codes", async () => {
@@ -223,8 +241,13 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     expect(await guard.canActivate(ok.ctx)).toBe(true);
     expect(ok.req.deviceActor).toMatchObject({
       userId: ownerId,
-      scopes: ["device:tours:read"],
+      scopes: ["device:tours:read", "device:walks:sync"],
     });
+    expect(
+      await guard.canActivate(
+        contextWith(`Bearer ${token}`, "device:walks:sync").ctx,
+      ),
+    ).toBe(true);
 
     await expect(guard.canActivate(contextWith().ctx)).rejects.toBeInstanceOf(
       UnauthorizedException,
@@ -247,6 +270,22 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     expect((await pairing.list(ownerId)).some((d) => d.id === gpsmap.id)).toBe(
       false,
     );
+  });
+
+  it("refuses a route whose scope the token lacks with 403, not 401 (the watch unpairs on 401)", async () => {
+    const token = await pairDevice(ownerId, "Old watch");
+    // A token from before the walk-sync scope existed.
+    await sql`UPDATE device_tokens SET scopes = '{device:tours:read}' WHERE name = 'Old watch'`.execute(
+      pg.db,
+    );
+    expect(await guard.canActivate(contextWith(`Bearer ${token}`).ctx)).toBe(
+      true,
+    );
+    await expect(
+      guard.canActivate(
+        contextWith(`Bearer ${token}`, "device:walks:sync").ctx,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
   it("lists only the device owner's tours, compact and with short names", async () => {

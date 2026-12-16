@@ -13,7 +13,7 @@ import {
   ServiceUnavailableException,
   UnprocessableEntityException,
 } from "@nestjs/common";
-import type { Garmin } from "@gctp/shared";
+import type { Devices, Garmin } from "@gctp/shared";
 import type { Queue } from "bullmq";
 import { ActivitiesService } from "../activities/activities.service.js";
 import { UsersRepository } from "../auth/users.repository.js";
@@ -30,6 +30,13 @@ import {
 
 export const JOB_FORGET = "forget";
 export const JOB_RECONCILE = "reconcile";
+export const JOB_FOLLOW_UP = "follow-up";
+/**
+ * Waits between the extra syncs after an activity ended on a watch (FR-D3):
+ * the walk reaches Garmin Connect only once the phone has uploaded it. Tries at
+ * about 1, 3, 7 and 15 minutes; the chain stops as soon as a walk comes in.
+ */
+export const FOLLOW_UP_WAITS_MS = [60_000, 120_000, 240_000, 480_000];
 const RECONCILE_EVERY_MS = 24 * 3_600_000;
 
 const NOT_CONNECTED: Garmin.SyncStatus = {
@@ -118,6 +125,68 @@ export class GarminService implements OnModuleInit {
   async syncNow(userId: string): Promise<Garmin.SyncResult> {
     this.requireEnabled();
     return this.call(() => this.sync.sync(userId));
+  }
+
+  /**
+   * "Sync now" from a paired watch (FR-D3). After an activity (`afterActivity`)
+   * with nothing in yet, follow-up syncs are queued. Never throws for the
+   * expected cases: the device API answers a status (the relay drops error
+   * bodies).
+   */
+  async syncFromDevice(
+    userId: string,
+    afterActivity: boolean,
+  ): Promise<Devices.DeviceSyncResult> {
+    if (!this.sync.enabled) return { s: "unavailable", n: 0, l: 0 };
+    let result: Garmin.SyncResult;
+    try {
+      result = await this.syncNow(userId);
+    } catch (err) {
+      if (err instanceof NotFoundException) {
+        return { s: "not_connected", n: 0, l: 0 };
+      }
+      if (afterActivity) await this.queueFollowUp(userId, 0);
+      return { s: "unavailable", n: 0, l: afterActivity ? 1 : 0 };
+    }
+    if (result.problem) return { s: "key_problem", n: result.imported, l: 0 };
+    const later = afterActivity && result.imported === 0;
+    if (later) await this.queueFollowUp(userId, 0);
+    return { s: "ok", n: result.imported, l: later ? 1 : 0 };
+  }
+
+  /** One queued follow-up sync; queues the next unless a walk came in. */
+  async followUp(userId: string, attempt: number): Promise<number> {
+    let imported = 0;
+    try {
+      const result = await this.syncNow(userId);
+      if (result.problem) return 0;
+      imported = result.imported;
+    } catch (err) {
+      if (err instanceof NotFoundException) return 0;
+      // Garmin or the service is down: keep trying on the schedule.
+    }
+    if (imported === 0 && attempt + 1 < FOLLOW_UP_WAITS_MS.length) {
+      await this.queueFollowUp(userId, attempt + 1);
+    }
+    return imported;
+  }
+
+  private async queueFollowUp(userId: string, attempt: number): Promise<void> {
+    // One chain per user: a second activity within the window joins it.
+    await this.queue
+      .add(
+        JOB_FOLLOW_UP,
+        { userId, attempt },
+        {
+          delay: FOLLOW_UP_WAITS_MS[attempt],
+          jobId: `follow-up-${userId}-${attempt}`,
+          removeOnComplete: true,
+          removeOnFail: true,
+        },
+      )
+      .catch((err: unknown) =>
+        this.log.warn(`follow-up sync not queued: ${(err as Error).message}`),
+      );
   }
 
   /**
