@@ -61,7 +61,7 @@ Following RFC 8628 (device authorization grant), not Connect IQ OAuth:
 2. The user enters it on the **Account → Devices** page (signed-in session) and approves; the page names the device.
 3. The app polls `POST /device/v1/token` with `deviceCode` → a random bearer token, scoped to the device routes, kept on the device. Poll answers are HTTP 200 with a `status` (`pending` / `expired` / `ok`): the phone relay doesn't reliably pass an error response's body to the app.
 
-This is the per-user token store ADR-0033 deferred: tokens are stored **hashed** (a verifier, like passwords — consistent with the "no auth tokens in the DB" rule as ADR-0033 §5 clarifies), listed and **revocable** per device on the Account page, and scoped (`device:tours:read` now; `device:walk` with mode A). Routes use `@MachineAuth()` with a device-token guard and join the machine-auth inventory test. Sideloaded apps keep the token in unencrypted storage (Connect IQ encrypts only store-signed apps); revocation and narrow scope bound the damage.
+This is the per-user token store ADR-0033 deferred: tokens are stored **hashed** (a verifier, like passwords — consistent with the "no auth tokens in the DB" rule as ADR-0033 §5 clarifies), listed and **revocable** per device on the Account page, refused after 180 days unused, and scoped (`device:tours:read` now; `device:walk` with mode A). Routes use `@MachineAuth()` with a device-token guard and join the machine-auth inventory test. Sideloaded apps keep the token in unencrypted storage (Connect IQ encrypts only store-signed apps); revocation and narrow scope bound the damage.
 
 ### 5. Compact device API, versioned
 

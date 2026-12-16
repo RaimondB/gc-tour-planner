@@ -15,6 +15,7 @@ import {
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import type { Response } from "express";
 import { Devices } from "@gctp/shared";
 import { MachineAuth } from "../auth/machine-auth.decorator.js";
@@ -26,6 +27,26 @@ import {
   type DeviceActor,
 } from "./device-auth.guard.js";
 import { DeviceToursService } from "./device-tours.service.js";
+
+/** Requests per device token per minute (FR-D2, FR-D3). */
+export const DEVICE_LIMITS = { tours: 30, courses: 60, syncs: 6 } as const;
+
+/**
+ * Counted per device token, not per IP: a leaked token or an app stuck in a
+ * loop can't hammer the list, the course service or Garmin (the walk sync asks
+ * it with the user's key). Runs after the class's DeviceAuthGuard, which
+ * resolves the token.
+ */
+function perDevice(limit: number) {
+  return {
+    default: {
+      limit,
+      ttl: 60_000,
+      getTracker: (req: Record<string, unknown>) =>
+        `device:${(req.deviceActor as DeviceActor | undefined)?.tokenId ?? "none"}`,
+    },
+  };
+}
 
 /**
  * Compact device API (FR-D2, ADR-0043 §5), reached through the edge path bypass
@@ -43,6 +64,12 @@ export class DeviceApiController {
   ) {}
 
   @Get("tours")
+  @UseGuards(ThrottlerGuard)
+  @Throttle(perDevice(DEVICE_LIMITS.tours))
+  @ApiResponse({
+    status: 429,
+    description: "Too many requests from this device.",
+  })
   @ApiOperation({
     summary: "Device: the user's saved tours, newest first, compact rows",
   })
@@ -62,6 +89,8 @@ export class DeviceApiController {
 
   @Post("walks/sync")
   @HttpCode(200)
+  @UseGuards(ThrottlerGuard)
+  @Throttle(perDevice(DEVICE_LIMITS.syncs))
   @DeviceScope("device:walks:sync")
   @ApiOperation({
     summary:
@@ -70,7 +99,7 @@ export class DeviceApiController {
   @ApiResponse({
     status: 200,
     description:
-      "Always 200: s ok | not_connected | key_problem | unavailable, n imported, l more tries follow.",
+      "s ok | not_connected | key_problem | unavailable, n imported, l more tries follow. 429 when the device sent too many.",
   })
   async syncWalks(
     @CurrentDevice() device: DeviceActor,
@@ -82,6 +111,8 @@ export class DeviceApiController {
   }
 
   @Get("tours/:id/course.fit")
+  @UseGuards(ThrottlerGuard)
+  @Throttle(perDevice(DEVICE_LIMITS.courses))
   @ApiOperation({
     summary:
       "Device: the tour as a native FIT course (caches as course points)",
@@ -89,6 +120,10 @@ export class DeviceApiController {
   @ApiResponse({
     status: 404,
     description: "Unknown tour, or no course service configured.",
+  })
+  @ApiResponse({
+    status: 429,
+    description: "Too many requests from this device.",
   })
   async courseFit(
     @CurrentDevice() device: DeviceActor,

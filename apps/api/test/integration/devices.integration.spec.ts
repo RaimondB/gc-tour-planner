@@ -23,7 +23,9 @@ import {
   DeviceScope,
 } from "../../src/devices/device-auth.guard.js";
 import {
+  DEVICE_TOKEN_IDLE_DAYS,
   DevicePairingService,
+  MAX_LIVE_PAIRINGS,
   hashSecret,
 } from "../../src/devices/device-pairing.service.js";
 import { DeviceToursService } from "../../src/devices/device-tours.service.js";
@@ -287,6 +289,63 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
         contextWith(`Bearer ${token}`, "device:walks:sync").ctx,
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it("refuses a token unused for DEVICE_TOKEN_IDLE_DAYS and leaves it off the device list (FR-D1)", async () => {
+    const day = 86_400_000;
+    const ago = (days: number) => new Date(Date.now() - days * day);
+    const idle = await pairDevice(ownerId, "Idle watch");
+    const never = await pairDevice(ownerId, "Never-used watch");
+    const recent = await pairDevice(ownerId, "Recent watch");
+    const set = (name: string, created: Date, lastUsed: Date | null) =>
+      pg.db
+        .updateTable("device_tokens")
+        .set({ created_at: created, last_used_at: lastUsed })
+        .where("name", "=", name)
+        .execute();
+    await set("Idle watch", ago(400), ago(DEVICE_TOKEN_IDLE_DAYS + 1));
+    await set("Never-used watch", ago(DEVICE_TOKEN_IDLE_DAYS + 1), null);
+    await set("Recent watch", ago(400), ago(DEVICE_TOKEN_IDLE_DAYS - 1));
+
+    for (const t of [idle, never]) {
+      await expect(
+        guard.canActivate(contextWith(`Bearer ${t}`).ctx),
+      ).rejects.toBeInstanceOf(UnauthorizedException);
+    }
+    expect(await guard.canActivate(contextWith(`Bearer ${recent}`).ctx)).toBe(
+      true,
+    );
+    const names = (await pairing.list(ownerId)).map((d) => d.name);
+    expect(names).toContain("Recent watch");
+    expect(names).not.toContain("Idle watch");
+    expect(names).not.toContain("Never-used watch");
+  });
+
+  it("refuses new pairings while MAX_LIVE_PAIRINGS are in progress (FR-D1)", async () => {
+    await sql`DELETE FROM device_pairings`.execute(pg.db); // a known start
+    await sql`
+      INSERT INTO device_pairings (device_code_hash, user_code, expires_at)
+      SELECT 'flood-' || g, 'FLOOD-' || g, now() + interval '5 minutes'
+      FROM generate_series(1, ${MAX_LIVE_PAIRINGS}) g`.execute(pg.db);
+    // Expired ones don't count (and are cleared on the way).
+    await sql`
+      INSERT INTO device_pairings (device_code_hash, user_code, expires_at)
+      VALUES ('flood-old', 'FLOOD-OLD', now() - interval '1 minute')`.execute(
+      pg.db,
+    );
+    try {
+      await expect(pairing.start({})).rejects.toMatchObject({ status: 429 });
+      await sql`DELETE FROM device_pairings WHERE device_code_hash = 'flood-1'`.execute(
+        pg.db,
+      );
+      await expect(pairing.start({})).resolves.toMatchObject({
+        interval: 5,
+      });
+    } finally {
+      await sql`DELETE FROM device_pairings WHERE device_code_hash LIKE 'flood-%'`.execute(
+        pg.db,
+      );
+    }
   });
 
   it("lists only the device owner's tours, compact and with short names", async () => {

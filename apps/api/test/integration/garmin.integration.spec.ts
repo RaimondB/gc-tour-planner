@@ -177,6 +177,12 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
   } as unknown as Queue;
 
   let activities: ActivitiesService;
+  // Stands in for the Valkey-backed cooldown (SET NX PX): one sync per user.
+  const cooled = new Set<string>();
+  const cooldown = {
+    take: async (userId: string) =>
+      cooled.has(userId) ? false : (cooled.add(userId), true),
+  };
 
   async function user(email: string, consent = true): Promise<string> {
     const u = await users.create({
@@ -275,6 +281,7 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       privacy,
       registry,
       queue,
+      cooldown,
     );
     await garmin.onModuleInit();
     off = new GarminService(
@@ -284,6 +291,7 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       privacy,
       new ConsentPurgeRegistry(),
       queue,
+      cooldown,
     );
   }, 120_000);
 
@@ -928,6 +936,30 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       jobs.length = 0;
       expect(await garmin.followUp(me, FOLLOW_UP_WAITS_MS.length - 1)).toBe(0);
       expect(delays()).toEqual([]);
+    });
+
+    it("a second device sync within the cooldown doesn't ask Garmin again; after an activity the follow-ups still come", async () => {
+      const me = await connected("watch-cooldown@gctp.local");
+      fake.imports = [1];
+      expect(await garmin.syncFromDevice(me, false)).toEqual({
+        s: "ok",
+        n: 1,
+        l: 0,
+      });
+      const asked = fake.syncCalls.filter((u) => u === me).length;
+      fake.imports = [5]; // would come in if Garmin were asked
+      expect(await garmin.syncFromDevice(me, false)).toEqual({
+        s: "ok",
+        n: 0,
+        l: 0,
+      });
+      expect(await garmin.syncFromDevice(me, true)).toEqual({
+        s: "ok",
+        n: 0,
+        l: 1,
+      });
+      expect(fake.syncCalls.filter((u) => u === me).length).toBe(asked);
+      expect(delays()).toEqual([FOLLOW_UP_WAITS_MS[0]]);
     });
 
     it("an activity whose walk is already in needs no follow-up", async () => {
