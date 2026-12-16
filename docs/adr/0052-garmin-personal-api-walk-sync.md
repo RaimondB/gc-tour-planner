@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-14
 - **Deciders:** Raimond Brookman (owner)
-- **Related:** [FR-A6](../requirements/activities.md), [ADR-0044](0044-walked-activities-and-learned-statistics.md) (walked activities), [ADR-0045](0045-privacy-policy-consent-and-data-deletion.md) (consent, deletion), [ADR-0021](0021-auth-and-session-strategy.md) (no third-party credentials in the database), [ADR-0033](0033-pocket-query-email-ingestion.md) (machine-authenticated internal routes), [ADR-0043](0043-garmin-companion-app.md) (Garmin partner APIs)
+- **Related:** [FR-A6](../requirements/activities.md), [ADR-0044](0044-walked-activities-and-learned-statistics.md) (walked activities), [ADR-0045](0045-privacy-policy-consent-and-data-deletion.md) (consent, deletion), [ADR-0021](0021-auth-and-session-strategy.md) (no third-party credentials in the database), [ADR-0033](0033-machine-ingestion-api.md) (machine-authenticated internal routes), [ADR-0043](0043-garmin-companion-app.md) (Garmin partner APIs)
 
 ## Context
 
