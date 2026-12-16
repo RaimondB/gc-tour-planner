@@ -34,7 +34,7 @@ device                         API                              user (signed in)
 | `POST /devices/approve` | session | yes | `{ userCode, name }` → 204; 404 unknown/expired/used code |
 | `GET /devices` | session | — | `DeviceSummary[]` (active only) |
 | `DELETE /devices/:id` | session | yes | Revoke; 404 if not the user's |
-| `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon], …] }`, newest first, ≤ 30; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones (≤ 30 each); `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals) |
+| `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }`, newest first, ≤ 30; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones (≤ 30 each); `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals), `label` = the name to list (§3) |
 | `GET /device/v1/tours/:id/course.fit` | device bearer | — | `application/vnd.ant.fit`; 404 unknown tour / no course service |
 | `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | — | `{ a?: 1 }` → always 200 `DeviceSyncResult` `{ s, n, l }` (FR-D3, §4a) |
 
@@ -51,7 +51,9 @@ The device API is versioned (`/device/v1`) because installed device apps update 
 3. Append the measured distance (`6.2k`; `12k` from 10 km).
 4. A name already taken by an older tour gets `·2`, `·3`, …
 
-The FIT course is named the same, so the app finds its download among the courses already on the device by name.
+The FIT course is named the same, so the app finds its download among the courses already on the device by name. That name stays short and stable: a longer or changed name would make every watch download its courses again, and a device that shortens long course names would break the match.
+
+The list row also carries a `label` (`deviceLabels()`) for the watch to show: the whole `placePart` (cut in the middle beyond 40 characters), without the distance, plus `·2`, `·3`, … for a newer tour with the same place **and** distance. The watch shows the distance on the row's second line and runs a label that doesn't fit as a ticker.
 
 ## 4. Course contract (FIT course service)
 

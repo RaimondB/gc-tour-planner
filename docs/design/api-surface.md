@@ -542,7 +542,7 @@ Pairing (RFC 8628 device-code flow) and the compact device API. Full design: [de
 | `POST /devices/approve` | session + CSRF | `{ userCode, name }` → `204`; `404` unknown/expired/used |
 | `GET /devices` | session | → `[{ id, name, createdAt, lastUsedAt }]` |
 | `DELETE /devices/:id` | session + CSRF | → `204` (revoke) |
-| `GET /device/v1/tours` | device bearer | `?w=0` only tours not walked yet, `?w=1` those and then the walked ones → `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon], …] }` (`rev`: the tour's `updated_at` in seconds; `walks`: its walk count; `lat, lon`: its start) |
+| `GET /device/v1/tours` | device bearer | `?w=0` only tours not walked yet, `?w=1` those and then the walked ones → `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }` (`name`: the short course name; `rev`: the tour's `updated_at` in seconds; `walks`: its walk count; `lat, lon`: its start; `label`: the full name to list) |
 | `GET /device/v1/tours/:id/course.fit` | device bearer | → `application/vnd.ant.fit`; `404` unknown tour or no course service |
 | `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | `{ a?: 1 }` (1 = an activity just ended) → always `200` `{ s: "ok" \| "not_connected" \| "key_problem" \| "unavailable", n, l: 0 \| 1 }` — `n` walks imported, `l` more tries follow (FR-D3) |
 

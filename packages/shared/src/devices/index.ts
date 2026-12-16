@@ -104,18 +104,26 @@ export type DeviceList = z.infer<typeof DeviceList>;
  */
 export const DEVICE_NAME_MAX = 16;
 
+/**
+ * Longest tour name a watch lists (the row's `label`): the whole place part,
+ * which the watch runs as a ticker when it doesn't fit. The course keeps the
+ * short name.
+ */
+export const DEVICE_LABEL_MAX = 40;
+
 /** At most this many tours in the device list (newest first) — keeps it small. */
 export const DEVICE_TOUR_LIMIT = 30;
 
 /**
  * `GET /device/v1/tours`: flat rows `[id, name, meters, caches, rev, walks,
- * lat, lon]`,
+ * lat, lon, label]`,
  * newest first. `?w=0` lists only tours not walked yet (the ones a watch keeps
  * as courses, FR-D4); `?w=1` those and then the walked ones, each part at most
  * DEVICE_TOUR_LIMIT. `rev` (seconds) changes whenever the tour does, so a watch
  * knows a course it stored is out of date; `walks` counts the tour's walks;
  * `lat, lon` is the tour's start (5 decimals), for "distance to the start" and
- * nearest-first on the device. Flat arrays + short keys: the
+ * nearest-first on the device; `label` is the full name to list (`name`
+ * stays the short native course name). Flat arrays + short keys: the
  * relay's binary form scales with objects/keys.
  */
 export const DeviceTourRow = z.tuple([
@@ -127,6 +135,7 @@ export const DeviceTourRow = z.tuple([
   z.number().int().nonnegative(),
   z.number().min(-90).max(90),
   z.number().min(-180).max(180),
+  z.string().max(DEVICE_LABEL_MAX),
 ]);
 export const DeviceTourList = z.object({
   v: z.literal(1),

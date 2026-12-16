@@ -67,12 +67,46 @@ export function deviceNames(
   return out;
 }
 
+/**
+ * The names a watch lists (≤ DEVICE_LABEL_MAX), keyed by id: the whole place
+ * part, without the distance (the watch shows that on its own line), and
+ * `·2`, `·3`… on newer tours with the same place and distance. Input oldest
+ * first, like deviceNames().
+ */
+export function deviceLabels(
+  tours: readonly { id: string; name: string; meters: number }[],
+): Map<string, string> {
+  const out = new Map<string, string>();
+  const seen = new Map<string, number>();
+  for (const t of tours) {
+    const place = middleCut(
+      placePart(t.name) || t.name.trim(),
+      Devices.DEVICE_LABEL_MAX - 3,
+    );
+    const key = `${place} ${kmLabel(t.meters)}`;
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    out.set(t.id, n === 1 ? place : `${place}·${n}`);
+  }
+  return out;
+}
+
 /** `[lat, lon]` of the tour's start anchor, 5 decimals (~1 m). */
 function startOf(geojson: string): [number, number] {
   const [lon, lat] = (JSON.parse(geojson) as { coordinates: [number, number] })
     .coordinates;
   const r = (v: number) => Math.round(v * 1e5) / 1e5;
   return [r(lat), r(lon)];
+}
+
+function oldestFirst(
+  rows: readonly { id: string; name: string; total_meters: unknown }[],
+): { id: string; name: string; meters: number }[] {
+  return [...rows].reverse().map((r) => ({
+    id: r.id,
+    name: r.name,
+    meters: Number(r.total_meters),
+  }));
 }
 
 export type DeviceTourListMode = "all" | "open" | "both";
@@ -98,6 +132,7 @@ export class DeviceToursService {
   ): Promise<Devices.DeviceTourList> {
     const rows = await this.tours.list(userId); // newest first
     const names = await this.names(userId, rows);
+    const labels = deviceLabels(oldestFirst(rows));
     const limit = Devices.DEVICE_TOUR_LIMIT;
     let picked = rows.slice(0, limit);
     if (mode !== "all") {
@@ -118,6 +153,7 @@ export class DeviceToursService {
         Math.floor(new Date(r.updated_at).getTime() / 1000),
         r.walk_count,
         ...startOf(r.start_geojson),
+        labels.get(r.id)!,
       ]),
     };
   }
@@ -128,13 +164,7 @@ export class DeviceToursService {
     rows?: Awaited<ReturnType<SavedToursRepository["list"]>>,
   ): Promise<Map<string, string>> {
     const all = rows ?? (await this.tours.list(userId));
-    return deviceNames(
-      [...all].reverse().map((r) => ({
-        id: r.id,
-        name: r.name,
-        meters: Number(r.total_meters),
-      })),
-    );
+    return deviceNames(oldestFirst(all));
   }
 
   /** The tour as a native FIT course: path + one course point per cache (GC code). */
