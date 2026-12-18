@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState, type JSX } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Footprints,
   ImageOff,
   Link2,
   Link2Off,
@@ -31,6 +32,7 @@ import { OfflineBadge } from "../shell/OfflineBadge.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import { useLocation } from "../location/LocationProvider.js";
 import { useTourSession } from "./TourSessionProvider.js";
+import { ImportWalkDialog } from "../activities/ImportWalkDialog.js";
 
 const TOURS_KEY = ["tours"] as const;
 
@@ -81,6 +83,10 @@ export function MyToursPage(): JSX.Element {
   const location = useLocation();
   const { openTour } = useTourSession();
   const [sortMode, setSortMode] = useState<"recent" | "nearest">("recent");
+  // Import a walk (ADR-0044): `null` tour = pick the tour from the walk.
+  const [walkImport, setWalkImport] = useState<{
+    tour: { id: string; name: string } | null;
+  } | null>(null);
   const toursQuery = useQuery({
     queryKey: TOURS_KEY,
     queryFn: () => listTours(),
@@ -183,7 +189,13 @@ export function MyToursPage(): JSX.Element {
   };
 
   const onDelete = (tour: SavedTourSummary) => {
-    if (window.confirm(`Delete "${tour.name}"? This can't be undone.`)) {
+    const walks =
+      tour.walkCount === 0
+        ? ""
+        : ` and its ${tour.walkCount === 1 ? "walk" : `${tour.walkCount} walks`}`;
+    if (
+      window.confirm(`Delete "${tour.name}"${walks}? This can't be undone.`)
+    ) {
       deleteMutation.mutate(tour.id);
     }
   };
@@ -191,14 +203,29 @@ export function MyToursPage(): JSX.Element {
   return (
     <div className="tours-page">
       <header className="tours-page__header">
-        <div>
+        <div className="tours-page__intro">
           <h1>My tours</h1>
           <p>Saved closed-loop tours. Open one to re-render it on the map.</p>
         </div>
-        <OfflineBadge />
-        <Link to="/" className="tours-page__back">
-          ← Back to planner
-        </Link>
+        <div className="tours-page__header-actions">
+          <OfflineBadge />
+          <button
+            type="button"
+            className="tours-page__import-walk"
+            onClick={() => setWalkImport({ tour: null })}
+            disabled={!online}
+            title={
+              online
+                ? "Import a recorded walk (GPX) — it finds the tour you walked"
+                : "Importing needs a connection."
+            }
+          >
+            <Footprints size={16} aria-hidden="true" /> Import a walk
+          </button>
+          <Link to="/" className="tours-page__back">
+            ← Back to planner
+          </Link>
+        </div>
       </header>
 
       {toursQuery.isPending && <p className="muted">Loading…</p>}
@@ -283,6 +310,20 @@ export function MyToursPage(): JSX.Element {
                     {tour.isShared && (
                       <span className="badge badge--shared">shared</span>
                     )}
+                    {tour.origin === "adhoc" && (
+                      <span
+                        className="badge badge--adhoc"
+                        title="Made from an imported walk that matched none of your tours"
+                      >
+                        ad hoc
+                      </span>
+                    )}
+                    {tour.walkCount > 0 && tour.lastWalkedAt && (
+                      <span className="badge badge--walked">
+                        walked {tour.walkCount}×, last{" "}
+                        {formatDate(tour.lastWalkedAt)}
+                      </span>
+                    )}
                   </span>
                 </div>
                 <div className="tours-list__actions">
@@ -348,6 +389,22 @@ export function MyToursPage(): JSX.Element {
                   <button
                     type="button"
                     className="icon-btn"
+                    onClick={() =>
+                      setWalkImport({ tour: { id: tour.id, name: tour.name } })
+                    }
+                    disabled={!online}
+                    aria-label={`Import a walk of ${tour.name}`}
+                    title={
+                      online
+                        ? "Import your recorded walk of this tour"
+                        : "Importing needs a connection."
+                    }
+                  >
+                    <Footprints size={18} aria-hidden="true" />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn"
                     onClick={() => onRename(tour)}
                     disabled={!online}
                     aria-label={`Rename ${tour.name}`}
@@ -370,6 +427,12 @@ export function MyToursPage(): JSX.Element {
             ))}
           </ul>
         </>
+      )}
+      {walkImport && (
+        <ImportWalkDialog
+          tour={walkImport.tour}
+          onClose={() => setWalkImport(null)}
+        />
       )}
     </div>
   );

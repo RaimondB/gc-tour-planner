@@ -10,7 +10,7 @@ Concrete design for [FR-P13–FR-P16](../requirements/persistence-sharing.md); t
 
 ## 2. Consents
 
-`user_consents` keeps one row per grant (`withdrawn_at` set on withdrawal; a new grant inserts a new row). `ConsentPurpose` is a closed enum (`walks`). Features that store consent-based data register a purge with `ConsentPurgeRegistry.register(purpose, (userId, trx) => …)`; `DELETE /privacy/consents/:purpose` sets `withdrawn_at` and runs the purge in the same transaction. The consent prompt itself belongs to the feature (walk import, ADR-0044), which calls `POST /privacy/consents/walks`.
+`user_consents` keeps one row per grant (`withdrawn_at` set on withdrawal; a new grant inserts a new row). `ConsentPurpose` is a closed enum (`walks`). Features that store consent-based data register a purge with `ConsentPurgeRegistry.register(purpose, (userId, trx) => …)`; `DELETE /privacy/consents/:purpose` sets `withdrawn_at` and runs the purge in the same transaction. The consent prompt itself belongs to the feature (walk import, ADR-0044), which calls `POST /privacy/consents/walks`; the walks purge (`ActivitiesService`) deletes every `activities` row and every `origin = 'adhoc'` tour.
 
 ## 3. Download my data
 

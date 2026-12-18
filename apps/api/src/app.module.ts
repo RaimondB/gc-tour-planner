@@ -4,6 +4,7 @@
 import { Module } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { ThrottlerModule } from "@nestjs/throttler";
+import { ActivitiesModule } from "./activities/activities.module.js";
 import { AdminAdventureLabsModule } from "./admin/adventure-labs/admin-adventure-labs.module.js";
 import { AdventureLabsModule } from "./adventure-labs/adventure-labs.module.js";
 import { AdminLanduseModule } from "./admin/landuse/admin-landuse.module.js";
@@ -72,6 +73,7 @@ import { ToursModule } from "./tours/tours.module.js";
     PrivacyModule,
     RoutingModule,
     ToursModule,
+    ActivitiesModule,
     WalkingPrecomputeModule,
     AdventureLabImportModule,
     AdventureLabsModule,

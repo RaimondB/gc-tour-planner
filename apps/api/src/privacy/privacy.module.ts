@@ -20,6 +20,6 @@ import { ConsentPurgeRegistry, PrivacyService } from "./privacy.service.js";
     ConsentPurgeRegistry,
     privacyConfigProvider,
   ],
-  exports: [ConsentPurgeRegistry],
+  exports: [ConsentPurgeRegistry, PrivacyService],
 })
 export class PrivacyModule {}

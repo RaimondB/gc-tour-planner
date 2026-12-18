@@ -53,6 +53,15 @@ export const SavedTourSummary = z.object({
    * the detail.
    */
   startPoint: GeoJsonPoint,
+  /**
+   * "planned" (saved from the planner) or "adhoc" (made from an imported walk
+   * that matched no tour, ADR-0044). Defaults keep an older API parseable.
+   */
+  origin: z.enum(["planned", "adhoc"]).default("planned"),
+  /** Imported walks of this tour (FR-A2). */
+  walkCount: z.number().int().nonnegative().default(0),
+  /** Start of the latest imported walk; null when never walked. */
+  lastWalkedAt: z.string().nullable().default(null),
   createdAt: z.string(),
 });
 export type SavedTourSummary = z.infer<typeof SavedTourSummary>;

@@ -35,6 +35,7 @@ import {
   cornerTextOffset,
 } from "./marker-style.js";
 import { useMap } from "./MapContext.js";
+import type { CacheWalkVisit } from "../activities/use-tour-walks.js";
 import { CachePopup } from "./CachePopup.js";
 import { PARKING_MIN_ZOOM } from "./parking-zoom.js";
 import { isDragGesture } from "./pointer-drag.js";
@@ -253,6 +254,8 @@ export interface CachesLayerProps {
   savedToursByCacheId?: ReadonlyMap<number, SavedTourRef[]>;
   /** Open a saved tour from the popup. */
   onOpenSavedTour?: (tourId: string) => void;
+  /** Visits on the opened tour's imported walks, per cache (ADR-0044). */
+  walkVisitsByCacheId?: ReadonlyMap<number, CacheWalkVisit[]>;
 }
 
 export function CachesLayer({
@@ -268,6 +271,7 @@ export function CachesLayer({
   popupsEnabled = true,
   savedTourCacheIds,
   savedToursByCacheId,
+  walkVisitsByCacheId,
   onOpenSavedTour,
 }: CachesLayerProps): null {
   const { map, ready } = useMap();
@@ -286,6 +290,8 @@ export function CachesLayer({
   popupsEnabledRef.current = popupsEnabled;
   const savedToursByCacheIdRef = useRef(savedToursByCacheId);
   savedToursByCacheIdRef.current = savedToursByCacheId;
+  const walkVisitsRef = useRef(walkVisitsByCacheId);
+  walkVisitsRef.current = walkVisitsByCacheId;
   const onOpenSavedTourRef = useRef(onOpenSavedTour);
   onOpenSavedTourRef.current = onOpenSavedTour;
 
@@ -928,6 +934,7 @@ export function CachesLayer({
             neededBudgetMeters={drop?.neededBudgetMeters ?? null}
             neededMinutes={drop?.neededMinutes ?? null}
             savedTours={savedToursByCacheIdRef.current?.get(id) ?? []}
+            walkVisits={walkVisitsRef.current?.get(id) ?? []}
             onOpenSavedTour={
               onOpenSavedTourRef.current
                 ? (tourId) => {

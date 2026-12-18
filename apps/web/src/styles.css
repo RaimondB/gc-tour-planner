@@ -2993,10 +2993,25 @@ p.error,
   }
   .tours-list__actions {
     justify-content: flex-end;
+    flex-wrap: wrap;
+  }
+  /* Open takes the rest of the row, the icon buttons keep their size. */
+  .tours-list__actions .primary {
+    flex: 1 1 auto;
+    min-height: 44px;
   }
   .icon-btn {
     width: 44px;
     height: 44px;
+  }
+  /* Title and intro full width; the actions on their own row below. */
+  .tours-page__header {
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .tours-page__header-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 }
 
@@ -4287,4 +4302,157 @@ button.danger:hover:not(:disabled) {
 .profile-panel__settings {
   padding: 0;
   margin-top: var(--space-3);
+}
+
+/* ── Imported walks (ADR-0044) ─────────────────────────────────────────── */
+/* Walk colour: cyan, apart from the orange planned route and indigo saved tours. */
+.tours-page__intro {
+  min-width: 0;
+}
+.tours-page__header-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+.tours-page__import-walk {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+.badge--adhoc {
+  background: #fef3c7;
+  color: #92400e;
+}
+.badge--walked {
+  background: #e0f7fa;
+  color: #01579b;
+}
+.cache-popup__walk-visit {
+  /* Cyan, like the walked track on the map. */
+  color: #01579b;
+  background: #e0f7fa;
+  border-left: 3px solid #00b8d4;
+  padding: 0.3rem 0.45rem;
+}
+.walk-import {
+  width: min(34rem, 94vw);
+}
+.walk-import__file {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.9rem;
+}
+.walk-import__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.walk-import__summary {
+  margin: 0;
+}
+.walk-import__tours {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-1, 6px);
+  padding: 0.4rem 0.6rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+.walk-import__heading {
+  margin: 0;
+  font-size: 0.95rem;
+}
+.walk-import__consent {
+  background: #fffbeb;
+  border: 1px solid #fcd34d;
+  border-radius: var(--radius-1, 6px);
+  padding: 0.5rem 0.65rem;
+  font-size: 0.88rem;
+}
+.walk-import__consent p {
+  margin: 0 0 0.4rem;
+}
+.walk-visits {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+.walk-visits__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  font-size: 0.88rem;
+}
+.walk-visits__cache {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.tour-walks {
+  margin-top: var(--space-3, 1rem);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-2, 0.5rem);
+}
+.tour-walks__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.tour-walks__head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+.tour-walks__head button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+.tour-walks__list {
+  list-style: none;
+  margin: 0.4rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+.tour-walks__item {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  border-left: 3px solid #00b8d4;
+  padding-left: 0.5rem;
+}
+.tour-walks__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.tour-walks__legs {
+  font-size: 0.85rem;
+}
+.tour-walks__legs ul {
+  margin: 0.25rem 0 0;
+  padding-left: 1.1rem;
+}
+.walk-import__rule,
+.tour-walks__rule {
+  margin: 0;
+  font-size: 0.82rem;
+}
+.walk-visits__outcome {
+  flex-shrink: 0;
+  font-size: 0.82rem;
+  color: #4b5563;
 }

@@ -501,6 +501,21 @@ Session + CSRF on every route except the public `GET /privacy/policy`; the polic
 | `GET /privacy/export` | → `application/json` attachment `{ exportedAt, privacyPolicyVersion, tables: { <table>: [rows] } }` |
 | `POST /privacy/delete-account` | `{ email, password? }` → `204` + cookies cleared; `400` email mismatch, `403` wrong/missing password (not 401: the client treats 401 as an expired session), `429` |
 
+## Imported walks (FR-A1–FR-A5, ADR-0044)
+
+Session + CSRF; owner-scoped (another user's walk or tour → `404`); bodies and positions are never logged. Design: [activities.md](activities.md).
+
+| Method + path | Body → response |
+| --- | --- |
+| `POST /activities/preview` | multipart `file` (GPX, ≤ 25 MB) → `200` `{ name, startedAt, endedAt, points: [[tOffsetS, lng, lat]], meters, seconds, movingKmh, matches: [{ tourId, name, overlap, createdAt, cacheIds }], visits: [{ cacheId, code, name, type, location, arriveS, leaveS, passed, foundByMe, outcome }] }`. Stores nothing; `400` when the file is no recorded walk (or is FIT/zip) |
+| `POST /activities` | multipart `file`, `tourId?` (absent → a new ad hoc tour), `outcomes?` (JSON `[{ cacheId, outcome: "found" \| "dnf" \| "skipped" }]`, hand-set; usually omitted) → `201` `{ activity, tourCreated }`; `403 { code: "walks_consent_required" }` without the walks consent; `404` unknown tour |
+| `GET /tours/:tourId/activities` | → `[ActivityDetail]` (summary + `points`), newest first |
+| `GET /activities/:id` | → `ActivityDetail` |
+| `PATCH /activities/:id` | `{ tourId?, outcomes?: [{ cacheId, outcome: "found" \| "dnf" \| "skipped" \| "auto" }] }` → `ActivityDetail`; `"auto"` clears the hand-set outcome |
+| `DELETE /activities/:id` | → `204` |
+
+`ActivitySummary = { id, tourId, name, source, startedAt, endedAt, stats: { statsVersion, meters, seconds, movingSeconds, movingKmh, stopSeconds, visits: [{ cacheId, arriveS, leaveS, passed, outcome, outcomeBy }] } }` — `outcome` (`found` \| `dnf` \| `skipped` \| `pending`) is resolved on read from the user's later syncs unless hand-set (`outcomeBy: "user" \| "auto"`); see [activities.md](activities.md#outcomes).
+
 ## Garmin devices (FR-D1/FR-D2, ADR-0043)
 
 Pairing (RFC 8628 device-code flow) and the compact device API. Full design: [devices.md](devices.md).
@@ -559,11 +574,11 @@ Full design — session model, guard swap, the normative public-endpoint invento
 | `POST /auth/profile` | session | yes | Update profile (GC account GUID for AL completion, FR-I19) |
 | `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3) |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
-| `GET /tours` | session | — | Owner-scoped summaries (FR-P2) |
+| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `lastWalkedAt` (ADR-0044) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |
 | `PATCH /tours/:id` | session | yes | Rename |
 | `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug, preview |
-| `DELETE /tours/:id` | session | yes | Delete (revokes any share) |
+| `DELETE /tours/:id` | session | yes | Delete (revokes any share; its imported walks go with it) |
 | `POST /tours/:id/share` | session | yes | Mint slug (idempotent) |
 | `DELETE /tours/:id/share` | session | yes | Revoke (old URL 404s) |
 | `GET /shared/:slug` | public | — | Read-only snapshot; no owner identity ([ADR-0022](../adr/0022-tour-sharing-link-security.md)); `offPath` = polyline vertex ranges with no mapped way ([ADR-0051](../adr/0051-off-path-stretches.md)) |

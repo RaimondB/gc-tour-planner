@@ -208,6 +208,9 @@ export class SavedToursService {
       startPoint: JSON.parse(
         r.start_geojson,
       ) as Tours.SavedTourSummary["startPoint"],
+      origin: r.origin,
+      walkCount: r.walk_count,
+      lastWalkedAt: r.last_walked_at?.toISOString() ?? null,
       createdAt: r.created_at.toISOString(),
     };
   }

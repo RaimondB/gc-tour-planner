@@ -1,0 +1,246 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { Inject, Injectable } from "@nestjs/common";
+import type { Activities } from "@gctp/shared";
+import type { Database } from "@gctp/db";
+import { type Kysely, sql, type Transaction } from "kysely";
+import { KYSELY } from "../database/database.tokens.js";
+
+/** A cache of the user's near a walk. */
+export interface NearCacheRow {
+  id: string | number;
+  code: string;
+  name: string;
+  type: string;
+  lng: number;
+  lat: number;
+  /** When the user's find was recorded; null when not found. */
+  found_at: Date | null;
+  /** When the cache's data was last refreshed (export or import time). */
+  data_at: Date | null;
+}
+
+/** Find + freshness of a cache now, to resolve walk outcomes. */
+export interface CacheStateRow {
+  id: string | number;
+  found_at: Date | null;
+  data_at: Date | null;
+}
+
+export interface TourMatchRow {
+  id: string;
+  name: string;
+  created_at: Date;
+  cache_ids: (string | number)[];
+  overlap: number;
+}
+
+export interface ActivityRow {
+  id: string;
+  tour_id: string;
+  name: string | null;
+  source: Activities.ActivitySource;
+  started_at: Date;
+  ended_at: Date;
+  stats: unknown;
+  points?: unknown;
+}
+
+export interface InsertActivityRow {
+  ownerId: string;
+  tourId: string;
+  name: string | null;
+  source: Activities.ActivitySource;
+  startedAt: Date;
+  endedAt: Date;
+  points: Activities.ActivityPoints;
+  /** GeoJSON LineString of the track. */
+  geom: unknown;
+  stats: Activities.StoredActivityStats;
+}
+
+const lineOf = (geojson: unknown) =>
+  sql`ST_SetSRID(ST_GeomFromGeoJSON(${JSON.stringify(geojson)}), 4326)`;
+
+const SUMMARY = [
+  "id",
+  "tour_id",
+  "name",
+  "source",
+  "started_at",
+  "ended_at",
+  "stats",
+] as const;
+
+/**
+ * Imported walks (ADR-0044). Every method is owner-scoped: another user's id
+ * reads and writes nothing (→ 404 in the service).
+ */
+@Injectable()
+export class ActivitiesRepository {
+  constructor(@Inject(KYSELY) private readonly db: Kysely<Database>) {}
+
+  /**
+   * The user's caches within `radiusM` of the track (per-user isolation: only
+   * `owner_id = user` rows). The track is a LineString, so a cache passed
+   * between two thinned points still counts; the visit timing is computed from
+   * the points afterwards. Backed by the GIST index on `caches.location`.
+   */
+  async cachesNear(
+    ownerId: string,
+    line: unknown,
+    radiusM: number,
+  ): Promise<NearCacheRow[]> {
+    const res = await sql<NearCacheRow>`
+      SELECT c.id, c.code, c.name, c.type,
+        ST_X(c.location::geometry) AS lng,
+        ST_Y(c.location::geometry) AS lat,
+        f.found_at,
+        COALESCE(c.source_exported_at, c.last_seen_at) AS data_at
+      FROM caches c
+      LEFT JOIN cache_finds f ON f.cache_id = c.id AND f.user_id = ${ownerId}
+      WHERE c.owner_id = ${ownerId}
+        AND ST_DWithin(c.location, ${lineOf(line)}::geography, ${radiusM})
+    `.execute(this.db);
+    return res.rows;
+  }
+
+  /**
+   * The user's find and the data date (as the data-age map counts it, FR-I22)
+   * of the given caches now — a walk's outcomes follow them (ADR-0044).
+   */
+  async cacheStates(
+    ownerId: string,
+    ids: readonly number[],
+  ): Promise<CacheStateRow[]> {
+    if (ids.length === 0) return [];
+    const res = await sql<CacheStateRow>`
+      SELECT c.id, f.found_at,
+        COALESCE(c.source_exported_at, c.last_seen_at) AS data_at
+      FROM caches c
+      LEFT JOIN cache_finds f ON f.cache_id = c.id AND f.user_id = ${ownerId}
+      WHERE c.owner_id = ${ownerId} AND c.id = ANY(${sql.val(ids)}::bigint[])
+    `.execute(this.db);
+    return res.rows;
+  }
+
+  /**
+   * The user's saved tours a walk may belong to (FR-A2): the share of `sample`
+   * points within `radiusM` of each tour's route, best first, tours with no
+   * point near left out.
+   */
+  async matchTours(
+    ownerId: string,
+    sample: readonly [number, number][],
+    radiusM: number,
+    limit: number,
+  ): Promise<TourMatchRow[]> {
+    if (sample.length === 0) return [];
+    const lngs = sample.map((p) => p[0]);
+    const lats = sample.map((p) => p[1]);
+    const res = await sql<TourMatchRow>`
+      WITH pts AS (
+        SELECT ST_SetSRID(ST_MakePoint(x, y), 4326)::geography AS g
+        FROM unnest(${sql.val(lngs)}::float8[], ${sql.val(lats)}::float8[]) AS u(x, y)
+      )
+      SELECT * FROM (
+        SELECT t.id, t.name, t.created_at, t.cache_ids,
+          (SELECT count(*) FROM pts WHERE ST_DWithin(pts.g, t.geom, ${radiusM}))::float8
+            / ${sample.length} AS overlap
+        FROM tours t
+        WHERE t.owner_id = ${ownerId}
+      ) m
+      WHERE m.overlap > 0
+      ORDER BY m.overlap DESC, m.created_at DESC
+      LIMIT ${limit}
+    `.execute(this.db);
+    return res.rows;
+  }
+
+  /** Run `fn` in one transaction (the walk and the ad hoc tour it creates). */
+  transaction<T>(fn: (trx: Transaction<Database>) => Promise<T>): Promise<T> {
+    return this.db.transaction().execute(fn);
+  }
+
+  async insert(
+    row: InsertActivityRow,
+    db: Kysely<Database> = this.db,
+  ): Promise<ActivityRow> {
+    const res = await sql<ActivityRow>`
+      INSERT INTO activities (
+        owner_id, tour_id, name, source, started_at, ended_at, points, geom, stats
+      ) VALUES (
+        ${row.ownerId}, ${row.tourId}, ${row.name}, ${row.source},
+        ${row.startedAt}, ${row.endedAt},
+        ${JSON.stringify(row.points)}::jsonb,
+        ${lineOf(row.geom)}::geography,
+        ${JSON.stringify(row.stats)}::jsonb
+      )
+      RETURNING id, tour_id, name, source, started_at, ended_at, stats, points
+    `.execute(db);
+    return res.rows[0]!;
+  }
+
+  /** A tour's walks with their tracks, newest first. */
+  async listForTour(ownerId: string, tourId: string): Promise<ActivityRow[]> {
+    return this.db
+      .selectFrom("activities")
+      .select([...SUMMARY, "points"])
+      .where("owner_id", "=", ownerId)
+      .where("tour_id", "=", tourId)
+      .orderBy("started_at", "desc")
+      .execute();
+  }
+
+  async findById(ownerId: string, id: string): Promise<ActivityRow | null> {
+    const row = await this.db
+      .selectFrom("activities")
+      .select([...SUMMARY, "points"])
+      .where("owner_id", "=", ownerId)
+      .where("id", "=", id)
+      .executeTakeFirst();
+    return row ?? null;
+  }
+
+  async update(
+    ownerId: string,
+    id: string,
+    set: { tourId?: string; stats?: Activities.StoredActivityStats },
+  ): Promise<ActivityRow | null> {
+    const row = await this.db
+      .updateTable("activities")
+      .set({
+        ...(set.tourId ? { tour_id: set.tourId } : {}),
+        ...(set.stats ? { stats: JSON.stringify(set.stats) } : {}),
+      })
+      .where("owner_id", "=", ownerId)
+      .where("id", "=", id)
+      .returning([...SUMMARY, "points"])
+      .executeTakeFirst();
+    return row ?? null;
+  }
+
+  async delete(ownerId: string, id: string): Promise<boolean> {
+    const row = await this.db
+      .deleteFrom("activities")
+      .where("owner_id", "=", ownerId)
+      .where("id", "=", id)
+      .returning("id")
+      .executeTakeFirst();
+    return !!row;
+  }
+
+  /**
+   * Withdrawing the walks consent (FR-A5, ADR-0045): every walk, and every ad
+   * hoc tour — those were made from walks. Runs in the withdraw transaction.
+   */
+  async purgeWalks(userId: string, trx: Transaction<Database>): Promise<void> {
+    await trx.deleteFrom("activities").where("owner_id", "=", userId).execute();
+    await trx
+      .deleteFrom("tours")
+      .where("owner_id", "=", userId)
+      .where("origin", "=", "adhoc")
+      .execute();
+  }
+}

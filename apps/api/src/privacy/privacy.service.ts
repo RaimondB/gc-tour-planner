@@ -85,6 +85,15 @@ export class PrivacyService {
     });
   }
 
+  /** Whether the user currently consents to the purpose (FR-P14). */
+  async hasConsent(
+    userId: string,
+    purpose: Privacy.ConsentPurpose,
+  ): Promise<boolean> {
+    const active = await this.repo.activeConsents(userId);
+    return active.some((r) => r.purpose === purpose);
+  }
+
   async grant(
     userId: string,
     purpose: Privacy.ConsentPurpose,

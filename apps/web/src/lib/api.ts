@@ -29,6 +29,12 @@ import {
   CachesSummaryResponse,
   type CachesQuery,
 } from "@gctp/shared/caches";
+import {
+  ActivityDetail,
+  ActivityPreview,
+  CreatedActivity,
+  type VisitOutcome,
+} from "@gctp/shared/activities";
 import type { BoundingBox } from "@gctp/shared/geo";
 import { FreshnessGrid } from "@gctp/shared/caches";
 import { DensityGrid, type DensityGridInput } from "@gctp/shared/tours";
@@ -908,4 +914,60 @@ export async function deleteAccount(input: DeleteAccountInput): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
+}
+
+// ── Imported walks (FR-A1–FR-A5, ADR-0044) ────────────────────────────────
+
+/** Read a recorded walk (GPX): track, visited caches, matching tours. Stores nothing. */
+export async function previewWalk(file: File): Promise<ActivityPreview> {
+  const form = new FormData();
+  form.append("file", file);
+  const raw = await request<unknown>("/activities/preview", {
+    method: "POST",
+    body: form,
+  });
+  return ActivityPreview.parse(raw);
+}
+
+/**
+ * Store a walk on `tourId`, or (without one) as a new ad hoc tour. 403 with
+ * `walks_consent_required` until the walks consent is given.
+ */
+export async function importWalk(
+  file: File,
+  tourId: string | null,
+  outcomes: { cacheId: number; outcome: VisitOutcome }[],
+): Promise<CreatedActivity> {
+  const form = new FormData();
+  form.append("file", file);
+  if (tourId) form.append("tourId", tourId);
+  form.append("outcomes", JSON.stringify(outcomes));
+  const raw = await request<unknown>("/activities", {
+    method: "POST",
+    body: form,
+  });
+  return CreatedActivity.parse(raw);
+}
+
+/** A saved tour's walks with their tracks, newest first. */
+export async function listTourWalks(tourId: string): Promise<ActivityDetail[]> {
+  const raw = await request<unknown>(`/tours/${tourId}/activities`);
+  return z.array(ActivityDetail).parse(raw);
+}
+
+/** Set a walk's visit outcomes by hand; `auto` = follow finds and syncs again. */
+export async function updateWalkOutcomes(
+  id: string,
+  outcomes: { cacheId: number; outcome: VisitOutcome | "auto" }[],
+): Promise<ActivityDetail> {
+  const raw = await request<unknown>(`/activities/${id}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ outcomes }),
+  });
+  return ActivityDetail.parse(raw);
+}
+
+export async function deleteWalk(id: string): Promise<void> {
+  await request<void>(`/activities/${id}`, { method: "DELETE" });
 }

@@ -105,6 +105,10 @@ const FEATURES: readonly { title: string; body: string }[] = [
     body: "Your saved loops show as faint footprints on the planner map, so you can see at a glance which areas you've already covered. Click one to open it.",
   },
   {
+    title: "Import your walks",
+    body: "Walked a tour? Import the recorded walk (a GPX from Garmin Connect or your GPS app) and see the route you actually walked next to the plan, how long you spent at each cache, and your walking speed. A walk that matches none of your tours becomes a new one. Walks are stored only with your consent, visible only to you, and deleted when you ask.",
+  },
+  {
     title: "Share a read-only link",
     body: "Send anyone a private link to a tour — they see the map, the stops, and the totals, no account needed. Revoke it anytime.",
   },

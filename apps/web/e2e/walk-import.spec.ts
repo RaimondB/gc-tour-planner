@@ -1,0 +1,309 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { fileURLToPath } from "node:url";
+import { dirname, join } from "node:path";
+import { expect, test, type Page } from "@playwright/test";
+import { importFiles } from "./import-files.js";
+
+/**
+ * Import a walk (FR-A1–FR-A5, ADR-0044): from a saved tour on My tours, the
+ * dialog reads a recorded GPX, lists the caches it visited, asks for the walks
+ * consent the first time, stores the walk; the list says the tour was walked
+ * and the opened tour shows the Walks section and the walked track.
+ *
+ * The walk is synthetic (generated below) — a real walk is personal location
+ * data. Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ */
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const FIXTURE = join(__dirname, "fixtures", "smoke-pq.gpx");
+const IN_TOUR = ["GCSMK01", "GCSMK02"];
+const TOUR_NAME = "E2E walk import";
+const CENTER: [number, number] = [5.1214, 52.0907];
+const GCSMK01: [number, number] = [5.1214, 52.0907];
+const GCSMK02: [number, number] = [5.125, 52.093];
+
+async function api<T>(
+  page: Page,
+  path: string,
+  init: { method?: string; body?: unknown } = {},
+): Promise<T> {
+  return page.evaluate(
+    async ({ path, init }) => {
+      const csrf = document.cookie
+        .split("; ")
+        .find((c) => c.startsWith("csrf="))
+        ?.slice(5);
+      const res = await fetch(`/api${path}`, {
+        method: init.method ?? "GET",
+        credentials: "include",
+        headers: {
+          ...(init.body !== undefined
+            ? { "Content-Type": "application/json" }
+            : {}),
+          ...(csrf ? { "X-CSRF-Token": decodeURIComponent(csrf) } : {}),
+        },
+        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
+      });
+      if (!res.ok && res.status !== 404)
+        throw new Error(`${path} → ${res.status} ${await res.text()}`);
+      return res.status === 204 || res.status === 404 ? null : res.json();
+    },
+    { path, init },
+  ) as Promise<T>;
+}
+
+/** A 1 Hz walk: in from the south-west, 4 min at GCSMK01, 3 min at GCSMK02, back. */
+function walkGpx(): string {
+  // In the future: the fixture caches are then data from before the walk, so
+  // outcomes wait for a sync after it.
+  const start = Date.UTC(2030, 5, 1, 9);
+  const legs: { to: [number, number]; pauseS: number }[] = [
+    { to: GCSMK01, pauseS: 240 },
+    { to: GCSMK02, pauseS: 180 },
+    { to: [5.119, 52.0885], pauseS: 0 },
+  ];
+  let pos: [number, number] = [5.119, 52.0885];
+  let t = 0;
+  const pts: string[] = [];
+  const push = (p: [number, number]) =>
+    pts.push(
+      `<trkpt lat="${p[1].toFixed(6)}" lon="${p[0].toFixed(6)}"><time>${new Date(start + t++ * 1000).toISOString()}</time></trkpt>`,
+    );
+  for (const leg of legs) {
+    const dx = (leg.to[0] - pos[0]) * 68_600;
+    const dy = (leg.to[1] - pos[1]) * 111_250;
+    const steps = Math.ceil(Math.hypot(dx, dy) / 1.3);
+    for (let i = 0; i < steps; i += 1)
+      push([
+        pos[0] + ((leg.to[0] - pos[0]) * i) / steps,
+        pos[1] + ((leg.to[1] - pos[1]) * i) / steps,
+      ]);
+    pos = leg.to;
+    for (let s = 0; s < leg.pauseS; s += 1) push(pos);
+  }
+  push(pos);
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="e2e" xmlns="http://www.topografix.com/GPX/1/1">
+<trk><name>E2E morning walk</name><trkseg>
+${pts.join("\n")}
+</trkseg></trk></gpx>`;
+}
+
+async function mapSettled(page: Page): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const m = (window as any).__gctp.map;
+          const at = () => `${m.getCenter().toArray().join()},${m.getZoom()}`;
+          const before = at();
+          await new Promise((r) => setTimeout(r, 400));
+          return !m.isMoving() && at() === before;
+        }),
+      { timeout: 15_000 },
+    )
+    .toBe(true);
+}
+
+/** Tap the saved tour's footprint where no marker sits. */
+async function openByFootprint(page: Page, tourId: string): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          (id) =>
+            (window as any).__gctp.map
+              .queryRenderedFeatures({ layers: ["gctp-saved-tours-hit"] })
+              .some((f: any) => f.properties?.id === id),
+          tourId,
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  await mapSettled(page);
+  const tap = await page.evaluate((id) => {
+    const m = (window as any).__gctp.map;
+    const rect = m.getCanvas().getBoundingClientRect();
+    const markers = [
+      "gctp-caches-hit",
+      "gctp-al-adventure-circle",
+      "gctp-parking-circle",
+    ].filter((l) => m.getLayer(l));
+    for (const f of m.queryRenderedFeatures({
+      layers: ["gctp-saved-tours-hit"],
+    })) {
+      if (f.properties?.id !== id || f.geometry.type !== "LineString") continue;
+      const c = f.geometry.coordinates;
+      for (let i = 0; i + 1 < c.length; i++) {
+        for (const k of [0.5, 0.25, 0.75]) {
+          const p = m.project([
+            c[i][0] + (c[i + 1][0] - c[i][0]) * k,
+            c[i][1] + (c[i + 1][1] - c[i][1]) * k,
+          ]);
+          if (
+            p.x < 30 ||
+            p.y < 80 ||
+            p.x > rect.width - 30 ||
+            p.y > rect.height - 30
+          )
+            continue;
+          if (m.queryRenderedFeatures([p.x, p.y], { layers: markers }).length)
+            continue;
+          return { x: rect.left + p.x, y: rect.top + p.y };
+        }
+      }
+    }
+    return null;
+  }, tourId);
+  expect(tap, "a footprint point clear of markers").not.toBeNull();
+  await page.mouse.click(tap!.x, tap!.y);
+}
+
+async function cleanUp(page: Page): Promise<void> {
+  const tours = await api<{ id: string; name: string }[]>(page, "/tours");
+  for (const t of tours.filter((t) => t.name === TOUR_NAME))
+    await api(page, `/tours/${t.id}`, { method: "DELETE" });
+  // Withdrawing deletes every walk (and ad hoc tour) of the e2e user.
+  await api(page, "/privacy/consents/walks", { method: "DELETE" });
+}
+
+test("import a walk on a saved tour: consent, visits, walked track", async ({
+  page,
+}) => {
+  await page.goto("/");
+  await page.evaluate((center) => {
+    localStorage.setItem(
+      "gctp:planner-settings",
+      JSON.stringify({ version: 2, center }),
+    );
+    localStorage.setItem("gctp:ui:active-step", JSON.stringify("caches"));
+  }, CENTER);
+  await page.reload();
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible({
+    timeout: 15_000,
+  });
+  await importFiles(page, FIXTURE);
+  await cleanUp(page);
+  const list = await api<{ caches: { id: number; code: string }[] }>(
+    page,
+    `/caches?lng=${CENTER[0]}&lat=${CENTER[1]}&radiusM=2000`,
+  );
+  const ids = new Map(list.caches.map((c) => [c.code, c.id] as const));
+  const plan = await api<unknown>(page, "/tours/plan", {
+    method: "POST",
+    body: {
+      cacheIds: IN_TOUR.map((c) => ids.get(c)!),
+      timePerCacheMinutes: 3,
+    },
+  });
+  const tour = await api<{ id: string }>(page, "/tours", {
+    method: "POST",
+    body: { name: TOUR_NAME, plan },
+  });
+
+  const dir = mkdtempSync(join(tmpdir(), "gctp-walk-"));
+  const walkFile = join(dir, "walk.gpx");
+  writeFileSync(walkFile, walkGpx());
+
+  try {
+    await page.goto("/tours");
+    await page
+      .getByRole("button", { name: `Import a walk of ${TOUR_NAME}` })
+      .click();
+    const dialog = page.getByRole("dialog", { name: "Import a walk" });
+    await dialog.locator('input[type="file"]').setInputFiles(walkFile);
+
+    await expect(dialog).toContainText("E2E morning walk");
+    await expect(
+      dialog.getByRole("radio", { name: new RegExp(TOUR_NAME) }),
+    ).toBeChecked();
+    const visits = dialog.locator(".walk-visits__row");
+    await expect(visits.filter({ hasText: "GCSMK01" })).toContainText("min");
+    await expect(visits.filter({ hasText: "GCSMK02" })).toBeVisible();
+    // Outcomes aren't asked: they follow the next sync.
+    await expect(visits.filter({ hasText: "GCSMK01" })).toContainText(
+      "Not synced yet",
+    );
+
+    // First import: saving needs the walks consent.
+    const save = dialog.getByRole("button", { name: "Save walk" });
+    await expect(save).toBeDisabled();
+    await dialog
+      .getByRole("checkbox", {
+        name: /I agree to GCTP storing my imported walks/,
+      })
+      .check();
+    await save.click();
+    await expect(dialog).toBeHidden();
+
+    const row = page
+      .locator(".tours-list__item")
+      .filter({ hasText: TOUR_NAME });
+    await expect(row).toContainText("walked 1×");
+
+    const outcomes = async () => {
+      const walks = await api<
+        { stats: { visits: { cacheId: number; outcome: string }[] } }[]
+      >(page, `/tours/${tour.id}/activities`);
+      expect(walks).toHaveLength(1);
+      return Object.fromEntries(
+        walks[0]!.stats.visits.map((v) => [v.cacheId, v.outcome]),
+      );
+    };
+    expect(await outcomes()).toEqual({
+      [ids.get("GCSMK01")!]: "pending",
+      [ids.get("GCSMK02")!]: "pending",
+    });
+
+    // The opened tour: Walks section + the walked track on the map. Opened by
+    // tapping its footprint (as saved-tour-replan does: opening from My tours,
+    // or restoring the opened id on reload, races the dev StrictMode
+    // search-change effect that closes a just-opened tour).
+    await page.evaluate((center) => {
+      const st = JSON.parse(localStorage.getItem("gctp:planner-settings")!);
+      st.center = center;
+      st.display = { ...st.display, showSavedTours: true };
+      localStorage.setItem("gctp:planner-settings", JSON.stringify(st));
+      localStorage.removeItem("gctp:opened-tour-id");
+      localStorage.setItem("gctp:ui:active-step", JSON.stringify("clusters"));
+    }, GCSMK01);
+    await page.goto("/");
+    await expect(page.locator(".maplibregl-canvas")).toBeVisible({
+      timeout: 15_000,
+    });
+    await page.waitForFunction(() => (window as any).__gctp?.map?.loaded());
+    await page.evaluate(
+      (c) => (window as any).__gctp.map.jumpTo({ center: c, zoom: 16 }),
+      [(GCSMK01[0] + GCSMK02[0]) / 2, (GCSMK01[1] + GCSMK02[1]) / 2],
+    );
+    await openByFootprint(page, tour.id);
+    const section = page.getByRole("region", { name: "Walks" });
+    await expect(section).toBeVisible({ timeout: 15_000 });
+    await expect(section).toContainText("0 found");
+    // Didn't find is set by hand in the Walks section.
+    await section.locator(".tour-walks__row .link-button").click();
+    await section
+      .getByRole("combobox", { name: "Outcome for GCSMK02" })
+      .selectOption("dnf");
+    await expect.poll(outcomes).toEqual({
+      [ids.get("GCSMK01")!]: "pending",
+      [ids.get("GCSMK02")!]: "dnf",
+    });
+    await expect
+      .poll(() =>
+        page.evaluate(async () => {
+          const src = (window as any).__gctp?.map?.getSource(
+            "gctp-walked-track-src",
+          );
+          return src ? (await src.getData()).features.length : 0;
+        }),
+      )
+      .toBe(1);
+  } finally {
+    await cleanUp(page);
+  }
+});
