@@ -189,6 +189,16 @@ export class WalkingPrecomputeProcessor extends WorkerHost {
         (p) => !cachedSet.has(cachedKey(p.fromCacheId, p.toCacheId)),
       );
 
+      // A neighbour of an in-scope cache can lie outside the scope (within
+      // 4 km of an affected cache, not of a new one); it needs coordinates
+      // too, or its leg is never routed.
+      const outsideScope = Array.from(
+        new Set(missing.map((p) => p.toCacheId)),
+      ).filter((id) => !coordsById.has(id));
+      for (const c of await this.routing.coordsFor(ownerId, outsideScope)) {
+        coordsById.set(c.id, [c.lng, c.lat]);
+      }
+
       // 6. Group missing pairs by origin and route them in chunks of
       //    `chunkOrigins` origins. One /table per origin asking for the
       //    origin's row only (`sources: [0]`): the cells are the same as in
@@ -239,12 +249,13 @@ export class WalkingPrecomputeProcessor extends WorkerHost {
         // when one of its requests fails.
         const settled = await Promise.allSettled(
           batch.map(async (originId) => {
-            const dests = byOrigin.get(originId)!;
             const originCoord = coordsById.get(originId);
             if (!originCoord) return;
-            const destCoords = dests
-              .map((id) => coordsById.get(id))
-              .filter((c): c is [number, number] => c !== undefined);
+            // Ids and coordinates stay paired: cell j+1 belongs to dests[j].
+            const dests = byOrigin
+              .get(originId)!
+              .filter((id) => coordsById.has(id));
+            const destCoords = dests.map((id) => coordsById.get(id)!);
             if (destCoords.length === 0) return;
             const matrix = await this.osrm.table(
               [originCoord, ...destCoords],

@@ -182,3 +182,55 @@ describe("buildWalkingGraph — OSRM misses", () => {
     expect(edges.length).toBe(cached.length);
   });
 });
+
+describe("buildWalkingGraph — a neighbour without coordinates", () => {
+  it("doesn't shift the other neighbours' distances", async () => {
+    const deps = makeDeps();
+    // Cache 99 is an owner cache outside the pool: nearestNeighbors finds it,
+    // but the graph has no coordinates for it. It comes first for origin 1.
+    (deps.caches as unknown as { nearestNeighbors: unknown }).nearestNeighbors =
+      vi.fn(async () => {
+        const pairs: { fromCacheId: number; toCacheId: number }[] = [
+          { fromCacheId: 1, toCacheId: 99 },
+        ];
+        for (const a of IDS)
+          for (const b of IDS)
+            if (a !== b) pairs.push({ fromCacheId: a, toCacheId: b });
+        return pairs;
+      });
+    (deps.routing as unknown as { findMatrixCells: unknown }).findMatrixCells =
+      vi.fn(async () => []);
+    const upsert = vi.fn(async () => {});
+    (
+      deps.routing as unknown as { upsertMatrixCells: unknown }
+    ).upsertMatrixCells = upsert;
+    deps.osrm = {
+      table: vi.fn(
+        async (
+          coords: readonly [number, number][],
+          _p: string,
+          opts?: { sources?: readonly number[] },
+        ) =>
+          (opts?.sources ?? coords.map((_, i) => i)).map((r) =>
+            coords.map((c) => {
+              const meters = haversineMeters(coords[r]!, c);
+              return { meters, seconds: meters / 1.4 };
+            }),
+          ),
+      ),
+    } as unknown as OsrmClient;
+
+    await buildWalkingGraph(baseInput("or"), deps);
+
+    const saved = (
+      upsert.mock.calls as unknown as [
+        { fromCacheId: number; toCacheId: number; meters: number }[],
+      ][]
+    ).flatMap((c) => c[0]);
+    const fromOne = saved.filter((c) => c.fromCacheId === 1);
+    expect(fromOne.map((c) => c.toCacheId).sort()).toEqual([2, 3, 4]);
+    for (const c of fromOne) {
+      expect(c.meters).toBeCloseTo(dist(1, c.toCacheId), 3);
+    }
+  });
+});

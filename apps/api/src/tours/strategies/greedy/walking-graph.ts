@@ -278,21 +278,23 @@ export async function buildWalkingGraph(
       batch.map(async (originId) => {
         const cands = candidatesByOrigin.get(originId)!;
         // Pure-cache hit fast path: nothing missing for this origin.
+        // Only neighbours with coordinates can be routed (an out-of-pool
+        // neighbour has none); ids and coordinates stay paired, so cell j+1
+        // belongs to missing[j].
         const missing = cands.filter((toId) => {
           const k = cachedKey(originId, toId);
           // Skip pairs already in either cache — real ones AND known
           // negatives. Both count as resolved for the purpose of
           // bouncing the request back to OSRM.
-          return !cachedMap.has(k) && !cachedNoRoute.has(k);
+          return (
+            !cachedMap.has(k) && !cachedNoRoute.has(k) && coordsById.has(toId)
+          );
         });
         if (missing.length === 0) return;
 
         const originCoord = coordsById.get(originId);
         if (!originCoord) return;
-        const missingCoords = missing
-          .map((id) => coordsById.get(id))
-          .filter((c): c is [number, number] => c !== undefined);
-        if (missingCoords.length === 0) return;
+        const missingCoords = missing.map((id) => coordsById.get(id)!);
 
         // Origin's row only: the full (1+n)² matrix costs OSRM several times
         // more and every row but the first would be thrown away.
