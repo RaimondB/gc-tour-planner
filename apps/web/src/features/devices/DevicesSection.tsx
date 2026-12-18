@@ -100,7 +100,12 @@ export function DevicesSection(): JSX.Element {
             placeholder="XXXX-XXXX"
             value={code}
             onChange={(e) => setCode(e.target.value)}
+            aria-describedby="device-code-hint"
           />
+          <small id="device-code-hint" className="auth-field__hint">
+            Only enter a code your own device shows right now — never one
+            someone sent you: whoever has that device gets your tours.
+          </small>
         </label>
         <label className="auth-field">
           <span>Device name</span>

@@ -23,7 +23,10 @@ device                         API                              user (signed in)
 - **User code.** 8 letters from the RFC 8628 consonant alphabet (`BCDFGHJKLMNPQRSTVWXZ`, 20⁸ ≈ 2.6·10¹⁰), shown as `XXXX-XXXX`, unique among live pairings. `normalizeUserCode` accepts lower case, spaces and a missing dash. Guessing is bounded by the 10-minute life and the approve rate limit (10/min).
 - **Poll answers** are always HTTP 200 with `status` `pending` | `expired` | `ok` (+ `token`): the Connect IQ phone relay does not reliably hand an error response's body to the app, so RFC 8628's `authorization_pending` / `expired_token` travel in the body. A spent, unknown or expired device code is `expired`; the token is returned once (the pairing row is deleted in the same transaction that inserts the token).
 - **Clean-up.** Expired pairings are deleted whenever a new pairing starts. Revoking sets `device_tokens.revoked_at` (the row stays for the record).
-- **Rate limits** (Valkey-backed `ThrottlerGuard`, per client IP): pair 10/min, token 30/min, approve 10/min.
+- **Idle tokens.** A token whose `coalesce(last_used_at, created_at)` is older than `DEVICE_TOKEN_IDLE_DAYS` (180) is refused by the guard (`401`, as revoked) and left off `GET /devices`. `last_used_at` is stamped at most once a minute, so an app in use never comes near it.
+- **Rate limits** (Valkey-backed `ThrottlerGuard`): per client IP — pair 10/min, token 30/min, approve 10/min; per device token (`device:<tokenId>`, the guard runs after `DeviceAuthGuard`) — tours 30/min, course.fit 60/min, walks/sync 6/min (`DEVICE_LIMITS`). Over a limit: `429`.
+- **Pairing cap.** `pair` refuses with `429` while `MAX_LIVE_PAIRINGS` (1000) unexpired pairings exist, so a flood of pairings from many addresses can't grow the table without bound; a pairing lives 10 minutes.
+- **Phishing.** The approve form says to enter only a code the user's own device shows right now (RFC 8628 §5.4, remote phishing).
 
 ## 2. Endpoints
 
@@ -34,9 +37,9 @@ device                         API                              user (signed in)
 | `POST /devices/approve` | session | yes | `{ userCode, name }` → 204; 404 unknown/expired/used code |
 | `GET /devices` | session | — | `DeviceSummary[]` (active only) |
 | `DELETE /devices/:id` | session | yes | Revoke; 404 if not the user's |
-| `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }`, newest first, ≤ 30; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones (≤ 30 each); `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals), `label` = the name to list (§3) |
-| `GET /device/v1/tours/:id/course.fit` | device bearer | — | `application/vnd.ant.fit`; 404 unknown tour / no course service |
-| `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | — | `{ a?: 1 }` → always 200 `DeviceSyncResult` `{ s, n, l }` (FR-D3, §4a) |
+| `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }`, newest first, ≤ 30; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones (≤ 30 each); `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals), `label` = the name to list (§3); 429 over the device limit |
+| `GET /device/v1/tours/:id/course.fit` | device bearer | — | `application/vnd.ant.fit`; 404 unknown tour / no course service; 429 over the device limit |
+| `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | — | `{ a?: 1 }` → 200 `DeviceSyncResult` `{ s, n, l }` (FR-D3, §4a); 429 over the device limit |
 
 Scopes: `DeviceAuthGuard` checks the scope a route names with `@DeviceScope()` (default `device:tours:read`). An active token without it gets **403** — never 401, because the device app forgets its pairing on a 401. New pairings get both scopes; migration `1790100000005` granted `device:walks:sync` to the tokens paired before FR-D3.
 
@@ -79,6 +82,8 @@ Content-Type: application/json
 
 After an activity (`a: 1`) with nothing imported — the phone usually needs a minute or two to upload the activity to Garmin Connect — it queues a follow-up job (`follow-up` on the `garmin-housekeeping` queue) with waits `FOLLOW_UP_WAITS_MS` = 1, 2, 4, 8 minutes (tries at about 1, 3, 7, 15 minutes). Each try syncs; it queues the next only while nothing came in, and stops on `not_connected` or a key problem. Job ids `follow-up-<user>-<attempt>` keep one chain per user: a second activity inside the window joins the running chain.
 
+**Cooldown.** One sync per user a minute asks the sync service: `take()` on Valkey key `garmin:device-sync:<user>` (`SET … PX 60000 NX`, `DEVICE_SYNC_COOLDOWN_MS`). Inside the cooldown the answer is `ok`, `n` 0 without a call; with `a: 1` it still queues the follow-up chain (which joins a running one), so the walk of a second activity isn't missed.
+
 A device app sends `a: 1` when an activity has just ended on the device (the Garmin app: from a background service, when its user setting allows) and no `a` for a user's *Sync now*.
 
 ## 4b. Tours kept on the device (FR-D4)
@@ -99,7 +104,8 @@ How an app does this (when it refreshes, its settings, its storage, its list) is
 ## 6. Tests
 
 - Unit: course geometry (thinning, leg-based and fallback placement), device names, user-code normalisation.
-- Integration (PostGIS): the pairing lifecycle (pending → approve → token once → spent), refusals (unknown/expired/approved codes), the guard with active/revoked tokens and per-route scopes (403 without the scope), owner scoping of the tour list and course, 404 without a course service. DI wiring spec for the module slice (incl. `GarminModule` exporting `GarminService`). The walk sync from a device (statuses, follow-up chain) is in `garmin.integration.spec.ts`.
+- Unit: per-device rate limits (`device-api.throttle.spec.ts`: one device over the limit gets 429, another doesn't), the walk-sync cooldown store.
+- Integration (PostGIS): the pairing lifecycle (pending → approve → token once → spent), refusals (unknown/expired/approved codes), the pairing cap (429), the guard with active/revoked/idle tokens and per-route scopes (403 without the scope), owner scoping of the tour list and course, 404 without a course service. DI wiring spec for the module slice (incl. `GarminModule` exporting `GarminService`). The walk sync from a device (statuses, follow-up chain, cooldown) is in `garmin.integration.spec.ts`.
 - E2E (`device-pairing.smoke.spec.ts`): pair through the API as the device does, approve on the Account page, use the device API, revoke.
 - Inventories: `public-inventory.spec.ts` (pair, token) and `machine-auth-inventory.spec.ts` (tours, course.fit, walks/sync).
 

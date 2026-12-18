@@ -3,7 +3,7 @@
 
 import { Inject, Injectable } from "@nestjs/common";
 import type { Database } from "@gctp/db";
-import { type Kysely } from "kysely";
+import { type Kysely, sql } from "kysely";
 import { KYSELY } from "../database/database.tokens.js";
 
 export interface DeviceTokenRow {
@@ -34,6 +34,16 @@ export class DevicesRepository {
       .deleteFrom("device_pairings")
       .where("expires_at", "<", now)
       .execute();
+  }
+
+  /** Pairings not yet expired, all users. */
+  async countLivePairings(now: Date): Promise<number> {
+    const row = await this.db
+      .selectFrom("device_pairings")
+      .select((eb) => eb.fn.countAll<string>().as("n"))
+      .where("expires_at", ">", now)
+      .executeTakeFirstOrThrow();
+    return Number(row.n);
   }
 
   /** Inserts a pairing; false when the user code is already taken (retry with another). */
@@ -123,13 +133,21 @@ export class DevicesRepository {
 
   // ---- tokens ---------------------------------------------------------------
 
-  /** Active token by hash; stamps last_used_at (at most once a minute). */
-  async useToken(tokenHash: string, now: Date): Promise<DeviceTokenRow | null> {
+  /**
+   * Active token by hash; stamps last_used_at (at most once a minute). A token
+   * last used (or, never used, created) before `idleSince` is refused.
+   */
+  async useToken(
+    tokenHash: string,
+    now: Date,
+    idleSince: Date,
+  ): Promise<DeviceTokenRow | null> {
     const row = await this.db
       .selectFrom("device_tokens")
       .select(["id", "user_id", "name", "scopes", "created_at", "last_used_at"])
       .where("token_hash", "=", tokenHash)
       .where("revoked_at", "is", null)
+      .where(sql<Date>`coalesce(last_used_at, created_at)`, ">=", idleSince)
       .executeTakeFirst();
     if (!row) return null;
     if (
@@ -145,12 +163,13 @@ export class DevicesRepository {
     return row;
   }
 
-  async listActive(userId: string): Promise<DeviceTokenRow[]> {
+  async listActive(userId: string, idleSince: Date): Promise<DeviceTokenRow[]> {
     return this.db
       .selectFrom("device_tokens")
       .select(["id", "user_id", "name", "scopes", "created_at", "last_used_at"])
       .where("user_id", "=", userId)
       .where("revoked_at", "is", null)
+      .where(sql<Date>`coalesce(last_used_at, created_at)`, ">=", idleSince)
       .orderBy("created_at", "desc")
       .execute();
   }

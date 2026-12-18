@@ -27,6 +27,10 @@ import {
   type GarminSync,
   GarminSyncError,
 } from "./garmin-sync.client.js";
+import {
+  DEVICE_SYNC_COOLDOWN,
+  type SyncCooldown,
+} from "./device-sync-cooldown.js";
 
 export const JOB_FORGET = "forget";
 export const JOB_RECONCILE = "reconcile";
@@ -65,6 +69,7 @@ export class GarminService implements OnModuleInit {
     private readonly privacy: PrivacyService,
     private readonly purges: ConsentPurgeRegistry,
     @InjectQueue(QUEUE_GARMIN_HOUSEKEEPING) private readonly queue: Queue,
+    @Inject(DEVICE_SYNC_COOLDOWN) private readonly cooldown: SyncCooldown,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -138,6 +143,12 @@ export class GarminService implements OnModuleInit {
     afterActivity: boolean,
   ): Promise<Devices.DeviceSyncResult> {
     if (!this.sync.enabled) return { s: "unavailable", n: 0, l: 0 };
+    if (!(await this.cooldown.take(userId))) {
+      // A device synced moments ago: Garmin isn't asked again. After an
+      // activity the follow-ups still run (one chain per user).
+      if (afterActivity) await this.queueFollowUp(userId, 0);
+      return { s: "ok", n: 0, l: afterActivity ? 1 : 0 };
+    }
     let result: Garmin.SyncResult;
     try {
       result = await this.syncNow(userId);

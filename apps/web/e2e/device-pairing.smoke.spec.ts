@@ -42,6 +42,10 @@ test("pair a device on the Account page, use the device API, revoke it", async (
   // User: enter the code (typed loosely) and name the device.
   await page.goto("/account");
   const section = page.locator("section", { hasText: "Garmin devices" });
+  // Device-code phishing: the form says to enter only a code from your own device.
+  await expect(
+    section.getByLabel("Code on the device"),
+  ).toHaveAccessibleDescription(/never one someone sent you/i);
   await section
     .getByLabel("Code on the device")
     .fill(pair.userCode.toLowerCase());

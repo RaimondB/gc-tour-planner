@@ -13,7 +13,7 @@ import {
 import { Reflector } from "@nestjs/core";
 import type { Devices } from "@gctp/shared";
 import type { Request } from "express";
-import { hashSecret } from "./device-pairing.service.js";
+import { hashSecret, idleSince } from "./device-pairing.service.js";
 import { DevicesRepository } from "./devices.repository.js";
 
 /** The paired device behind a device-API request. */
@@ -59,8 +59,9 @@ export class DeviceAuthGuard implements CanActivate {
       throw new UnauthorizedException("Missing bearer token");
     }
     const token = header.slice(BEARER_PREFIX.length).trim();
+    const now = new Date();
     const row = token
-      ? await this.repo.useToken(hashSecret(token), new Date())
+      ? await this.repo.useToken(hashSecret(token), now, idleSince(now))
       : null;
     const scope =
       this.reflector.getAllAndOverride<Devices.DeviceScope | undefined>(

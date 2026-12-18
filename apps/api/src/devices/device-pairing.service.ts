@@ -2,12 +2,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { Injectable, NotFoundException } from "@nestjs/common";
+import {
+  HttpException,
+  HttpStatus,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
 import { Devices } from "@gctp/shared";
 import { DevicesRepository } from "./devices.repository.js";
 
 /** A pairing lives this long before the device must start over. */
 export const PAIRING_TTL_SECONDS = 600;
+/** A device token unused this long is refused (a lost or forgotten device). */
+export const DEVICE_TOKEN_IDLE_DAYS = 180;
+/** Pairings in progress at once (all users): beyond it, new ones wait. */
+export const MAX_LIVE_PAIRINGS = 1000;
+/** Tokens last used (or, never used, created) before this are idle. */
+export function idleSince(now: Date): Date {
+  return new Date(now.getTime() - DEVICE_TOKEN_IDLE_DAYS * 86_400_000);
+}
 /** Seconds the device waits between polls (RFC 8628 `interval`). */
 export const POLL_INTERVAL_SECONDS = 5;
 /** What a freshly paired device may do: read tours + download courses; trigger a walk sync. */
@@ -43,6 +56,11 @@ export class DevicePairingService {
     now = new Date(),
   ): Promise<Devices.PairResponse> {
     await this.repo.deleteExpiredPairings(now);
+    if ((await this.repo.countLivePairings(now)) >= MAX_LIVE_PAIRINGS)
+      throw new HttpException(
+        "Too many pairings in progress; try again in a few minutes",
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
     const deviceCode = randomBytes(32).toString("base64url");
     const expiresAt = new Date(now.getTime() + PAIRING_TTL_SECONDS * 1000);
     // A user-code collision among live pairings is astronomically rare; retry anyway.
@@ -103,8 +121,8 @@ export class DevicePairingService {
     if (!ok) throw new NotFoundException("Unknown or expired code");
   }
 
-  async list(userId: string): Promise<Devices.DeviceList> {
-    const rows = await this.repo.listActive(userId);
+  async list(userId: string, now = new Date()): Promise<Devices.DeviceList> {
+    const rows = await this.repo.listActive(userId, idleSince(now));
     return rows.map((r) => ({
       id: r.id,
       name: r.name,

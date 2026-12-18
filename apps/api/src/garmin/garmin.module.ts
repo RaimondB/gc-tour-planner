@@ -5,6 +5,7 @@ import { Module } from "@nestjs/common";
 import { ActivitiesModule } from "../activities/activities.module.js";
 import { AuthModule } from "../auth/auth.module.js";
 import { PrivacyModule } from "../privacy/privacy.module.js";
+import { deviceSyncCooldownProvider } from "./device-sync-cooldown.js";
 import { GarminHousekeepingProcessor } from "./garmin-housekeeping.processor.js";
 import { GarminInternalController } from "./garmin-internal.controller.js";
 import { garminSyncProvider } from "./garmin-sync.client.js";
@@ -18,6 +19,7 @@ import { GarminService } from "./garmin.service.js";
   controllers: [GarminController, GarminInternalController],
   providers: [
     garminSyncProvider,
+    deviceSyncCooldownProvider,
     GarminSyncGuard,
     GarminService,
     GarminHousekeepingProcessor,
