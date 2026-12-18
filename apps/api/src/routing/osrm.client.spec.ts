@@ -207,3 +207,57 @@ describe("HttpOsrmClient — OSRM drops the connection", () => {
     }
   });
 });
+
+describe("HttpOsrmClient — OSRM's per-connection request limit", () => {
+  it("opens a new connection before OSRM's limit, so no request is cut off", async () => {
+    // osrm-routed serves 512 requests per connection, then closes it while
+    // its last response still says keep-alive; the next request sent on that
+    // socket is reset. This server does the same after 5.
+    const { createServer } = await import("node:http");
+    const perSocket = new Map<object, number>();
+    let maxSeen = 0;
+    const server = createServer((req, res) => {
+      const n = (perSocket.get(req.socket) ?? 0) + 1;
+      perSocket.set(req.socket, n);
+      maxSeen = Math.max(maxSeen, n);
+      res.setHeader("content-type", "application/json");
+      res.setHeader("connection", "keep-alive");
+      res.end(
+        JSON.stringify({
+          code: "Ok",
+          distances: [[0, 1]],
+          durations: [[0, 1]],
+        }),
+        () => {
+          if (n >= 5) req.socket.destroy();
+        },
+      );
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as { port: number }).port;
+    const client = new HttpOsrmClient({
+      get: (k: string) =>
+        k === "OSRM_URL"
+          ? `http://127.0.0.1:${port}`
+          : k === "OSRM_REQUESTS_PER_CONNECTION"
+            ? "4"
+            : undefined,
+    } as unknown as ConfigService);
+    try {
+      const coords: [number, number][] = [
+        [5.1, 52.1],
+        [5.2, 52.1],
+      ];
+      await Promise.all(
+        Array.from({ length: 4 }, async () => {
+          for (let i = 0; i < 25; i += 1) {
+            await client.table(coords, "foot", { sources: [0] });
+          }
+        }),
+      );
+      expect(maxSeen).toBeLessThanOrEqual(4);
+    } finally {
+      server.close();
+    }
+  });
+});
