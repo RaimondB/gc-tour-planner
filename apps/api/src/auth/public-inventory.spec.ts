@@ -31,6 +31,8 @@ import { PrivacyController } from "../privacy/privacy.controller.js";
 import { ActivitiesController } from "../activities/activities.controller.js";
 import { GarminController } from "../garmin/garmin.controller.js";
 import { GarminInternalController } from "../garmin/garmin-internal.controller.js";
+import { RegionRequestsController } from "../region-requests/region-requests.controller.js";
+import { AdminRegionRequestsController } from "../region-requests/admin-region-requests.controller.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Ctor = new (...args: any[]) => object;
@@ -57,6 +59,8 @@ const CONTROLLERS: Ctor[] = [
   ActivitiesController,
   GarminController,
   GarminInternalController,
+  RegionRequestsController,
+  AdminRegionRequestsController,
 ];
 
 /**
@@ -77,6 +81,10 @@ const EXPECTED_PUBLIC = new Set<string>([
   "POST /device/v1/token",
   // The deployment's privacy facts for the public policy page (FR-P13).
   "GET /privacy/policy",
+  // The public coverage map and region requests (FR-R1–R3, ADR-0054).
+  "GET /coverage",
+  "POST /region-requests",
+  "DELETE /region-requests/:token",
 ]);
 
 const METHOD_NAME: Record<number, string> = {

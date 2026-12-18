@@ -3112,6 +3112,15 @@ button.danger:hover:not(:disabled) {
   background: var(--color-accent-strong);
 }
 
+.landing__cta:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.landing__cta:disabled:hover {
+  background: var(--color-accent);
+}
+
 .landing__cta--lg {
   min-height: 52px;
   padding: 0 var(--space-6);
@@ -3297,6 +3306,111 @@ button.danger:hover:not(:disabled) {
   font-size: 1.05rem;
   line-height: 1.55;
   color: var(--color-muted);
+}
+
+/* Coverage map + region request (FR-R1–R3). */
+.landing__coverage-map {
+  max-width: 1040px;
+  margin: 0 auto;
+  text-align: left;
+}
+
+.coverage-map {
+  display: grid;
+  gap: var(--space-4);
+}
+
+.coverage-map__map {
+  position: relative;
+  height: 440px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2);
+  overflow: hidden;
+}
+
+.coverage-map__legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-5);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.9rem;
+  color: var(--color-muted);
+}
+
+.coverage-map__legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.coverage-map__swatch {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 3px;
+  opacity: 0.8;
+}
+
+.coverage-map__note,
+.coverage-map__credit {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--color-muted);
+}
+
+.region-request {
+  display: grid;
+  gap: var(--space-3);
+  max-width: 520px;
+  padding: var(--space-4);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-2);
+  background: var(--color-surface);
+}
+
+.region-request__title {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.region-request__hint {
+  margin: 0;
+  color: var(--color-muted);
+}
+
+.region-request__consent {
+  display: flex;
+  gap: var(--space-2);
+  align-items: flex-start;
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.region-request__consent input {
+  margin-top: 3px;
+}
+
+.region-request__link {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.region-request__link input {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-1);
+  font: inherit;
+  font-size: 0.85rem;
+}
+
+@media (max-width: 768px) {
+  .coverage-map__map {
+    height: 360px;
+  }
 }
 
 /* Secondary outline CTA (e.g. "Request a region") — distinct from the

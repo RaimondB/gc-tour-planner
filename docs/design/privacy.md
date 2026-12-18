@@ -14,7 +14,7 @@ Concrete design for [FR-P13–FR-P16](../requirements/persistence-sharing.md); t
 
 ## 3. Download my data
 
-`GET /privacy/export` returns every row of every table in `PERSONAL_DATA` (`apps/api/src/privacy/personal-data.ts`) for the user, built from a fixed list (only the user id is a parameter): `to_jsonb(row)` minus omitted columns (`users.password_hash`, `device_tokens.token_hash`, `tours.preview_image`), geography columns as GeoJSON. Child tables without a user column (`cache_attributes`, `additional_waypoints`) join through `caches`. `NOT_EXPORTED` lists FK tables deliberately left out (`device_pairings`, transient). `privacy.integration.spec.ts` asserts the list equals the schema's foreign keys to `users`, so a new user table can't be forgotten.
+`GET /privacy/export` returns every row of every table in `PERSONAL_DATA` (`apps/api/src/privacy/personal-data.ts`) for the user, built from a fixed list (only the user id is a parameter): `to_jsonb(row)` minus omitted columns (`users.password_hash`, `device_tokens.token_hash`, `tours.preview_image`), geography columns as GeoJSON. Child tables without a user column (`cache_attributes`, `additional_waypoints`) join through `caches`. `region_requests` has no user at all: it is matched by the account's email (`owner: { email: "email" }`, case-insensitive `citext`), exported without `withdraw_hash`, and deleted in the account-deletion transaction ([coverage.md](coverage.md)). `NOT_EXPORTED` lists FK tables deliberately left out (`device_pairings`, transient). `privacy.integration.spec.ts` asserts the list equals the schema's foreign keys to `users`, so a new user table can't be forgotten.
 
 ## 4. Delete my account
 

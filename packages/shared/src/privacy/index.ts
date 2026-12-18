@@ -7,11 +7,12 @@
 import { z } from "zod";
 
 /**
- * Version of the privacy policy at /privacy — its date. Bump it in the same PR
- * as any change to what personal data is stored or why (FR-P13); signed-in
- * users whose `privacyVersionSeen` differs get a one-time notice.
+ * Version of the privacy policy at /privacy — its date, with `.N` for a
+ * second change on the same day. Bump it in the same PR as any change to what
+ * personal data is stored or why (FR-P13); signed-in users whose
+ * `privacyVersionSeen` differs get a one-time notice.
  */
-export const PRIVACY_VERSION = "2026-12-18";
+export const PRIVACY_VERSION = "2026-12-18.2";
 
 /** Purposes whose legal basis is consent (FR-P14). */
 export const ConsentPurpose = z.enum(["walks"]);

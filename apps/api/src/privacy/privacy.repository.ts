@@ -120,7 +120,9 @@ export class PrivacyRepository {
     const where =
       "column" in t.owner
         ? sql`t.${ident(t.owner.column)} = ${userId}`
-        : sql`t.${ident(t.owner.via)} IN (SELECT id FROM ${ident(t.owner.parentTable)} WHERE ${ident(t.owner.parentOwner)} = ${userId})`;
+        : "email" in t.owner
+          ? sql`t.${ident(t.owner.email)} = (SELECT email FROM users WHERE id = ${userId})`
+          : sql`t.${ident(t.owner.via)} IN (SELECT id FROM ${ident(t.owner.parentTable)} WHERE ${ident(t.owner.parentOwner)} = ${userId})`;
     const res = await sql<{ row: unknown }>`
       SELECT (to_jsonb(t) - ${sql.val(drop)}::text[]) ${geoJson} AS row
       FROM ${ident(t.table)} t
@@ -150,6 +152,14 @@ export class PrivacyRepository {
     backupRetentionDays: number,
   ): Promise<boolean> {
     return this.db.transaction().execute(async (trx) => {
+      // Rows without an FK to users, held by the account's email (FR-R2).
+      for (const t of PERSONAL_DATA) {
+        if (!("email" in t.owner)) continue;
+        await sql`
+          DELETE FROM ${ident(t.table)}
+          WHERE ${ident(t.owner.email)} = (SELECT email FROM users WHERE id = ${userId})
+        `.execute(trx);
+      }
       const res = await trx
         .deleteFrom("users")
         .where("id", "=", userId)

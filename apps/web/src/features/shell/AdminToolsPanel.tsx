@@ -19,6 +19,7 @@ import {
   type PlanSettings,
 } from "../planning/PlannerSidebar.js";
 import { AdminPrecomputePanel } from "../admin/AdminPrecomputePanel.js";
+import { AdminRegionRequestsPanel } from "../admin/AdminRegionRequestsPanel.js";
 import { useLocation } from "../location/LocationProvider.js";
 
 export interface AdminToolsPanelProps {
@@ -87,6 +88,7 @@ export function AdminToolsPanel({
             </a>
           </p>
           <AdminPrecomputePanel />
+          <AdminRegionRequestsPanel />
           <AdventureLabBackfillPanel />
           <AdventureLabWalkingPanel />
           <DebugOverlaysPanel

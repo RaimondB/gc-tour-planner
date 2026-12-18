@@ -15,6 +15,7 @@ import { AccountPage } from "./features/auth/AccountPage.js";
 import { LoginPage } from "./features/auth/LoginPage.js";
 import { RegisterPage } from "./features/auth/RegisterPage.js";
 import { LandingPage } from "./features/landing/LandingPage.js";
+import { WithdrawRegionRequestPage } from "./features/landing/WithdrawRegionRequestPage.js";
 import { MyToursPage, type ToursSearch } from "./features/tours/MyToursPage.js";
 import { SharedTourPage } from "./features/tours/SharedTourPage.js";
 import { PrivacyNotice } from "./features/privacy/PrivacyNotice.js";
@@ -94,6 +95,16 @@ const sharedRoute = createRoute({
   component: SharedTourPage,
 });
 
+/**
+ * Public `/region-requests/withdraw/:token` (FR-R2) — the link shown once when
+ * a region request is made; withdraws it without an account.
+ */
+const withdrawRegionRequestRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/region-requests/withdraw/$token",
+  component: WithdrawRegionRequestPage,
+});
+
 /** Public `/privacy` route (FR-P13) — the privacy policy; readable without an account. */
 const privacyRoute = createRoute({
   getParentRoute: () => rootRoute,
@@ -122,6 +133,7 @@ const routeTree = rootRoute.addChildren([
   accountRoute,
   sharedRoute,
   privacyRoute,
+  withdrawRegionRequestRoute,
 ]);
 
 /**

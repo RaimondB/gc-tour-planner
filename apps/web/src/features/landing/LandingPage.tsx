@@ -1,29 +1,12 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { JSX } from "react";
+import { lazy, Suspense, useEffect, useRef, useState, type JSX } from "react";
 import { Link } from "@tanstack/react-router";
 import { Logo } from "../shell/Logo.js";
 import { analyticsEnabled } from "../../lib/cloudflare-analytics.js";
 
 const REPO_URL = "https://github.com/RaimondB/gc-tour-planner";
-
-/**
- * Prefilled "request a region" GitHub issue. We open new regions based on
- * demand, so interest is tallied from the issue count + 👍 reactions.
- */
-const REGION_REQUEST_URL = `${REPO_URL}/issues/new?${new URLSearchParams({
-  title: "Region request: <your area>",
-  labels: "region-request",
-  body: [
-    "Which area would you like gc-tour-planner to cover?",
-    "",
-    "- Region / country:",
-    "- Roughly how often would you use it (and how many caches?):",
-    "",
-    "We open new regions based on demand — thanks for the nudge! 👍 this issue (or an existing one) to add weight.",
-  ].join("\n"),
-}).toString()}`;
 
 /** One of the three "how it works" steps, mirroring the in-app JourneyRail. */
 interface Step {
@@ -168,11 +151,8 @@ export function LandingPage(): JSX.Element {
             </Link>
           </div>
           <p className="landing__coverage-note">
-            Currently covering the <strong>Netherlands</strong> and{" "}
-            <strong>NRW</strong> (Germany).{" "}
-            <a href={REGION_REQUEST_URL} target="_blank" rel="noreferrer">
-              Want another region?
-            </a>
+            <a href="#coverage">See where it works today</a>, and ask for your
+            region.
           </p>
         </section>
 
@@ -243,6 +223,7 @@ export function LandingPage(): JSX.Element {
         </section>
 
         <section
+          id="coverage"
           className="landing__section landing__coverage"
           aria-labelledby="coverage-heading"
         >
@@ -250,23 +231,12 @@ export function LandingPage(): JSX.Element {
             Where it works today
           </h2>
           <p className="landing__coverage-text">
-            Right now the planner covers the <strong>Netherlands</strong> and{" "}
-            <strong>North Rhine-Westphalia (NRW)</strong> in Germany — the
-            regions whose OpenStreetMap map and walking-route data we currently
-            host.
+            The planner works where we host OpenStreetMap map and walking-route
+            data: the green regions below. Want your part of the world? Draw a
+            circle and leave your email — we open new regions where the most
+            people ask.
           </p>
-          <p className="landing__coverage-text">
-            Want your part of the world supported? Let us know — we open up new
-            regions based on how much interest there is.
-          </p>
-          <a
-            className="landing__btn-outline"
-            href={REGION_REQUEST_URL}
-            target="_blank"
-            rel="noreferrer"
-          >
-            Request a region
-          </a>
+          <LazyCoverageMap />
         </section>
 
         <section className="landing__finalcta">
@@ -304,6 +274,41 @@ export function LandingPage(): JSX.Element {
           </p>
         )}
       </footer>
+    </div>
+  );
+}
+
+const CoverageMap = lazy(() => import("./CoverageMap.js"));
+
+/**
+ * The coverage map (FR-R1–R3), loaded only once its section nears the screen:
+ * MapLibre is heavy, and most visitors read the top of the page first.
+ */
+function LazyCoverageMap(): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  const [show, setShow] = useState(
+    () => typeof IntersectionObserver === "undefined",
+  );
+  useEffect(() => {
+    if (show || !ref.current) return;
+    const io = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) setShow(true);
+      },
+      { rootMargin: "400px" },
+    );
+    io.observe(ref.current);
+    return () => io.disconnect();
+  }, [show]);
+  return (
+    <div ref={ref} className="landing__coverage-map">
+      {show ? (
+        <Suspense fallback={<p className="coverage-map__note">Loading map…</p>}>
+          <CoverageMap />
+        </Suspense>
+      ) : (
+        <p className="coverage-map__note">Loading map…</p>
+      )}
     </div>
   );
 }
