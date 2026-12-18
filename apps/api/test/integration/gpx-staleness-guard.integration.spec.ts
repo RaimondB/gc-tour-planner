@@ -117,6 +117,8 @@ describe("GPX staleness guard + upload stats (PR2)", () => {
       }),
     );
     expect(result.stats.stale).toBe(1);
+    // Days older than the data already there: a genuinely old file.
+    expect(result.stats.outdated).toBe(1);
     expect(result.stats.new).toBe(0);
     expect(result.stats.updated).toBe(0);
 
@@ -161,6 +163,24 @@ describe("GPX staleness guard + upload stats (PR2)", () => {
     expect(row.source_exported_at?.toISOString()).toBe(
       "2026-05-30T08:00:00.000Z",
     );
+  });
+
+  it("an overlapping PQ generated moments earlier is skipped but not outdated", async () => {
+    // Pocket Queries of one run are generated within seconds of each other;
+    // a cache in two of them keeps the newer copy. That file isn't old — the
+    // results must not warn about it (only `outdated` does).
+    const result = await service.ingest(
+      ownerId,
+      "same-run.gpx",
+      makeGpx({
+        exportedAt: "2026-05-30T07:59:59.500Z", // half a second earlier
+        code: "GC0001",
+        name: "Same run, other PQ",
+        available: false,
+      }),
+    );
+    expect(result.stats.stale).toBe(1);
+    expect(result.stats.outdated).toBe(0);
   });
 
   it("default listCaches hides disabled + archived; includeDisabled flips it back on", async () => {

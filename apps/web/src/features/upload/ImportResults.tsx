@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { JSX } from "react";
+import { OUTDATED_AFTER_HOURS } from "@gctp/shared/gpx";
 import type { UploadGpxResult } from "../../lib/api.js";
 import type { BatchFile } from "../../lib/gpx-batch.js";
 import type { ImportItem } from "./use-import-batch.js";
@@ -110,10 +111,14 @@ function DuplicateNotice({
 /**
  * "What just happened" summary rendered after a successful upload.
  * Breaks down the FR-I11 stats into something a user can read at a
- * glance: total + per-type + new/updated/stale + disabled/archived.
+ * glance: total + per-type + new/updated/already newer + disabled/archived.
  */
 function UploadSummary({ result }: { result: UploadGpxResult }): JSX.Element {
   const { stats, waypointsInserted, findsRecorded, warnings, myFinds } = result;
+  // FR-I11: skips are mostly overlap between Pocket Queries (a cache also in
+  // a file generated later); only an old file (`outdated`) is worth a warning.
+  const outdated = stats.outdated ?? 0;
+  const alreadyNewer = stats.stale - outdated;
   // Sort cache types by count desc so the dominant types lead.
   const typeRows = Object.entries(stats.byType).sort(([, a], [, b]) => b - a);
   if (stats.total === 0)
@@ -136,14 +141,22 @@ function UploadSummary({ result }: { result: UploadGpxResult }): JSX.Element {
       )}
       <strong>{stats.total} caches</strong> ({stats.new} new, {stats.updated}{" "}
       updated
-      {stats.stale > 0 && (
+      {alreadyNewer > 0 && (
+        <>
+          ,{" "}
+          <span title="These caches are also in a Pocket Query generated later — in this import or an earlier one — so that newer copy was kept. Nothing is out of date.">
+            {alreadyNewer} already newer
+          </span>
+        </>
+      )}
+      {outdated > 0 && (
         <>
           ,{" "}
           <span
-            title="Existing rows were newer than this PQ's export timestamp — skipped to avoid overwriting fresher data."
+            title={`This file was generated more than ${OUTDATED_AFTER_HOURS} hours before the data you already have for these caches, so your newer data was kept. Download a fresh Pocket Query to update them.`}
             style={{ color: "#ff6f00" }}
           >
-            {stats.stale} stale-skipped
+            {outdated} kept from newer data
           </span>
         </>
       )}
