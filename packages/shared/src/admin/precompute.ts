@@ -42,8 +42,54 @@ export const PrecomputeKindCounts = z.object({
 });
 export type PrecomputeKindCounts = z.infer<typeof PrecomputeKindCounts>;
 
+/**
+ * Progress a running walking-precompute job reports on itself (BullMQ
+ * `job.progress`), updated after every chunk of origins is routed and saved:
+ * `scope` while it finds the caches and pairs to route, `routing` per chunk,
+ * `landuse` while it warms `cache_landuse`, then `done`. `origins*` count the
+ * caches that still needed OSRM; `pairs*` the cache→cache legs asked for.
+ */
+export const WalkingPrecomputeProgress = z.object({
+  phase: z.enum(["scope", "routing", "landuse", "done"]),
+  cachesInScope: z.number().int().nonnegative(),
+  originsDone: z.number().int().nonnegative(),
+  originsTotal: z.number().int().nonnegative(),
+  pairsDone: z.number().int().nonnegative(),
+  pairsTotal: z.number().int().nonnegative(),
+});
+export type WalkingPrecomputeProgress = z.infer<
+  typeof WalkingPrecomputeProgress
+>;
+
+/** One running walking-precompute job, as the admin dashboard shows it. */
+export const PrecomputeRunningJob = z.object({
+  jobId: z.string(),
+  reason: z.string(),
+  /** Caches the job was enqueued for (before the affected-set expansion). */
+  cacheCount: z.number().int().nonnegative(),
+  /** ISO 8601 time the worker picked the job up, or null if unknown. */
+  startedAt: z.string().nullable(),
+  /** Null until the job reports its first progress. */
+  progress: WalkingPrecomputeProgress.nullable(),
+});
+export type PrecomputeRunningJob = z.infer<typeof PrecomputeRunningJob>;
+
+/** The walking-precompute queue at a glance. */
+export const PrecomputeQueueStatus = z.object({
+  active: z.number().int().nonnegative(),
+  waiting: z.number().int().nonnegative(),
+  /** Includes jobs backing off before a retry. */
+  delayed: z.number().int().nonnegative(),
+  failed: z.number().int().nonnegative(),
+  /** Caches the waiting + delayed jobs were enqueued for. */
+  queuedCaches: z.number().int().nonnegative(),
+  running: z.array(PrecomputeRunningJob),
+});
+export type PrecomputeQueueStatus = z.infer<typeof PrecomputeQueueStatus>;
+
 export const PrecomputeSummary = z.object({
   walking: PrecomputeKindCounts,
+  queue: PrecomputeQueueStatus,
   /**
    * The OSRM extract version the summary was computed against. Surfaced so
    * operators can tell at a glance whether a stale-count spike was caused

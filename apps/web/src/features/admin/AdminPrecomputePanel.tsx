@@ -10,6 +10,7 @@ import {
   retriggerOne,
   retriggerStale,
 } from "../../lib/api.js";
+import { PrecomputeQueue } from "./PrecomputeQueue.js";
 
 /**
  * Operator dashboard for the upload-triggered precompute jobs. Sits in the
@@ -54,6 +55,10 @@ function AdminBody(): JSX.Element {
           <p className="muted">
             OSRM extract: <code>{summaryQuery.data.osrmVersion}</code>
           </p>
+          <PrecomputeQueue
+            queue={summaryQuery.data.queue}
+            now={summaryQuery.dataUpdatedAt}
+          />
           <KindTile kind="walking" counts={summaryQuery.data.walking} />
           {/* Landuse precompute moved off per-cache tracking in ADR-0009.
               See /admin/landuse/status for landuse import + replication

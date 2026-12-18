@@ -4,7 +4,7 @@
 import { Processor, WorkerHost } from "@nestjs/bullmq";
 import { Inject, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
-import type { Routing } from "@gctp/shared";
+import type { Admin, Routing } from "@gctp/shared";
 import type { Job } from "bullmq";
 import { CacheLanduseRepository } from "../../caches/cache-landuse.repository.js";
 import { CachesRepository } from "../../caches/caches.repository.js";
@@ -103,6 +103,18 @@ export class WalkingPrecomputeProcessor extends WorkerHost {
     //    retrigger-stale picks them up. The osrm_version stays null until a
     //    successful fetch stamps it.
     await this.state.markBulk(inScope, "walking", "in_progress");
+    const progress: Admin.WalkingPrecomputeProgress = {
+      phase: "scope",
+      cachesInScope: inScope.length,
+      originsDone: 0,
+      originsTotal: 0,
+      pairsDone: 0,
+      pairsTotal: 0,
+    };
+    await this.report(job, progress);
+    // Caches whose outgoing legs are all saved. On a failure only the rest are
+    // marked failed — the finished chunks stay fresh and a retry skips them.
+    const done = new Set<number>();
 
     try {
       // 3. Look up cache coordinates.
@@ -177,10 +189,23 @@ export class WalkingPrecomputeProcessor extends WorkerHost {
         (p) => !cachedSet.has(cachedKey(p.fromCacheId, p.toCacheId)),
       );
 
-      // 6. Group missing pairs by origin; fan out OSRM /table calls in
-      //    bounded chunks. One /table per origin matches the runtime path
-      //    in buildWalkingGraph — keeping the precompute behaviour identical
-      //    means we never produce cells the runtime would reject.
+      // A neighbour of an in-scope cache can lie outside the scope (within
+      // 4 km of an affected cache, not of a new one); it needs coordinates
+      // too, or its leg is never routed.
+      const outsideScope = Array.from(
+        new Set(missing.map((p) => p.toCacheId)),
+      ).filter((id) => !coordsById.has(id));
+      for (const c of await this.routing.coordsFor(ownerId, outsideScope)) {
+        coordsById.set(c.id, [c.lng, c.lat]);
+      }
+
+      // 6. Group missing pairs by origin and route them in chunks of
+      //    `chunkOrigins` origins. One /table per origin asking for the
+      //    origin's row only (`sources: [0]`): the cells are the same as in
+      //    the full (1+n)² matrix (OSRM snaps every coordinate the same way
+      //    whatever else is in the request), at a fraction of the work. Each
+      //    chunk is saved as soon as it is routed, so a failure keeps the
+      //    finished chunks and the retry's step-5 filter skips them.
       const byOrigin = new Map<number, number[]>();
       for (const p of missing) {
         const list = byOrigin.get(p.fromCacheId);
@@ -188,38 +213,56 @@ export class WalkingPrecomputeProcessor extends WorkerHost {
         else byOrigin.set(p.fromCacheId, [p.toCacheId]);
       }
       const origins = Array.from(byOrigin.keys());
-      const toPersist: Array<{
-        fromCacheId: number;
-        toCacheId: number;
-        profile: Routing.RoutingProfile;
-        meters: number;
-        seconds: number;
-      }> = [];
-      // Negative cache for pairs OSRM declines to route. Without
-      // persisting these, every cluster discovery re-asks OSRM the
-      // same questions and gets the same null answers — see
-      // 1779640000000_route_legs_noroute migration for context.
-      const toPersistNoRoute: Array<{
-        fromCacheId: number;
-        toCacheId: number;
-        profile: Routing.RoutingProfile;
-      }> = [];
+      // Every in-scope cache with nothing left to fetch is already complete.
+      const complete = inScope.filter((id) => !byOrigin.has(id));
+      await this.state.markBulk(complete, "walking", "fresh", { osrmVersion });
+      for (const id of complete) done.add(id);
 
+      progress.phase = "routing";
+      progress.originsTotal = origins.length;
+      progress.pairsTotal = missing.length;
+      await this.report(job, progress);
+
+      let pairsFetched = 0;
+      let lastLoggedTenth = 0;
+      const routingStartedAt = Date.now();
       for (let i = 0; i < origins.length; i += chunkOrigins) {
         const batch = origins.slice(i, i + chunkOrigins);
-        await Promise.all(
+        const toPersist: Array<{
+          fromCacheId: number;
+          toCacheId: number;
+          profile: Routing.RoutingProfile;
+          meters: number;
+          seconds: number;
+        }> = [];
+        // Negative cache for pairs OSRM declines to route. Without
+        // persisting these, every cluster discovery re-asks OSRM the
+        // same questions and gets the same null answers — see
+        // 1779640000000_route_legs_noroute migration for context.
+        const toPersistNoRoute: Array<{
+          fromCacheId: number;
+          toCacheId: number;
+          profile: Routing.RoutingProfile;
+        }> = [];
+        const routed: number[] = [];
+        // allSettled: the origins of a chunk that did route are saved even
+        // when one of its requests fails.
+        const settled = await Promise.allSettled(
           batch.map(async (originId) => {
-            const dests = byOrigin.get(originId)!;
             const originCoord = coordsById.get(originId);
             if (!originCoord) return;
-            const destCoords = dests
-              .map((id) => coordsById.get(id))
-              .filter((c): c is [number, number] => c !== undefined);
+            // Ids and coordinates stay paired: cell j+1 belongs to dests[j].
+            const dests = byOrigin
+              .get(originId)!
+              .filter((id) => coordsById.has(id));
+            const destCoords = dests.map((id) => coordsById.get(id)!);
             if (destCoords.length === 0) return;
             const matrix = await this.osrm.table(
               [originCoord, ...destCoords],
               PROFILE,
+              { sources: [0] },
             );
+            routed.push(originId);
             const row0 = matrix[0];
             if (!row0) return;
             for (let j = 0; j < dests.length; j += 1) {
@@ -242,13 +285,40 @@ export class WalkingPrecomputeProcessor extends WorkerHost {
             }
           }),
         );
-      }
 
-      if (toPersist.length > 0) {
-        await this.routing.upsertMatrixCells(toPersist, osrmVersion);
-      }
-      if (toPersistNoRoute.length > 0) {
-        await this.routing.upsertNorouteCells(toPersistNoRoute, osrmVersion);
+        if (toPersist.length > 0) {
+          await this.routing.upsertMatrixCells(toPersist, osrmVersion);
+        }
+        if (toPersistNoRoute.length > 0) {
+          await this.routing.upsertNorouteCells(toPersistNoRoute, osrmVersion);
+        }
+        await this.state.markBulk(routed, "walking", "fresh", { osrmVersion });
+        for (const id of routed) {
+          done.add(id);
+          progress.pairsDone += byOrigin.get(id)!.length;
+        }
+        pairsFetched += toPersist.length;
+
+        const failure = settled.find(
+          (r): r is PromiseRejectedResult => r.status === "rejected",
+        );
+        if (failure) throw failure.reason;
+        // Origins skipped for lack of coordinates count as handled.
+        progress.originsDone = Math.min(i + batch.length, origins.length);
+        await this.report(job, progress);
+
+        const tenth = Math.floor((progress.originsDone * 10) / origins.length);
+        if (tenth > lastLoggedTenth && progress.originsDone < origins.length) {
+          lastLoggedTenth = tenth;
+          const elapsed = Date.now() - routingStartedAt;
+          const leftMs =
+            (elapsed / progress.originsDone) *
+            (origins.length - progress.originsDone);
+          this.logger.log(
+            `walking-precompute (${reason}): ${progress.originsDone}/${origins.length} caches routed ` +
+              `(${progress.pairsDone}/${progress.pairsTotal} legs), ~${Math.ceil(leftMs / 60_000)} min left`,
+          );
+        }
       }
 
       // 7. Eagerly populate `cache_landuse` for the in-scope caches'
@@ -258,6 +328,8 @@ export class WalkingPrecomputeProcessor extends WorkerHost {
       //    pre-warms route_legs. Best-effort: a failure here does NOT fail
       //    the precompute job (route_legs is the load-bearing artifact;
       //    cache_landuse will be populated lazily by the planner if needed).
+      progress.phase = "landuse";
+      await this.report(job, progress);
       const allCoords = inScope
         .map((id) => coordsById.get(id))
         .filter((c): c is [number, number] => c !== undefined);
@@ -300,9 +372,12 @@ export class WalkingPrecomputeProcessor extends WorkerHost {
         osrmVersion,
       });
 
+      progress.phase = "done";
+      await this.report(job, progress);
+
       const result: WalkingPrecomputeJobResult = {
         inScopeCount: inScope.length,
-        pairsFetched: toPersist.length,
+        pairsFetched,
         pairsAlreadyFresh: alreadyCached.length,
         durationMs: Date.now() - startedAt,
       };
@@ -321,10 +396,28 @@ export class WalkingPrecomputeProcessor extends WorkerHost {
       // it and a retrigger-stale picks it up. We swallow + re-throw so
       // BullMQ also records the failure on the queue side (retries kick in
       // via the queue's exponential backoff).
-      await this.state.markBulk(inScope, "walking", "failed", {
-        errorText: message.slice(0, 500),
-      });
+      await this.state.markBulk(
+        inScope.filter((id) => !done.has(id)),
+        "walking",
+        "failed",
+        {
+          errorText: message.slice(0, 500),
+        },
+      );
       throw err;
+    }
+  }
+
+  /** Progress is best-effort: a failed update must not fail the job. */
+  private async report(
+    job: Job<WalkingPrecomputeJobData, WalkingPrecomputeJobResult>,
+    progress: Admin.WalkingPrecomputeProgress,
+  ): Promise<void> {
+    try {
+      await job.updateProgress({ ...progress });
+    } catch (err) {
+      const m = err instanceof Error ? err.message : String(err);
+      this.logger.warn(`walking-precompute: progress update failed: ${m}`);
     }
   }
 

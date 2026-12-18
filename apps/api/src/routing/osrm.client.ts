@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { Agent } from "undici";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import type { Geo, Routing } from "@gctp/shared";
@@ -158,6 +159,13 @@ export class HttpOsrmClient implements OsrmClient {
    * tours at the same time; surplus requests queue. See `withSemaphore`.
    */
   private readonly maxConcurrency: number;
+  /**
+   * osrm-routed closes a connection after 512 requests while its last
+   * response still says keep-alive, so the next request sent on that socket
+   * is reset ("other side closed"). Recycling each connection a little before
+   * that avoids it. `OSRM_REQUESTS_PER_CONNECTION`, default 500.
+   */
+  private readonly dispatcher: Agent;
   private inFlight = 0;
   private readonly waiters: Array<() => void> = [];
 
@@ -169,6 +177,17 @@ export class HttpOsrmClient implements OsrmClient {
     const raw = config.get<string>("OSRM_MAX_CONCURRENCY");
     const parsed = raw === undefined ? 8 : Number.parseInt(raw, 10);
     this.maxConcurrency = Number.isFinite(parsed) && parsed > 0 ? parsed : 8;
+    const perConn = Number.parseInt(
+      config.get<string>("OSRM_REQUESTS_PER_CONNECTION") ?? "",
+      10,
+    );
+    const requestsPerConnection =
+      Number.isFinite(perConn) && perConn >= 2 ? perConn : 500;
+    // undici resets a connection once it has served MORE than
+    // maxRequestsPerClient requests, so N - 1 gives at most N per connection.
+    this.dispatcher = new Agent({
+      maxRequestsPerClient: requestsPerConnection - 1,
+    });
     this.logger.log(
       `OSRM client → ${this.base} (max concurrency ${this.maxConcurrency})`,
     );
@@ -363,11 +382,28 @@ export class HttpOsrmClient implements OsrmClient {
   }
 
   private async fetchWithTimeout(url: string): Promise<Response> {
+    try {
+      return await this.fetchOnce(url);
+    } catch (err) {
+      // A connection closed with no response ("other side closed") — e.g.
+      // one that reached osrm-routed's per-connection limit despite the
+      // recycling above. Every OSRM call is a read, so one retry on a fresh
+      // connection is safe; a timeout is not retried.
+      if (!isConnectionDropped(err)) throw err;
+      this.logger.warn(`OSRM closed the connection; retrying once`);
+      return await this.fetchOnce(url);
+    }
+  }
+
+  private async fetchOnce(url: string): Promise<Response> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 30_000);
     try {
       return await fetch(url, {
         signal: ctrl.signal,
+        // Node's fetch takes an undici dispatcher; the DOM RequestInit type
+        // doesn't know the field.
+        ...({ dispatcher: this.dispatcher } as object),
         headers: {
           "User-Agent":
             "gc-tour-planner/0.0 (+https://github.com/RaimondB/gc-tour-planner)",
@@ -395,4 +431,15 @@ export class HttpOsrmClient implements OsrmClient {
 
 function fmt(p: [number, number]): string {
   return `${p[0]},${p[1]}`;
+}
+
+/** The connection closed or reset before a response (undici `UND_ERR_SOCKET`). */
+function isConnectionDropped(err: unknown): boolean {
+  let e: unknown = err;
+  for (let depth = 0; e && depth < 4; depth += 1) {
+    const code = (e as { code?: string }).code;
+    if (code === "UND_ERR_SOCKET" || code === "ECONNRESET") return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
 }

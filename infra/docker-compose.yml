@@ -299,6 +299,7 @@ services:
       VALKEY_URL: ${VALKEY_URL}
       OSRM_URL: ${OSRM_URL}
       OSRM_MAX_CONCURRENCY: ${OSRM_MAX_CONCURRENCY:-8}
+      OSRM_REQUESTS_PER_CONNECTION: ${OSRM_REQUESTS_PER_CONNECTION:-500}
       # the web nginx strips /api before forwarding, but bull-board needs the
       # public URL path to bake correct asset URLs. See
       # apps/api/src/main.ts for the rationale.
