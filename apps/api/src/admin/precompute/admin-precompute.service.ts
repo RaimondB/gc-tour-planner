@@ -14,6 +14,7 @@ import { QUEUE_WALKING_PRECOMPUTE } from "../../queues/queue.tokens.js";
 import { OsrmVersionService } from "../../routing/osrm-version.service.js";
 import { RoutingRepository } from "../../routing/routing.repository.js";
 import type { WalkingPrecomputeJobData } from "../../jobs/walking-precompute/walking-precompute.types.js";
+import { toQueueStatus } from "./precompute-queue-status.js";
 
 /** Default TTL beyond which a 'fresh' row is considered stale. */
 const DEFAULT_STALE_TTL_DAYS = 30;
@@ -21,6 +22,8 @@ const DEFAULT_STALE_TTL_DAYS = 30;
 const DEFAULT_RETRIGGER_CHUNK = 50;
 /** Hard cap on how many stale caches one retrigger call can enqueue. */
 const RETRIGGER_HARD_MAX = 10_000;
+/** Queued jobs read to count the caches still waiting (bounds the read). */
+const QUEUED_JOBS_READ_MAX = 500;
 
 @Injectable()
 export class AdminPrecomputeService {
@@ -38,14 +41,31 @@ export class AdminPrecomputeService {
 
   async summary(): Promise<Admin.PrecomputeSummary> {
     const osrmVersion = this.osrmVersion.getVersion();
-    const counts = await this.state.summary({
-      currentOsrmVersion: osrmVersion,
-      staleTtlDays: this.staleTtlDays(),
-    });
+    const [counts, queue] = await Promise.all([
+      this.state.summary({
+        currentOsrmVersion: osrmVersion,
+        staleTtlDays: this.staleTtlDays(),
+      }),
+      this.queueStatus(),
+    ]);
     return {
       walking: counts.walking,
+      queue,
       osrmVersion,
     };
+  }
+
+  private async queueStatus(): Promise<Admin.PrecomputeQueueStatus> {
+    const [counts, active, queued] = await Promise.all([
+      this.walkingQueue.getJobCounts("active", "waiting", "delayed", "failed"),
+      this.walkingQueue.getActive(),
+      this.walkingQueue.getJobs(
+        ["waiting", "delayed"],
+        0,
+        QUEUED_JOBS_READ_MAX - 1,
+      ),
+    ]);
+    return toQueueStatus(counts, active, queued);
   }
 
   async listStale(

@@ -149,3 +149,61 @@ describe("off-path stretches count as walking (ADR-0051)", () => {
     expect(leg!.offPath).toEqual([[0, 1]]);
   });
 });
+
+describe("HttpOsrmClient — OSRM drops the connection", () => {
+  async function serverDropping(dropFirst: number) {
+    const { createServer } = await import("node:http");
+    let seen = 0;
+    const server = createServer((req, res) => {
+      seen += 1;
+      if (seen <= dropFirst) {
+        // What the precompute saw on UAT: the socket closes with no response.
+        req.socket.destroy();
+        return;
+      }
+      res.setHeader("content-type", "application/json");
+      res.end(
+        JSON.stringify({
+          code: "Ok",
+          distances: [[0, 100]],
+          durations: [[0, 72]],
+        }),
+      );
+    });
+    await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+    const port = (server.address() as { port: number }).port;
+    const client = new HttpOsrmClient({
+      get: (k: string) =>
+        k === "OSRM_URL" ? `http://127.0.0.1:${port}` : undefined,
+    } as unknown as ConfigService);
+    return { client, server, requests: () => seen };
+  }
+
+  const coords: [number, number][] = [
+    [5.1, 52.1],
+    [5.2, 52.1],
+  ];
+
+  it("retries once when the connection closes without a response", async () => {
+    const { client, server, requests } = await serverDropping(1);
+    try {
+      const res = await client.table(coords, "foot", { sources: [0] });
+      expect(res[0]![1]).toMatchObject({ meters: 100, seconds: 72 });
+      expect(requests()).toBe(2);
+    } finally {
+      server.close();
+    }
+  });
+
+  it("gives up when the retry is dropped too", async () => {
+    const { client, server, requests } = await serverDropping(5);
+    try {
+      await expect(
+        client.table(coords, "foot", { sources: [0] }),
+      ).rejects.toThrow(/other side closed/);
+      expect(requests()).toBe(2);
+    } finally {
+      server.close();
+    }
+  });
+});

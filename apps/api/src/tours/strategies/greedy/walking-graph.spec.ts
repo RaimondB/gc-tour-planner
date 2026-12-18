@@ -147,3 +147,38 @@ describe("buildWalkingGraph — k-NN symmetry", () => {
     expect(mutualEdges.length).toBeLessThan(orEdges.length);
   });
 });
+
+describe("buildWalkingGraph — OSRM misses", () => {
+  it("asks OSRM for the origin's row only, not the whole matrix", async () => {
+    const deps = makeDeps();
+    // Nothing cached: every candidate pair goes to OSRM.
+    (deps.routing as unknown as { findMatrixCells: unknown }).findMatrixCells =
+      vi.fn(async () => []);
+    const table = vi.fn(
+      async (
+        coords: readonly [number, number][],
+        _profile: string,
+        opts?: { sources?: readonly number[] },
+      ) => {
+        const rows = opts?.sources ?? coords.map((_, i) => i);
+        return rows.map((r) =>
+          coords.map((c) => {
+            const meters = haversineMeters(coords[r]!, c);
+            return { meters, seconds: meters / 1.4 };
+          }),
+        );
+      },
+    );
+    deps.osrm = { table } as unknown as OsrmClient;
+
+    const edges = await buildWalkingGraph(baseInput("or"), deps);
+
+    expect(table).toHaveBeenCalledTimes(IDS.length);
+    for (const call of table.mock.calls) {
+      expect(call[2]).toEqual({ sources: [0] });
+    }
+    // Same graph as when every cell is cached.
+    const cached = await buildWalkingGraph(baseInput("or"), makeDeps());
+    expect(edges.length).toBe(cached.length);
+  });
+});

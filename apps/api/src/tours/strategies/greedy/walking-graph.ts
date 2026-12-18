@@ -294,9 +294,12 @@ export async function buildWalkingGraph(
           .filter((c): c is [number, number] => c !== undefined);
         if (missingCoords.length === 0) return;
 
+        // Origin's row only: the full (1+n)² matrix costs OSRM several times
+        // more and every row but the first would be thrown away.
         const matrix = await deps.osrm.table(
           [originCoord, ...missingCoords],
           profile,
+          { sources: [0] },
         );
         const row0 = matrix[0];
         if (!row0) return;

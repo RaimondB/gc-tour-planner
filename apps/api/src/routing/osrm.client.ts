@@ -363,6 +363,19 @@ export class HttpOsrmClient implements OsrmClient {
   }
 
   private async fetchWithTimeout(url: string): Promise<Response> {
+    try {
+      return await this.fetchOnce(url);
+    } catch (err) {
+      // osrm-routed sometimes closes a kept-alive connection under load with
+      // no response ("other side closed"). Every OSRM call is a read, so one
+      // retry on a fresh connection is safe; a timeout is not retried.
+      if (!isConnectionDropped(err)) throw err;
+      this.logger.warn(`OSRM closed the connection; retrying once`);
+      return await this.fetchOnce(url);
+    }
+  }
+
+  private async fetchOnce(url: string): Promise<Response> {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 30_000);
     try {
@@ -395,4 +408,15 @@ export class HttpOsrmClient implements OsrmClient {
 
 function fmt(p: [number, number]): string {
   return `${p[0]},${p[1]}`;
+}
+
+/** The connection closed or reset before a response (undici `UND_ERR_SOCKET`). */
+function isConnectionDropped(err: unknown): boolean {
+  let e: unknown = err;
+  for (let depth = 0; e && depth < 4; depth += 1) {
+    const code = (e as { code?: string }).code;
+    if (code === "UND_ERR_SOCKET" || code === "ECONNRESET") return true;
+    e = (e as { cause?: unknown }).cause;
+  }
+  return false;
 }
