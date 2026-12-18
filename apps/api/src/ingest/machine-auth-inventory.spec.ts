@@ -35,6 +35,8 @@ import { PrivacyController } from "../privacy/privacy.controller.js";
 import { ActivitiesController } from "../activities/activities.controller.js";
 import { GarminController } from "../garmin/garmin.controller.js";
 import { GarminInternalController } from "../garmin/garmin-internal.controller.js";
+import { RegionRequestsController } from "../region-requests/region-requests.controller.js";
+import { AdminRegionRequestsController } from "../region-requests/admin-region-requests.controller.js";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Ctor = new (...args: any[]) => object;
@@ -60,6 +62,8 @@ const CONTROLLERS: Ctor[] = [
   ActivitiesController,
   GarminController,
   GarminInternalController,
+  RegionRequestsController,
+  AdminRegionRequestsController,
 ];
 
 /** Routes reachable without a browser session, each behind a bearer guard. */

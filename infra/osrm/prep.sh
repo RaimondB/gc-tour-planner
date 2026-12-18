@@ -4,7 +4,8 @@
 #
 # One-shot OSM prep: download Geofabrik PBF extract(s) and, when more than
 # one region is requested, merge them with `osmium merge` so OSRM can extract
-# a single contiguous foot graph.
+# a single contiguous foot graph. Also keeps each region's outline (`.poly`)
+# under /data/coverage for the public coverage map.
 #
 # Runs in a separate Debian-based container because `osmium-tool` is not in
 # alpine community (verified against 3.21 stable + edge). The OSRM container
@@ -38,24 +39,77 @@ else
   TARGET_PBF="${DATA_DIR}/merged-${SLUG}-latest.osm.pbf"
 fi
 
+COVERAGE_DIR="${DATA_DIR}/coverage"
+
+# Tools are installed once per run, and only when something must be fetched.
+ensure_tools() {
+  [ -n "${TOOLS_READY:-}" ] && return 0
+  echo "[osm-prep] installing osmium-tool + wget"
+  # DEBIAN_FRONTEND=noninteractive suppresses debconf's "TERM is not set"
+  # fallback chatter when apt runs without a TTY. Purely cosmetic; doesn't
+  # change what gets installed.
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends \
+    osmium-tool wget ca-certificates
+  rm -rf /var/lib/apt/lists/*
+  TOOLS_READY=1
+}
+
+# Coverage outlines (FR-R1, ADR-0054): Geofabrik publishes each extract's
+# boundary as `<region>.poly`; the api loads them for the public coverage
+# map. Kept in step with the configured regions on every run (a few KB each),
+# also when the extract itself is already there. A missing outline is a
+# warning, never a failed prep: routing doesn't need it.
+sync_outlines() {
+  mkdir -p "${COVERAGE_DIR}"
+  find "${COVERAGE_DIR}" -name '*.poly' -type f | while read -r f; do
+    rel="${f#"${COVERAGE_DIR}"/}"
+    rel="${rel%.poly}"
+    case " ${REGIONS} " in
+      *" ${rel} "*) ;;
+      *) echo "[osm-prep] outline no longer configured: ${rel}"; rm -f "${f}" ;;
+    esac
+  done
+  for r in ${REGIONS}; do
+    out="${COVERAGE_DIR}/${r}.poly"
+    [ -f "${out}" ] && continue
+    ensure_tools
+    mkdir -p "$(dirname "${out}")"
+    echo "[osm-prep] outline: ${r}"
+    if wget -q --tries=3 -O "${out}.tmp" "https://download.geofabrik.de/${r}.poly"; then
+      mv "${out}.tmp" "${out}"
+      FETCHED=1
+    else
+      rm -f "${out}.tmp"
+      echo "[osm-prep] WARN: no outline for ${r}; the coverage map won't show it" >&2
+    fi
+  done
+  # Geofabrik's index (no geometry, ~0.5 MB) gives the regions' proper names
+  # ("Nordrhein-Westfalen", "United Kingdom"); refreshed with any new outline.
+  index="${COVERAGE_DIR}/geofabrik-index.json"
+  if [ -n "${FETCHED:-}" ] || [ ! -f "${index}" ]; then
+    ensure_tools
+    if wget -q --tries=3 -O "${index}.tmp" "https://download.geofabrik.de/index-v1-nogeom.json"; then
+      mv "${index}.tmp" "${index}"
+    else
+      rm -f "${index}.tmp"
+      echo "[osm-prep] WARN: no Geofabrik index; region names come from their paths" >&2
+    fi
+  fi
+}
+
+mkdir -p "${DATA_DIR}"
+sync_outlines
+
 # Fast path: target already present (re-run after first boot, or no-op pick
-# up). Skip everything including the apt install.
+# up). Skip the rest, including the apt install when no outline was missing.
 if [ -f "${TARGET_PBF}" ]; then
   echo "[osm-prep] target already present: ${TARGET_PBF}"
   exit 0
 fi
 
-mkdir -p "${DATA_DIR}"
-
-echo "[osm-prep] installing osmium-tool + wget (first boot only)"
-# DEBIAN_FRONTEND=noninteractive suppresses debconf's "TERM is not set"
-# fallback chatter when apt runs without a TTY. Purely cosmetic; doesn't
-# change what gets installed.
-export DEBIAN_FRONTEND=noninteractive
-apt-get update -qq
-apt-get install -y -qq --no-install-recommends \
-  osmium-tool wget ca-certificates
-rm -rf /var/lib/apt/lists/*
+ensure_tools
 
 # Download each region's PBF if absent.
 for r in ${REGIONS}; do

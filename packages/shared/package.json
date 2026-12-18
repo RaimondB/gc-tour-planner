@@ -27,6 +27,10 @@
       "types": "./dist/privacy/index.d.ts",
       "import": "./dist/privacy/index.js"
     },
+    "./region-requests": {
+      "types": "./dist/region-requests/index.d.ts",
+      "import": "./dist/region-requests/index.js"
+    },
     "./garmin": {
       "types": "./dist/garmin/index.d.ts",
       "import": "./dist/garmin/index.js"

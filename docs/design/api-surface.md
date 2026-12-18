@@ -546,6 +546,19 @@ Pairing (RFC 8628 device-code flow) and the compact device API. Full design: [de
 | `GET /device/v1/tours/:id/course.fit` | device bearer | → `application/vnd.ant.fit`; `404` unknown tour or no course service; `429` past 60/min per device |
 | `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | `{ a?: 1 }` (1 = an activity just ended) → `200` `{ s: "ok" \| "not_connected" \| "key_problem" \| "unavailable", n, l: 0 \| 1 }` — `n` walks imported, `l` more tries follow (FR-D3); one sync per user a minute reaches the source; `429` past 6/min per device |
 
+## Region coverage and requests (FR-R1–R4, ADR-0054)
+
+Design: [coverage.md](coverage.md). The three public routes are in the `@Public()` inventory (FR-P11); public routes need no CSRF token.
+
+| Method + path | Auth | Body → response |
+| --- | --- | --- |
+| `GET /coverage` | public | → `{ regions: [{ region, name, geometry: MultiPolygon }], demand: [{ h3, count, boundary: [[lon, lat]] }] }`; `Cache-Control: public, max-age=300`; `429` past 60/min |
+| `POST /region-requests` | public | `{ email, consent: true, lat, lon, radiusKm: 5–50, turnstileToken? }` → `201 { withdrawToken }`; `400` invalid, `403` captcha failed, `409` 3 live requests for this email, `422` the circle is already wholly covered, `429` past 5/hour per IP |
+| `DELETE /region-requests/:token` | public | → `204` (also for an unknown token); `429` past 10/min |
+| `GET /admin/region-requests` | admin | → `{ total, emails, top: [{ h3, count, lat, lon }], ready }` |
+| `GET /admin/region-requests/ready.csv` | admin | → `text/csv` attachment `id,email,lat,lon,diameter_km,covered_pct,requested` (requests now ≥ 90 % covered) |
+| `POST /admin/region-requests/notified` | admin + CSRF | `{ ids: uuid[1..1000] }` → `{ deleted }` |
+
 ## `GET /parking-facilities` (ADR-0011)
 
 Returns OSM `amenity=parking` features in a bbox, populated by the same osm2pgsql import that fills `landuse_polygons`. Mirrors `/landuse` shape — server-side LOD (`ST_SimplifyPreserveTopology` + envelope-area floor), same `MAX_DELTA_DEG = 2.5°` per-axis bbox cap. Unconditional server-side drop of `access=private`.

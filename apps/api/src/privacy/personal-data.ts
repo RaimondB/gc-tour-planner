@@ -12,7 +12,9 @@ export interface PersonalDataTable {
   /** Column holding the user id, or a join through a parent table. */
   owner:
     | { column: string }
-    | { via: string; parentTable: string; parentOwner: string };
+    | { via: string; parentTable: string; parentOwner: string }
+    /** No account link: rows given with the account's email (no FK to users). */
+    | { email: string };
   /** Columns never exported: secrets (hashes) and bulky binaries. */
   omit?: string[];
 }
@@ -41,6 +43,13 @@ export const PERSONAL_DATA: readonly PersonalDataTable[] = [
     table: "device_tokens",
     owner: { column: "user_id" },
     omit: ["token_hash"],
+  },
+  // Region requests (FR-R2) are made without an account; those given with the
+  // account's email are the user's: exported, and deleted with the account.
+  {
+    table: "region_requests",
+    owner: { email: "email" },
+    omit: ["withdraw_hash"],
   },
 ];
 

@@ -14,6 +14,7 @@ export * as Landuse from "./landuse/index.js";
 export * as LanduseProfiles from "./landuse-profiles/index.js";
 export * as ParkingFacilities from "./parking-facilities/index.js";
 export * as Privacy from "./privacy/index.js";
+export * as RegionRequests from "./region-requests/index.js";
 export * as RouteProfiles from "./route-profiles/index.js";
 export * as Routing from "./routing/index.js";
 export * as Tours from "./tours/index.js";
