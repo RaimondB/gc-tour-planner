@@ -15,32 +15,18 @@
 #   PG_USER       postgres user
 #   PG_PASSWORD   postgres password
 #   PG_DATABASE   postgres db name
-#   OSRM_REGION   region to look up the PBF for (matches osm-prep slug)
+#   OSRM_REGIONS (or OSRM_REGION)  the regions, as for osm-prep
+#                 (infra/osm/regions.sh resolves the PBF name)
 # Optional:
-#   OSRM_REGIONS  multi-region — uses merged-<slug>-latest.osm.pbf
 #   LANDUSE_FORCE_REIMPORT=1   skip the "already imported" short-circuit
 
 set -eu
 
-if [ -n "${OSRM_REGIONS:-}" ]; then
-  REGION_LIST="${OSRM_REGIONS}"
-elif [ -n "${OSRM_REGION:-}" ]; then
-  REGION_LIST="${OSRM_REGION}"
-else
-  echo "[landuse-import] ERROR: OSRM_REGIONS (or OSRM_REGION) must be set" >&2
-  exit 1
-fi
-
-REGIONS=$(echo "${REGION_LIST}" | tr ',' ' ' | tr -s ' ')
-REGION_COUNT=$(echo "${REGIONS}" | wc -w)
-
-# Path resolution must match infra/osrm/prep.sh.
-if [ "${REGION_COUNT}" -eq 1 ]; then
-  TARGET_PBF="/osrm-data/$(echo "${REGIONS}" | tr '/' '-')-latest.osm.pbf"
-else
-  SLUG=$(echo "${REGIONS}" | tr ' ' '\n' | sed 's|/|-|g' | paste -sd+ -)
-  TARGET_PBF="/osrm-data/merged-${SLUG}-latest.osm.pbf"
-fi
+# Region list + the PBF name (shared with osm-prep and OSRM; mounted by
+# compose from infra/osm/regions.sh). The PBF volume is /osrm-data here.
+DATA_DIR="/osrm-data"
+. /srv/regions.sh
+regions_init landuse-import
 
 if [ ! -f "${TARGET_PBF}" ]; then
   echo "[landuse-import] ERROR: ${TARGET_PBF} missing — osm-prep should have produced it." >&2
@@ -69,13 +55,20 @@ if ! ${PSQL} -c "SELECT 1 FROM landuse_import_meta LIMIT 1" >/dev/null 2>&1; the
   fi
 fi
 
-# Short-circuit: if landuse_import_meta has a row and LANDUSE_FORCE_REIMPORT
-# is not set, exit immediately. This keeps subsequent compose-ups fast.
+# Short-circuit: skip when the last import was of this same PBF and
+# LANDUSE_FORCE_REIMPORT is not set. This keeps subsequent compose-ups fast.
+# A different PBF (a region added or removed changes the merged file's name,
+# ADR-0055) re-imports by itself, as OSRM rebuilds on a new PBF; a refresh of
+# the same regions (ADR-0010) passes LANDUSE_FORCE_REIMPORT=1.
 EXISTING_IMPORT=$(${PSQL} -c "SELECT imported_at FROM landuse_import_meta WHERE id=1" 2>/dev/null || true)
+EXISTING_SOURCE=$(${PSQL} -c "SELECT source_file FROM landuse_import_meta WHERE id=1" 2>/dev/null || true)
 if [ -n "${EXISTING_IMPORT}" ] && [ "${LANDUSE_FORCE_REIMPORT:-}" != "1" ]; then
-  echo "[landuse-import] landuse_import_meta already populated (${EXISTING_IMPORT}) — skipping."
-  echo "[landuse-import] Set LANDUSE_FORCE_REIMPORT=1 to re-run from scratch."
-  exit 0
+  if [ "${EXISTING_SOURCE}" = "${TARGET_PBF}" ]; then
+    echo "[landuse-import] landuse_import_meta already populated (${EXISTING_IMPORT}) — skipping."
+    echo "[landuse-import] Set LANDUSE_FORCE_REIMPORT=1 to re-run from scratch."
+    exit 0
+  fi
+  echo "[landuse-import] regions changed (last import: ${EXISTING_SOURCE:-unknown}) — re-importing."
 fi
 
 echo "[landuse-import] importing ${TARGET_PBF} into ${PG_DATABASE}@${PG_HOST}"

@@ -104,6 +104,57 @@ describe("coverage map + region requests (FR-R1–R4, PostGIS via Testcontainers
     expect((await service.coverage()).regions).toHaveLength(1);
   });
 
+  it("loads a clipped region's outline, exported from its boundary relation (ADR-0055)", async () => {
+    // What osm-prep writes for `europe/gamma/delta=r1`: `osmium export` of
+    // the relation and its members (a closed member way comes out too).
+    const ring = (x0: number, y0: number, x1: number, y1: number) => [
+      [
+        [x0, y0],
+        [x1, y0],
+        [x1, y1],
+        [x0, y1],
+        [x0, y0],
+      ],
+    ];
+    await mkdir(join(dir, "europe/gamma"), { recursive: true });
+    await writeFile(
+      join(dir, "europe/gamma/delta.geojson"),
+      JSON.stringify({
+        type: "FeatureCollection",
+        features: [
+          {
+            type: "Feature",
+            id: "a2",
+            geometry: {
+              type: "Polygon",
+              coordinates: ring(12, 55, 12.1, 55.1),
+            },
+            properties: { boundary: "administrative" },
+          },
+          {
+            type: "Feature",
+            id: "a3",
+            geometry: {
+              type: "MultiPolygon",
+              coordinates: [ring(12, 55, 14, 56)],
+            },
+            properties: { name: "Delta län", "name:en": "Delta County" },
+          },
+        ],
+      }),
+    );
+    expect(await service.loadCoverage(dir)).toBe(2);
+    const { regions } = await service.coverage();
+    expect(regions.map((r) => [r.region, r.name])).toEqual([
+      ["europe/alpha", "Alpha"],
+      ["europe/gamma/delta", "Delta County"],
+    ]);
+    // A circle wholly inside the clipped region is covered.
+    await expect(ask("c@example.org", 55.5, 13, 10)).rejects.toBeInstanceOf(
+      UnprocessableEntityException,
+    );
+  });
+
   it("refuses a circle that is wholly covered, accepts one reaching past the edge (FR-R2)", async () => {
     await expect(ask("a@example.org", 52, 6, 20)).rejects.toBeInstanceOf(
       UnprocessableEntityException,

@@ -115,6 +115,9 @@ services:
       OSRM_REGIONS: ${OSRM_REGIONS:-}
     volumes:
       - ./osrm/prep.sh:/srv/prep.sh:ro
+      # Region list + file names, shared by osm-prep, osrm and the
+      # osm2pgsql import so they always agree (ADR-0055).
+      - ./osm/regions.sh:/srv/regions.sh:ro
       - osrm-data:/data
 
   osrm:
@@ -131,6 +134,8 @@ services:
     # customize / routed themselves sit much lower. memswap_limit raised
     # in step so the kernel can spill the bursty extract phase to swap
     # (16 GiB host swap, prio=10 — see ADR-0009 ops notes).
+    # Sized for preprocessing: with --mmap (ADR-0055) osrm-routed itself holds
+    # only the pages in use, and the kernel drops quiet ones under pressure.
     mem_limit: 12g
     memswap_limit: 14g
     entrypoint: ["/bin/sh", "/srv/bootstrap.sh"]
@@ -148,8 +153,12 @@ services:
       # WARNING drops per-request access logs (they contain coordinates; the
       # ad-hoc walk sends the walker's position). INFO to debug requests.
       OSRM_VERBOSITY: ${OSRM_VERBOSITY:-WARNING}
+      # Memory-map the graph (ADR-0055): resident memory follows the areas
+      # people route in, not the area covered. 0 loads it all into RAM.
+      OSRM_MMAP: ${OSRM_MMAP:-1}
     volumes:
       - ./osrm/bootstrap.sh:/srv/bootstrap.sh:ro
+      - ./osm/regions.sh:/srv/regions.sh:ro
       # Custom foot profile (ADR-0013): walkable cycleways. Mounted next to the
       # stock profile + lib/ so its loadfile()/require('lib/..') resolve in /opt.
       - ./osrm/foot-gctp.lua:/opt/foot-gctp.lua:ro
@@ -219,6 +228,7 @@ services:
     volumes:
       # PBF source — read-only.
       - osrm-data:/osrm-data:ro
+      - ./osm/regions.sh:/srv/regions.sh:ro
       # Persistent flat-nodes file so osm2pgsql-replication can find the
       # same node-id → location mapping across runs. ~150 MB for NL.
       - osm2pgsql-data:/var/lib/osm2pgsql

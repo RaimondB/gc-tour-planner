@@ -9,13 +9,14 @@ Requirements: [requirements/coverage.md](../requirements/coverage.md). Decision 
 1. Remove `coverage/*.poly` of regions no longer in `OSRM_REGION(S)`.
 2. Download `https://download.geofabrik.de/<region>.poly` for each configured region that has none (a failed download is a warning; routing setup goes on).
 3. Download Geofabrik's `index-v1-nogeom.json` as `coverage/geofabrik-index.json` when an outline was fetched or the index is missing.
+4. A region cut from a larger extract (`<parent>/<name>=r<id>`, [ADR-0055](../adr/0055-osrm-mmap-and-clipped-regions.md)) has no Geofabrik outline: its boundary relation (kept in `clips/` at the cut) is exported with `osmium export --geometry-types=polygon --add-unique-id=type_id` to `coverage/<parent>/<name>.geojson`, again whenever the boundary is newer.
 
 Files land in the OSRM data volume (`/data/coverage/europe/netherlands.poly`, …), which the api mounts read-only at `/osrm-meta`.
 
 **Load (api).** `RegionRequestsService.loadCoverage(COVERAGE_DIR)` (default `/osrm-meta/coverage`) runs at boot and in the daily job:
 
-- Read every `*.poly` below the directory (recursively; the region is its relative path without `.poly`) with `parsePoly` (`poly.ts`: rings, `!` holes, rings closed). A missing directory logs a warning and leaves the table as it is.
-- Name each region from the index (the entry whose `urls.poly` ends in `<region>/<leaf>.poly`, `region-names.ts`), else `regionName(region)` (last path part, title-cased).
+- Read every `*.poly` and `*.geojson` below the directory (recursively; the region is its relative path without the extension): `.poly` with `parsePoly` (`poly.ts`: rings, `!` holes, rings closed); `.geojson` with `parseOutlineGeoJson` (`geojson-outline.ts`: the polygons of the relation's area — id `a<2 × id + 1>` — not those of closed member ways). A missing directory logs a warning and leaves the table as it is.
+- Name each region from the index (the entry whose `urls.poly` ends in `<region>/<leaf>.poly`, `region-names.ts`), else from the boundary relation's `name:en` or `name` (clipped regions), else `regionName(region)` (last path part, title-cased).
 - `replaceCoverage` in one transaction: upsert each region as `ST_Multi(ST_CollectionExtract(ST_MakeValid(geom), 3))::geography` and delete regions not in the list.
 
 ## 2. Requests

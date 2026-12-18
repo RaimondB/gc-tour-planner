@@ -17,6 +17,7 @@ import { cellToBoundary, cellToLatLng } from "h3-js";
 import { Privacy, RegionRequests } from "@gctp/shared";
 import { QUEUE_REGION_REQUESTS } from "../queues/queue.tokens.js";
 import { demandCells } from "./demand.js";
+import { parseOutlineGeoJson, type Outline } from "./geojson-outline.js";
 import { parsePoly, toWkt } from "./poly.js";
 import { GEOFABRIK_INDEX_FILE, regionNamesFromIndex } from "./region-names.js";
 import { RegionRequestsRepository } from "./region-requests.repository.js";
@@ -37,19 +38,32 @@ export function retentionCutoff(now: Date): Date {
   return d;
 }
 
-/** `.poly` files under `dir`, as `[region, path]` (`europe/netherlands`). */
-async function polyFiles(dir: string): Promise<[string, string][]> {
+const OUTLINE_EXT = /\.(poly|geojson)$/;
+
+/**
+ * Outline files under `dir`, as `[region, path]` (`europe/netherlands`):
+ * Geofabrik's `.poly`, or `.geojson` for a region cut from a larger extract
+ * (ADR-0055).
+ */
+async function outlineFiles(dir: string): Promise<[string, string][]> {
   const entries = await readdir(dir, { recursive: true, withFileTypes: true });
   return entries
-    .filter((e) => e.isFile() && e.name.endsWith(".poly"))
+    .filter((e) => e.isFile() && OUTLINE_EXT.test(e.name))
     .map((e) => {
       const path = join(e.parentPath, e.name);
-      return [relative(dir, path).replace(/\.poly$/, ""), path] as [
+      return [relative(dir, path).replace(OUTLINE_EXT, ""), path] as [
         string,
         string,
       ];
     })
     .sort(([a], [b]) => a.localeCompare(b));
+}
+/** An outline file's polygons, and a name when the file carries one. */
+async function readOutline(path: string): Promise<Outline> {
+  const text = await readFile(path, "utf8");
+  return path.endsWith(".geojson")
+    ? parseOutlineGeoJson(text)
+    : { polygons: parsePoly(text) };
 }
 
 /** The coverage map and region requests (FR-R1–R4, ADR-0054). */
@@ -84,7 +98,7 @@ export class RegionRequestsService implements OnModuleInit {
   async loadCoverage(dir: string): Promise<number> {
     let files: [string, string][];
     try {
-      files = await polyFiles(dir);
+      files = await outlineFiles(dir);
     } catch {
       this.log.warn(`no coverage outlines in ${dir}; coverage left unchanged`);
       return 0;
@@ -96,8 +110,12 @@ export class RegionRequestsService implements OnModuleInit {
     const regions = [];
     for (const [region, path] of files) {
       try {
-        const wkt = toWkt(parsePoly(await readFile(path, "utf8")));
-        const name = names.get(region) ?? RegionRequests.regionName(region);
+        const outline = await readOutline(path);
+        const wkt = toWkt(outline.polygons);
+        const name =
+          names.get(region) ??
+          outline.name ??
+          RegionRequests.regionName(region);
         regions.push({ region, name, wkt });
       } catch (err) {
         this.log.warn(`coverage ${region} skipped: ${(err as Error).message}`);

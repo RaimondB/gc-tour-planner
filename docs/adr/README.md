@@ -64,3 +64,4 @@ We use lightweight ADRs (Michael Nygard style) to record decisions whose _why_ i
 | [0052](0052-garmin-personal-api-walk-sync.md) | Import walks from Garmin Connect through a separate sync service that keeps the key | Proposed |
 | [0053](0053-freshness-check-for-tour-and-walk-reads.md) | Freshness check (ETag = the user's data version, 304) for the tour and walk reads | Accepted |
 | [0054](0054-region-coverage-map-and-requests.md) | Region coverage map and region requests on the public page | Accepted |
+| [0055](0055-osrm-mmap-and-clipped-regions.md) | OSRM memory-maps its graph; regions can be cut from a larger extract | Accepted |
