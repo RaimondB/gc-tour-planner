@@ -26,6 +26,15 @@ export const MAP_LAYER_ORDER: readonly string[] = [
   // — Area / context fills (bottom) —
   "gctp-landuse-fill",
   "gctp-landuse-line",
+  // — Public coverage map (FR-R1/R3): covered regions, demand, a request circle —
+  "gctp-coverage-fill",
+  "gctp-coverage-line",
+  "gctp-demand-fill",
+  "gctp-demand-line",
+  "gctp-demand-label",
+  "gctp-request-circle-fill",
+  "gctp-request-circle-line",
+  "gctp-request-circle-center",
   // — Data age (FR-I22): H3 hexagons coloured by how old the cache data is —
   "gctp-data-age-fill",
   "gctp-data-age-line",

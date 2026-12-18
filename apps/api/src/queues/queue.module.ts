@@ -7,6 +7,7 @@ import { ConfigService } from "@nestjs/config";
 import {
   QUEUE_ADVENTURE_LAB_IMPORT,
   QUEUE_GARMIN_HOUSEKEEPING,
+  QUEUE_REGION_REQUESTS,
   QUEUE_WALKING_PRECOMPUTE,
 } from "./queue.tokens.js";
 
@@ -69,6 +70,15 @@ import {
         removeOnFail: { age: 7 * 24 * 3600 },
         // Forgetting a user at the sync service must happen: retry for ~a day.
         attempts: 10,
+        backoff: { type: "exponential", delay: 60_000 },
+      },
+    }),
+    BullModule.registerQueue({
+      name: QUEUE_REGION_REQUESTS,
+      defaultJobOptions: {
+        removeOnComplete: { age: 24 * 3600, count: 10 },
+        removeOnFail: { age: 7 * 24 * 3600 },
+        attempts: 3,
         backoff: { type: "exponential", delay: 60_000 },
       },
     }),

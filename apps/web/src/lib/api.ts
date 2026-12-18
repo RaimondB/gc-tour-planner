@@ -60,6 +60,13 @@ import {
 import { Leg } from "@gctp/shared/routing";
 import { DeviceList, type ApproveDeviceInput } from "@gctp/shared/devices";
 import {
+  AdminRegionRequests,
+  Coverage,
+  RegionRequestCreated,
+  type MarkNotifiedInput,
+  type RegionRequestInput,
+} from "@gctp/shared/region-requests";
+import {
   ConsentList,
   PolicyFacts,
   type ConsentPurpose,
@@ -1017,4 +1024,59 @@ export async function syncGarminNow(): Promise<GarminSyncResult> {
   return GarminSyncResult.parse(
     await request<unknown>("/garmin/sync", { method: "POST" }),
   );
+}
+
+// ---- coverage map + region requests (FR-R1–R4, ADR-0054) ----------------------
+
+/** Covered regions and the demand for others; public, cached for 5 minutes. */
+export async function getCoverage(opts?: {
+  /** Skip the browser's HTTP cache, e.g. right after a request was added. */
+  fresh?: boolean;
+}): Promise<Coverage> {
+  return Coverage.parse(
+    await request<unknown>(
+      "/coverage",
+      opts?.fresh ? { cache: "no-cache" } : undefined,
+    ),
+  );
+}
+
+/** Ask for a region; the withdraw token comes back once. */
+export async function requestRegion(
+  input: RegionRequestInput,
+): Promise<RegionRequestCreated> {
+  const raw = await request<unknown>("/region-requests", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  return RegionRequestCreated.parse(raw);
+}
+
+/** Withdraw a region request by its token. */
+export async function withdrawRegionRequest(token: string): Promise<void> {
+  await request<void>(`/region-requests/${encodeURIComponent(token)}`, {
+    method: "DELETE",
+  });
+}
+
+export async function fetchAdminRegionRequests(): Promise<AdminRegionRequests> {
+  return AdminRegionRequests.parse(
+    await request<unknown>("/admin/region-requests"),
+  );
+}
+
+/** Same-origin URL of the ready-to-email CSV (admin session). */
+export function regionRequestsReadyCsvUrl(): string {
+  return `${BASE}/admin/region-requests/ready.csv`;
+}
+
+export async function markRegionRequestsNotified(
+  input: MarkNotifiedInput,
+): Promise<{ deleted: number }> {
+  return request<{ deleted: number }>("/admin/region-requests/notified", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
 }

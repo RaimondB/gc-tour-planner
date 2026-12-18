@@ -585,6 +585,27 @@ export interface DeviceTokensTable {
  * the device collects its token or `expires_at` passes.
  * `packages/db/migrations/1788000000001_device_pairings.sql`.
  */
+/** Covered regions (FR-R1, ADR-0054); replaced at api boot from the extract outlines. */
+export interface CoverageAreasTable {
+  region: string;
+  name: string;
+  geom: Geography;
+  loaded_at: Generated<Date>;
+}
+
+/** Requests to support a region (FR-R2, ADR-0054): no account, given on consent. */
+export interface RegionRequestsTable {
+  id: Generated<string>;
+  email: string;
+  center: Geography;
+  radius_m: number;
+  withdraw_hash: string;
+  consent_version: string;
+  /** Share of the circle covered when it was made (0–1). */
+  covered_at_request: Generated<number>;
+  created_at: Generated<Date>;
+}
+
 export interface DevicePairingsTable {
   id: Generated<string>;
   device_code_hash: string;
@@ -653,6 +674,8 @@ export interface Database {
   dismissed_walks: DismissedWalksTable;
   device_tokens: DeviceTokensTable;
   device_pairings: DevicePairingsTable;
+  coverage_areas: CoverageAreasTable;
+  region_requests: RegionRequestsTable;
   user_consents: UserConsentsTable;
   account_deletions: AccountDeletionsTable;
   adventure_lab_sync_areas: AdventureLabSyncAreasTable;

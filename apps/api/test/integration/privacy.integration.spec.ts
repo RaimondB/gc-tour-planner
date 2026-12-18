@@ -207,6 +207,17 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
         scopes: ["device:tours:read"],
       })
       .execute();
+    // A region request made with the account's email (FR-R2; no FK).
+    await pg.db
+      .insertInto("region_requests")
+      .values({
+        email: email.toUpperCase(),
+        center: sql`ST_SetSRID(ST_MakePoint(4.4, 50.9), 4326)::geography`,
+        radius_m: 20_000,
+        withdraw_hash: `wd-${id}`,
+        consent_version: "test",
+      })
+      .execute();
     await pg.db
       .insertInto("device_pairings")
       .values({
@@ -283,6 +294,10 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
     expect(user.email).toBe("export-me@gctp.local");
     expect(user).not.toHaveProperty("password_hash");
     expect(data.tables.device_tokens![0]).not.toHaveProperty("token_hash");
+    expect(data.tables.region_requests![0]).not.toHaveProperty("withdraw_hash");
+    expect(data.tables.region_requests![0]!.center).toMatchObject({
+      type: "Point",
+    });
     expect(data.tables.tours![0]).not.toHaveProperty("preview_image");
     expect(data.tables.caches![0]!.location).toMatchObject({ type: "Point" });
     expect(JSON.stringify(data)).not.toContain("export-other@gctp.local");
@@ -378,6 +393,17 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       .executeTakeFirst();
     expect(user).toBeUndefined();
     expect(files.deleted).toEqual(expect.arrayContaining(myUploads));
+    // Region requests have no FK: matched by email, the other user's kept.
+    const requests = await pg.db
+      .selectFrom("region_requests")
+      .select("email")
+      .execute();
+    expect(requests.map((r) => r.email.toLowerCase())).not.toContain(
+      "delete-me@gctp.local",
+    );
+    expect(requests.map((r) => r.email.toLowerCase())).toContain(
+      "delete-other@gctp.local",
+    );
     // Journaled, so a restored backup can delete the account again.
     const journal = await pg.db
       .selectFrom("account_deletions")

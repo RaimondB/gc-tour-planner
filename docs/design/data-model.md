@@ -432,6 +432,34 @@ CREATE INDEX device_pairings_expires_idx ON device_pairings (expires_at);
 
 A pairing row lives until the device collects its token (deleted in the same transaction that inserts the token) or expires (deleted when the next pairing starts).
 
+### Coverage and region requests (FR-R1–R4)
+
+Region coverage and anonymous region requests ([design/coverage.md](coverage.md), ADR-0054). `region_requests` has no FK to `users`; it is personal data matched by email (see [privacy.md](privacy.md#3-download-my-data)).
+
+```sql
+CREATE TABLE coverage_areas (                                  -- 1790200000000
+  region     TEXT PRIMARY KEY,                    -- Geofabrik path, "europe/netherlands"
+  name       TEXT NOT NULL,                       -- display name (Geofabrik index)
+  geom       GEOGRAPHY(MultiPolygon, 4326) NOT NULL,
+  loaded_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX coverage_areas_geom_gix ON coverage_areas USING GIST (geom);
+
+CREATE TABLE region_requests (                                 -- 1790200000001
+  id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  email               CITEXT NOT NULL,
+  center              GEOGRAPHY(Point, 4326) NOT NULL,
+  radius_m            INTEGER NOT NULL CHECK (radius_m BETWEEN 5000 AND 50000),
+  withdraw_hash       TEXT NOT NULL UNIQUE,       -- SHA-256 of the withdraw token
+  consent_version     TEXT NOT NULL,              -- PRIVACY_VERSION at the request
+  covered_at_request  REAL NOT NULL DEFAULT 0,    -- share of the circle covered then
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+-- GiST on center; btree on email (cap + dedupe) and created_at (24-month purge)
+```
+
+`coverage_areas` is replaced from the outline files at api boot and daily; `region_requests` rows go after the operator's one email, after 24 months, by withdraw link, or with the account of the same email.
+
 ## Spatial helpers
 
 - Radius search: `ST_DWithin(location, ST_MakePoint(:lng, :lat)::geography, :meters)` — uses the GIST index.

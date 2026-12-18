@@ -10,3 +10,5 @@ export const QUEUE_WALKING_PRECOMPUTE = "walking-precompute";
 export const QUEUE_ADVENTURE_LAB_IMPORT = "adventure-lab-import";
 /** Garmin sync housekeeping (ADR-0052): forget a user at the sync service, daily reconciliation. */
 export const QUEUE_GARMIN_HOUSEKEEPING = "garmin-housekeeping";
+/** Daily purge of region requests past retention (FR-R4, ADR-0054). */
+export const QUEUE_REGION_REQUESTS = "region-requests";

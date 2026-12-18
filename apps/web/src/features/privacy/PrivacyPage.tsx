@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { JSX, ReactNode } from "react";
+import { RETENTION_MONTHS as REGION_REQUEST_MONTHS } from "@gctp/shared/region-requests";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import { PRIVACY_VERSION, type PolicyFacts } from "@gctp/shared/privacy";
@@ -176,6 +177,20 @@ export function PrivacyPolicy({
           consent at any time; all your walks and the ad hoc tours made from
           them are then deleted.
         </li>
+        <li>
+          <strong>Region requests</strong> (only with your consent, no account
+          needed): the email address you leave, the circle you draw on the
+          coverage map, and when. <em>Why:</em> to count how many people ask for
+          each area, so we know where to add regions, and to email you{" "}
+          <em>once</em> when your region is supported. Only the operator sees
+          your email and circle; the public map shows how many people ask per
+          area, never who or exactly where. Kept until that one email is sent,
+          for at most {REGION_REQUEST_MONTHS} months; withdraw it any time with
+          the link shown when you made it. A request made with your
+          account&apos;s email is part of your data download and is deleted with
+          your account. The address isn&apos;t verified: if you get our email
+          without having asked, someone else entered your address.
+        </li>
         {facts.services.garminSync && (
           <li>
             <strong>Your Garmin Connect link</strong> (only if you connect it,
@@ -264,9 +279,9 @@ export function PrivacyPolicy({
         )}
         {browser.turnstile && (
           <li>
-            <strong>Sign-up check:</strong> the registration page uses
-            Cloudflare Turnstile to tell people from bots; it runs in your
-            browser and Cloudflare sees that visit.
+            <strong>Sign-up check:</strong> the registration page and the region
+            request on the home page use Cloudflare Turnstile to tell people
+            from bots; it runs in your browser and Cloudflare sees that visit.
           </li>
         )}
         {facts.services.garminSync && (
@@ -318,8 +333,8 @@ export function PrivacyPolicy({
         </li>
         <li>
           <strong>Delete it:</strong> delete tours, uploads, devices and walks
-          where they are shown, or everything at once with{" "}
-          <Link to="/account">Account</Link> → Privacy →{" "}
+          where they are shown, a region request with its withdraw link, or
+          everything at once with <Link to="/account">Account</Link> → Privacy →{" "}
           <em>Delete my account</em>.
         </li>
         <li>
