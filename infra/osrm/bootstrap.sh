@@ -97,9 +97,17 @@ OSRM_THREADS="${OSRM_THREADS:-4}"
 # URLs carry coordinates, which during an ad-hoc walk include the walker's
 # position (ADR-0037 amendment, ADR-0040). Set INFO locally to debug requests.
 OSRM_VERBOSITY="${OSRM_VERBOSITY:-WARNING}"
+# osrm-routed starts a connection's keep-alive timer (default 5 s) when it
+# accepts it, and drops the connection once that runs out — also while the
+# request still waits for a free thread. With more requests in flight than
+# OSRM_THREADS (the api allows OSRM_MAX_CONCURRENCY) and /table calls of
+# several seconds, the waiting ones were reset ("other side closed") and a
+# whole walking-precompute job failed. Keep it well above the longest wait.
+OSRM_KEEPALIVE_TIMEOUT="${OSRM_KEEPALIVE_TIMEOUT:-60}"
 # shellcheck disable=SC2086  # MMAP_ARGS is empty or one flag.
 exec osrm-routed --algorithm MLD --port 5000 ${MMAP_ARGS} \
   --max-table-size "${MAX_TABLE_SIZE}" \
   --threads "${OSRM_THREADS}" \
+  --keepalive-timeout "${OSRM_KEEPALIVE_TIMEOUT}" \
   --verbosity "${OSRM_VERBOSITY}" \
   "${OSRM_BASE}"

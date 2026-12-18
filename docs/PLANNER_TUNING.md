@@ -196,6 +196,7 @@ settings; these env knobs only bound the server's work.
 | `WALK_HYSTERESIS_SAVE_MIN` | `10` | Stability rule, time side: a new route with no less value replaces the current one when it saves at least this many minutes (e.g. after the walker moved away from the old route). |
 | `OSRM_VERBOSITY` | `WARNING` | `osrm-routed` log level. `WARNING` keeps per-request access lines (URLs with coordinates, including the walker's position) out of the logs. Set `INFO` only to debug locally. |
 | `OSRM_MMAP` | `1` | `osrm-routed --mmap` (ADR-0055): the graph is served from its files and the kernel keeps only the pages in use, so resident memory follows where people route, not the area covered. `/table` timings are unchanged; the first query in a quiet area reads pages from disk (tens of ms; keep the OSRM volume on SSD). `0` loads the whole graph into RAM. |
+| `OSRM_KEEPALIVE_TIMEOUT` | `60` | Seconds `osrm-routed` keeps a connection, counted from when it accepts it — also while the request waits for a free thread. Its own default (5 s) reset requests queued behind slow `/table` calls whenever the api had more in flight (`OSRM_MAX_CONCURRENCY`) than OSRM has threads, failing whole walking-precompute jobs ("other side closed"). Keep it above the longest `/table` under load. |
 
 ## Symptom → knob
 

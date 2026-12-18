@@ -156,6 +156,9 @@ services:
       # Memory-map the graph (ADR-0055): resident memory follows the areas
       # people route in, not the area covered. 0 loads it all into RAM.
       OSRM_MMAP: ${OSRM_MMAP:-1}
+      # Seconds a connection may wait for a free OSRM thread before osrm-routed
+      # drops it; above the longest /table under load (see bootstrap.sh).
+      OSRM_KEEPALIVE_TIMEOUT: ${OSRM_KEEPALIVE_TIMEOUT:-60}
     volumes:
       - ./osrm/bootstrap.sh:/srv/bootstrap.sh:ro
       - ./osm/regions.sh:/srv/regions.sh:ro
