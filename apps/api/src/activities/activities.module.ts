@@ -3,6 +3,7 @@
 
 import { Module } from "@nestjs/common";
 import { DatabaseModule } from "../database/database.module.js";
+import { FreshnessModule } from "../freshness/freshness.module.js";
 import { OsmModule } from "../osm/osm.module.js";
 import { PrivacyModule } from "../privacy/privacy.module.js";
 import { ToursModule } from "../tours/tours.module.js";
@@ -12,8 +13,15 @@ import { ActivitiesService } from "./activities.service.js";
 
 /** Imported walks (ADR-0044). Registers the "walks" consent purge. */
 @Module({
-  imports: [DatabaseModule, ToursModule, OsmModule, PrivacyModule],
+  imports: [
+    DatabaseModule,
+    FreshnessModule,
+    ToursModule,
+    OsmModule,
+    PrivacyModule,
+  ],
   controllers: [ActivitiesController],
   providers: [ActivitiesRepository, ActivitiesService],
+  exports: [ActivitiesService],
 })
 export class ActivitiesModule {}

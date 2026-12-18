@@ -106,7 +106,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Import your walks",
-    body: "Walked a tour? Import the recorded walk (a GPX from Garmin Connect or your GPS app) and see the route you actually walked next to the plan, how long you spent at each cache, and your walking speed. A walk that matches none of your tours becomes a new one. Walks are stored only with your consent, visible only to you, and deleted when you ask.",
+    body: "Walked a tour? Import the recorded walk (a GPX from Garmin Connect or your GPS app) and see the route you actually walked next to the plan, how long you spent at each cache, how many you found, didn't find or skipped, and your walking speed — and filter your tours to the ones you walked or still have to. A walk that matches none of your tours becomes a new one. Record on a Garmin? Connect Garmin Connect once and your walks — and geocaching bike rides — arrive by themselves. Walks are stored only with your consent, visible only to you, and deleted when you ask.",
   },
   {
     title: "Share a read-only link",
@@ -119,6 +119,10 @@ const FEATURES: readonly { title: string; body: string }[] = [
   {
     title: "Find tours near you & follow on foot",
     body: "Turn on your location to see your position on the map, how far each saved tour is, and which are closest — then follow a tour stop-by-stop with walking directions handed to your phone’s maps app. Your location stays on your device.",
+  },
+  {
+    title: "Tours on your Garmin",
+    body: "Pair the GCTP app on a Garmin watch or handheld once: the tours you haven't walked yet wait on it as native courses, with an alert at every cache, and start even without a phone connection. Finish the walk and it's back in GCTP within minutes, finds and all.",
   },
 ];
 

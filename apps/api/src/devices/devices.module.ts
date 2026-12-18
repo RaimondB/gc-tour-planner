@@ -3,6 +3,7 @@
 
 import { Module } from "@nestjs/common";
 import { DatabaseModule } from "../database/database.module.js";
+import { GarminModule } from "../garmin/garmin.module.js";
 import { ToursModule } from "../tours/tours.module.js";
 import { courseServiceProvider } from "./course-service.client.js";
 import { DeviceApiController } from "./device-api.controller.js";
@@ -13,9 +14,9 @@ import { DeviceToursService } from "./device-tours.service.js";
 import { DevicesController } from "./devices.controller.js";
 import { DevicesRepository } from "./devices.repository.js";
 
-/** Garmin companion: device pairing + the compact device API (ADR-0043). */
+/** Garmin companion: device pairing + the compact device API (ADR-0043); walk sync via GarminModule. */
 @Module({
-  imports: [DatabaseModule, ToursModule],
+  imports: [DatabaseModule, ToursModule, GarminModule],
   controllers: [
     DevicePairingController,
     DevicesController,

@@ -1,0 +1,36 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { Inject, Injectable } from "@nestjs/common";
+import type { Database } from "@gctp/db";
+import { type Kysely, sql } from "kysely";
+import { KYSELY } from "../database/database.tokens.js";
+
+/**
+ * The user's data version (ADR-0053): what their tour and walk reads are
+ * built from, as one string — per table the row count (deletes) and the
+ * latest change (inserts, and updates through the `updated_at` triggers),
+ * the latest find (a walk's outcomes follow it) and the latest cache data
+ * date (outcomes turn from "not synced yet" with it). A few aggregates over
+ * the user's own rows, by the owner indexes — far cheaper than the reads.
+ */
+@Injectable()
+export class FreshnessRepository {
+  constructor(@Inject(KYSELY) private readonly db: Kysely<Database>) {}
+
+  async version(ownerId: string): Promise<string> {
+    const res = await sql<{ v: string }>`
+      SELECT concat_ws('|',
+        (SELECT count(*) || '@' || coalesce(max(updated_at)::text, '')
+           FROM tours WHERE owner_id = ${ownerId}),
+        (SELECT count(*) || '@' || coalesce(max(updated_at)::text, '')
+           FROM activities WHERE owner_id = ${ownerId}),
+        (SELECT count(*) || '@' || coalesce(max(found_at)::text, '')
+           FROM cache_finds WHERE user_id = ${ownerId}),
+        (SELECT coalesce(max(COALESCE(source_exported_at, last_seen_at))::text, '')
+           FROM caches WHERE owner_id = ${ownerId})
+      ) AS v
+    `.execute(this.db);
+    return res.rows[0]!.v;
+  }
+}

@@ -2,20 +2,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
+  BadRequestException,
+  Body,
   Controller,
   Get,
+  HttpCode,
   Param,
   ParseUUIDPipe,
+  Post,
+  Query,
   Res,
   UseGuards,
 } from "@nestjs/common";
-import { ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
+import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from "@nestjs/swagger";
 import type { Response } from "express";
 import { Devices } from "@gctp/shared";
 import { MachineAuth } from "../auth/machine-auth.decorator.js";
+import { GarminService } from "../garmin/garmin.service.js";
 import {
   CurrentDevice,
   DeviceAuthGuard,
+  DeviceScope,
   type DeviceActor,
 } from "./device-auth.guard.js";
 import { DeviceToursService } from "./device-tours.service.js";
@@ -30,16 +37,48 @@ import { DeviceToursService } from "./device-tours.service.js";
 @MachineAuth()
 @UseGuards(DeviceAuthGuard)
 export class DeviceApiController {
-  constructor(private readonly tours: DeviceToursService) {}
+  constructor(
+    private readonly tours: DeviceToursService,
+    private readonly garmin: GarminService,
+  ) {}
 
   @Get("tours")
   @ApiOperation({
     summary: "Device: the user's saved tours, newest first, compact rows",
   })
+  @ApiQuery({
+    name: "w",
+    required: false,
+    description:
+      "`0`: only tours not walked yet (the ones a device app keeps); `1`: those plus the walked ones.",
+  })
   async list(
     @CurrentDevice() device: DeviceActor,
+    @Query("w") walked?: string,
   ): Promise<Devices.DeviceTourList> {
-    return this.tours.list(device.userId);
+    const mode = walked === "0" ? "open" : walked === "1" ? "both" : "all";
+    return this.tours.list(device.userId, mode);
+  }
+
+  @Post("walks/sync")
+  @HttpCode(200)
+  @DeviceScope("device:walks:sync")
+  @ApiOperation({
+    summary:
+      "Device: fetch the user's new walks from Garmin now (after an activity: and again over the next minutes)",
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      "Always 200: s ok | not_connected | key_problem | unavailable, n imported, l more tries follow.",
+  })
+  async syncWalks(
+    @CurrentDevice() device: DeviceActor,
+    @Body() body: unknown,
+  ): Promise<Devices.DeviceSyncResult> {
+    const parsed = Devices.DeviceSyncRequest.safeParse(body ?? {});
+    if (!parsed.success) throw new BadRequestException("Invalid sync request");
+    return this.garmin.syncFromDevice(device.userId, parsed.data.a === 1);
   }
 
   @Get("tours/:id/course.fit")

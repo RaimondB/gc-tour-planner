@@ -6,6 +6,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Footprints, Trash2 } from "lucide-react";
 import {
   compareLegs,
+  outingStats,
   type ActivityDetail,
   type VisitOutcome,
 } from "@gctp/shared/activities";
@@ -14,6 +15,8 @@ import { deleteWalk, updateWalkOutcomes } from "../../lib/api.js";
 import {
   OUTCOME_LABEL,
   OUTCOME_RULE,
+  outingLine,
+  sportWords,
   formatDuration,
   km,
   tourWalksKey,
@@ -85,9 +88,7 @@ export function TourWalks({
         <ul className="tour-walks__list">
           {walks.map((w) => {
             const legs = compareLegs(w.points, w.stats.visits, plan.legs);
-            const found = w.stats.visits.filter(
-              (v) => v.outcome === "found",
-            ).length;
+            const words = sportWords(w.sport);
             return (
               <li key={w.id} className="tour-walks__item">
                 <div className="tour-walks__row">
@@ -103,10 +104,16 @@ export function TourWalks({
                     type="button"
                     className="icon-btn icon-btn--danger"
                     disabled={!online || remove.isPending}
-                    aria-label={`Delete the walk of ${walkDate(w.startedAt)}`}
-                    title="Delete this walk"
+                    aria-label={`Delete the ${words.noun} of ${walkDate(w.startedAt)}`}
+                    title={`Delete this ${words.noun}`}
                     onClick={() => {
-                      if (window.confirm("Delete this walk?"))
+                      if (
+                        window.confirm(
+                          w.source === "garmin"
+                            ? `Delete this ${words.noun}? It won't be imported from Garmin Connect again.`
+                            : `Delete this ${words.noun}?`,
+                        )
+                      )
                         remove.mutate(w.id);
                     }}
                   >
@@ -114,12 +121,12 @@ export function TourWalks({
                   </button>
                 </div>
                 <small className="muted">
-                  {km(w.stats.meters)} walked (planned {km(plan.totals.meters)})
-                  · {formatDuration(w.stats.seconds)}
+                  {km(w.stats.meters)} {words.done} (planned{" "}
+                  {km(plan.totals.meters)}) · {formatDuration(w.stats.seconds)}
                   {w.stats.movingKmh !== null &&
-                    ` · ${w.stats.movingKmh} km/h walking`}
+                    ` · ${w.stats.movingKmh} km/h ${words.moving}`}
                   {" · "}
-                  {found} found
+                  {outingLine(outingStats(w.stats.visits))}
                 </small>
                 {open === w.id && (
                   <>

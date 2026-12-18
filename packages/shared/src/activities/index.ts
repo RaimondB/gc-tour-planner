@@ -10,8 +10,15 @@ import { GeoJsonPoint } from "../geo/index.js";
 export * from "./track.js";
 export * from "./stats.js";
 
-export const ActivitySource = z.enum(["gpx", "fit", "device"]);
+export const ActivitySource = z.enum(["gpx", "fit", "device", "garmin"]);
 export type ActivitySource = z.infer<typeof ActivitySource>;
+
+/**
+ * How a recording moved (FR-A6): geocaching rounds by bike are imported too,
+ * and kept out of the walking speed the profile suggestions learn (FR-A4).
+ */
+export const ActivitySport = z.enum(["walking", "cycling"]);
+export type ActivitySport = z.infer<typeof ActivitySport>;
 
 /** What can be set by hand for a cache on a walk. */
 export const VisitOutcome = z.enum(["found", "dnf", "skipped"]);
@@ -87,13 +94,17 @@ export interface CacheSyncState {
   dataAtMs: number | null;
 }
 
+/** A stop this long at a cache is a search for it (owner, 2026-12-14). */
+export const SEARCH_STOP_S = 120;
+
 /**
- * A visit's outcome (owner decision 2026-12-13): set by hand wins; else a
+ * A visit's outcome (owner decisions 2026-12-13/14): set by hand wins; else a
  * walk-by is skipped; a find recorded since the walk began (marked during the
  * walk, or brought in by a later cache / Adventure Lab sync) is found; a cache
- * whose data was synced after the walk with its status unchanged is skipped;
- * otherwise it waits for that sync (`pending`). Didn't-find is never in synced
- * data, so it is only ever set by hand. Pure.
+ * whose data was synced after the walk with its status unchanged is a
+ * didn't-find after a {@link SEARCH_STOP_S} stop (looked for, not found) and
+ * skipped after a shorter one or when found before; otherwise it waits for
+ * that sync (`pending`). Pure.
  */
 export function resolveVisitOutcome(
   v: StoredVisit,
@@ -108,7 +119,53 @@ export function resolveVisitOutcome(
   if (!v.foundBefore && foundAt !== null && foundAt >= walk.startedAtMs)
     return auto("found");
   const synced = state?.dataAtMs != null && state.dataAtMs > walk.endedAtMs;
-  return auto(synced ? "skipped" : "pending");
+  if (!synced) return auto("pending");
+  const searched = !v.foundBefore && v.leaveS - v.arriveS >= SEARCH_STOP_S;
+  return auto(searched ? "dnf" : "skipped");
+}
+
+/** How an outing went: its caches, each counted once with its best outcome. */
+export const OutingStats = z.object({
+  caches: z.number().int().nonnegative(),
+  found: z.number().int().nonnegative(),
+  dnf: z.number().int().nonnegative(),
+  skipped: z.number().int().nonnegative(),
+  pending: z.number().int().nonnegative(),
+});
+export type OutingStats = z.infer<typeof OutingStats>;
+
+/** A walked tour's latest outing (`GET /activities/outings`). */
+export const TourOuting = OutingStats.extend({
+  tourId: z.guid(),
+  /** The outing's UTC day, `YYYY-MM-DD`. */
+  day: z.string(),
+});
+export type TourOuting = z.infer<typeof TourOuting>;
+
+const OUTCOME_RANK: Record<ResolvedOutcome, number> = {
+  skipped: 0,
+  pending: 1,
+  dnf: 2,
+  found: 3,
+};
+
+/**
+ * Count an outing's caches (FR-A3): every cache visited or walked past on
+ * any of its recordings, once, with the best outcome any recording gives it
+ * (found > didn't find > not synced yet > skipped). Pure.
+ */
+export function outingStats(
+  visits: readonly { cacheId: number; outcome: ResolvedOutcome }[],
+): OutingStats {
+  const best = new Map<number, ResolvedOutcome>();
+  for (const v of visits) {
+    const was = best.get(v.cacheId);
+    if (!was || OUTCOME_RANK[v.outcome] > OUTCOME_RANK[was])
+      best.set(v.cacheId, v.outcome);
+  }
+  const stats = { caches: best.size, found: 0, dnf: 0, skipped: 0, pending: 0 };
+  for (const o of best.values()) stats[o] += 1;
+  return stats;
 }
 
 /** A walk in a list: everything but the track. */
@@ -117,6 +174,7 @@ export const ActivitySummary = z.object({
   tourId: z.guid(),
   name: z.string().nullable(),
   source: ActivitySource,
+  sport: ActivitySport,
   startedAt: z.string(),
   endedAt: z.string(),
   stats: ActivityStats,

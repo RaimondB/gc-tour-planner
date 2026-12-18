@@ -140,6 +140,11 @@ export default defineConfig({
           },
           {
             // Saved tours + their snapshots → render offline once viewed online.
+            // Network-first, not stale-while-revalidate: SWR answered every
+            // list with the previous response — after a deploy a field the old
+            // answer lacked ("walked 0×"), after a sync or delete the list one
+            // step behind. Online the network wins; offline (or after the
+            // timeout) the cached copy (ADR-0028, amended 2026-12-14).
             // The regex is INLINE on purpose: workbox stringifies this function
             // into the generated SW but does NOT carry over closed-over module
             // vars, so a named const here becomes a runtime ReferenceError. It's
@@ -152,9 +157,10 @@ export default defineConfig({
               /^\/api\/tours(\/[0-9a-fA-F-]{36}(\/preview)?)?$/.test(
                 url.pathname,
               ),
-            handler: "StaleWhileRevalidate",
+            handler: "NetworkFirst",
             options: {
               cacheName: "saved-tours",
+              networkTimeoutSeconds: 5,
               cacheableResponse: { statuses: [0, 200] },
               expiration: {
                 maxEntries: 200,

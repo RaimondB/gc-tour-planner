@@ -20,22 +20,62 @@ import { PRIVACY_CONFIG, type PrivacyConfig } from "./privacy.config.js";
 import { PrivacyRepository } from "./privacy.repository.js";
 
 type Purge = (userId: string, trx: Transaction<Database>) => Promise<void>;
+/** Work outside the database once a purge or account deletion committed. */
+type AfterHook = (userId: string) => Promise<void>;
+/** Data a user has outside this database, for the export (FR-P16). */
+type ExternalExport = (userId: string) => Promise<unknown>;
 
 /**
  * Where features that store consent-based data register how to delete it, so
  * withdrawing a consent removes that data in the same transaction (FR-P14).
- * The walks feature (ADR-0044) registers the "walks" purpose.
+ * The walks feature (ADR-0044) registers the "walks" purpose. Features with
+ * data in a separate service (the Garmin sync, ADR-0052) also register what
+ * to do after the commit, after an account deletion, and for the export.
  */
 @Injectable()
 export class ConsentPurgeRegistry {
-  private readonly purges = new Map<Privacy.ConsentPurpose, Purge>();
+  private readonly purges = new Map<Privacy.ConsentPurpose, Purge[]>();
+  private readonly afterPurge = new Map<Privacy.ConsentPurpose, AfterHook[]>();
+  private readonly afterAccountDeletion: AfterHook[] = [];
+  private readonly exports = new Map<string, ExternalExport>();
 
   register(purpose: Privacy.ConsentPurpose, purge: Purge): void {
-    this.purges.set(purpose, purge);
+    this.purges.set(purpose, [...(this.purges.get(purpose) ?? []), purge]);
   }
 
+  /** All of the purpose's purges, in registration order, as one. */
   get(purpose: Privacy.ConsentPurpose): Purge {
-    return this.purges.get(purpose) ?? (async () => {});
+    const all = this.purges.get(purpose) ?? [];
+    return async (userId, trx) => {
+      for (const purge of all) await purge(userId, trx);
+    };
+  }
+
+  registerAfterPurge(purpose: Privacy.ConsentPurpose, hook: AfterHook): void {
+    this.afterPurge.set(purpose, [
+      ...(this.afterPurge.get(purpose) ?? []),
+      hook,
+    ]);
+  }
+
+  registerAfterAccountDeletion(hook: AfterHook): void {
+    this.afterAccountDeletion.push(hook);
+  }
+
+  registerExport(name: string, fn: ExternalExport): void {
+    this.exports.set(name, fn);
+  }
+
+  afterPurgeHooks(purpose: Privacy.ConsentPurpose): readonly AfterHook[] {
+    return this.afterPurge.get(purpose) ?? [];
+  }
+
+  accountDeletionHooks(): readonly AfterHook[] {
+    return this.afterAccountDeletion;
+  }
+
+  externalExports(): ReadonlyMap<string, ExternalExport> {
+    return this.exports;
   }
 }
 
@@ -66,6 +106,7 @@ export class PrivacyService {
       services: {
         adventureLabs: this.cfg.adventureLabsHost,
         googleSignIn: this.cfg.googleSignIn,
+        garminSync: this.cfg.garminSync,
       },
     };
   }
@@ -120,7 +161,22 @@ export class PrivacyService {
       purge(userId, trx),
     );
     if (!done) throw new NotFoundException("No consent given for this purpose");
+    await this.runHooks(this.purges.afterPurgeHooks(purpose), userId);
     return this.consents(userId);
+  }
+
+  /** Hooks never fail the request: each one retries on its own (a queued job). */
+  private async runHooks(
+    hooks: readonly ((userId: string) => Promise<void>)[],
+    userId: string,
+  ): Promise<void> {
+    for (const hook of hooks) {
+      try {
+        await hook(userId);
+      } catch (err) {
+        this.log.warn(`after-commit hook failed: ${(err as Error).name}`);
+      }
+    }
   }
 
   async seenVersion(userId: string): Promise<string | null> {
@@ -133,12 +189,24 @@ export class PrivacyService {
     await this.repo.markSeen(userId, version);
   }
 
-  /** Everything stored for the user (FR-P16). */
+  /** Everything stored for the user (FR-P16), here and in separate services. */
   async exportData(userId: string): Promise<Record<string, unknown>> {
+    const services: Record<string, unknown> = {};
+    for (const [name, fn] of this.purges.externalExports()) {
+      try {
+        const data = await fn(userId);
+        if (data !== null && data !== undefined) services[name] = data;
+      } catch {
+        services[name] = {
+          error: "This service didn't answer; try again later.",
+        };
+      }
+    }
     return {
       exportedAt: new Date().toISOString(),
       privacyPolicyVersion: Privacy.PRIVACY_VERSION,
       tables: await this.repo.exportAll(userId),
+      ...(Object.keys(services).length > 0 ? { services } : {}),
     };
   }
 
@@ -168,6 +236,7 @@ export class PrivacyService {
     await this.repo.deleteUser(userId, this.cfg.backupRetentionDays);
     // After the rows are gone: files and sessions can't be recreated by the user any more.
     for (const id of uploads) await this.gpxFiles.delete(id);
+    await this.runHooks(this.purges.accountDeletionHooks(), userId);
     const sessions = await this.sessions.destroyAllForUser(userId);
     this.log.log(
       `account deleted (${uploads.length} upload files, ${sessions} sessions)`,

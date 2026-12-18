@@ -3,11 +3,15 @@
 
 import {
   createParamDecorator,
+  ForbiddenException,
   Injectable,
+  SetMetadata,
   UnauthorizedException,
   type CanActivate,
   type ExecutionContext,
 } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
+import type { Devices } from "@gctp/shared";
 import type { Request } from "express";
 import { hashSecret } from "./device-pairing.service.js";
 import { DevicesRepository } from "./devices.repository.js";
@@ -29,17 +33,24 @@ declare global {
 }
 
 const BEARER_PREFIX = "bearer ";
+const SCOPE_KEY = "deviceScope";
+
+/** The scope a device route needs; `device:tours:read` when a route sets none. */
+export const DeviceScope = (scope: Devices.DeviceScope) =>
+  SetMetadata(SCOPE_KEY, scope);
 
 /**
  * Route guard for the device API (FR-D2, ADR-0043 §4): `Authorization: Bearer`
  * → hashed lookup of an active device token. Pairs with `@MachineAuth()` (the
- * global session guard steps aside; no cookies, so no CSRF). Every device route
- * today needs `device:tours:read`; a finer per-route scope check comes with the
- * first route that needs another scope.
+ * global session guard steps aside; no cookies, so no CSRF). A route names the
+ * scope it needs with {@link DeviceScope}; the default is `device:tours:read`.
  */
 @Injectable()
 export class DeviceAuthGuard implements CanActivate {
-  constructor(private readonly repo: DevicesRepository) {}
+  constructor(
+    private readonly repo: DevicesRepository,
+    private readonly reflector: Reflector,
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request>();
@@ -51,8 +62,15 @@ export class DeviceAuthGuard implements CanActivate {
     const row = token
       ? await this.repo.useToken(hashSecret(token), new Date())
       : null;
-    if (!row || !row.scopes.includes("device:tours:read")) {
-      throw new UnauthorizedException("Invalid device token");
+    const scope =
+      this.reflector.getAllAndOverride<Devices.DeviceScope | undefined>(
+        SCOPE_KEY,
+        [context.getHandler(), context.getClass()],
+      ) ?? "device:tours:read";
+    if (!row) throw new UnauthorizedException("Invalid device token");
+    // 403, not 401: a device app forgets its pairing on a 401.
+    if (!row.scopes.includes(scope)) {
+      throw new ForbiddenException(`This device may not use ${scope}`);
     }
     req.deviceActor = {
       tokenId: row.id,

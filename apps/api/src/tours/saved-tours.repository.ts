@@ -47,8 +47,11 @@ export interface TourSummaryRow {
   start_geojson: string;
   origin: "planned" | "adhoc";
   walk_count: number;
+  walked_days: number;
   last_walked_at: Date | null;
   created_at: Date;
+  /** Bumped by a trigger on every change (rename, edit) — a course's version. */
+  updated_at: Date;
 }
 
 /** Lean row for the planner-map footprints layer (Feature 1). */
@@ -79,8 +82,11 @@ const SUMMARY_COLUMNS = sql`
   ST_AsGeoJSON(start_point) AS start_geojson,
   origin,
   (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count,
+  (SELECT count(DISTINCT (a.started_at AT TIME ZONE 'UTC')::date)::int
+     FROM activities a WHERE a.tour_id = tours.id) AS walked_days,
   (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
-  created_at
+  created_at,
+  updated_at
 `;
 
 /** Summary columns + the geometry/plan a detail row carries. Reused by every
@@ -95,6 +101,8 @@ const DETAIL_COLUMNS = sql`
   ST_AsGeoJSON(parking_point) AS parking_geojson,
   origin,
   (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count,
+  (SELECT count(DISTINCT (a.started_at AT TIME ZONE 'UTC')::date)::int
+     FROM activities a WHERE a.tour_id = tours.id) AS walked_days,
   (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
   plan
 `;
@@ -156,6 +164,7 @@ export class SavedToursRepository {
     ownerId: string,
     id: string,
     row: Omit<SaveTourRow, "ownerId">,
+    db: Kysely<Database> = this.db,
   ): Promise<TourDetailRow | null> {
     const start = sql`ST_SetSRID(ST_MakePoint(${row.startPoint.lng}, ${row.startPoint.lat}), 4326)::geography`;
     const parking = row.parkingPoint
@@ -176,7 +185,7 @@ export class SavedToursRepository {
         plan = ${JSON.stringify(row.plan)}::jsonb
       WHERE owner_id = ${ownerId} AND id = ${id}
       RETURNING ${DETAIL_COLUMNS}
-    `.execute(this.db);
+    `.execute(db);
 
     return updated.rows[0] ?? null;
   }
@@ -348,13 +357,28 @@ export class SavedToursRepository {
   }
 
   /** Delete (its imported walks cascade); true when a row was removed. */
+  /**
+   * Delete a tour; its walks go with it (cascade). Walks synced from elsewhere
+   * are remembered as dismissed in the same statement — the CTE reads them
+   * before the cascade — so the sync never imports them again (FR-A6).
+   */
   async delete(ownerId: string, id: string): Promise<boolean> {
-    const result = await this.db
-      .deleteFrom("tours")
-      .where("owner_id", "=", ownerId)
-      .where("id", "=", id)
-      .returning("id")
-      .executeTakeFirst();
-    return !!result;
+    const res = await sql<{ id: string }>`
+      WITH synced AS (
+        SELECT owner_id, source, external_id FROM activities
+        WHERE owner_id = ${ownerId} AND tour_id = ${id}
+          AND external_id IS NOT NULL
+      ), gone AS (
+        DELETE FROM tours WHERE owner_id = ${ownerId} AND id = ${id}
+        RETURNING id
+      ), dismissed AS (
+        INSERT INTO dismissed_walks (owner_id, source, external_id)
+        SELECT owner_id, source, external_id FROM synced
+        WHERE EXISTS (SELECT 1 FROM gone)
+        ON CONFLICT DO NOTHING
+      )
+      SELECT id FROM gone
+    `.execute(this.db);
+    return res.rows.length > 0;
   }
 }

@@ -28,6 +28,42 @@ const MATCH_SAMPLE = 200;
 const MATCH_LIMIT = 5;
 /** Longest accepted walk after thinning (~10 h at a point per 5 s is 7 200). */
 const MAX_POINTS = 20_000;
+/** A synced walk joins a tour without asking when this share follows it. */
+export const AUTO_MATCH_OVERLAP = 0.5;
+
+/** What {@link ActivitiesService.importSynced} did with a synced walk. */
+export interface SyncedImport {
+  result: "imported" | "ignored" | "no_consent";
+  /** External ids of stored walks it replaced (the same outing, recorded worse). */
+  replaced: string[];
+}
+
+/** One recording of an outing, as far as choosing between recordings goes. */
+export interface Recording {
+  name: string | null;
+  heartRate: boolean;
+  seconds: number;
+}
+
+/** "GC …": the owner names the walks they mean after the geocaching tour. */
+const GC_NAME = /^gc/i;
+
+/**
+ * Is `a` the better of two recordings of one outing (owner decision,
+ * 2026-12-14)? A walk named "GC…" first; then one with heart rate — recorded
+ * on a worn device, a watch rather than a handheld; then the longer one.
+ */
+export function betterRecording(a: Recording, b: Recording): boolean {
+  const rank = (r: Recording): [number, number, number] => [
+    GC_NAME.test(r.name ?? "") ? 1 : 0,
+    r.heartRate ? 1 : 0,
+    r.seconds,
+  ];
+  const [x, y] = [rank(a), rank(b)];
+  for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i]! > y[i]!;
+  return false;
+}
+const UNIQUE_VIOLATION = "23505";
 
 interface ParsedWalk {
   track: Activities.ParsedTrack;
@@ -63,15 +99,7 @@ export class ActivitiesService implements OnModuleInit {
     xml: string,
   ): Promise<Activities.ActivityPreview> {
     const walk = await this.analyse(ownerId, xml);
-    const sample = sampleEvenly(walk.track.points, MATCH_SAMPLE).map(
-      (p): [number, number] => [p[1], p[2]],
-    );
-    const matches = await this.repo.matchTours(
-      ownerId,
-      sample,
-      MATCH_RADIUS_M,
-      MATCH_LIMIT,
-    );
+    const matches = await this.matches(ownerId, walk);
     const byId = new Map(walk.near.map((c) => [Number(c.id), c]));
     const startedMs = Date.parse(walk.track.startedAt);
     const walkTimes = {
@@ -131,32 +159,198 @@ export class ActivitiesService implements OnModuleInit {
     const walk = await this.analyse(ownerId, xml);
     if (fields.tourId && !(await this.tours.findById(ownerId, fields.tourId)))
       throw new NotFoundException("Tour not found");
+    return this.store(ownerId, walk, {
+      source,
+      tourId: fields.tourId ?? null,
+      outcomes: fields.outcomes,
+    });
+  }
 
-    const chosen = new Map(fields.outcomes.map((o) => [o.cacheId, o.outcome]));
+  /**
+   * Import a walk synced from elsewhere (Garmin Connect, ADR-0052) without
+   * asking. Only a walk that visited a cache the user hadn't found before it
+   * counts (so no stub recordings, walks that merely pass a tour, or everyday
+   * walks that pause at old finds); a new ad hoc tour also takes a find or a
+   * {@link Activities.SEARCH_STOP_S} stop at such a cache. A walk the user deleted
+   * before is never imported again. Only one per
+   * outing: when it overlaps stored walks in time it replaces them if it is
+   * the better recording ({@link betterRecording}) and they came from the
+   * same source — joining their tour — else it is ignored. A walk the user
+   * uploaded is never replaced. Otherwise it joins the planned tour it
+   * follows (≥ {@link AUTO_MATCH_OVERLAP}), else an ad hoc tour of the same
+   * day whose route it touches (a restarted recording), else becomes an ad
+   * hoc tour. An ad hoc tour it joins is remade from all its walks. Walks
+   * and rides alike; the sport is kept. One already stored under this
+   * external id is ignored.
+   */
+  async importSynced(
+    ownerId: string,
+    input: {
+      source: Activities.ActivitySource;
+      externalId: string;
+      name: string | null;
+      heartRate: boolean;
+      sport?: Activities.ActivitySport;
+      fixes: readonly Activities.TimedFix[];
+    },
+  ): Promise<SyncedImport> {
+    const ignored: SyncedImport = { result: "ignored", replaced: [] };
+    if (!(await this.privacy.hasConsent(ownerId, "walks")))
+      return { result: "no_consent", replaced: [] };
+    if (await this.repo.isDismissed(ownerId, input.source, input.externalId))
+      return ignored;
+    let track: Activities.ParsedTrack;
+    try {
+      track = Activities.trackFromFixes(
+        input.name,
+        input.fixes,
+        input.sport ?? "walking",
+      );
+    } catch (err) {
+      if (err instanceof Activities.TrackParseError) return ignored;
+      throw err;
+    }
+    if (track.points.length > MAX_POINTS) return ignored;
+    const walk = await this.analyseTrack(ownerId, track);
+    // A geocaching walk visits a cache the user hadn't found yet: no stubs,
+    // no walks that pass a tour, no everyday walks past old finds.
+    const startedMs = Date.parse(track.startedAt);
     const near = new Map(walk.near.map((c) => [Number(c.id), c]));
-    const startedMs = Date.parse(walk.track.startedAt);
-    const stats: Activities.StoredActivityStats = {
-      statsVersion: Activities.STATS_VERSION,
-      ...walk.stats,
-      visits: walk.stats.visits.map((v) => ({
-        ...storedVisit(v, near.get(v.cacheId)!, startedMs),
-        userOutcome: chosen.get(v.cacheId) ?? null,
-      })),
+    const open = walk.stats.visits.filter((v) => {
+      const foundAt = near.get(v.cacheId)?.found_at ?? null;
+      return !v.passed && (foundAt === null || foundAt.getTime() >= startedMs);
+    });
+    if (open.length === 0) return ignored;
+    // A tour of its own takes a real search: a find since the walk began, or
+    // a stop of SEARCH_STOP_S at a cache still to find (owner, 2026-12-14).
+    const searched = open.some(
+      (v) =>
+        v.leaveS - v.arriveS >= Activities.SEARCH_STOP_S ||
+        near.get(v.cacheId)?.found_at != null,
+    );
+
+    const endedAt = endOf(track);
+    const same = await this.repo.overlappingWalks(
+      ownerId,
+      track.startedAt,
+      endedAt,
+    );
+    const candidate: Recording = {
+      name: track.name,
+      heartRate: input.heartRate,
+      seconds: (Date.parse(endedAt) - Date.parse(track.startedAt)) / 1000,
     };
+    if (
+      same.some(
+        (w) =>
+          w.source !== input.source ||
+          w.external_id === input.externalId ||
+          !betterRecording(candidate, {
+            name: w.name,
+            heartRate: w.has_heart_rate,
+            seconds: (w.ended_at.getTime() - w.started_at.getTime()) / 1000,
+          }),
+      )
+    )
+      return ignored;
+
+    let tourId: string | null;
+    if (same.length > 0) {
+      tourId = same[0]!.tour_id;
+    } else {
+      // A planned tour the walk mostly follows; else an ad hoc tour of the
+      // same day it touches (the recording was stopped and started again).
+      // Ad hoc tours are one outing: another day never joins them.
+      const sample = sampleOf(walk);
+      const planned = (
+        await this.repo.matchTours(ownerId, sample, MATCH_RADIUS_M, 1, {
+          plannedOnly: true,
+        })
+      )[0];
+      tourId =
+        planned && planned.overlap >= AUTO_MATCH_OVERLAP
+          ? planned.id
+          : await this.repo.sameDayAdhocTour(
+              ownerId,
+              track.startedAt,
+              sample,
+              MATCH_RADIUS_M,
+            );
+      if (!tourId && !searched) return ignored;
+    }
+    const rebuildAdhoc =
+      tourId !== null && (await this.repo.isAdhoc(ownerId, tourId));
+    try {
+      await this.store(ownerId, walk, {
+        source: input.source,
+        tourId,
+        outcomes: [],
+        externalId: input.externalId,
+        hasHeartRate: input.heartRate,
+        replaces: same.map((w) => w.id),
+        rebuildAdhoc,
+      });
+    } catch (err) {
+      // Stored meanwhile (two syncs racing): the unique index refused it.
+      if ((err as { code?: string }).code === UNIQUE_VIOLATION) return ignored;
+      throw err;
+    }
+    return {
+      result: "imported",
+      replaced: same.flatMap((w) => (w.external_id ? [w.external_id] : [])),
+    };
+  }
+
+  /**
+   * Store an analysed walk (FR-A2): with `tourId` it joins that tour, without
+   * it a new ad hoc tour is made from the walk.
+   */
+  private async store(
+    ownerId: string,
+    walk: ParsedWalk,
+    opts: {
+      source: Activities.ActivitySource;
+      tourId: string | null;
+      outcomes: Activities.CreateActivityFields["outcomes"];
+      externalId?: string;
+      hasHeartRate?: boolean;
+      /** Walks of the same outing this one replaces, in the same transaction. */
+      replaces?: readonly string[];
+      /** `tourId` is ad hoc: remake it from its walks with this one. */
+      rebuildAdhoc?: boolean;
+    },
+  ): Promise<Activities.CreatedActivity> {
+    const chosen = new Map(opts.outcomes.map((o) => [o.cacheId, o.outcome]));
+    const stats = storedStats(walk, chosen);
     const startedAt = new Date(walk.track.startedAt);
     const endedAt = new Date(endOf(walk.track));
+    const sport = walk.track.sport;
 
-    const adhoc = fields.tourId
+    const adhoc = opts.tourId
       ? null
-      : await this.adhocTour(ownerId, walk, stats, startedAt);
+      : await this.adhocTour(ownerId, walk, stats, sport);
+    const rebuilt =
+      opts.tourId && opts.rebuildAdhoc
+        ? await this.rebuiltAdhoc(
+            ownerId,
+            opts.tourId,
+            walk,
+            opts.replaces ?? [],
+          )
+        : null;
     const row = await this.repo.transaction(async (trx) => {
-      const tourId = fields.tourId ?? (await this.tours.save(adhoc!, trx)).id;
+      await this.repo.deleteMany(ownerId, opts.replaces ?? [], trx);
+      const tourId = opts.tourId ?? (await this.tours.save(adhoc!, trx)).id;
+      if (rebuilt) await this.tours.update(ownerId, tourId, rebuilt, trx);
       return this.repo.insert(
         {
           ownerId,
           tourId,
           name: walk.track.name,
-          source,
+          source: opts.source,
+          externalId: opts.externalId ?? null,
+          hasHeartRate: opts.hasHeartRate ?? false,
+          sport,
           startedAt,
           endedAt,
           points: walk.track.points,
@@ -173,6 +367,77 @@ export class ActivitiesService implements OnModuleInit {
     return { activity, tourCreated: adhoc !== null };
   }
 
+  /** The user's tours this walk follows, best first (FR-A1). */
+  private async matches(ownerId: string, walk: ParsedWalk) {
+    return this.repo.matchTours(
+      ownerId,
+      sampleOf(walk),
+      MATCH_RADIUS_M,
+      MATCH_LIMIT,
+    );
+  }
+
+  /**
+   * An ad hoc tour remade from its walks — the ones it keeps and this new
+   * one — as one outing: their tracks joined in time order are the route,
+   * named after the first "GC…" walk (else the first named one). A better
+   * recording thus renames and reroutes the tour, and a continuation
+   * recorded after a stop extends it (owner, 2026-12-14). Edited in place, so
+   * the tour keeps its id and share link.
+   */
+  private async rebuiltAdhoc(
+    ownerId: string,
+    tourId: string,
+    walk: ParsedWalk,
+    replaces: readonly string[],
+  ) {
+    const gone = new Set(replaces);
+    const kept = (await this.repo.listForTour(ownerId, tourId)).filter(
+      (w) => !gone.has(w.id),
+    );
+    const parts = [
+      ...kept.map((w) => ({
+        name: w.name,
+        startMs: w.started_at.getTime(),
+        points: Activities.ActivityPoints.parse(w.points),
+        sport: w.sport,
+      })),
+      {
+        name: walk.track.name,
+        startMs: Date.parse(walk.track.startedAt),
+        points: walk.track.points,
+        sport: walk.track.sport,
+      },
+    ].sort((a, b) => a.startMs - b.startMs);
+    const name =
+      parts.find((p) => /^gc/i.test(p.name ?? ""))?.name ??
+      parts.find((p) => p.name)?.name ??
+      null;
+    const outing =
+      parts.length === 1
+        ? walk
+        : await this.analyseTrack(
+            ownerId,
+            Activities.trackFromFixes(
+              name,
+              parts.flatMap((p) =>
+                p.points.map(([t, lng, lat]) => ({
+                  t: p.startMs + t * 1000,
+                  lng,
+                  lat,
+                })),
+              ),
+            ),
+          );
+    const { ownerId: _owner, ...fields } = await this.adhocTour(
+      ownerId,
+      outing,
+      storedStats(outing, new Map()),
+      parts.every((p) => p.sport === "cycling") ? "cycling" : "walking",
+    );
+    return fields;
+  }
+
   async listForTour(
     ownerId: string,
     tourId: string,
@@ -180,6 +445,33 @@ export class ActivitiesService implements OnModuleInit {
     if (!(await this.tours.findById(ownerId, tourId)))
       throw new NotFoundException("Tour not found");
     return this.resolve(ownerId, await this.repo.listForTour(ownerId, tourId));
+  }
+
+  /**
+   * Each walked tour's latest outing (FR-A3): the walks of its latest UTC
+   * day together — two devices or a restarted recording are one outing —
+   * counted by {@link Activities.outingStats}.
+   */
+  async outings(ownerId: string): Promise<Activities.TourOuting[]> {
+    const walks = await this.resolveSummaries(
+      ownerId,
+      await this.repo.listSummaries(ownerId),
+    );
+    const latest = new Map<
+      string,
+      { day: string; visits: Activities.ActivityVisit[] }
+    >();
+    for (const w of walks) {
+      const day = w.startedAt.slice(0, 10);
+      const outing = latest.get(w.tourId);
+      if (!outing) latest.set(w.tourId, { day, visits: [...w.stats.visits] });
+      else if (outing.day === day) outing.visits.push(...w.stats.visits);
+    }
+    return [...latest].map(([tourId, o]) => ({
+      tourId,
+      day: o.day,
+      ...Activities.outingStats(o.visits),
+    }));
   }
 
   async get(ownerId: string, id: string): Promise<Activities.ActivityDetail> {
@@ -233,6 +525,18 @@ export class ActivitiesService implements OnModuleInit {
     ownerId: string,
     rows: ActivityRow[],
   ): Promise<Activities.ActivityDetail[]> {
+    const summaries = await this.resolveSummaries(ownerId, rows);
+    return summaries.map((w, i) => ({
+      ...w,
+      points: Activities.ActivityPoints.parse(rows[i]!.points),
+    }));
+  }
+
+  /** {@link resolve} without the tracks. */
+  private async resolveSummaries(
+    ownerId: string,
+    rows: ActivityRow[],
+  ): Promise<Activities.ActivitySummary[]> {
     const parsed = rows.map((r) => ({
       row: r,
       stats: Activities.StoredActivityStats.parse(r.stats),
@@ -256,6 +560,7 @@ export class ActivitiesService implements OnModuleInit {
         tourId: row.tour_id,
         name: row.name,
         source: row.source,
+        sport: row.sport,
         startedAt: row.started_at.toISOString(),
         endedAt: row.ended_at.toISOString(),
         stats: {
@@ -268,7 +573,6 @@ export class ActivitiesService implements OnModuleInit {
             ...Activities.resolveVisitOutcome(v, states.get(v.cacheId), walk),
           })),
         },
-        points: Activities.ActivityPoints.parse(row.points),
       };
     });
   }
@@ -284,6 +588,13 @@ export class ActivitiesService implements OnModuleInit {
     }
     if (track.points.length > MAX_POINTS)
       throw new BadRequestException("This walk is too long to import.");
+    return this.analyseTrack(ownerId, track);
+  }
+
+  private async analyseTrack(
+    ownerId: string,
+    track: Activities.ParsedTrack,
+  ): Promise<ParsedWalk> {
     const line = {
       type: "LineString" as const,
       coordinates: track.points.map((p): [number, number] => [p[1], p[2]]),
@@ -309,7 +620,7 @@ export class ActivitiesService implements OnModuleInit {
     ownerId: string,
     walk: ParsedWalk,
     stats: Activities.StoredActivityStats,
-    startedAt: Date,
+    sport: Activities.ActivitySport,
   ) {
     const [lng, lat] = walk.line.coordinates[0]!;
     const visited = stats.visits.filter((v) => !v.passed);
@@ -348,10 +659,11 @@ export class ActivitiesService implements OnModuleInit {
         };
       }),
     };
-    const day = startedAt.toISOString().slice(0, 10);
+    const day = walk.track.startedAt.slice(0, 10);
+    const kind = sport === "cycling" ? "Ride" : "Walk";
     return {
       ownerId,
-      name: `${walk.track.name ?? (place ? `Walk in ${place}` : "Walk")} · ${day}`.slice(
+      name: `${walk.track.name ?? (place ? `${kind} in ${place}` : kind)} · ${day}`.slice(
         0,
         120,
       ),
@@ -369,6 +681,30 @@ export class ActivitiesService implements OnModuleInit {
 }
 
 const { resolveVisitOutcome } = Activities;
+
+/** A walk's statistics as stored, with any outcomes set by hand. */
+function storedStats(
+  walk: ParsedWalk,
+  chosen: ReadonlyMap<number, Activities.VisitOutcome>,
+): Activities.StoredActivityStats {
+  const near = new Map(walk.near.map((c) => [Number(c.id), c]));
+  const startedMs = Date.parse(walk.track.startedAt);
+  return {
+    statsVersion: Activities.STATS_VERSION,
+    ...walk.stats,
+    visits: walk.stats.visits.map((v) => ({
+      ...storedVisit(v, near.get(v.cacheId)!, startedMs),
+      userOutcome: chosen.get(v.cacheId) ?? null,
+    })),
+  };
+}
+
+/** Points sampled evenly from the walk, `[lng, lat]`, to match tours. */
+function sampleOf(walk: ParsedWalk): [number, number][] {
+  return sampleEvenly(walk.track.points, MATCH_SAMPLE).map(
+    (p): [number, number] => [p[1], p[2]],
+  );
+}
 
 /** A detected visit as stored: was the cache already found before the walk? */
 function storedVisit(

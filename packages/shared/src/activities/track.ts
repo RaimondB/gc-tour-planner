@@ -13,6 +13,8 @@ export interface ParsedTrack {
   /** ISO time of the first kept point. */
   startedAt: string;
   points: TrackPoint[];
+  /** From the file's `<trk><type>` (Garmin, Strava write it); else walking. */
+  sport: "walking" | "cycling";
 }
 
 /** The file has no usable recorded track (FR-A1): the message is user-facing. */
@@ -54,7 +56,11 @@ export function parseGpxTrack(xml: string): ParsedTrack {
   let doc: {
     gpx?: {
       metadata?: { name?: unknown };
-      trk?: { name?: unknown; trkseg?: { trkpt?: GpxTrkpt[] }[] }[];
+      trk?: {
+        name?: unknown;
+        type?: unknown;
+        trkseg?: { trkpt?: GpxTrkpt[] }[];
+      }[];
     };
   };
   try {
@@ -90,6 +96,43 @@ export function parseGpxTrack(xml: string): ParsedTrack {
         : "This track has no timestamps — export the recorded activity, not a course.",
     );
   }
+  const name =
+    textOf(doc.gpx.trk?.[0]?.name) ?? textOf(doc.gpx.metadata?.name) ?? null;
+  const type = textOf(doc.gpx.trk?.[0]?.type) ?? "";
+  return trackFromFixes(
+    name,
+    timed,
+    /cycl|bik|ride/i.test(type) ? "cycling" : "walking",
+  );
+}
+
+/** A position with its time (epoch ms), as recorded. */
+export interface TimedFix {
+  t: number;
+  lng: number;
+  lat: number;
+}
+
+/**
+ * Turn recorded fixes from any source (a GPX file, Garmin Connect's activity
+ * details) into a walk: time order, GPS jumps cleaned, thinned, rebased on
+ * the first kept point. Throws {@link TrackParseError} when fewer than two
+ * points remain.
+ */
+export function trackFromFixes(
+  name: string | null,
+  fixes: readonly TimedFix[],
+  sport: ParsedTrack["sport"] = "walking",
+): ParsedTrack {
+  const timed = fixes.filter(
+    (p) =>
+      Number.isFinite(p.t) &&
+      Number.isFinite(p.lat) &&
+      Number.isFinite(p.lng) &&
+      Math.abs(p.lat) <= 90 &&
+      Math.abs(p.lng) <= 180,
+  );
+  if (timed.length < 2) throw new TrackParseError("This track is too short.");
   timed.sort((a, b) => a.t - b.t);
   const t0 = timed[0]!.t;
   const raw: TrackPoint[] = timed.map((p) => [(p.t - t0) / 1000, p.lng, p.lat]);
@@ -97,12 +140,11 @@ export function parseGpxTrack(xml: string): ParsedTrack {
   if (points.length < 2) throw new TrackParseError("This track is too short.");
   // Rebase on the first kept point (cleaning may drop the first fixes).
   const shift = points[0]![0];
-  const name =
-    textOf(doc.gpx.trk?.[0]?.name) ?? textOf(doc.gpx.metadata?.name) ?? null;
   return {
-    name,
+    name: name === null ? null : textOf(name),
     startedAt: new Date(t0 + shift * 1000).toISOString(),
     points: shift === 0 ? points : points.map(([t, x, y]) => [t - shift, x, y]),
+    sport,
   };
 }
 

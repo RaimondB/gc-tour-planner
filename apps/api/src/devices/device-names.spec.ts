@@ -3,15 +3,9 @@
 
 import { Devices } from "@gctp/shared";
 import { describe, expect, it } from "vitest";
-import { deviceNames, placePart } from "./device-tours.service.js";
+import { deviceLabel, deviceName, placePart } from "./device-tours.service.js";
 
-const names = (tours: [string, number][]) => [
-  ...deviceNames(
-    tours.map(([name, meters], i) => ({ id: String(i), name, meters })),
-  ).values(),
-];
-
-describe("device tour names (FR-D2: short but distinct)", () => {
+describe("device tour names (FR-D2: short, from the tour alone)", () => {
   it("keeps the place, drops the stats and separators in every naming style", () => {
     expect(placePart("Wageningen — 8.3 km · 12 caches")).toBe("Wageningen");
     expect(placePart("8.3 km loop · 12 caches")).toBe("loop");
@@ -22,12 +16,12 @@ describe("device tour names (FR-D2: short but distinct)", () => {
   });
 
   it("adds the measured distance and stays within the device limit", () => {
-    const out = names([
-      ["Wageningen — 8.3 km · 12 caches", 8300],
-      ["Bospark noordoost — 6.2 km · 20 caches", 6200],
-      ["Adventure Lab day walk 6 dec", 4100],
-      ["rhenen-40cal-10km", 10_400],
-    ]);
+    const out = [
+      deviceName("Wageningen — 8.3 km · 12 caches", 8300),
+      deviceName("Bospark noordoost — 6.2 km · 20 caches", 6200),
+      deviceName("Adventure Lab day walk 6 dec", 4100),
+      deviceName("rhenen-40cal-10km", 10_400),
+    ];
     expect(out).toEqual([
       "Wageningen 8.3k",
       "Bospa…doost 6.2k",
@@ -38,21 +32,34 @@ describe("device tour names (FR-D2: short but distinct)", () => {
       expect(n.length).toBeLessThanOrEqual(Devices.DEVICE_NAME_MAX);
   });
 
-  it("long places that differ only in the middle-cut part still differ at the ends", () => {
-    const [a, b] = names([
-      ["Bospark noordoost — 6.2 km · 20 caches", 6200],
-      ["Bospark zuidwest — 6.2 km · 21 caches", 6200],
-    ]);
-    expect(a).not.toBe(b);
+  it("long places that differ at the ends keep differing after the middle cut", () => {
+    expect(deviceName("Bospark noordoost — 6.2 km", 6200)).not.toBe(
+      deviceName("Bospark zuidwest — 6.2 km", 6200),
+    );
   });
 
-  it("numbers newer tours that would collide; the oldest keeps its name", () => {
-    expect(
-      names([
-        ["Ede 17c 7km", 7000],
-        ["Ede 20c 7km", 7000],
-        ["Ede 18c 7km", 7000],
-      ]),
-    ).toEqual(["Ede 7.0k", "Ede 7.0k·2", "Ede 7.0k·3"]);
+  it("never depends on other tours: same place and distance give the same name", () => {
+    // A device app must not tell its courses apart by name, so the name
+    // can stay a function of the tour and never change because of another.
+    expect(deviceName("Ede 17c 7km", 7000)).toBe("Ede 7.0k");
+    expect(deviceName("Ede 20c 7km", 7000)).toBe("Ede 7.0k");
+  });
+});
+
+describe("device tour labels (FR-D2: the full name to list)", () => {
+  it("keeps the whole place, without stats or distance", () => {
+    expect(deviceLabel("Bospark noordoost — 6.2 km · 20 caches")).toBe(
+      "Bospark noordoost",
+    );
+    expect(deviceLabel("Adventure Lab day walk 6 dec")).toBe(
+      "Adventure Lab day walk 6 dec",
+    );
+    expect(deviceLabel("8.3 km · 12 caches")).toBe("8.3 km · 12 caches");
+  });
+
+  it("cuts a very long place in the middle, within the label limit", () => {
+    const l = deviceLabel("x".repeat(30) + " " + "y".repeat(30));
+    expect(l.length).toBeLessThanOrEqual(Devices.DEVICE_LABEL_MAX);
+    expect(l).toMatch(/^x+…y+$/);
   });
 });

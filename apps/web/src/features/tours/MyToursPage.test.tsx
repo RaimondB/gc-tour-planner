@@ -15,8 +15,10 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { JSX, ReactNode } from "react";
 
 const navigate = vi.fn();
+let mockSearch: { walked?: "yes" | "no" } = {};
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
+  useSearch: () => mockSearch,
   Link: ({
     to,
     children,
@@ -79,9 +81,11 @@ const TOUR = {
 };
 
 const listTours = vi.fn();
+const fetchWalkOutings = vi.fn();
 const getTour = vi.fn();
 vi.mock("../../lib/api.js", () => ({
   listTours: () => listTours(),
+  fetchWalkOutings: () => fetchWalkOutings(),
   getTour: (id: string) => getTour(id),
   deleteTour: vi.fn(),
   renameTour: vi.fn(),
@@ -103,6 +107,7 @@ function renderPage() {
 
 beforeEach(() => {
   listTours.mockResolvedValue([TOUR]);
+  fetchWalkOutings.mockResolvedValue([]);
   getTour.mockResolvedValue({ id: TOUR.id });
 });
 
@@ -112,9 +117,79 @@ afterEach(() => {
   mockOnline = true;
   mockLocation.position = null;
   mockLocation.status = "off";
+  mockSearch = {};
 });
 
 describe("MyToursPage", () => {
+  const WALKED = {
+    ...TOUR,
+    id: "22222222-2222-2222-2222-222222222222",
+    name: "Heath walk",
+    origin: "adhoc",
+    walkCount: 2,
+    walkedDays: 1,
+    lastWalkedAt: "2026-06-02T09:00:00.000Z",
+  };
+
+  it("shows all, walked or not walked tours, kept in the URL", async () => {
+    listTours.mockResolvedValue([WALKED, { ...TOUR, walkCount: 0 }]);
+    renderPage();
+    await screen.findByText("Heath walk");
+    expect(screen.getByText("Forest loop")).toBeTruthy();
+    expect(screen.getByText(/walked 1×/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Walked (1)" }));
+    expect(screen.queryByText("Forest loop")).toBeNull();
+    expect(screen.getByText("Heath walk")).toBeTruthy();
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: "/tours",
+      search: { walked: "yes" },
+      replace: true,
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: "Not walked (1)" }));
+    expect(screen.queryByText("Heath walk")).toBeNull();
+    expect(screen.getByText("Forest loop")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "All (2)" }));
+    expect(screen.getByText("Heath walk")).toBeTruthy();
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: "/tours",
+      search: {},
+      replace: true,
+    });
+  });
+
+  it("shows how a walked tour's latest outing went", async () => {
+    listTours.mockResolvedValue([WALKED, { ...TOUR, walkCount: 0 }]);
+    fetchWalkOutings.mockResolvedValue([
+      {
+        tourId: WALKED.id,
+        day: "2026-06-02",
+        caches: 12,
+        found: 9,
+        dnf: 2,
+        skipped: 1,
+        pending: 0,
+      },
+    ]);
+    renderPage();
+    expect(
+      await screen.findByText(
+        "Last walk: 12 caches · 9 found · 2 not found · 1 skipped",
+      ),
+    ).toBeTruthy();
+    expect(screen.getAllByText(/^Last walk:/)).toHaveLength(1);
+  });
+
+  it("starts from the filter in the URL", async () => {
+    mockSearch = { walked: "yes" };
+    listTours.mockResolvedValue([{ ...TOUR, walkCount: 0 }]);
+    renderPage();
+    await screen.findByText("None of your tours has a walk yet.");
+    expect(screen.queryByText("Forest loop")).toBeNull();
+  });
+
   it("keeps Open enabled but disables rename/delete when offline", async () => {
     mockOnline = false;
     renderPage();

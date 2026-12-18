@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useEffect, useMemo, useRef, useState, type JSX } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   Footprints,
@@ -21,6 +21,7 @@ import {
   deleteTour,
   getTour,
   listTours,
+  fetchWalkOutings,
   renameTour,
   shareTour,
   tourPreviewUrl,
@@ -33,6 +34,7 @@ import { useOnline } from "../shell/ConnectivityProvider.js";
 import { useLocation } from "../location/LocationProvider.js";
 import { useTourSession } from "./TourSessionProvider.js";
 import { ImportWalkDialog } from "../activities/ImportWalkDialog.js";
+import { outingLine } from "../activities/walk-format.js";
 
 const TOURS_KEY = ["tours"] as const;
 
@@ -76,6 +78,12 @@ async function copyShareLink(url: string): Promise<void> {
  * lets them open one (rehydrates the planner without replanning), rename, or
  * delete. List/mutations are owner-scoped server-side; a cross-tenant id 404s.
  */
+/** `/tours?walked=yes|no`: only walked / not walked tours; absent = all. */
+export interface ToursSearch {
+  walked?: "yes" | "no";
+}
+type WalkedFilter = "all" | "yes" | "no";
+
 export function MyToursPage(): JSX.Element {
   const navigate = useNavigate();
   const qc = useQueryClient();
@@ -83,6 +91,17 @@ export function MyToursPage(): JSX.Element {
   const location = useLocation();
   const { openTour } = useTourSession();
   const [sortMode, setSortMode] = useState<"recent" | "nearest">("recent");
+  // Walked / not walked / all — in the URL, so it survives opening a tour.
+  const search: ToursSearch = useSearch({ strict: false });
+  const [walked, setWalked] = useState<WalkedFilter>(search.walked ?? "all");
+  const showWalked = (next: WalkedFilter) => {
+    setWalked(next);
+    void navigate({
+      to: "/tours",
+      search: next === "all" ? {} : { walked: next },
+      replace: true,
+    });
+  };
   // Import a walk (ADR-0044): `null` tour = pick the tour from the walk.
   const [walkImport, setWalkImport] = useState<{
     tour: { id: string; name: string } | null;
@@ -100,14 +119,30 @@ export function MyToursPage(): JSX.Element {
 
   // The server returns newest-first; "nearest" re-sorts by distance client-side.
   const sortedTours = useMemo(() => {
-    const list = toursQuery.data ?? [];
+    const list = (toursQuery.data ?? []).filter(
+      (t) => walked === "all" || (walked === "yes") === t.walkCount > 0,
+    );
     if (sortMode !== "nearest" || !here) return list;
     return [...list].sort(
       (a, b) =>
         haversineMeters(here, a.startPoint.coordinates) -
         haversineMeters(here, b.startPoint.coordinates),
     );
-  }, [toursQuery.data, sortMode, here]);
+  }, [toursQuery.data, sortMode, here, walked]);
+  const walkedCount = (toursQuery.data ?? []).filter(
+    (t) => t.walkCount > 0,
+  ).length;
+  // How each walked tour's latest outing went (found / not found / skipped).
+  const outingsQuery = useQuery({
+    queryKey: [...TOURS_KEY, "outings"],
+    queryFn: () => fetchWalkOutings(),
+    enabled: online && walkedCount > 0,
+  });
+  const outingOf = useMemo(
+    () => new Map((outingsQuery.data ?? []).map((o) => [o.tourId, o])),
+    [outingsQuery.data],
+  );
+  const totalCount = toursQuery.data?.length ?? 0;
 
   // Warm the offline store: while online, fetch each listed tour's full detail
   // into IndexedDB (and prime its snapshot in the SW cache) so ANY listed tour
@@ -194,7 +229,12 @@ export function MyToursPage(): JSX.Element {
         ? ""
         : ` and its ${tour.walkCount === 1 ? "walk" : `${tour.walkCount} walks`}`;
     if (
-      window.confirm(`Delete "${tour.name}"${walks}? This can't be undone.`)
+      window.confirm(
+        `Delete "${tour.name}"${walks}? This can't be undone.` +
+          (tour.walkCount > 0
+            ? " Walks from Garmin Connect won't be imported again."
+            : ""),
+      )
     ) {
       deleteMutation.mutate(tour.id);
     }
@@ -275,6 +315,33 @@ export function MyToursPage(): JSX.Element {
               <LocateFixed size={14} aria-hidden="true" /> Nearest
             </button>
           </div>
+          <div className="tours-sort" role="group" aria-label="Show">
+            <span className="tours-sort__label">Show</span>
+            {(
+              [
+                ["all", "All", totalCount],
+                ["yes", "Walked", walkedCount],
+                ["no", "Not walked", totalCount - walkedCount],
+              ] as const
+            ).map(([value, label, n]) => (
+              <button
+                key={value}
+                type="button"
+                aria-pressed={walked === value}
+                className={`tours-sort__btn${walked === value ? " tours-sort__btn--on" : ""}`}
+                onClick={() => showWalked(value)}
+              >
+                {label} ({n})
+              </button>
+            ))}
+          </div>
+          {sortedTours.length === 0 && (
+            <p className="muted tours-empty">
+              {walked === "yes"
+                ? "None of your tours has a walk yet."
+                : "Every tour has been walked."}
+            </p>
+          )}
           <ul className="tours-list">
             {sortedTours.map((tour) => (
               <li key={tour.id} className="tours-list__item">
@@ -320,11 +387,16 @@ export function MyToursPage(): JSX.Element {
                     )}
                     {tour.walkCount > 0 && tour.lastWalkedAt && (
                       <span className="badge badge--walked">
-                        walked {tour.walkCount}×, last{" "}
+                        walked {tour.walkedDays}×, last{" "}
                         {formatDate(tour.lastWalkedAt)}
                       </span>
                     )}
                   </span>
+                  {outingOf.has(tour.id) && (
+                    <span className="tours-list__outing">
+                      Last walk: {outingLine(outingOf.get(tour.id)!)}
+                    </span>
+                  )}
                 </div>
                 <div className="tours-list__actions">
                   <button

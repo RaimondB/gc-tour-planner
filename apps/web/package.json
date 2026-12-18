@@ -8,6 +8,7 @@
     "build": "vite build",
     "dev": "vite",
     "preview": "vite preview",
+    "check:pwa": "node scripts/check-pwa-sw.mjs",
     "lint": "eslint src",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",

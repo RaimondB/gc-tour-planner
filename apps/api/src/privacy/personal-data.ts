@@ -33,6 +33,7 @@ export const PERSONAL_DATA: readonly PersonalDataTable[] = [
   { table: "cache_finds", owner: { column: "user_id" } },
   { table: "tours", owner: { column: "owner_id" }, omit: ["preview_image"] },
   { table: "activities", owner: { column: "owner_id" } },
+  { table: "dismissed_walks", owner: { column: "owner_id" } },
   { table: "route_profiles", owner: { column: "owner_id" } },
   { table: "landuse_profiles", owner: { column: "owner_id" } },
   { table: "adventure_lab_sync_areas", owner: { column: "owner_id" } },

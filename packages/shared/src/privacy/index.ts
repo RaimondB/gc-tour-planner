@@ -11,7 +11,7 @@ import { z } from "zod";
  * as any change to what personal data is stored or why (FR-P13); signed-in
  * users whose `privacyVersionSeen` differs get a one-time notice.
  */
-export const PRIVACY_VERSION = "2026-12-17";
+export const PRIVACY_VERSION = "2026-12-18";
 
 /** Purposes whose legal basis is consent (FR-P14). */
 export const ConsentPurpose = z.enum(["walks"]);
@@ -64,6 +64,8 @@ export const PolicyFacts = z.object({
     adventureLabs: z.string().nullable(),
     /** "Continue with Google" is configured. */
     googleSignIn: z.boolean(),
+    /** Walks can be imported from Garmin Connect through a sync service (FR-A6). */
+    garminSync: z.boolean(),
   }),
 });
 export type PolicyFacts = z.infer<typeof PolicyFacts>;

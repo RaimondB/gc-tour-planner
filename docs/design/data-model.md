@@ -221,7 +221,8 @@ CREATE TABLE tours (
   -- 'adhoc' = made from an imported walk that matched no tour (ADR-0044,
   -- 1790000000000_tours_origin.sql); deleted when the walks consent is withdrawn.
   origin          TEXT NOT NULL DEFAULT 'planned' CHECK (origin IN ('planned', 'adhoc')),
-  created_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()  -- trigger on UPDATE; feeds the freshness check (ADR-0053, 1790100000004)
 );
 CREATE INDEX tours_owner_idx ON tours (owner_id);
 
@@ -234,15 +235,30 @@ CREATE TABLE activities (
   tour_id     UUID NOT NULL REFERENCES tours (id) ON DELETE CASCADE,
   started_at  TIMESTAMPTZ NOT NULL,
   ended_at    TIMESTAMPTZ NOT NULL,
-  source      TEXT NOT NULL CHECK (source IN ('gpx', 'fit', 'device')),
+  source      TEXT NOT NULL CHECK (source IN ('gpx', 'fit', 'device', 'garmin')),
   name        TEXT,
   points      JSONB NOT NULL,                     -- thinned track [[tOffsetS, lng, lat], …]
   geom        GEOGRAPHY (LineString, 4326) NOT NULL,
   stats       JSONB NOT NULL,                     -- ActivityStats incl. statsVersion + visits/outcomes
+  external_id TEXT,                               -- Garmin activity id (source 'garmin', FR-A6, 1790100000000)
+  has_heart_rate BOOLEAN NOT NULL DEFAULT false,  -- recording carries heart rate (picks between recordings; 1790100000001)
+  sport           TEXT NOT NULL DEFAULT 'walking' CHECK (sport IN ('walking','cycling')),  -- walked or cycled (1790100000003)
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now(),  -- trigger on UPDATE; feeds the freshness check (ADR-0053, 1790100000004)
   created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX activities_owner_started_idx ON activities (owner_id, started_at DESC);
 CREATE INDEX activities_tour_idx ON activities (tour_id);  -- per-tour list, walk counts, cascade
+-- Synced walks the user deleted, never imported again (FR-A6, 1790100000002).
+CREATE TABLE dismissed_walks (
+  owner_id     UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  source       TEXT NOT NULL,
+  external_id  TEXT NOT NULL,
+  dismissed_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  PRIMARY KEY (owner_id, source, external_id)
+);
+-- A pushed Garmin walk is stored once per owner (a repeat push is "ignored").
+CREATE UNIQUE INDEX activities_owner_external_idx ON activities (owner_id, source, external_id)
+  WHERE external_id IS NOT NULL;
 
 -- No sessions table: M6 stores sessions in Valkey (ADR-0021). Only the
 -- stateless-JWT-with-denylist alternative would add a table here.
@@ -394,7 +410,7 @@ CREATE TABLE device_tokens (                                   -- 1788000000000
   user_id       UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   name          TEXT NOT NULL,                  -- user-chosen ("Fenix 8")
   token_hash    TEXT NOT NULL UNIQUE,           -- SHA-256 hex of the bearer; guard lookup
-  scopes        TEXT[] NOT NULL,                -- {device:tours:read}
+  scopes        TEXT[] NOT NULL,                -- {device:tours:read, device:walks:sync}
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   last_used_at  TIMESTAMPTZ,                    -- stamped at most once a minute
   revoked_at    TIMESTAMPTZ                     -- set on revoke; row kept

@@ -9,12 +9,15 @@ import { DatabaseModule } from "../database/database.module.js";
 import { KYSELY } from "../database/database.tokens.js";
 import { SavedToursRepository } from "../tours/saved-tours.repository.js";
 import { COURSE_SERVICE, type CourseService } from "./course-service.client.js";
+import { GarminModule } from "../garmin/garmin.module.js";
+import { GarminService } from "../garmin/garmin.service.js";
 import { DeviceApiController } from "./device-api.controller.js";
 import { DeviceAuthGuard } from "./device-auth.guard.js";
 import { DevicePairingController } from "./device-pairing.controller.js";
 import { DevicePairingService } from "./device-pairing.service.js";
 import { DeviceToursService } from "./device-tours.service.js";
 import { DevicesController } from "./devices.controller.js";
+import { DevicesModule } from "./devices.module.js";
 import { DevicesRepository } from "./devices.repository.js";
 import { courseServiceProvider } from "./course-service.client.js";
 
@@ -67,6 +70,9 @@ describe("devices DI wiring", () => {
         DeviceToursService,
         courseServiceProvider,
         SavedToursRepository,
+        // The real one needs the BullMQ queues (Valkey); the module-level
+        // import/export is asserted below instead.
+        { provide: GarminService, useValue: {} },
       ],
     })
       .overrideProvider(KYSELY)
@@ -84,6 +90,13 @@ describe("devices DI wiring", () => {
     expect(ref.get(DeviceAuthGuard)).toBeInstanceOf(DeviceAuthGuard);
     expect(ref.get<CourseService>(COURSE_SERVICE).enabled).toBe(false);
     await ref.close();
+  });
+
+  it("gets GarminService (walk sync, FR-D3) by importing GarminModule, which exports it", () => {
+    const imports = Reflect.getMetadata("imports", DevicesModule) as unknown[];
+    expect(imports).toContain(GarminModule);
+    const exports = Reflect.getMetadata("exports", GarminModule) as unknown[];
+    expect(exports).toContain(GarminService);
   });
 
   it("enables FIT courses only when FIT_COURSE_SERVICE_URL is set", async () => {

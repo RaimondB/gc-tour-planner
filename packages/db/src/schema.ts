@@ -523,6 +523,8 @@ export interface ToursTable {
    */
   origin: Generated<"planned" | "adhoc">;
   created_at: Generated<Date>;
+  /** Set by trigger on every UPDATE (ADR-0053 freshness). */
+  updated_at: Generated<Date>;
 }
 
 /**
@@ -530,13 +532,27 @@ export interface ToursTable {
  * linked to a saved tour. Stored only with the "walks" consent.
  * `packages/db/migrations/1790000000001_activities.sql`.
  */
+/** Synced walks the user deleted: never imported again (FR-A6, ADR-0052). */
+export interface DismissedWalksTable {
+  owner_id: string;
+  source: string;
+  external_id: string;
+  dismissed_at: Generated<Date>;
+}
+
 export interface ActivitiesTable {
   id: Generated<string>;
   owner_id: string;
   tour_id: string;
   started_at: Date;
   ended_at: Date;
-  source: "gpx" | "fit" | "device";
+  source: "gpx" | "fit" | "device" | "garmin";
+  /** Garmin's activity id for `source = 'garmin'` (ADR-0052), else null. */
+  external_id: string | null;
+  /** The recording carries heart rate (a worn device); the values aren't kept. */
+  has_heart_rate: Generated<boolean>;
+  /** Walked or cycled (`ActivitySport`); CHECK-constrained. */
+  sport: Generated<"walking" | "cycling">;
   name: string | null;
   /** [[tOffsetS, lng, lat], …]. Validated app-side. */
   points: JSONColumnType<number[][]>;
@@ -545,6 +561,8 @@ export interface ActivitiesTable {
   /** ActivityStats in @gctp/shared. Validated app-side. */
   stats: JSONColumnType<Record<string, unknown>>;
   created_at: Generated<Date>;
+  /** Set by trigger on every UPDATE (ADR-0053 freshness). */
+  updated_at: Generated<Date>;
 }
 
 /**
@@ -632,6 +650,7 @@ export interface Database {
   route_legs: RouteLegsTable;
   tours: ToursTable;
   activities: ActivitiesTable;
+  dismissed_walks: DismissedWalksTable;
   device_tokens: DeviceTokensTable;
   device_pairings: DevicePairingsTable;
   user_consents: UserConsentsTable;

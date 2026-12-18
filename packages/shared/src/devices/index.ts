@@ -25,8 +25,11 @@ export function normalizeUserCode(raw: string): string {
     : letters;
 }
 
-/** Scopes a device token can carry. */
-export const DeviceScope = z.enum(["device:tours:read"]);
+/**
+ * Scopes a device token can carry: list tours and fetch courses; ask for the
+ * user's walks to be fetched from Garmin now (FR-D3).
+ */
+export const DeviceScope = z.enum(["device:tours:read", "device:walks:sync"]);
 export type DeviceScope = z.infer<typeof DeviceScope>;
 
 // ---- device side (pre-auth) ------------------------------------------------
@@ -97,25 +100,72 @@ export type DeviceList = z.infer<typeof DeviceList>;
 
 /**
  * Longest tour name sent to a device; also the native course name. Short so it
- * fits a watch's list row and the device's course list without truncation.
+ * fits the device's course list without truncation.
  */
 export const DEVICE_NAME_MAX = 16;
+
+/**
+ * Longest tour name a device app lists (the row's `label`): the whole place
+ * part, without the distance. The course keeps the short name.
+ */
+export const DEVICE_LABEL_MAX = 40;
 
 /** At most this many tours in the device list (newest first) — keeps it small. */
 export const DEVICE_TOUR_LIMIT = 30;
 
 /**
- * `GET /device/v1/tours`: flat rows `[id, name, meters, caches]`, newest first.
- * Flat arrays + short keys: the relay's binary form scales with objects/keys.
+ * `GET /device/v1/tours`: flat rows `[id, name, meters, caches, rev, walks,
+ * lat, lon, label]`,
+ * newest first. `?w=0` lists only tours not walked yet (the ones a device app keeps
+ * as courses, FR-D4); `?w=1` those and then the walked ones, each part at most
+ * DEVICE_TOUR_LIMIT. `rev` (seconds) changes whenever the tour does, so a device app
+ * knows a course it stored is out of date; `walks` counts the tour's walks;
+ * `lat, lon` is the tour's start (5 decimals), for "distance to the start" and
+ * nearest-first on the device; `label` is the full name to list (`name`
+ * stays the short native course name). Flat arrays + short keys: the
+ * relay's binary form scales with objects/keys.
  */
 export const DeviceTourRow = z.tuple([
   z.string(),
   z.string(),
   z.number().int(),
   z.number().int(),
+  z.number().int(),
+  z.number().int().nonnegative(),
+  z.number().min(-90).max(90),
+  z.number().min(-180).max(180),
+  z.string().max(DEVICE_LABEL_MAX),
 ]);
 export const DeviceTourList = z.object({
   v: z.literal(1),
   t: z.array(DeviceTourRow),
 });
 export type DeviceTourList = z.infer<typeof DeviceTourList>;
+
+/**
+ * `POST /device/v1/walks/sync` (FR-D3): fetch the user's new walks from Garmin
+ * now. `a: 1` when the device sends it because an activity just ended — the
+ * walk reaches Garmin Connect only once the phone uploaded it, so the server
+ * tries again a few times over the next minutes.
+ */
+export const DeviceSyncRequest = z.object({ a: z.literal(1).optional() });
+export type DeviceSyncRequest = z.infer<typeof DeviceSyncRequest>;
+
+/**
+ * Always HTTP 200 with a status (see {@link TokenResponse}): `ok`, or why not —
+ * Garmin isn't connected in GCTP, the key has a problem (expired, rejected),
+ * or the import is unavailable right now. `n` walks imported by this sync;
+ * `l: 1` when more tries follow (after an activity, nothing in yet).
+ */
+export const DeviceSyncStatus = z.enum([
+  "ok",
+  "not_connected",
+  "key_problem",
+  "unavailable",
+]);
+export const DeviceSyncResult = z.object({
+  s: DeviceSyncStatus,
+  n: z.number().int().nonnegative(),
+  l: z.union([z.literal(0), z.literal(1)]),
+});
+export type DeviceSyncResult = z.infer<typeof DeviceSyncResult>;

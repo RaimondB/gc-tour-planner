@@ -5,6 +5,8 @@ import { describe, expect, it } from "vitest";
 import {
   StoredActivityStats,
   resolveVisitOutcome,
+  outingStats,
+  SEARCH_STOP_S,
   cleanTrack,
   compareLegs,
   computeTrackStats,
@@ -14,6 +16,7 @@ import {
   parseGpxTrack,
   STATS_VERSION,
   thinTrack,
+  trackFromFixes,
   trackMeters,
   TrackParseError,
   type TrackPoint,
@@ -79,6 +82,16 @@ describe("parseGpxTrack", () => {
     expect(parsed.points.length).toBeGreaterThan(75);
     expect(parsed.points.length).toBeLessThan(110);
     expect(trackMeters(parsed.points)).toBeCloseTo(500, -1);
+  });
+
+  it("reads a ride from the track's type; anything else is a walk", () => {
+    const pts = walkEast(500, 4);
+    const typed = (type: string) =>
+      gpx(pts).replace("<trkseg>", `<type>${type}</type><trkseg>`);
+    expect(parseGpxTrack(gpx(pts)).sport).toBe("walking");
+    expect(parseGpxTrack(typed("hiking")).sport).toBe("walking");
+    for (const ride of ["cycling", "road_biking", "Mountain Bike", "Ride"])
+      expect(parseGpxTrack(typed(ride)).sport).toBe("cycling");
   });
 
   it("rejects a course without times and a file without a track", () => {
@@ -262,8 +275,19 @@ describe("resolveVisitOutcome", () => {
     expect(r({}, 30 * H, 30 * H).outcome).toBe("found");
   });
 
-  it("synced after the walk with the status unchanged is skipped", () => {
-    expect(r({}, null, 30 * H).outcome).toBe("skipped");
+  it("synced after the walk still unfound: a search stop is a didn't-find", () => {
+    // 5 minutes at the cache (seen on UAT: 21 minutes), still not
+    // found: looked for and not found, not skipped (owner, 2026-12-14).
+    expect(r({}, null, 30 * H).outcome).toBe("dnf");
+    expect(r({ leaveS: 600 + SEARCH_STOP_S }, null, 30 * H).outcome).toBe(
+      "dnf",
+    );
+  });
+
+  it("synced after the walk with a short stop, or found before, is skipped", () => {
+    expect(r({ leaveS: 600 + SEARCH_STOP_S - 1 }, null, 30 * H).outcome).toBe(
+      "skipped",
+    );
     // Already found before the walk: unchanged, even if the find was re-imported.
     expect(r({ foundBefore: true }, 30 * H, 30 * H).outcome).toBe("skipped");
   });
@@ -306,3 +330,52 @@ function toLL(e: number, n: number) {
   const [lng, lat] = at(e, n);
   return { lng, lat };
 }
+
+describe("trackFromFixes (fixes from Garmin Connect, ADR-0052)", () => {
+  it("sorts, drops impossible fixes, thins and starts at the first kept fix", () => {
+    const t0 = Date.UTC(2030, 0, 1, 10);
+    const fixes = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((s) => ({
+      t: t0 + s * 1000,
+      ...toLL(s * 1.25, 0),
+    }));
+    const shuffled = [...fixes].reverse();
+    shuffled.push({ t: t0 + 3_500, lng: 200, lat: 52 }); // out of range
+    shuffled.push({ t: Number.NaN, lng: 5, lat: 52 });
+    const track = trackFromFixes("Hike", shuffled);
+    expect(track.name).toBe("Hike");
+    expect(track.startedAt).toBe(new Date(t0).toISOString());
+    expect(track.points[0]![0]).toBe(0);
+    // thinned to one point per 5 s (or 10 m), the last fix kept
+    expect(track.points.map((p) => p[0])).toEqual([0, 5, 10, 12]);
+    expect(fixes).toHaveLength(13); // input untouched
+  });
+
+  it("refuses fewer than two usable fixes", () => {
+    expect(() => trackFromFixes(null, [{ t: 0, lng: 5, lat: 52 }])).toThrow(
+      TrackParseError,
+    );
+  });
+});
+
+describe("outingStats", () => {
+  it("counts each cache once, with the best outcome of any recording", () => {
+    expect(
+      outingStats([
+        { cacheId: 1, outcome: "skipped" },
+        { cacheId: 1, outcome: "found" },
+        { cacheId: 2, outcome: "dnf" },
+        { cacheId: 2, outcome: "pending" },
+        { cacheId: 3, outcome: "skipped" },
+        { cacheId: 4, outcome: "pending" },
+        { cacheId: 4, outcome: "skipped" },
+      ]),
+    ).toEqual({ caches: 4, found: 1, dnf: 1, skipped: 1, pending: 1 });
+    expect(outingStats([])).toEqual({
+      caches: 0,
+      found: 0,
+      dnf: 0,
+      skipped: 0,
+      pending: 0,
+    });
+  });
+});

@@ -18,6 +18,7 @@ describe("privacy config (ADR-0045)", () => {
       backupRetentionDays: 90,
       adventureLabsHost: null,
       googleSignIn: false,
+      garminSync: false,
     });
   });
 

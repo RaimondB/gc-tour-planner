@@ -169,6 +169,10 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       })
       .execute();
     await pg.db
+      .insertInto("dismissed_walks")
+      .values({ owner_id: id, source: "garmin", external_id: "123456" })
+      .execute();
+    await pg.db
       .insertInto("route_profiles")
       .values({
         owner_id: id,
@@ -245,6 +249,7 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
         backupRetentionDays: 90,
         adventureLabsHost: "labs.example.org",
         googleSignIn: false,
+        garminSync: false,
       },
     );
   }, 120_000);
@@ -426,7 +431,11 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       version: Privacy.PRIVACY_VERSION,
       logRetentionDays: 30,
       backupRetentionDays: 90,
-      services: { adventureLabs: "labs.example.org", googleSignIn: false },
+      services: {
+        adventureLabs: "labs.example.org",
+        googleSignIn: false,
+        garminSync: false,
+      },
     });
   });
 });

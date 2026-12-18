@@ -6,17 +6,22 @@
 // against real PostGIS.
 
 import {
+  ForbiddenException,
   NotFoundException,
   UnauthorizedException,
   type ExecutionContext,
 } from "@nestjs/common";
+import { Reflector } from "@nestjs/core";
 import { Devices, Tours } from "@gctp/shared";
 import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import type { CourseRequest } from "../../src/devices/course-geometry.js";
 import type { CourseService } from "../../src/devices/course-service.client.js";
-import { DeviceAuthGuard } from "../../src/devices/device-auth.guard.js";
+import {
+  DeviceAuthGuard,
+  DeviceScope,
+} from "../../src/devices/device-auth.guard.js";
 import {
   DevicePairingService,
   hashSecret,
@@ -40,7 +45,10 @@ class FakeCourseService implements CourseService {
   }
 }
 
-function contextWith(authorization?: string): {
+function contextWith(
+  authorization?: string,
+  scope?: Devices.DeviceScope,
+): {
   ctx: ExecutionContext;
   req: { headers: Record<string, string>; deviceActor?: unknown };
 } {
@@ -48,8 +56,13 @@ function contextWith(authorization?: string): {
     headers: Record<string, string>;
     deviceActor?: unknown;
   };
+  // A route handler, marked with the scope it needs (as @DeviceScope does).
+  const handler = (): void => undefined;
+  if (scope) DeviceScope(scope)(handler);
   const ctx = {
     switchToHttp: () => ({ getRequest: () => req }),
+    getHandler: () => handler,
+    getClass: () => Object,
   } as unknown as ExecutionContext;
   return { ctx, req };
 }
@@ -62,6 +75,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
   let ownerId: string;
   let otherId: string;
   let tourId: string;
+  let plan: Tours.PlanResult;
 
   beforeAll(async () => {
     pg = await startPostgres();
@@ -100,7 +114,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
         .executeTakeFirstOrThrow();
       cacheIds.push(Number(row.id));
     }
-    const plan: Tours.PlanResult = {
+    plan = {
       orderedCacheIds: cacheIds,
       droppedCacheIds: [],
       polyline: {
@@ -134,7 +148,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
 
     repo = new DevicesRepository(pg.db);
     pairing = new DevicePairingService(repo);
-    guard = new DeviceAuthGuard(repo);
+    guard = new DeviceAuthGuard(repo, new Reflector());
   }, 120_000);
 
   afterAll(async () => {
@@ -182,8 +196,13 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
       stored.find((r) => r.token_hash === hashSecret(token)),
     ).toMatchObject({
       name: "Fenix 8",
-      scopes: ["device:tours:read"],
+      scopes: ["device:tours:read", "device:walks:sync"],
     });
+    expect(
+      await guard.canActivate(
+        contextWith(`Bearer ${token}`, "device:walks:sync").ctx,
+      ),
+    ).toBe(true);
   });
 
   it("refuses unknown, already approved and expired codes", async () => {
@@ -223,8 +242,13 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     expect(await guard.canActivate(ok.ctx)).toBe(true);
     expect(ok.req.deviceActor).toMatchObject({
       userId: ownerId,
-      scopes: ["device:tours:read"],
+      scopes: ["device:tours:read", "device:walks:sync"],
     });
+    expect(
+      await guard.canActivate(
+        contextWith(`Bearer ${token}`, "device:walks:sync").ctx,
+      ),
+    ).toBe(true);
 
     await expect(guard.canActivate(contextWith().ctx)).rejects.toBeInstanceOf(
       UnauthorizedException,
@@ -249,6 +273,22 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     );
   });
 
+  it("refuses a route whose scope the token lacks with 403, not 401 (the watch unpairs on 401)", async () => {
+    const token = await pairDevice(ownerId, "Old watch");
+    // A token from before the walk-sync scope existed.
+    await sql`UPDATE device_tokens SET scopes = '{device:tours:read}' WHERE name = 'Old watch'`.execute(
+      pg.db,
+    );
+    expect(await guard.canActivate(contextWith(`Bearer ${token}`).ctx)).toBe(
+      true,
+    );
+    await expect(
+      guard.canActivate(
+        contextWith(`Bearer ${token}`, "device:walks:sync").ctx,
+      ),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it("lists only the device owner's tours, compact and with short names", async () => {
     const tours = new DeviceToursService(
       new SavedToursRepository(pg.db),
@@ -263,7 +303,60 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     expect(name).toBe("A rat…creen 0.6k");
     expect(meters).toBe(600);
     expect(caches).toBe(2);
+    // The start anchor (the plan's user parking point), [lat, lon].
+    expect(mine.t[0]!.slice(6, 8)).toEqual([51.9, 5.9]);
+    // The watch lists (nearly) the whole name; the course keeps the short one.
+    expect(mine.t[0]![8]).toBe("A rather long tour n…for a small screen");
     expect((await tours.list(otherId)).t).toEqual([]);
+  });
+
+  it("lists not-walked tours, or those plus the walked ones, with walk counts (FR-D4)", async () => {
+    const walker = (
+      await pg.db
+        .insertInto("users")
+        .values({ email: "dev-walker@gctp.local", display_name: "Walker" })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    const saver = new SavedToursService(
+      new SavedToursRepository(pg.db),
+      new CachesRepository(pg.db),
+    );
+    const open = await saver.save(walker, { name: "Open loop", plan });
+    const walked = await saver.save(walker, { name: "Walked loop", plan });
+    for (const day of ["2026-12-01", "2026-12-08"]) {
+      await pg.db
+        .insertInto("activities")
+        .values({
+          owner_id: walker,
+          tour_id: walked.id,
+          started_at: new Date(`${day}T10:00:00Z`),
+          ended_at: new Date(`${day}T12:00:00Z`),
+          source: "gpx",
+          points: JSON.stringify([]),
+          geom: sql<string>`ST_GeogFromText('LINESTRING(5.9 51.9, 5.902 51.901)')`,
+          stats: JSON.stringify({}),
+        })
+        .execute();
+    }
+    const tours = new DeviceToursService(
+      new SavedToursRepository(pg.db),
+      new FakeCourseService(true),
+    );
+    const rows = async (mode?: Parameters<typeof tours.list>[1]) =>
+      (await tours.list(walker, mode)).t.map(([id, , , , , w]) => [id, w]);
+
+    expect(await rows("open")).toEqual([[open.id, 0]]);
+    // Still to walk first, though the walked tour is newer.
+    expect(await rows("both")).toEqual([
+      [open.id, 0],
+      [walked.id, 2],
+    ]);
+    // Without `w` (clients before FR-D4): simply newest first.
+    expect(await rows()).toEqual([
+      [walked.id, 2],
+      [open.id, 0],
+    ]);
   });
 
   it("builds a FIT course with one course point per cache, in tour order", async () => {

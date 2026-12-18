@@ -6,6 +6,7 @@ import { ConfigService } from "@nestjs/config";
 import { Privacy } from "@gctp/shared";
 import { AUTH_CONFIG, type AuthConfig } from "../auth/auth.config.js";
 import { loadAdventureLabConfig } from "../sources/adventure-lab/al.config.js";
+import { loadGarminSyncConfig } from "../garmin/garmin-sync.client.js";
 
 export const PRIVACY_CONFIG = Symbol.for("@gctp/api/privacy/PRIVACY_CONFIG");
 
@@ -26,6 +27,8 @@ export interface PrivacyConfig {
   adventureLabsHost: string | null;
   /** "Continue with Google" is configured. */
   googleSignIn: boolean;
+  /** A Garmin sync service is configured (FR-A6): it receives users' Garmin keys. */
+  garminSync: boolean;
 }
 
 function text(raw: string | undefined): string | null {
@@ -52,6 +55,10 @@ export function loadPrivacyConfig(
   return {
     adventureLabsHost: labs.enabled ? new URL(labs.apiBaseUrl).host : null,
     googleSignIn: auth?.google != null,
+    garminSync: (() => {
+      const sync = loadGarminSyncConfig(config);
+      return sync.url !== null && sync.token !== null;
+    })(),
     controller: text(config.get<string>("PRIVACY_CONTROLLER")),
     contact: text(config.get<string>("PRIVACY_CONTACT")),
     hosting: text(config.get<string>("PRIVACY_HOSTING")),

@@ -73,7 +73,8 @@ A second class of credential exists for **headless source adapters**: a bearer t
 | Machine-auth route | Credential | Owner | Guardrails |
 | --- | --- | --- | --- |
 | `POST /ingest/gpx` | `Authorization: Bearer <INGEST_API_KEY>` | the token's actor (`INGEST_OWNER_ID`), never request-supplied | Disabled by default (`INGEST_API_ENABLED`); constant-time key compare; reuses the GPX dedup/staleness/owner-isolation path; CSRF-exempt by design |
-| `GET /device/v1/tours`, `GET /device/v1/tours/:id/course.fit` | `Authorization: Bearer <device token>` (FR-D1 pairing) | the token's user (`device_tokens.user_id`) | `DeviceAuthGuard`: SHA-256 lookup of an active token with `device:tours:read`; revocable per device; owner-scoped reads only ([devices.md](devices.md)) |
+| `GET /device/v1/tours`, `GET /device/v1/tours/:id/course.fit`, `POST /device/v1/walks/sync` | `Authorization: Bearer <device token>` (FR-D1 pairing) | the token's user (`device_tokens.user_id`) | `DeviceAuthGuard`: SHA-256 lookup of an active token carrying the route's scope (`device:tours:read` for the reads, `device:walks:sync` for the sync; a missing scope is `403`, not `401`); revocable per device; owner-scoped ([devices.md](devices.md)) |
+| `POST /internal/garmin/walks` | `Authorization: Bearer <GARMIN_SYNC_TOKEN>` (shared with the Garmin sync service) | `userId` in the body — the service is trusted to name the user whose key produced the walk; GCTP still requires that user to exist and hold the walks consent | `GarminSyncGuard`: `404` while `GARMIN_SYNC_URL`/`GARMIN_SYNC_TOKEN` are unset; constant-time compare; nginx refuses `/api/internal/` from outside; body zod-checked, ≤ 4 MB; FR-A6, [activities.md](activities.md#garmin-sync-service) |
 
 The live `@MachineAuth()` set is asserted against this inventory by `apps/api/src/ingest/machine-auth-inventory.spec.ts` (and `public-inventory.spec.ts` confirms the route is **not** in the no-auth set). The ingest credential is a single env key → single owner; the guard resolves token → owner through the `IngestTokenResolver` seam so a future DB-backed per-user PAT store (hash, never the token) supersedes it without changing the adapter contract. The device tokens (FR-D1) are the first such per-user store: hashed, scoped, revocable per device.
 
@@ -161,6 +162,7 @@ It exposes **no** owner id/email/display name, **no** other tours, **no** score 
 | `DELETE /tours/:id/share` | session | yes | Revoke (old URL 404s) |
 | `GET /shared/:slug` | public | — | Read-only snapshot (FR-P3, §10) |
 | `POST /ingest/gpx` | machine (bearer) | n/a | Headless source-adapter GPX push (FR-I14, §7d); owner is the token actor; CSRF-exempt |
+| `POST /internal/garmin/walks` | machine (bearer) | n/a | Walk pushed by the Garmin sync service (FR-A6); internal network only; CSRF-exempt |
 
 Shared zod schemas in `packages/shared`: `RegisterInput`, `LoginInput`, `SetPasswordInput`, `AuthUser`, `SaveTourInput`, `SavedTourSummary`, `SavedTourDetail`, `SharedTour`. The detailed bodies are recorded in [api-surface.md](api-surface.md).
 

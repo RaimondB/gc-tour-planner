@@ -2924,6 +2924,10 @@ p.error,
   gap: 0.4rem;
   flex-wrap: wrap;
 }
+.tours-list__outing {
+  font-size: 0.85rem;
+  color: #0e7490;
+}
 .tours-list__actions {
   display: flex;
   align-items: center;
@@ -3695,6 +3699,26 @@ button.danger:hover:not(:disabled) {
 }
 .devices-section__list small {
   color: #64748b;
+}
+/* ── Garmin Connect walk sync (FR-A6) ────────────────────────────────── */
+.auth-card.garmin-section {
+  max-width: 40rem;
+}
+.garmin-section__status,
+.garmin-section__steps {
+  margin: 0.75rem 0;
+  padding-left: 1.25rem;
+}
+.garmin-section__note {
+  font-size: 0.85rem;
+  color: #64748b;
+}
+.garmin-section__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.75rem;
 }
 .link-button {
   padding: 0;

@@ -4,6 +4,7 @@
 import { type JSX } from "react";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { UpdateToast } from "./pwa-update-toast.js";
+import { reloadIntoUpdate } from "./reload-into-update.js";
 
 /**
  * Registers the service worker and surfaces a small "update available" toast
@@ -37,7 +38,13 @@ export function PwaUpdatePrompt(): JSX.Element | null {
 
   return (
     <UpdateToast
-      onReload={() => void updateServiceWorker(true)}
+      onReload={() =>
+        void reloadIntoUpdate(
+          navigator.serviceWorker,
+          () => updateServiceWorker(true),
+          () => window.location.reload(),
+        )
+      }
       onDismiss={() => setNeedRefresh(false)}
     />
   );

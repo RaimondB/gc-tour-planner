@@ -505,16 +505,31 @@ Session + CSRF on every route except the public `GET /privacy/policy`; the polic
 
 Session + CSRF; owner-scoped (another user's walk or tour → `404`); bodies and positions are never logged. Design: [activities.md](activities.md).
 
+**Freshness check ([ADR-0053](../adr/0053-freshness-check-for-tour-and-walk-reads.md)).** `GET /tours`, `/tours/footprints`, `/tours/:id`, `/tours/:tourId/activities`, `/activities/outings` and `/activities/:id` send `ETag: W/"<user data version>"` and `Cache-Control: private, no-cache`; a request whose `If-None-Match` matches gets `304 Not Modified` without the read being built. The browser does this by itself.
+
 | Method + path | Body → response |
 | --- | --- |
 | `POST /activities/preview` | multipart `file` (GPX, ≤ 25 MB) → `200` `{ name, startedAt, endedAt, points: [[tOffsetS, lng, lat]], meters, seconds, movingKmh, matches: [{ tourId, name, overlap, createdAt, cacheIds }], visits: [{ cacheId, code, name, type, location, arriveS, leaveS, passed, foundByMe, outcome }] }`. Stores nothing; `400` when the file is no recorded walk (or is FIT/zip) |
 | `POST /activities` | multipart `file`, `tourId?` (absent → a new ad hoc tour), `outcomes?` (JSON `[{ cacheId, outcome: "found" \| "dnf" \| "skipped" }]`, hand-set; usually omitted) → `201` `{ activity, tourCreated }`; `403 { code: "walks_consent_required" }` without the walks consent; `404` unknown tour |
 | `GET /tours/:tourId/activities` | → `[ActivityDetail]` (summary + `points`), newest first |
+| `GET /activities/outings` | session | — | Each walked tour's latest outing (`TourOuting[]`: `tourId`, `day`, `caches`, `found`, `dnf`, `skipped`, `pending`; FR-A3) |
 | `GET /activities/:id` | → `ActivityDetail` |
 | `PATCH /activities/:id` | `{ tourId?, outcomes?: [{ cacheId, outcome: "found" \| "dnf" \| "skipped" \| "auto" }] }` → `ActivityDetail`; `"auto"` clears the hand-set outcome |
 | `DELETE /activities/:id` | → `204` |
 
 `ActivitySummary = { id, tourId, name, source, startedAt, endedAt, stats: { statsVersion, meters, seconds, movingSeconds, movingKmh, stopSeconds, visits: [{ cacheId, arriveS, leaveS, passed, outcome, outcomeBy }] } }` — `outcome` (`found` \| `dnf` \| `skipped` \| `pending`) is resolved on read from the user's later syncs unless hand-set (`outcomeBy: "user" \| "auto"`); see [activities.md](activities.md#outcomes).
+
+## Garmin Connect walk sync (FR-A6, ADR-0052)
+
+Session + CSRF. Off (`available: false`, everything else `503`) unless the api has `GARMIN_SYNC_URL` and `GARMIN_SYNC_TOKEN`. The key is passed to the Garmin sync service and never stored, logged or returned. Design, including the service contract and the internal push route: [activities.md](activities.md#garmin-sync-service).
+
+| Method + path | Body → response |
+| --- | --- |
+| `GET /garmin/connection` | → `{ available, connected, expiresAt, expired, problem, lastSyncAt, importedWalks }`; `problem` = `key_rejected` \| `key_expired` \| `garmin_unavailable` \| `null` |
+| `PUT /garmin/connection` | `{ key, lifetimeDays: 30 \| 90 \| 180 \| 365 }` → the connection; `403 { code: "walks_consent_required" }`; `422 { code: "key_rejected" }`; `503` feature off or service down |
+| `DELETE /garmin/connection` | → `204`; imported walks stay |
+| `POST /garmin/sync` | → `200 { imported, ignored, problem }`; `404 { code: "not_connected" }`; `502 { code: "garmin_unavailable" }` |
+| `POST /internal/garmin/walks` | machine-auth, from the sync service only — see [activities.md](activities.md#garmin-sync-service) |
 
 ## Garmin devices (FR-D1/FR-D2, ADR-0043)
 
@@ -527,8 +542,9 @@ Pairing (RFC 8628 device-code flow) and the compact device API. Full design: [de
 | `POST /devices/approve` | session + CSRF | `{ userCode, name }` → `204`; `404` unknown/expired/used |
 | `GET /devices` | session | → `[{ id, name, createdAt, lastUsedAt }]` |
 | `DELETE /devices/:id` | session + CSRF | → `204` (revoke) |
-| `GET /device/v1/tours` | device bearer | → `{ v: 1, t: [[id, name, meters, caches], …] }` |
+| `GET /device/v1/tours` | device bearer | `?w=0` only tours not walked yet, `?w=1` those and then the walked ones → `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }` (`name`: the short course name; `rev`: the tour's `updated_at` in seconds; `walks`: its walk count; `lat, lon`: its start; `label`: the full name to list) |
 | `GET /device/v1/tours/:id/course.fit` | device bearer | → `application/vnd.ant.fit`; `404` unknown tour or no course service |
+| `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | `{ a?: 1 }` (1 = an activity just ended) → always `200` `{ s: "ok" \| "not_connected" \| "key_problem" \| "unavailable", n, l: 0 \| 1 }` — `n` walks imported, `l` more tries follow (FR-D3) |
 
 ## `GET /parking-facilities` (ADR-0011)
 
@@ -564,6 +580,8 @@ type ParkingFacilityFeature = {
 
 Full design — session model, guard swap, the normative public-endpoint inventory, sharing-link mechanics — lives in [auth-and-sharing.md](auth-and-sharing.md). Endpoint summary:
 
+The saved-tour reads carry the freshness check (ETag → `304`) described under *Imported walks*.
+
 | Method + path | Auth | CSRF | Notes |
 | --- | --- | --- | --- |
 | `POST /auth/register` | public | — | Self-service signup (FR-P5); argon2id |
@@ -574,7 +592,7 @@ Full design — session model, guard swap, the normative public-endpoint invento
 | `POST /auth/profile` | session | yes | Update profile (GC account GUID for AL completion, FR-I19) |
 | `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3) |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
-| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `lastWalkedAt` (ADR-0044) |
+| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |
 | `PATCH /tours/:id` | session | yes | Rename |
 | `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug, preview |

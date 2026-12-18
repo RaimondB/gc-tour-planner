@@ -148,11 +148,19 @@ export function PrivacyPolicy({
         <li>
           <strong>Paired Garmin devices:</strong> the name you gave the device
           and when it was paired and last used; the device's key only as a
-          one-way hash. On the device itself, the GCTP device app keeps its key
-          and the courses you start (route and cache positions); the courses
-          stay in the device's Courses until you delete them there — unpairing
-          does not remove them. <em>Why:</em> so the device can fetch and
-          navigate your tours.
+          one-way hash. On the device itself, the GCTP device app keeps its key,
+          its settings, the list of your tours not yet walked (with{" "}
+          <em>Show walked tours</em> on, the walked ones too) and the courses
+          (route and cache positions) of the tours not yet walked — or, with{" "}
+          <em>Keep tours on the device</em> off, only the courses you start. The
+          app removes the courses of tours you walked or deleted the next time
+          it opens with a connection, and all its courses and lists when you
+          unpair it. If you delete the app without unpairing, its courses may
+          stay in the device's Courses until you delete them there. To show how
+          far each tour starts from you and list the nearest first, the app
+          reads the device's position; it stays on the device and is never sent
+          to this site. <em>Why:</em> so the device can show and navigate your
+          tours, also without a connection.
         </li>
         <li>
           <strong>Walks you import</strong> (only with your consent): the walk's
@@ -168,6 +176,26 @@ export function PrivacyPolicy({
           consent at any time; all your walks and the ad hoc tours made from
           them are then deleted.
         </li>
+        {facts.services.garminSync && (
+          <li>
+            <strong>Your Garmin Connect link</strong> (only if you connect it,
+            and only with the walks consent): the Personal API key you create at
+            Garmin is passed once to this site&rsquo;s separate Garmin sync
+            service, which keeps it encrypted — this site itself does not keep
+            it. The service also keeps when the key expires, when it last
+            checked, how many walks it handed over and, for 60 days, which
+            Garmin activities it has already handled. With a walk from Garmin
+            this site keeps its name, whether it was walked or cycled, and
+            whether the device recorded heart rate (not the heart rate itself),
+            to keep the best of two recordings of one walk and to learn your
+            walking speed from walks only. When you delete a walk from Garmin,
+            or its tour, its Garmin activity id is kept so it isn&rsquo;t
+            imported again; it is deleted with the walks consent or your
+            account. <em>Why:</em> to import your walks, hikes and rides
+            automatically. Disconnecting, withdrawing the walks consent or
+            deleting your account deletes the key.
+          </li>
+        )}
         <li>
           <strong>Your position in the app</strong> ("near me", following a
           tour) stays in your browser. It is sent to the server only to replan
@@ -241,14 +269,30 @@ export function PrivacyPolicy({
             browser and Cloudflare sees that visit.
           </li>
         )}
+        {facts.services.garminSync && (
+          <li>
+            <strong>Garmin Connect:</strong> if you connected it, the sync
+            service uses your key to ask Garmin, from this site&rsquo;s server,
+            for your list of activities (type, name, start time, distance,
+            average heart rate — of which only whether there is one is passed
+            on) and the recorded tracks of your walks, hikes and rides; nothing
+            else is read, and other activities are not stored. Garmin sees these
+            requests, under its own privacy terms. Garmin doesn&rsquo;t let a
+            key be limited to activities — it could read more of your Garmin
+            data — which is why only the sync service holds it.
+          </li>
+        )}
         <li>
           <strong>Garmin (Garmin Connect app):</strong> the GCTP device app on a
           watch or handheld reaches this site through the Garmin Connect app on
           your phone — Garmin's software. Everything the device exchanges with
           this site passes through it: the device's key, your list of saved
-          tours, and the route and cache positions of a tour you start (which
-          can include where you park). This happens only when you use the device
-          app, under Garmin's privacy terms.
+          tours, and the route and cache positions of your tours (which can
+          include where you park); and, when an activity ends and{" "}
+          <em>Sync walks after an activity</em> is on, a request asking this
+          site to fetch your walks from Garmin now — it carries nothing from the
+          activity. This happens only when you use the device app, under
+          Garmin's privacy terms.
         </li>
       </ul>
 

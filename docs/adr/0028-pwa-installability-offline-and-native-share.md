@@ -48,7 +48,10 @@ the offline basemap and list thumbnail.**
 - **API caching (FR-W3).** `NetworkOnly` for `/api/*` (no useful stale answer),
   except the saved-tour reads (`/tours`, `/tours/:id`, `/tours/:id/preview`,
   UUID-anchored so the `/tours/{clusters,plan,…}` planning endpoints are
-  excluded) which use `StaleWhileRevalidate`, and `GET /auth/me` which uses
+  excluded) which use `NetworkFirst` (5 s timeout; *amended 2026-12-14*: they
+  were `StaleWhileRevalidate`, which answered every read with the previous
+  response — after a deploy a list without a new field, after a sync or delete
+  the list one step behind), and `GET /auth/me` which uses
   `NetworkFirst` (a live session always wins, but an offline launch falls back to
   the last-known user instead of bouncing to a login that can't run offline). The
   SW caches the response body; it never needs the httpOnly session cookie. Tour

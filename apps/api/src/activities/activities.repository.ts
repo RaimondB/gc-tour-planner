@@ -41,6 +41,7 @@ export interface ActivityRow {
   tour_id: string;
   name: string | null;
   source: Activities.ActivitySource;
+  sport: Activities.ActivitySport;
   started_at: Date;
   ended_at: Date;
   stats: unknown;
@@ -58,6 +59,24 @@ export interface InsertActivityRow {
   /** GeoJSON LineString of the track. */
   geom: unknown;
   stats: Activities.StoredActivityStats;
+  /** Garmin's activity id for walks synced from Garmin (ADR-0052). */
+  externalId?: string | null;
+  /** The recording carries heart rate (ADR-0052). */
+  hasHeartRate?: boolean;
+  /** Walked (default) or cycled. */
+  sport?: Activities.ActivitySport;
+}
+
+/** A stored walk recorded at the same time as another one (ADR-0052). */
+export interface OverlappingWalkRow {
+  id: string;
+  tour_id: string;
+  source: Activities.ActivitySource;
+  external_id: string | null;
+  name: string | null;
+  started_at: Date;
+  ended_at: Date;
+  has_heart_rate: boolean;
 }
 
 const lineOf = (geojson: unknown) =>
@@ -68,6 +87,7 @@ const SUMMARY = [
   "tour_id",
   "name",
   "source",
+  "sport",
   "started_at",
   "ended_at",
   "stats",
@@ -126,6 +146,102 @@ export class ActivitiesRepository {
   }
 
   /**
+   * The owner's walks covering at least half of the shorter of it and
+   * [startedAt, endedAt]: recordings of the same outing (another device, or a
+   * GPX of it uploaded before). Uses activities_owner_started_idx.
+   */
+  async overlappingWalks(
+    ownerId: string,
+    startedAt: string,
+    endedAt: string,
+  ): Promise<OverlappingWalkRow[]> {
+    return this.db
+      .selectFrom("activities")
+      .select([
+        "id",
+        "tour_id",
+        "source",
+        "external_id",
+        "name",
+        "started_at",
+        "ended_at",
+        "has_heart_rate",
+      ])
+      .where("owner_id", "=", ownerId)
+      .where("started_at", "<", new Date(endedAt))
+      .where("ended_at", ">", new Date(startedAt))
+      .where(
+        sql<boolean>`EXTRACT(EPOCH FROM LEAST(ended_at, ${endedAt}::timestamptz) - GREATEST(started_at, ${startedAt}::timestamptz))
+          >= 0.5 * LEAST(EXTRACT(EPOCH FROM ended_at - started_at), EXTRACT(EPOCH FROM ${endedAt}::timestamptz - ${startedAt}::timestamptz))`,
+      )
+      .orderBy("started_at")
+      .execute();
+  }
+
+  /** Is `tourId` one of the owner's ad hoc tours (made from walks)? */
+  async isAdhoc(ownerId: string, tourId: string): Promise<boolean> {
+    const row = await this.db
+      .selectFrom("tours")
+      .select("origin")
+      .where("owner_id", "=", ownerId)
+      .where("id", "=", tourId)
+      .executeTakeFirst();
+    return row?.origin === "adhoc";
+  }
+
+  /**
+   * The owner's ad hoc tour with a walk that started on the same UTC day as
+   * `startedAt`, whose route comes within `radiusM` of a sampled point: the
+   * recording was stopped and started again (owner, 2026-12-14). Ad hoc tours
+   * are one outing each, so another day never joins them. The tour touched by
+   * the most sampled points wins. Uses activities_owner_started_idx.
+   */
+  async sameDayAdhocTour(
+    ownerId: string,
+    startedAt: string,
+    sample: readonly [number, number][],
+    radiusM: number,
+  ): Promise<string | null> {
+    if (sample.length === 0) return null;
+    const day = startedAt.slice(0, 10);
+    const res = await sql<{ id: string }>`
+      WITH pts AS (
+        SELECT ST_SetSRID(ST_MakePoint(x, y), 4326)::geography AS g
+        FROM unnest(${sql.val(sample.map((p) => p[0]))}::float8[],
+                    ${sql.val(sample.map((p) => p[1]))}::float8[]) AS u(x, y)
+      ),
+      near AS (
+        SELECT t.id,
+          (SELECT count(*) FROM pts WHERE ST_DWithin(pts.g, t.geom, ${radiusM})) AS n
+        FROM tours t
+        WHERE t.owner_id = ${ownerId} AND t.origin = 'adhoc'
+          AND EXISTS (
+            SELECT 1 FROM activities a
+            WHERE a.tour_id = t.id AND a.owner_id = ${ownerId}
+              AND a.started_at >= (${day}::date)::timestamp AT TIME ZONE 'UTC'
+              AND a.started_at < (${day}::date + 1)::timestamp AT TIME ZONE 'UTC'
+          )
+      )
+      SELECT id FROM near WHERE n > 0 ORDER BY n DESC LIMIT 1
+    `.execute(this.db);
+    return res.rows[0]?.id ?? null;
+  }
+
+  /** Delete the owner's walks by id, inside a caller's transaction. */
+  async deleteMany(
+    ownerId: string,
+    ids: readonly string[],
+    db: Kysely<Database> = this.db,
+  ): Promise<void> {
+    if (ids.length === 0) return;
+    await db
+      .deleteFrom("activities")
+      .where("owner_id", "=", ownerId)
+      .where("id", "in", [...ids])
+      .execute();
+  }
+
+  /**
    * The user's saved tours a walk may belong to (FR-A2): the share of `sample`
    * points within `radiusM` of each tour's route, best first, tours with no
    * point near left out.
@@ -135,6 +251,7 @@ export class ActivitiesRepository {
     sample: readonly [number, number][],
     radiusM: number,
     limit: number,
+    opts: { plannedOnly?: boolean } = {},
   ): Promise<TourMatchRow[]> {
     if (sample.length === 0) return [];
     const lngs = sample.map((p) => p[0]);
@@ -150,6 +267,7 @@ export class ActivitiesRepository {
             / ${sample.length} AS overlap
         FROM tours t
         WHERE t.owner_id = ${ownerId}
+          AND (${!opts.plannedOnly} OR t.origin <> 'adhoc')
       ) m
       WHERE m.overlap > 0
       ORDER BY m.overlap DESC, m.created_at DESC
@@ -169,17 +287,30 @@ export class ActivitiesRepository {
   ): Promise<ActivityRow> {
     const res = await sql<ActivityRow>`
       INSERT INTO activities (
-        owner_id, tour_id, name, source, started_at, ended_at, points, geom, stats
+        owner_id, tour_id, name, source, external_id, has_heart_rate, sport,
+        started_at, ended_at, points, geom, stats
       ) VALUES (
         ${row.ownerId}, ${row.tourId}, ${row.name}, ${row.source},
+        ${row.externalId ?? null}, ${row.hasHeartRate ?? false},
+        ${row.sport ?? "walking"},
         ${row.startedAt}, ${row.endedAt},
         ${JSON.stringify(row.points)}::jsonb,
         ${lineOf(row.geom)}::geography,
         ${JSON.stringify(row.stats)}::jsonb
       )
-      RETURNING id, tour_id, name, source, started_at, ended_at, stats, points
+      RETURNING id, tour_id, name, source, sport, started_at, ended_at, stats, points
     `.execute(db);
     return res.rows[0]!;
+  }
+
+  /** All the owner's walks without their tracks, newest first. */
+  async listSummaries(ownerId: string): Promise<ActivityRow[]> {
+    return this.db
+      .selectFrom("activities")
+      .select([...SUMMARY])
+      .where("owner_id", "=", ownerId)
+      .orderBy("started_at", "desc")
+      .execute();
   }
 
   /** A tour's walks with their tracks, newest first. */
@@ -221,14 +352,40 @@ export class ActivitiesRepository {
     return row ?? null;
   }
 
+  /**
+   * Delete a walk; one synced from elsewhere is remembered as dismissed in
+   * the same statement, so the sync never imports it again (FR-A6).
+   */
   async delete(ownerId: string, id: string): Promise<boolean> {
+    const res = await sql<{ id: string }>`
+      WITH gone AS (
+        DELETE FROM activities WHERE owner_id = ${ownerId} AND id = ${id}
+        RETURNING id, owner_id, source, external_id
+      ), dismissed AS (
+        INSERT INTO dismissed_walks (owner_id, source, external_id)
+        SELECT owner_id, source, external_id FROM gone
+        WHERE external_id IS NOT NULL
+        ON CONFLICT DO NOTHING
+      )
+      SELECT id FROM gone
+    `.execute(this.db);
+    return res.rows.length > 0;
+  }
+
+  /** Did the user delete this synced walk before (FR-A6)? Primary-key lookup. */
+  async isDismissed(
+    ownerId: string,
+    source: Activities.ActivitySource,
+    externalId: string,
+  ): Promise<boolean> {
     const row = await this.db
-      .deleteFrom("activities")
+      .selectFrom("dismissed_walks")
+      .select("external_id")
       .where("owner_id", "=", ownerId)
-      .where("id", "=", id)
-      .returning("id")
+      .where("source", "=", source)
+      .where("external_id", "=", externalId)
       .executeTakeFirst();
-    return !!row;
+    return row !== undefined;
   }
 
   /**
@@ -237,6 +394,10 @@ export class ActivitiesRepository {
    */
   async purgeWalks(userId: string, trx: Transaction<Database>): Promise<void> {
     await trx.deleteFrom("activities").where("owner_id", "=", userId).execute();
+    await trx
+      .deleteFrom("dismissed_walks")
+      .where("owner_id", "=", userId)
+      .execute();
     await trx
       .deleteFrom("tours")
       .where("owner_id", "=", userId)

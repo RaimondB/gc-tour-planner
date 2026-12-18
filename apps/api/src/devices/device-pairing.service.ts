@@ -10,8 +10,11 @@ import { DevicesRepository } from "./devices.repository.js";
 export const PAIRING_TTL_SECONDS = 600;
 /** Seconds the device waits between polls (RFC 8628 `interval`). */
 export const POLL_INTERVAL_SECONDS = 5;
-/** What a freshly paired device may do (MVP: read tours, download courses). */
-export const DEVICE_SCOPES: Devices.DeviceScope[] = ["device:tours:read"];
+/** What a freshly paired device may do: read tours + download courses; trigger a walk sync. */
+export const DEVICE_SCOPES: Devices.DeviceScope[] = [
+  "device:tours:read",
+  "device:walks:sync",
+];
 
 /** SHA-256 hex: the stored verifier of a high-entropy bearer secret. */
 export function hashSecret(secret: string): string {

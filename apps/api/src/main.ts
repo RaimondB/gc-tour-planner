@@ -11,14 +11,16 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { DocumentBuilder, SwaggerModule } from "@nestjs/swagger";
 import type { Queue } from "bullmq";
 import cookieParser from "cookie-parser";
-import { raw, type RequestHandler } from "express";
+import type { RequestHandler } from "express";
 import helmet from "helmet";
 import { AppModule } from "./app.module.js";
+import { useBodyParsers } from "./body-parsers.js";
 import { parseTrustProxy } from "./auth/client-ip.js";
 import { SESSION_COOKIE } from "./auth/cookies.js";
 import { SessionService } from "./auth/session.service.js";
 import {
   QUEUE_ADVENTURE_LAB_IMPORT,
+  QUEUE_GARMIN_HOUSEKEEPING,
   QUEUE_WALKING_PRECOMPUTE,
 } from "./queues/queue.tokens.js";
 
@@ -44,11 +46,7 @@ async function bootstrap(): Promise<void> {
   app.use(helmet({ crossOriginResourcePolicy: { policy: "cross-origin" } }));
   app.use(cookieParser());
 
-  // Buffer raw image/webp bodies (the saved-tour map snapshot, PUT
-  // /tours/:id/preview). The filter means this parser only touches image/webp
-  // requests — every JSON route is untouched and still parsed by Nest. The 1 MB
-  // limit is a backstop; the controller enforces the real 512 KB cap.
-  app.use(raw({ type: "image/webp", limit: "1mb" }));
+  useBodyParsers(app);
 
   // CORS: opt-in via env. The dev setup proxies the API through Vite (same
   // origin), so CORS is unnecessary there. Production deploys that put the
@@ -95,6 +93,7 @@ async function bootstrap(): Promise<void> {
   const adventureLabQueue = app.get<Queue>(
     getQueueToken(QUEUE_ADVENTURE_LAB_IMPORT),
   );
+  const garminQueue = app.get<Queue>(getQueueToken(QUEUE_GARMIN_HOUSEKEEPING));
   const bullBoardAdapter = new ExpressAdapter();
   bullBoardAdapter.setBasePath(publicBasePath);
   createBullBoard({
@@ -103,6 +102,8 @@ async function bootstrap(): Promise<void> {
       // Adventure Lab bulk import + adventure_id backfill jobs (FR-I15/I17),
       // so the operator can watch them in bull-board like the precompute queue.
       new BullMQAdapter(adventureLabQueue),
+      // Garmin sync housekeeping (ADR-0052): forget users, daily reconcile.
+      new BullMQAdapter(garminQueue),
     ],
     serverAdapter: bullBoardAdapter,
   });
