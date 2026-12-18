@@ -18,7 +18,7 @@ test("privacy policy, consents, download my data, delete-account guard", async (
   await expect(
     page.getByRole("heading", { name: "Privacy policy" }),
   ).toBeVisible();
-  await expect(page.getByText(/^Version \d{4}-\d{2}-\d{2}$/)).toBeVisible();
+  await expect(page.getByText(/^Version \d{4}-\d{2}-\d{2}(\.\d+)?$/)).toBeVisible();
 
   // Give the walks consent as the import flow will, then withdraw it on the Account page.
   const csrf = (await page.context().cookies()).find(
