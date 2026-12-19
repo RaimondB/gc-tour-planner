@@ -137,7 +137,8 @@ Side effects:
 Each ingest (and reprocess) logs one timing line, e.g.
 `gpx ingest file="123.gpx" chars=… caches=812 waypoints=0 hash=4ms dedup=2ms store=95ms parse=640ms upsert=1180ms finish=12ms total=1933ms`
 (a duplicate stops after `dedup`). nginx's access log adds `rt=` (whole
-request) and `urt=` (api time); `rt − urt` ≈ the client's upload.
+request) and `urt=` (api time); `rt − urt` ≈ the client's upload. Its last
+field, `app="…"`, is a device app's `X-GCTP-Client` header (FR-D1.6).
 
 ## `POST /gpx/upload-zip` (FR-I21, ADR-0042)
 

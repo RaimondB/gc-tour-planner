@@ -69,4 +69,18 @@ describe("privacy retention: published = enforced (ADR-0045)", () => {
     expect(format).toContain("$gctp_peer");
     expect(format).toContain("$gctp_client");
   });
+
+  it("request logs keep only the headers the policy accounts for", () => {
+    const nginx = infra("nginx.conf");
+    const format = nginx.slice(
+      nginx.indexOf("log_format timed"),
+      nginx.indexOf(";", nginx.indexOf("log_format timed")),
+    );
+    // A new header in the log is new personal data in it: /privacy (the
+    // "Technical data" item) and PRIVACY_VERSION change in the same PR.
+    const headers = [...format.matchAll(/\$http_([a-z0-9_]+)/g)].map(
+      (m) => m[1],
+    );
+    expect(headers.sort()).toEqual(["referer", "user_agent", "x_gctp_client"]);
+  });
 });

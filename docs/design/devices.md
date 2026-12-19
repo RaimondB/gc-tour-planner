@@ -26,6 +26,7 @@ device                         API                              user (signed in)
 - **Idle tokens.** A token whose `coalesce(last_used_at, created_at)` is older than `DEVICE_TOKEN_IDLE_DAYS` (180) is refused by the guard (`401`, as revoked) and left off `GET /devices`. `last_used_at` is stamped at most once a minute, so an app in use never comes near it.
 - **Rate limits** (Valkey-backed `ThrottlerGuard`): per client IP — pair 10/min, token 30/min, approve 10/min; per device token (`device:<tokenId>`, the guard runs after `DeviceAuthGuard`) — tours 30/min, course.fit 60/min, walks/sync 6/min (`DEVICE_LIMITS`). Over a limit: `429`.
 - **Pairing cap.** `pair` refuses with `429` while `MAX_LIVE_PAIRINGS` (1000) unexpired pairings exist, so a flood of pairings from many addresses can't grow the table without bound; a pairing lives 10 minutes.
+- **Client header** (FR-D1.6). Device apps send `X-GCTP-Client: <app>/<version> (<details>)` on every request — the GCTP app for Garmin devices sends `GCTP-CIQ/<version> (<part number>; fw <x.yy>; ciq <a.b.c>)`, e.g. `GCTP-CIQ/0.9.0 (006-Bnnnn-00; fw 24.20; ciq 6.0.3)`: the device model by its part number, never a unique id. Only nginx reads it (`app="…"` in the access log, `infra/nginx.conf`); the API ignores it, so no client is refused or answered differently for it.
 - **Phishing.** The approve form says to enter only a code the user's own device shows right now (RFC 8628 §5.4, remote phishing).
 
 ## 2. Endpoints

@@ -222,9 +222,10 @@ export function PrivacyPolicy({
           and a security token — both strictly necessary; sign-in sessions end
           after a period of inactivity. To stop abuse, requests are counted per
           IP address for a few minutes. The web server logs each request with a{" "}
-          <em>shortened</em> IP address (its last part removed) and the page
-          requested; these logs are deleted after {days(facts.logRetentionDays)}
-          . The application's own logs record errors and timings — not your IP
+          <em>shortened</em> IP address (its last part removed), the page
+          requested and, from a watch app, the app version and watch model;
+          these logs are deleted after {days(facts.logRetentionDays)}. The
+          application's own logs record errors and timings — not your IP
           address, email or what you upload. The hosting and network provider
           named below may keep its own connection logs under its own terms.{" "}
           <em>Why:</em> security and keeping the service running.
