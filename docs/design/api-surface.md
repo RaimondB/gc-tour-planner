@@ -86,6 +86,15 @@ client-side and instant without shipping the attribute/hint arrays. Internally
 `CachesService.list` still returns the full `CacheDTO[]` (the tour planner needs
 every field); only the HTTP response is mapped down via `toCacheSummary`.
 
+## `GET /caches/by-ids`
+
+`?ids=1,2,3` (comma-separated, 1–200 ids) → `{ caches: CacheSummaryDTO[] }`: the
+current user's caches among the ids, whatever the search circle and filters;
+ids that aren't theirs are left out (owner-scoped `findByIds`). The web loads a
+plan's stops and skipped caches the search didn't return with it, so the route
+and markers can draw every cache of the plan ([FR-M5](../requirements/map-ui.md)).
+Declared before `/caches/:id`.
+
 ## `GET /caches/:id`
 
 Full detail for a single cache — the popup-only fields the list omits. Returns

@@ -734,6 +734,7 @@ export function TourLayer({
 
     // Skipped (trimmed-by-planner) caches — greyed, collapsed on zoom like stops.
     interface Dropped {
+      code: string;
       isAL: boolean;
       identityText: string;
       coord: [number, number];
@@ -746,6 +747,7 @@ export function TourLayer({
             const isAL = cache.type === "Adventure Lab";
             const stageSequence = cache.stageSequence ?? 0;
             return {
+              code: cache.code,
               isAL,
               identityText: isAL
                 ? `${cache.adventureSequential ? "L" : "S"}${stageSequence}`
@@ -778,6 +780,7 @@ export function TourLayer({
           type: "Feature" as const,
           geometry: { type: "Point" as const, coordinates: d.coord },
           properties: {
+            code: d.code,
             isAL: d.isAL ? 1 : 0,
             collapsed: 0,
             labelText: d.identityText,
@@ -786,7 +789,12 @@ export function TourLayer({
         ...dropCollapse.groups.map((g) => ({
           type: "Feature" as const,
           geometry: { type: "Point" as const, coordinates: g.center },
-          properties: { isAL: 0, collapsed: 1, labelText: g.label },
+          properties: {
+            isAL: 0,
+            collapsed: 1,
+            labelText: g.label,
+            codes: g.members.map((m) => m.code).join(","),
+          },
         })),
       ];
       setData(DROPPED_SOURCE, droppedFeatures);
@@ -831,6 +839,7 @@ export function TourLayer({
           properties: {
             count: g.count,
             label: g.label,
+            codes: g.members.map((m) => m.code).join(","),
             color: colors[0] ?? STOP_COLOR,
             pieIcon: pieImageId(colors),
           },

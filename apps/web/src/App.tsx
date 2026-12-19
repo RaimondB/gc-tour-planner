@@ -26,6 +26,7 @@ import {
   augmentClusterLabs,
   discoverClusters,
   listCaches,
+  listCachesByIds,
   planLoop,
   saveTour,
   saveTourPreview,
@@ -132,6 +133,7 @@ import {
 } from "./features/planning/PlannerSidebar.js";
 import { ClusterCarousel } from "./features/planning/ClusterCarousel.js";
 import { replanCacheIds } from "./features/planning/replan-cache-ids.js";
+import { missingPlanCacheIds } from "./features/planning/missing-plan-cache-ids.js";
 import {
   haloRadiusMeters,
   mergeCachesById,
@@ -1411,22 +1413,44 @@ export default function App(): JSX.Element {
     />
   );
 
-  const extraMapCaches = useMemo(
-    () =>
-      mergeCachesById(
-        tourCaches ?? undefined,
-        drawnArea ? areaCachesQuery.data?.caches : undefined,
-      ),
-    [tourCaches, drawnArea, areaCachesQuery.data],
-  );
-
-  const caches = useMemo(
+  const searchedCaches = useMemo(
     () =>
       mergeCachesById(
         mergeCachesById(cachesQuery.data?.caches, haloCachesQuery.data?.caches),
         tourCaches ?? undefined,
       ),
     [cachesQuery.data, haloCachesQuery.data, tourCaches],
+  );
+  // Every cache of the plan is drawn, even one the search doesn't return (out
+  // of the circle or filtered out): those load by id.
+  const missingPlanIds = useMemo(
+    () =>
+      missingPlanCacheIds(
+        planResult,
+        new Set((searchedCaches ?? []).map((c) => c.id)),
+      ),
+    [planResult, searchedCaches],
+  );
+  const planCachesQuery = useQuery({
+    queryKey: ["caches", "by-ids", missingPlanIds],
+    queryFn: ({ signal }) => listCachesByIds(missingPlanIds, signal),
+    enabled: missingPlanIds.length > 0 && online,
+  });
+  const planCaches =
+    missingPlanIds.length > 0 ? planCachesQuery.data?.caches : undefined;
+
+  const extraMapCaches = useMemo(
+    () =>
+      mergeCachesById(
+        mergeCachesById(tourCaches ?? undefined, planCaches),
+        drawnArea ? areaCachesQuery.data?.caches : undefined,
+      ),
+    [tourCaches, planCaches, drawnArea, areaCachesQuery.data],
+  );
+
+  const caches = useMemo(
+    () => mergeCachesById(searchedCaches, planCaches),
+    [searchedCaches, planCaches],
   );
 
   // ── Follow mode: guide the user through the open tour's stops in order ───
@@ -1497,6 +1521,19 @@ export default function App(): JSX.Element {
       { recenter: true },
     );
   }, [openTourId, openedPlan, coverSearchCircle]);
+
+  // Grow the search circle to cover a new plan's route: the planner can route
+  // caches beyond it (a replanned tour's skipped caches, Adventure Lab stages
+  // added to complete an adventure). Grow-only, once per plan.
+  const coveredPlanRef = useRef<PlanResult | null>(null);
+  useEffect(() => {
+    if (!plannedResult || coveredPlanRef.current === plannedResult) return;
+    coveredPlanRef.current = plannedResult;
+    coverSearchCircle(
+      plannedResult.polyline.coordinates as ReadonlyArray<[number, number]>,
+      { recenter: false },
+    );
+  }, [plannedResult, coverSearchCircle]);
 
   // Grow the search circle to cover the SELECTED cluster (incl. AL stages pulled
   // in via "Add nearby Adventure Labs") so edge members beyond the original

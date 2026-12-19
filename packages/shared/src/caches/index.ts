@@ -288,6 +288,20 @@ export const CacheSummaryDTO = z.object({
 });
 export type CacheSummaryDTO = z.infer<typeof CacheSummaryDTO>;
 
+/** Most ids one `GET /caches/by-ids` call takes (a plan holds ≤ 50 stops). */
+export const MAX_CACHES_BY_IDS = 200;
+
+/** `GET /caches/by-ids?ids=1,2,3`: specific caches, ignoring circle + filters. */
+export const CachesByIdsQuery = z.object({
+  ids: z.array(z.number().int().positive()).min(1).max(MAX_CACHES_BY_IDS),
+});
+export type CachesByIdsQuery = z.infer<typeof CachesByIdsQuery>;
+
+export const CachesByIdsResponse = z.object({
+  caches: z.array(CacheSummaryDTO),
+});
+export type CachesByIdsResponse = z.infer<typeof CachesByIdsResponse>;
+
 export const CachesSummaryResponse = z.object({
   caches: z.array(CacheSummaryDTO),
   clustersHint: ClustersHint,

@@ -26,6 +26,7 @@ import {
 } from "@gctp/shared/auth";
 import {
   CacheDTO,
+  CachesByIdsResponse,
   CachesSummaryResponse,
   type CachesQuery,
 } from "@gctp/shared/caches";
@@ -237,6 +238,21 @@ export async function listCaches(
     signal,
   });
   return CachesSummaryResponse.parse(raw);
+}
+
+/**
+ * Lean summaries of specific caches by id, whatever the search circle and
+ * filters: the stops and skipped caches of a plan that the search didn't
+ * return, so the route can draw them. Owner-scoped server-side.
+ */
+export async function listCachesByIds(
+  ids: readonly number[],
+  signal?: AbortSignal,
+) {
+  const raw = await request<unknown>(`/caches/by-ids?ids=${ids.join(",")}`, {
+    signal,
+  });
+  return CachesByIdsResponse.parse(raw);
 }
 
 /**
