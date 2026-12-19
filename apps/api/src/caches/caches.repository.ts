@@ -733,27 +733,40 @@ export class CachesRepository {
    * leaves two rows per `(adventure_id, stage_sequence)`. Keep one (prefer the
    * non-hyphenated code = the enricher's current scheme, then lowest id). Mirror
    * of migration 1784 but owner-scoped, run at the end of the backfill so the
-   * stages whose `adventure_id` it just filled get deduped too. FKs cascade.
-   * Returns the number of rows deleted.
+   * stages whose `adventure_id` it just filled get deduped too. Tours, walks
+   * and finds are repointed to the kept row first (`relink_cache_refs`,
+   * migration 1790400000000); the other FKs cascade. Returns the number of
+   * rows deleted.
    */
   async dedupAdventureStages(userId: string): Promise<number> {
-    const res = await sql`
-      DELETE FROM caches c
-      USING (
+    return this.db.transaction().execute(async (trx) => {
+      const dups = sql`
         SELECT id,
-               row_number() OVER (
-                 PARTITION BY owner_id, adventure_id, stage_sequence
-                 ORDER BY (code ~ '-[0-9]+$') ASC, id ASC
-               ) AS rn
+               first_value(id) OVER w AS keep_id,
+               row_number() OVER w AS rn
         FROM caches
         WHERE owner_id = ${userId}
           AND type = 'Adventure Lab'
           AND adventure_id IS NOT NULL AND adventure_id <> ''
           AND stage_sequence IS NOT NULL
-      ) dup
-      WHERE c.id = dup.id AND dup.rn > 1
-    `.execute(this.db);
-    return Number(res.numAffectedRows ?? 0n);
+        WINDOW w AS (
+          PARTITION BY owner_id, adventure_id, stage_sequence
+          ORDER BY (code ~ '-[0-9]+$') ASC, id ASC
+        )
+      `;
+      // Saved tours, walks and finds follow the stage to the row we keep
+      // (ADR-0056) — otherwise they point at a deleted id.
+      await sql`
+        SELECT relink_cache_refs(${userId}::uuid, d.id, d.keep_id)
+        FROM (${dups}) d WHERE d.rn > 1
+      `.execute(trx);
+      const res = await sql`
+        DELETE FROM caches c
+        USING (${dups}) d
+        WHERE c.id = d.id AND d.rn > 1
+      `.execute(trx);
+      return Number(res.numAffectedRows ?? 0n);
+    });
   }
 
   /**
