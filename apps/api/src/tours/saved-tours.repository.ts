@@ -76,6 +76,8 @@ export interface TourFootprintRow {
 export interface TourDetailRow extends TourSummaryRow {
   /** bigint[] of the tour's found caches, tour order (ADR-0057). */
   found_cache_ids: (string | number)[];
+  /** bigint[] of skipped (dropped) caches the owner no longer has (ADR-0056). */
+  gone_dropped_ids: (string | number)[];
   parking_geojson: string | null;
   /** Parsed JSONB — validated by the service against StoredPlan. */
   plan: unknown;
@@ -154,6 +156,10 @@ const DETAIL_COLUMNS = sql`
      FROM unnest(tours.cache_ids) WITH ORDINALITY AS x(cid, i)
      WHERE EXISTS (SELECT 1 FROM effective_finds f
                     WHERE f.cache_id = x.cid AND f.user_id = tours.owner_id)) AS found_cache_ids,
+  (SELECT COALESCE(array_agg(d.id::bigint), '{}')
+     FROM jsonb_array_elements_text(COALESCE(plan->'droppedCacheIds', '[]')) AS d(id)
+     WHERE NOT EXISTS (SELECT 1 FROM caches c
+                        WHERE c.id = d.id::bigint AND c.owner_id = tours.owner_id)) AS gone_dropped_ids,
   plan
 `;
 

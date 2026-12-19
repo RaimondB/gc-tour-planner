@@ -60,7 +60,11 @@ Looking at the data, three things were going on:
      pin gets an amber dot when the tour needs an update.
 5. **Updating is replanning.** Replanning an opened tour leaves its archived
    and gone caches out; *Save changes* then overwrites the tour (FR-P2.4). No
-   automatic rewrite of stored tours.
+   automatic rewrite of stored tours. A *skipped* cache (`droppedCacheIds`)
+   the user no longer has is left out of the plan as read (`GET /tours/:id`):
+   Replan sends the skipped caches back to the planner, which would reject an
+   unknown id. (Plans saved before drops carried codes could not be repointed
+   by code.)
 6. **Freshness** (ADR-0053) also counts the user's caches, so a deleted row
    changes the ETag; imports already bump it through the data date.
 

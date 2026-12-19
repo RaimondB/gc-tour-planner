@@ -261,6 +261,28 @@ describe("M6-γ saved-tours persistence (PostGIS via Testcontainers)", () => {
     expect(detail.plan.orderedCacheIds).toContain(9_999_999);
   });
 
+  it("a skipped cache that is gone is left out of the read, so Replan doesn't 404 (ADR-0056)", async () => {
+    // Repro: an old plan skipped an Adventure Lab stage the dedup later deleted
+    // without a code to repoint it by. Replan sends the plan's stops + skipped
+    // caches, and the planner 404s on the id the user no longer has.
+    const gone = await insertCache(pg, ownerId, "GCM6GGONE", 5.121, 52.09);
+    const plan: Tours.PlanResult = {
+      ...makePlan(cacheIds, park),
+      droppedCacheIds: [gone, cacheIds[0]!],
+      droppedCaches: [
+        { id: gone, reason: "budget" },
+        { id: cacheIds[0]!, reason: "fringe" },
+      ],
+    };
+    const saved = await service.save(ownerId, { name: "Skipped gone", plan });
+    await pg.db.deleteFrom("caches").where("id", "=", String(gone)).execute();
+    const detail = await service.getById(ownerId, saved.id);
+    expect(detail.plan.droppedCacheIds).toEqual([cacheIds[0]]);
+    expect(detail.plan.droppedCaches).toEqual([
+      { id: cacheIds[0], reason: "fringe" },
+    ]);
+  });
+
   // ── M6-δ sharing (FR-P3 / ADR-0022) ──────────────────────────────────────
 
   it("share mints an opaque slug, is idempotent, and the public read drops internals", async () => {
