@@ -10,8 +10,9 @@ import { KYSELY } from "../database/database.tokens.js";
  * The user's data version (ADR-0053): what their tour and walk reads are
  * built from, as one string — per table the row count (deletes) and the
  * latest change (inserts, and updates through the `updated_at` triggers),
- * the latest find (a walk's outcomes follow it) and the latest cache data
- * date (outcomes turn from "not synced yet" with it). A few aggregates over
+ * the latest find (a walk's outcomes follow it) and the caches' count and
+ * latest data date (outcomes turn from "not synced yet" with it; a tour's
+ * archived / gone caches follow them, ADR-0056). A few aggregates over
  * the user's own rows, by the owner indexes — far cheaper than the reads.
  */
 @Injectable()
@@ -27,7 +28,7 @@ export class FreshnessRepository {
            FROM activities WHERE owner_id = ${ownerId}),
         (SELECT count(*) || '@' || coalesce(max(found_at)::text, '')
            FROM cache_finds WHERE user_id = ${ownerId}),
-        (SELECT coalesce(max(COALESCE(source_exported_at, last_seen_at))::text, '')
+        (SELECT count(*) || '@' || coalesce(max(COALESCE(source_exported_at, last_seen_at))::text, '')
            FROM caches WHERE owner_id = ${ownerId})
       ) AS v
     `.execute(this.db);

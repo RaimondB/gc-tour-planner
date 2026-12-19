@@ -14,6 +14,7 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MAX_LOOP_CACHES,
+  deadTourCaches,
   type ClusterCandidate,
   type ClusterDiagnostics,
   type PlanResult,
@@ -36,6 +37,8 @@ import {
   useSavedTourFootprints,
 } from "./features/tours/saved-tour-footprints.js";
 import { SkippedSavedToursNote } from "./features/tours/SkippedSavedToursNote.js";
+import { TourCacheNotice } from "./features/tours/TourCacheNotice.js";
+import { unavailableById } from "./features/tours/unavailable-caches.js";
 import type { ActivityDetail } from "@gctp/shared/activities";
 import { ImportWalkDialog } from "./features/activities/ImportWalkDialog.js";
 import { TourWalks } from "./features/activities/TourWalks.js";
@@ -716,6 +719,7 @@ export default function App(): JSX.Element {
     walkCount: detail.walkCount,
     walkedDays: detail.walkedDays,
     lastWalkedAt: detail.lastWalkedAt,
+    unavailableCaches: detail.unavailableCaches,
     createdAt: detail.createdAt,
   });
 
@@ -1555,9 +1559,28 @@ export default function App(): JSX.Element {
   // Replan the live cluster when there is one; otherwise (an opened saved tour,
   // or after a reload — discovered clusters are session-only) replan the
   // current plan's own candidate set, so Replan never depends on discovery.
+  // An opened tour's archived / gone caches are left out (ADR-0056): replanning
+  // it is how the user updates it ("Replan without them").
+  const openedDeadIds = useMemo(
+    () =>
+      new Set(
+        deadTourCaches(openedDetail?.unavailableCaches ?? []).map((u) => u.id),
+      ),
+    [openedDetail],
+  );
+  const openedUnavailable = useMemo(
+    () =>
+      viewingOpenedTour && openedDetail
+        ? unavailableById(openedDetail.unavailableCaches)
+        : undefined,
+    [viewingOpenedTour, openedDetail],
+  );
   const fallbackReplanIds = useMemo(
-    () => (planResult ? replanCacheIds(planResult) : []),
-    [planResult],
+    () =>
+      planResult
+        ? replanCacheIds(planResult).filter((id) => !openedDeadIds.has(id))
+        : [],
+    [planResult, openedDeadIds],
   );
   // A plan of the drawn area replans the whole area, so caches a tweak now
   // lets in come back (ADR-0048).
@@ -2374,6 +2397,16 @@ export default function App(): JSX.Element {
         {planMutation.error && (
           <p className="error">{(planMutation.error as Error).message}</p>
         )}
+        {viewingOpenedTour && openedDetail && (
+          <TourCacheNotice
+            tour={openedDetail}
+            online={online}
+            canReplan={canReplan}
+            replanPending={planMutation.isPending}
+            onReplan={replan}
+            onDeleted={closeTour}
+          />
+        )}
         {planResult ? (
           <PlanResultPanel
             result={planResult}
@@ -2724,6 +2757,7 @@ export default function App(): JSX.Element {
               }
               savedTourCacheIds={savedTourCacheIds}
               savedToursByCacheId={savedTours.byCacheId}
+              unavailableById={openedUnavailable}
               onOpenSavedTour={openTour}
               walkVisitsByCacheId={
                 viewingOpenedTour ? tourWalks.visitsByCache : undefined
@@ -2745,6 +2779,7 @@ export default function App(): JSX.Element {
               legPicks={legPicks}
               selectedLegIndex={selectedLegIndex}
               onLegSelect={setSelectedLegIndex}
+              deadCacheIds={viewingOpenedTour ? openedDeadIds : undefined}
             />
             <WalkedTrackLayer walks={walkMode ? NO_WALKS : shownWalks} />
             <LegAlternativePreviewLayer

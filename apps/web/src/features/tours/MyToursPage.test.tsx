@@ -15,7 +15,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { JSX, ReactNode } from "react";
 
 const navigate = vi.fn();
-let mockSearch: { walked?: "yes" | "no" } = {};
+let mockSearch: { walked?: "yes" | "no"; update?: 1 } = {};
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
   useSearch: () => mockSearch,
@@ -180,6 +180,49 @@ describe("MyToursPage", () => {
       ),
     ).toBeTruthy();
     expect(screen.getAllByText(/^Last walk:/)).toHaveLength(1);
+  });
+
+  it("flags tours with archived or gone caches; Needs update lists the unwalked ones", async () => {
+    const STALE = {
+      ...TOUR,
+      id: "33333333-3333-3333-3333-333333333333",
+      name: "Lab loop",
+      walkCount: 0,
+      unavailableCaches: [
+        { id: 7, status: "archived" },
+        { id: 8, status: "missing" },
+        { id: 9, status: "disabled" },
+      ],
+    };
+    const WALKED_STALE = {
+      ...WALKED,
+      unavailableCaches: [{ id: 5, status: "archived" }],
+    };
+    listTours.mockResolvedValue([
+      STALE,
+      WALKED_STALE,
+      { ...TOUR, walkCount: 0 },
+    ]);
+    renderPage();
+    await screen.findByText("Lab loop");
+    expect(screen.getByText(/1 cache archived, 1 gone/).className).toContain(
+      "badge--warn",
+    );
+    expect(screen.getByText("1 cache temporarily disabled")).toBeTruthy();
+    // A walked tour keeps its caches: a note, not a warning.
+    expect(screen.getByText(/^\s*1 cache archived$/).className).toContain(
+      "badge--muted",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Needs update (1)" }));
+    expect(screen.getByText("Lab loop")).toBeTruthy();
+    expect(screen.queryByText("Heath walk")).toBeNull();
+    expect(screen.queryByText("Forest loop")).toBeNull();
+    expect(navigate).toHaveBeenLastCalledWith({
+      to: "/tours",
+      search: { update: 1 },
+      replace: true,
+    });
   });
 
   it("starts from the filter in the URL", async () => {

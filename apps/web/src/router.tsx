@@ -70,11 +70,13 @@ const registerRoute = createRoute({
 const toursRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/tours",
-  // `?walked=yes|no` filters the list (walked / not walked); absent = all.
+  // `?walked=yes|no` filters the list (walked / not walked); `?update=1`
+  // shows the tours that need an update (ADR-0056); absent = all.
   validateSearch: (search: Record<string, unknown>): ToursSearch => ({
     ...(search.walked === "yes" || search.walked === "no"
       ? { walked: search.walked }
       : {}),
+    ...(search.update === 1 || search.update === "1" ? { update: 1 } : {}),
   }),
   beforeLoad: ({ context }) => {
     if (!context.auth.isAuthenticated) {

@@ -203,4 +203,42 @@ describe("saved tours keep their caches when a cache row is replaced", () => {
     expect(t.plan.caches[0]).toMatchObject({ id: now, code: "LCRM2" });
     expect((await stored(other.id)).plan.orderedCacheIds).toEqual([gone]);
   });
+
+  it("reports a tour's archived, missing and disabled caches on list, detail and footprints", async () => {
+    const ok = await cache("GCST1", { type: "Traditional" });
+    const archived = await cache("GCST2", { type: "Traditional" });
+    const disabled = await cache("GCST3", { type: "Traditional" });
+    const missing = await cache("GCST4", { type: "Traditional" });
+    const saved = await tours.save(owner, {
+      name: "Status",
+      plan: plan([ok, archived, disabled, missing]),
+    });
+    expect(saved.unavailableCaches).toEqual([]);
+    await pg.db
+      .updateTable("caches")
+      .set({ archived: true })
+      .where("id", "=", archived)
+      .execute();
+    await pg.db
+      .updateTable("caches")
+      .set({ disabled: true })
+      .where("id", "=", disabled)
+      .execute();
+    await pg.db.deleteFrom("caches").where("id", "=", missing).execute();
+
+    const expected = [
+      { id: archived, status: "archived" },
+      { id: disabled, status: "disabled" },
+      { id: missing, status: "missing" },
+    ];
+    const listed = (await tours.list(owner)).find((t) => t.id === saved.id);
+    expect(listed?.unavailableCaches).toEqual(expected);
+    expect((await tours.getById(owner, saved.id)).unavailableCaches).toEqual(
+      expected,
+    );
+    const print = (await tours.footprints(owner)).find(
+      (t) => t.id === saved.id,
+    );
+    expect(print?.unavailableCaches).toEqual(expected);
+  });
 });

@@ -14,8 +14,9 @@ import {
   Pencil,
   Share2,
   Trash2,
+  TriangleAlert,
 } from "lucide-react";
-import type { SavedTourSummary } from "@gctp/shared/tours";
+import { tourNeedsUpdate, type SavedTourSummary } from "@gctp/shared/tours";
 import { haversineMeters } from "@gctp/shared/geo";
 import {
   deleteTour,
@@ -35,6 +36,7 @@ import { useLocation } from "../location/LocationProvider.js";
 import { useTourSession } from "./TourSessionProvider.js";
 import { ImportWalkDialog } from "../activities/ImportWalkDialog.js";
 import { outingLine } from "../activities/walk-format.js";
+import { deadCachesLabel, disabledCachesLabel } from "./unavailable-caches.js";
 
 const TOURS_KEY = ["tours"] as const;
 
@@ -78,11 +80,15 @@ async function copyShareLink(url: string): Promise<void> {
  * lets them open one (rehydrates the planner without replanning), rename, or
  * delete. List/mutations are owner-scoped server-side; a cross-tenant id 404s.
  */
-/** `/tours?walked=yes|no`: only walked / not walked tours; absent = all. */
+/**
+ * `/tours?walked=yes|no`: only walked / not walked tours; `?update=1`: only
+ * the tours that need an update (ADR-0056); absent = all.
+ */
 export interface ToursSearch {
   walked?: "yes" | "no";
+  update?: 1;
 }
-type WalkedFilter = "all" | "yes" | "no";
+type WalkedFilter = "all" | "yes" | "no" | "update";
 
 export function MyToursPage(): JSX.Element {
   const navigate = useNavigate();
@@ -93,12 +99,19 @@ export function MyToursPage(): JSX.Element {
   const [sortMode, setSortMode] = useState<"recent" | "nearest">("recent");
   // Walked / not walked / all — in the URL, so it survives opening a tour.
   const search: ToursSearch = useSearch({ strict: false });
-  const [walked, setWalked] = useState<WalkedFilter>(search.walked ?? "all");
+  const [walked, setWalked] = useState<WalkedFilter>(
+    search.update ? "update" : (search.walked ?? "all"),
+  );
   const showWalked = (next: WalkedFilter) => {
     setWalked(next);
     void navigate({
       to: "/tours",
-      search: next === "all" ? {} : { walked: next },
+      search:
+        next === "all"
+          ? {}
+          : next === "update"
+            ? { update: 1 }
+            : { walked: next },
       replace: true,
     });
   };
@@ -119,8 +132,12 @@ export function MyToursPage(): JSX.Element {
 
   // The server returns newest-first; "nearest" re-sorts by distance client-side.
   const sortedTours = useMemo(() => {
-    const list = (toursQuery.data ?? []).filter(
-      (t) => walked === "all" || (walked === "yes") === t.walkCount > 0,
+    const list = (toursQuery.data ?? []).filter((t) =>
+      walked === "all"
+        ? true
+        : walked === "update"
+          ? tourNeedsUpdate(t)
+          : (walked === "yes") === t.walkCount > 0,
     );
     if (sortMode !== "nearest" || !here) return list;
     return [...list].sort(
@@ -131,6 +148,9 @@ export function MyToursPage(): JSX.Element {
   }, [toursQuery.data, sortMode, here, walked]);
   const walkedCount = (toursQuery.data ?? []).filter(
     (t) => t.walkCount > 0,
+  ).length;
+  const needsUpdateCount = (toursQuery.data ?? []).filter(
+    tourNeedsUpdate,
   ).length;
   // How each walked tour's latest outing went (found / not found / skipped).
   const outingsQuery = useQuery({
@@ -322,6 +342,9 @@ export function MyToursPage(): JSX.Element {
                 ["all", "All", totalCount],
                 ["yes", "Walked", walkedCount],
                 ["no", "Not walked", totalCount - walkedCount],
+                ...(needsUpdateCount > 0 || walked === "update"
+                  ? ([["update", "Needs update", needsUpdateCount]] as const)
+                  : []),
               ] as const
             ).map(([value, label, n]) => (
               <button
@@ -339,7 +362,9 @@ export function MyToursPage(): JSX.Element {
             <p className="muted tours-empty">
               {walked === "yes"
                 ? "None of your tours has a walk yet."
-                : "Every tour has been walked."}
+                : walked === "update"
+                  ? "All caches in your tours are still there."
+                  : "Every tour has been walked."}
             </p>
           )}
           <ul className="tours-list">
@@ -391,6 +416,7 @@ export function MyToursPage(): JSX.Element {
                         {formatDate(tour.lastWalkedAt)}
                       </span>
                     )}
+                    <UnavailableBadges tour={tour} />
                   </span>
                   {outingOf.has(tour.id) && (
                     <span className="tours-list__outing">
@@ -507,5 +533,40 @@ export function MyToursPage(): JSX.Element {
         />
       )}
     </div>
+  );
+}
+
+/**
+ * The tour's archived / gone caches (ADR-0056): a warning on a tour still to
+ * walk (it needs an update), a plain note on a walked one, and a soft note
+ * for caches that are only disabled.
+ */
+function UnavailableBadges({ tour }: { tour: SavedTourSummary }) {
+  const dead = deadCachesLabel(tour.unavailableCaches);
+  const disabled = disabledCachesLabel(tour.unavailableCaches);
+  const update = tourNeedsUpdate(tour);
+  return (
+    <>
+      {dead && (
+        <span
+          className={`badge ${update ? "badge--warn" : "badge--muted"}`}
+          title={
+            update
+              ? "Open the tour to replan it without them, or delete it"
+              : "Archived or removed since you walked this tour"
+          }
+        >
+          {update && <TriangleAlert size={11} aria-hidden="true" />} {dead}
+        </span>
+      )}
+      {disabled && (
+        <span
+          className="badge badge--muted"
+          title="The owner disabled them for now; they often come back"
+        >
+          {disabled}
+        </span>
+      )}
+    </>
   );
 }

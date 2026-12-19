@@ -6,6 +6,7 @@ import type * as maplibregl from "maplibre-gl";
 import { useSavedTourFootprints } from "../tours/saved-tour-footprints.js";
 import { useTourSession } from "../tours/TourSessionProvider.js";
 import { applyLayerOrder } from "./map-layers.js";
+import { tourNeedsUpdate } from "@gctp/shared/tours";
 import { useMap } from "./MapContext.js";
 import {
   filterFootprints,
@@ -23,6 +24,8 @@ const CASING_LAYER = "gctp-saved-tours-casing";
 const LINE_LAYER = "gctp-saved-tours-line";
 const HIT_LAYER = "gctp-saved-tours-hit";
 const START_LAYER = "gctp-saved-tours-start";
+/** Amber dot on the pin of a tour that needs an update (ADR-0056). */
+const WARN_LAYER = "gctp-saved-tours-warn";
 /** From this zoom the tour's name shows next to its start pin. */
 const LABEL_MINZOOM = 13;
 const CLICKABLE = [HIT_LAYER, START_LAYER];
@@ -107,7 +110,11 @@ export function SavedToursLayer({
         .map((f) => ({
           type: "Feature",
           geometry: { type: "Point", coordinates: f.geometry.coordinates[0]! },
-          properties: { id: f.id, name: f.name },
+          properties: {
+            id: f.id,
+            name: f.name,
+            needsUpdate: tourNeedsUpdate(f) ? 1 : 0,
+          },
         })),
     });
 
@@ -161,6 +168,21 @@ export function SavedToursLayer({
           "text-color": SAVED_TOUR_COLOR,
           "text-halo-color": "#ffffff",
           "text-halo-width": 1.6,
+        },
+      });
+    }
+    if (!map.getLayer(WARN_LAYER)) {
+      map.addLayer({
+        id: WARN_LAYER,
+        type: "circle",
+        source: START_SOURCE,
+        filter: ["==", ["get", "needsUpdate"], 1],
+        paint: {
+          "circle-radius": 4.5,
+          "circle-color": "#f59e0b",
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 1.5,
+          "circle-translate": [8, -8],
         },
       });
     }
@@ -240,7 +262,13 @@ export function footprintTourToOpen(
 }
 
 function removeLayers(map: maplibregl.Map): void {
-  for (const id of [START_LAYER, HIT_LAYER, LINE_LAYER, CASING_LAYER]) {
+  for (const id of [
+    WARN_LAYER,
+    START_LAYER,
+    HIT_LAYER,
+    LINE_LAYER,
+    CASING_LAYER,
+  ]) {
     if (map.getLayer(id)) map.removeLayer(id);
   }
   for (const id of [SOURCE, START_SOURCE])

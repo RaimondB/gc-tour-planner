@@ -606,7 +606,7 @@ The saved-tour reads carry the freshness check (ETag → `304`) described under 
 | `POST /auth/profile` | session | yes | Update profile (GC account GUID for AL completion, FR-I19) |
 | `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3) |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
-| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044) |
+| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044); `unavailableCaches` `[{ id, status: archived\|missing\|disabled }]` (FR-P2.5, ADR-0056) — also on `/tours/:id` and `/tours/footprints` (which carries `walkCount` too) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |
 | `PATCH /tours/:id` | session | yes | Rename |
 | `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug, preview |

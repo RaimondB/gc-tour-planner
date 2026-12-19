@@ -6,6 +6,45 @@ import { GeoJsonLineString, GeoJsonPoint } from "../geo/index.js";
 import { StoredPlan } from "./stored-plan.js";
 
 /**
+ * Why a saved tour's cache can no longer be visited as planned (ADR-0056):
+ * `archived` by its owner, `missing` from the user's data altogether, or only
+ * temporarily `disabled`. Computed on read against the user's caches.
+ */
+export const TourCacheStatus = z.enum(["archived", "missing", "disabled"]);
+export type TourCacheStatus = z.infer<typeof TourCacheStatus>;
+
+export const UnavailableTourCache = z.object({
+  id: z.number().int(),
+  status: TourCacheStatus,
+});
+export type UnavailableTourCache = z.infer<typeof UnavailableTourCache>;
+
+/** A saved tour's caches that aren't available, in tour order; usually []. */
+const UnavailableCaches = z.array(UnavailableTourCache).default([]);
+
+/** Caches gone for good (archived or missing), not just disabled. */
+export function deadTourCaches(
+  unavailable: readonly UnavailableTourCache[],
+): UnavailableTourCache[] {
+  return unavailable.filter((u) => u.status !== "disabled");
+}
+
+/**
+ * A tour not walked yet with archived or missing caches should be updated
+ * (replanned without them) or deleted (ADR-0056). A walked tour is kept as
+ * walked; disabled caches alone only get a note — they often come back.
+ */
+export function tourNeedsUpdate(t: {
+  walkCount: number;
+  /** Optional: a tour cached offline before this field existed has none. */
+  unavailableCaches?: readonly UnavailableTourCache[];
+}): boolean {
+  return (
+    t.walkCount === 0 && deadTourCaches(t.unavailableCaches ?? []).length > 0
+  );
+}
+
+/**
  * Lean footprint for the planner-map background layer (Feature 1, `GET
  * /tours/footprints`): just enough to draw each saved tour's routed loop as a
  * dim dashed polyline and open it on click. `geometry` is a simplified
@@ -28,6 +67,8 @@ export const SavedTourFootprint = z.object({
    * summary's `walkCount`; defaults to 0 for an older API.
    */
   walkCount: z.number().int().nonnegative().default(0),
+  /** The tour's unavailable caches (ADR-0056): the pin warns when it needs an update. */
+  unavailableCaches: UnavailableCaches,
 });
 export type SavedTourFootprint = z.infer<typeof SavedTourFootprint>;
 
@@ -73,6 +114,11 @@ export const SavedTourSummary = z.object({
   walkedDays: z.number().int().nonnegative().default(0),
   /** Start of the latest imported walk; null when never walked. */
   lastWalkedAt: z.string().nullable().default(null),
+  /**
+   * The tour's caches that are archived, gone from the user's data, or
+   * disabled (ADR-0056), in tour order. Empty when all are available.
+   */
+  unavailableCaches: UnavailableCaches,
   createdAt: z.string(),
 });
 export type SavedTourSummary = z.infer<typeof SavedTourSummary>;

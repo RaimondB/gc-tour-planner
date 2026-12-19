@@ -49,6 +49,8 @@ export interface TourSummaryRow {
   walk_count: number;
   walked_days: number;
   last_walked_at: Date | null;
+  /** `[{ id, status }]` for archived / missing / disabled caches (ADR-0056). */
+  unavailable_caches: { id: string | number; status: string }[];
   created_at: Date;
   /** Bumped by a trigger on every change (rename, edit) — a course's version. */
   updated_at: Date;
@@ -63,6 +65,7 @@ export interface TourFootprintRow {
   /** bigint[] — node-pg returns the elements as strings. */
   cache_ids: (string | number)[];
   walk_count: number;
+  unavailable_caches: { id: string | number; status: string }[];
 }
 
 /** Full row for detail / just-saved responses. */
@@ -71,6 +74,22 @@ export interface TourDetailRow extends TourSummaryRow {
   /** Parsed JSONB — validated by the service against StoredPlan. */
   plan: unknown;
 }
+
+/**
+ * The tour's caches that can't be visited as planned (ADR-0056), checked
+ * against the owner's caches by primary key: gone (`missing`), `archived`, or
+ * `disabled` (archived wins). Tour order; `[]` when all are fine.
+ */
+const UNAVAILABLE_CACHES = sql`
+  (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'id', x.cid,
+            'status', CASE WHEN c.id IS NULL THEN 'missing'
+                           WHEN c.archived THEN 'archived'
+                           ELSE 'disabled' END) ORDER BY x.i), '[]'::jsonb)
+     FROM unnest(tours.cache_ids) WITH ORDINALITY AS x(cid, i)
+     LEFT JOIN caches c ON c.id = x.cid AND c.owner_id = tours.owner_id
+     WHERE c.id IS NULL OR c.archived OR c.disabled) AS unavailable_caches
+`;
 
 const SUMMARY_COLUMNS = sql`
   id,
@@ -86,6 +105,7 @@ const SUMMARY_COLUMNS = sql`
   (SELECT count(DISTINCT (a.started_at AT TIME ZONE 'UTC')::date)::int
      FROM activities a WHERE a.tour_id = tours.id) AS walked_days,
   (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
+  ${UNAVAILABLE_CACHES},
   created_at,
   updated_at
 `;
@@ -105,6 +125,7 @@ const DETAIL_COLUMNS = sql`
   (SELECT count(DISTINCT (a.started_at AT TIME ZONE 'UTC')::date)::int
      FROM activities a WHERE a.tour_id = tours.id) AS walked_days,
   (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
+  ${UNAVAILABLE_CACHES},
   plan
 `;
 
@@ -288,7 +309,8 @@ export class SavedToursRepository {
         name,
         ST_AsGeoJSON(ST_Simplify(geom::geometry, 0.00005)) AS geom_geojson,
         cache_ids,
-        (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count
+        (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count,
+        ${UNAVAILABLE_CACHES}
       FROM tours
       WHERE owner_id = ${ownerId}
       ORDER BY created_at DESC

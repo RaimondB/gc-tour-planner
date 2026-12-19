@@ -149,6 +149,7 @@ export class SavedToursService {
       geometry: Geo.GeoJsonLineString.parse(JSON.parse(r.geom_geojson)),
       cacheIds: r.cache_ids.map(Number),
       walkCount: r.walk_count,
+      unavailableCaches: unavailable(r.unavailable_caches),
     }));
   }
 
@@ -213,6 +214,7 @@ export class SavedToursService {
       walkCount: r.walk_count,
       walkedDays: r.walked_days,
       lastWalkedAt: r.last_walked_at?.toISOString() ?? null,
+      unavailableCaches: unavailable(r.unavailable_caches),
       createdAt: r.created_at.toISOString(),
     };
   }
@@ -230,4 +232,14 @@ export class SavedToursService {
       plan: Tours.StoredPlan.parse(r.plan),
     };
   }
+}
+
+/** bigint ids arrive as strings or numbers; the status is the SQL CASE's. */
+function unavailable(
+  rows: { id: string | number; status: string }[] | null,
+): Tours.UnavailableTourCache[] {
+  return (rows ?? []).map((u) => ({
+    id: Number(u.id),
+    status: Tours.TourCacheStatus.parse(u.status),
+  }));
 }

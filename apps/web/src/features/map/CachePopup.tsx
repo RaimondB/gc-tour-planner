@@ -123,7 +123,20 @@ export interface CachePopupProps {
   onOpenSavedTour?: (tourId: string) => void;
   /** This cache's visits on the opened tour's imported walks (ADR-0044). */
   walkVisits?: readonly CacheWalkVisit[];
+  /**
+   * The cache can't be visited as planned (ADR-0056): archived by its owner,
+   * gone from the user's data (no details to load, nothing to mark found), or
+   * temporarily disabled.
+   */
+  unavailable?: Tours.TourCacheStatus | null;
 }
+
+const UNAVAILABLE_COPY: Record<Tours.TourCacheStatus, string> = {
+  missing:
+    "No longer in your cache data — probably archived, or replaced by a newer import.",
+  archived: "Archived by its owner — it can't be found any more.",
+  disabled: "Temporarily disabled by its owner.",
+};
 
 export function CachePopup({
   code,
@@ -153,7 +166,9 @@ export function CachePopup({
   savedTours = [],
   walkVisits = [],
   onOpenSavedTour,
+  unavailable = null,
 }: CachePopupProps): JSX.Element {
+  const gone = unavailable === "missing";
   const [busy, setBusy] = useState(false);
   const [clearingSolved, setClearingSolved] = useState(false);
 
@@ -203,12 +218,21 @@ export function CachePopup({
         <strong>{code}</strong> &middot; {type}
       </div>
       <div className="cache-popup__name">{name}</div>
-      <div className="cache-popup__meta">
-        D {loadingDetail ? "…" : (difficulty ?? "?")} / T{" "}
-        {loadingDetail ? "…" : (terrain ?? "?")}
-        {foundByMe && <span className="cache-popup__found-pill">Found</span>}
-        {solved && <span className="cache-popup__found-pill">Solved</span>}
-      </div>
+      {!gone && (
+        <div className="cache-popup__meta">
+          D {loadingDetail ? "…" : (difficulty ?? "?")} / T{" "}
+          {loadingDetail ? "…" : (terrain ?? "?")}
+          {foundByMe && <span className="cache-popup__found-pill">Found</span>}
+          {solved && <span className="cache-popup__found-pill">Solved</span>}
+        </div>
+      )}
+      {unavailable && (
+        <div
+          className={`cache-popup__meta cache-popup__unavailable${unavailable === "disabled" ? "" : " cache-popup__unavailable--dead"}`}
+        >
+          {UNAVAILABLE_COPY[unavailable]}
+        </div>
+      )}
       {dropReason && (
         <div className="cache-popup__meta cache-popup__drop-reason">
           {dropReasonCopy(dropReason, neededBudgetMeters, neededMinutes)}
@@ -268,7 +292,7 @@ export function CachePopup({
               : `Adventure: ${adventureFoundCount} of ${adventureStageCount} stages done`}
         </div>
       )}
-      {loadingDetail ? (
+      {gone ? null : loadingDetail ? (
         <div className="cache-popup__meta cache-popup__meta--muted">
           Loading details…
         </div>
@@ -308,26 +332,32 @@ export function CachePopup({
           Full details on geocaching.com ↗
         </a>
       )}
-      {onGoHereNext && !foundByMe && (
+      {onGoHereNext &&
+        !foundByMe &&
+        (!unavailable || unavailable === "disabled") && (
+          <button
+            type="button"
+            className="cache-popup__btn"
+            onClick={onGoHereNext}
+            disabled={!online}
+            title={
+              online ? undefined : "Changing the route needs a connection."
+            }
+          >
+            Go here next
+          </button>
+        )}
+      {!gone && (
         <button
           type="button"
-          className="cache-popup__btn"
-          onClick={onGoHereNext}
-          disabled={!online}
-          title={online ? undefined : "Changing the route needs a connection."}
+          className={`cache-popup__btn${foundByMe ? " cache-popup__btn--unmark" : ""}`}
+          onClick={handleClick}
+          disabled={busy || !online}
+          title={online ? undefined : "Marking found needs a connection."}
         >
-          Go here next
+          {busy ? "Saving…" : foundByMe ? "Unmark as found" : "Mark as found"}
         </button>
       )}
-      <button
-        type="button"
-        className={`cache-popup__btn${foundByMe ? " cache-popup__btn--unmark" : ""}`}
-        onClick={handleClick}
-        disabled={busy || !online}
-        title={online ? undefined : "Marking found needs a connection."}
-      >
-        {busy ? "Saving…" : foundByMe ? "Unmark as found" : "Mark as found"}
-      </button>
       {solved && onClearSolved && (
         <button
           type="button"

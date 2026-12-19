@@ -9,12 +9,14 @@ import type { CacheDTO, CacheSummaryDTO, CacheType } from "@gctp/shared/caches";
 import type { Tours } from "@gctp/shared";
 import {
   clearSolvedCoordinates,
+  ApiError,
   fetchCacheDetail,
   listCaches,
   markCacheFound,
   unmarkCacheFound,
   type ListCachesParams,
 } from "../../lib/api.js";
+import type { TourCacheStatus } from "@gctp/shared/tours";
 import { mergeCachesById } from "../planning/halo-caches.js";
 import { OVERLAP_PX } from "./pixel-cluster.js";
 import { collapseByProximity } from "./marker-collapse.js";
@@ -252,6 +254,11 @@ export interface CachesLayerProps {
   savedTourCacheIds?: ReadonlySet<number>;
   /** The saved tours each cache is in — the popup's "In saved tour" line. */
   savedToursByCacheId?: ReadonlyMap<number, SavedTourRef[]>;
+  /**
+   * The opened tour's archived / gone / disabled caches (ADR-0056), so their
+   * popup says so instead of loading details that no longer exist.
+   */
+  unavailableById?: ReadonlyMap<number, TourCacheStatus>;
   /** Open a saved tour from the popup. */
   onOpenSavedTour?: (tourId: string) => void;
   /** Visits on the opened tour's imported walks, per cache (ADR-0044). */
@@ -271,6 +278,7 @@ export function CachesLayer({
   popupsEnabled = true,
   savedTourCacheIds,
   savedToursByCacheId,
+  unavailableById,
   walkVisitsByCacheId,
   onOpenSavedTour,
 }: CachesLayerProps): null {
@@ -290,6 +298,8 @@ export function CachesLayer({
   popupsEnabledRef.current = popupsEnabled;
   const savedToursByCacheIdRef = useRef(savedToursByCacheId);
   savedToursByCacheIdRef.current = savedToursByCacheId;
+  const unavailableByIdRef = useRef(unavailableById);
+  unavailableByIdRef.current = unavailableById;
   const walkVisitsRef = useRef(walkVisitsByCacheId);
   walkVisitsRef.current = walkVisitsByCacheId;
   const onOpenSavedTourRef = useRef(onOpenSavedTour);
@@ -896,6 +906,7 @@ export function CachesLayer({
       // attributes, hints); fetch them lazily on open. Header fields come from
       // the summary props so the popup paints instantly, then detail fills in.
       let detail: CacheDTO | null = null;
+      let unavailable = unavailableByIdRef.current?.get(id) ?? null;
       let found = props.foundByMe === 1;
       let solved = props.solved === 1;
       // Adventure-Lab completion rollup (FR-I19): how many of this adventure's
@@ -935,6 +946,7 @@ export function CachesLayer({
             neededMinutes={drop?.neededMinutes ?? null}
             savedTours={savedToursByCacheIdRef.current?.get(id) ?? []}
             walkVisits={walkVisitsRef.current?.get(id) ?? []}
+            unavailable={unavailable}
             onOpenSavedTour={
               onOpenSavedTourRef.current
                 ? (tourId) => {
@@ -990,28 +1002,36 @@ export function CachesLayer({
       };
 
       renderPopup();
-      void queryClient
-        .fetchQuery({
-          queryKey: ["cache-detail", id],
-          queryFn: () => fetchCacheDetail(id),
-          gcTime: 60_000,
-        })
-        .then((d) => {
-          detail = d;
-          renderPopup();
-          // The card just grew (chips). We mutated its DOM via React without
-          // telling MapLibre, so its anchor transform was rounded for the old
-          // size and the resized card can land on a sub-pixel → blurry text.
-          // Re-set the position after React commits (next frame) so MapLibre
-          // re-measures and re-rounds the transform for the final size.
-          requestAnimationFrame(() => {
-            if (popup.isOpen()) popup.setLngLat([lng, lat]);
+      // A cache gone from the user's data has no details to load (ADR-0056).
+      if (unavailable !== "missing")
+        void queryClient
+          .fetchQuery({
+            queryKey: ["cache-detail", id],
+            queryFn: () => fetchCacheDetail(id),
+            gcTime: 60_000,
+          })
+          .then((d) => {
+            detail = d;
+            renderPopup();
+            // The card just grew (chips). We mutated its DOM via React without
+            // telling MapLibre, so its anchor transform was rounded for the old
+            // size and the resized card can land on a sub-pixel → blurry text.
+            // Re-set the position after React commits (next frame) so MapLibre
+            // re-measures and re-rounds the transform for the final size.
+            requestAnimationFrame(() => {
+              if (popup.isOpen()) popup.setLngLat([lng, lat]);
+            });
+          })
+          .catch((err) => {
+            // 404: the row is gone (a saved tour's cache) — say so instead of
+            // "Loading details…" for ever. Otherwise leave the header-only popup.
+            if (err instanceof ApiError && err.status === 404) {
+              unavailable = "missing";
+              renderPopup();
+              return;
+            }
+            console.error("cache detail fetch failed", err);
           });
-        })
-        .catch((err) => {
-          // Leave the header-only popup; detail just won't fill in.
-          console.error("cache detail fetch failed", err);
-        });
 
       popup.on("close", () => {
         // Defer to next microtask so React doesn't unmount mid-event.

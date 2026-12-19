@@ -88,6 +88,8 @@ const DROPPED_LABEL_LAYER = "gctp-tour-dropped-label";
  * letter still say what it was — so colour isn't the distinction here.
  */
 const DROPPED_GRAY = "#757575";
+/** Ring of a stop whose cache is archived or gone (ADR-0056). */
+const DEAD_STOP_RING = "#d32f2f";
 const DROPPED_AL_ICON = markerImageId("al", DROPPED_GRAY);
 const DROPPED_OPACITY = 0.9;
 
@@ -119,6 +121,7 @@ export function TourLayer({
   legPicks,
   selectedLegIndex = null,
   onLegSelect,
+  deadCacheIds,
 }: {
   result: PlanResult | null;
   caches: readonly CacheSummaryDTO[] | undefined;
@@ -133,6 +136,11 @@ export function TourLayer({
   selectedLegIndex?: number | null;
   /** Fires when the user clicks a leg in edit mode. `null` clears. */
   onLegSelect?: (legIndex: number | null) => void;
+  /**
+   * Stops whose cache is archived or gone from the user's data (ADR-0056):
+   * drawn grey with a red ring instead of their type colour.
+   */
+  deadCacheIds?: ReadonlySet<number>;
 }): null {
   const { map, ready } = useMap();
 
@@ -393,12 +401,22 @@ export function TourLayer({
       type: "circle",
       source: STOP_SOURCE,
       // Non-AL stops; AL stops render as the squircle icon below.
-      filter: ["==", ["get", "stageSequence"], 0],
+      // Non-AL stops, and dead stops of any kind (grey + red ring, ADR-0056).
+      filter: [
+        "any",
+        ["==", ["get", "stageSequence"], 0],
+        ["==", ["get", "dead"], 1],
+      ],
       paint: {
         "circle-radius": 12,
         "circle-color": ["get", "color"],
-        "circle-stroke-color": "#ffffff",
-        "circle-stroke-width": 2,
+        "circle-stroke-color": [
+          "case",
+          ["==", ["get", "dead"], 1],
+          DEAD_STOP_RING,
+          "#ffffff",
+        ],
+        "circle-stroke-width": ["case", ["==", ["get", "dead"], 1], 3, 2],
       },
     });
     if (stopAlIconOk) {
@@ -406,7 +424,11 @@ export function TourLayer({
         id: STOP_AL_ICON_LAYER,
         type: "symbol",
         source: STOP_SOURCE,
-        filter: [">", ["get", "stageSequence"], 0],
+        filter: [
+          "all",
+          [">", ["get", "stageSequence"], 0],
+          ["==", ["get", "dead"], 0],
+        ],
         layout: {
           "icon-image": STOP_AL_ICON,
           "icon-size": STOP_AL_ICON_SIZE,
@@ -420,7 +442,11 @@ export function TourLayer({
         id: STOP_AL_ICON_LAYER,
         type: "circle",
         source: STOP_SOURCE,
-        filter: [">", ["get", "stageSequence"], 0],
+        filter: [
+          "all",
+          [">", ["get", "stageSequence"], 0],
+          ["==", ["get", "dead"], 0],
+        ],
         paint: {
           "circle-radius": 12,
           "circle-color": ["get", "color"],
@@ -659,6 +685,8 @@ export function TourLayer({
       isAL: boolean;
       /** AL stage number (0 for non-AL). */
       stageSequence: number;
+      /** 1 when the cache is archived or gone (ADR-0056). */
+      dead: number;
       /** Per-type fill colour, PRESERVED in the tour (ADR-0035) — not blanket red. */
       color: string;
       /** Demoted identity for the BR corner badge: type letter / "S{n}"/"L{n}". */
@@ -672,13 +700,17 @@ export function TourLayer({
             if (!cache) return null;
             const isAL = cache.type === "Adventure Lab";
             const stageSequence = cache.stageSequence ?? 0;
+            const dead = deadCacheIds?.has(id) ?? false;
             return {
               order: i + 1,
               code: cache.code,
               hasTool: cache.requiresTool ? 1 : 0,
               isAL,
               stageSequence,
-              color: TYPE_COLORS[cache.type] ?? TYPE_COLORS.Other,
+              dead: dead ? 1 : 0,
+              color: dead
+                ? DROPPED_GRAY
+                : (TYPE_COLORS[cache.type] ?? TYPE_COLORS.Other),
               identityText: isAL
                 ? `${cache.adventureSequential ? "L" : "S"}${stageSequence}`
                 : (TYPE_GLYPH[cache.type] ?? TYPE_GLYPH.Other),
@@ -769,6 +801,7 @@ export function TourLayer({
           code: s.code,
           hasTool: s.hasTool,
           stageSequence: s.stageSequence,
+          dead: s.dead,
           color: s.color,
           identityText: s.identityText,
         },
@@ -800,7 +833,7 @@ export function TourLayer({
     return () => {
       map.off("zoom", recompute);
     };
-  }, [map, ready, result, caches]);
+  }, [map, ready, result, caches, deadCacheIds]);
 
   // Keep the parking "P" marker legible when it sits on top of a stop: offset
   // it a few pixels and draw a short leader line back to its true location.
