@@ -10,22 +10,23 @@ export type SavedToursChoice = "off" | SavedToursFilter;
 
 const OPTIONS: { value: SavedToursChoice; label: string }[] = [
   { value: "all", label: "All saved tours" },
-  { value: "not-walked", label: "Not walked" },
-  { value: "walked", label: "Walked" },
+  { value: "todo", label: "To do" },
+  { value: "done", label: "Done (walked or all found)" },
   { value: "off", label: "Hide saved tours" },
 ];
 
 const TITLES: Record<SavedToursChoice, string> = {
   all: "Saved tours: all",
-  "not-walked": "Saved tours: not walked",
-  walked: "Saved tours: walked",
+  todo: "Saved tours: to do",
+  done: "Saved tours: done",
   off: "Saved tours: hidden",
 };
 
 /**
  * The map's saved-tours control (ADR-0047, FR-M16): one button with a small
- * menu — show all saved tours, only those not walked yet, only the walked
- * ones, or none. The counts say how many tours each choice draws.
+ * menu — show all saved tours, only those still to do, only the done ones
+ * (walked, or every cache found — ADR-0057), or none. The counts say how many
+ * tours each choice draws.
  */
 export function SavedToursMenu({
   value,
@@ -34,7 +35,7 @@ export function SavedToursMenu({
 }: {
   value: SavedToursChoice;
   onChange: (v: SavedToursChoice) => void;
-  counts: { all: number; walked: number };
+  counts: { all: number; done: number };
 }) {
   const [open, setOpen] = useState(false);
   const root = useRef<HTMLDivElement>(null);
@@ -56,8 +57,8 @@ export function SavedToursMenu({
 
   const count: Record<SavedToursChoice, number | null> = {
     all: counts.all,
-    "not-walked": counts.all - counts.walked,
-    walked: counts.walked,
+    todo: counts.all - counts.done,
+    done: counts.done,
     off: null,
   };
   return (

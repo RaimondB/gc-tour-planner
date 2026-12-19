@@ -16,7 +16,12 @@ import {
   Trash2,
   TriangleAlert,
 } from "lucide-react";
-import { tourNeedsUpdate, type SavedTourSummary } from "@gctp/shared/tours";
+import {
+  tourAllFound,
+  tourDone,
+  tourNeedsUpdate,
+  type SavedTourSummary,
+} from "@gctp/shared/tours";
 import { haversineMeters } from "@gctp/shared/geo";
 import {
   deleteTour,
@@ -137,7 +142,7 @@ export function MyToursPage(): JSX.Element {
         ? true
         : walked === "update"
           ? tourNeedsUpdate(t)
-          : (walked === "yes") === t.walkCount > 0,
+          : (walked === "yes") === tourDone(t),
     );
     if (sortMode !== "nearest" || !here) return list;
     return [...list].sort(
@@ -146,9 +151,8 @@ export function MyToursPage(): JSX.Element {
         haversineMeters(here, b.startPoint.coordinates),
     );
   }, [toursQuery.data, sortMode, here, walked]);
-  const walkedCount = (toursQuery.data ?? []).filter(
-    (t) => t.walkCount > 0,
-  ).length;
+  // Done = walked, or every cache found (ADR-0057).
+  const walkedCount = (toursQuery.data ?? []).filter(tourDone).length;
   const needsUpdateCount = (toursQuery.data ?? []).filter(
     tourNeedsUpdate,
   ).length;
@@ -340,8 +344,8 @@ export function MyToursPage(): JSX.Element {
             {(
               [
                 ["all", "All", totalCount],
-                ["yes", "Walked", walkedCount],
-                ["no", "Not walked", totalCount - walkedCount],
+                ["yes", "Done", walkedCount],
+                ["no", "To do", totalCount - walkedCount],
                 ...(needsUpdateCount > 0 || walked === "update"
                   ? ([["update", "Needs update", needsUpdateCount]] as const)
                   : []),
@@ -361,10 +365,10 @@ export function MyToursPage(): JSX.Element {
           {sortedTours.length === 0 && (
             <p className="muted tours-empty">
               {walked === "yes"
-                ? "None of your tours has a walk yet."
+                ? "None of your tours is done yet."
                 : walked === "update"
                   ? "All caches in your tours are still there."
-                  : "Every tour has been walked."}
+                  : "Every tour is done."}
             </p>
           )}
           <ul className="tours-list">
@@ -416,6 +420,7 @@ export function MyToursPage(): JSX.Element {
                         {formatDate(tour.lastWalkedAt)}
                       </span>
                     )}
+                    <FindBadge tour={tour} />
                     <UnavailableBadges tour={tour} />
                   </span>
                   {outingOf.has(tour.id) && (
@@ -568,5 +573,28 @@ function UnavailableBadges({ tour }: { tour: SavedTourSummary }) {
         </span>
       )}
     </>
+  );
+}
+
+/**
+ * How many caches a tour still has to find (ADR-0057) — a walk may not have
+ * been recorded, or caches were found another day. "All found" when nothing
+ * is left; nothing on a walked tour (its walk says how it went).
+ */
+function FindBadge({ tour }: { tour: SavedTourSummary }) {
+  if (tourAllFound(tour))
+    return (
+      <span
+        className="badge badge--walked"
+        title="Every cache is found, though no walk is recorded"
+      >
+        all found
+      </span>
+    );
+  if (tourDone(tour)) return null;
+  return (
+    <span className="badge badge--tofind">
+      {tour.stillToFind} of {tour.cacheCount} still to find
+    </span>
   );
 }

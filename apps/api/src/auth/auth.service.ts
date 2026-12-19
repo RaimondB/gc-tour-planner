@@ -122,13 +122,14 @@ export class AuthService {
   async getProfile(userId: string): Promise<Auth.ProfileResponse> {
     const row = await this.users.findById(userId);
     if (!row) throw new UnauthorizedException("No authenticated user");
-    return { gcUserGuid: row.gcUserGuid };
+    return { gcUserGuid: row.gcUserGuid, foundSource: row.foundSource };
   }
 
   /**
-   * Update the signed-in user's profile (FR-I19). Currently just the public
-   * Geocaching account GUID used for Adventure Lab completion. The input is
-   * already trimmed/normalised by the zod schema (empty → null).
+   * Update the signed-in user's profile: the public Geocaching account GUID
+   * used for Adventure Lab completion (FR-I19) and which finds count as found
+   * (ADR-0057). Omitted fields stay as they are; the GUID is already
+   * trimmed/normalised by the zod schema (empty → null).
    */
   async updateProfile(
     userId: string,
@@ -136,8 +137,15 @@ export class AuthService {
   ): Promise<Auth.ProfileResponse> {
     const row = await this.users.findById(userId);
     if (!row) throw new UnauthorizedException("No authenticated user");
-    await this.users.setGcUserGuid(userId, input.gcUserGuid);
-    return { gcUserGuid: input.gcUserGuid };
+    if (input.gcUserGuid !== undefined)
+      await this.users.setGcUserGuid(userId, input.gcUserGuid);
+    if (input.foundSource !== undefined)
+      await this.users.setFoundSource(userId, input.foundSource);
+    return {
+      gcUserGuid:
+        input.gcUserGuid !== undefined ? input.gcUserGuid : row.gcUserGuid,
+      foundSource: input.foundSource ?? row.foundSource,
+    };
   }
 
   /**

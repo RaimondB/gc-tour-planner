@@ -15,6 +15,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MAX_LOOP_CACHES,
   deadTourCaches,
+  tourDone,
   type ClusterCandidate,
   type ClusterDiagnostics,
   type PlanResult,
@@ -37,8 +38,12 @@ import {
   useSavedTourFootprints,
 } from "./features/tours/saved-tour-footprints.js";
 import { SkippedSavedToursNote } from "./features/tours/SkippedSavedToursNote.js";
-import { TourCacheNotice } from "./features/tours/TourCacheNotice.js";
+import {
+  TourCacheNotice,
+  TourFindStatus,
+} from "./features/tours/TourCacheNotice.js";
 import { unavailableById } from "./features/tours/unavailable-caches.js";
+import { useFoundSource } from "./features/auth/use-profile.js";
 import type { ActivityDetail } from "@gctp/shared/activities";
 import { ImportWalkDialog } from "./features/activities/ImportWalkDialog.js";
 import { TourWalks } from "./features/activities/TourWalks.js";
@@ -720,6 +725,8 @@ export default function App(): JSX.Element {
     walkedDays: detail.walkedDays,
     lastWalkedAt: detail.lastWalkedAt,
     unavailableCaches: detail.unavailableCaches,
+    foundCount: detail.foundCount,
+    stillToFind: detail.stillToFind,
     createdAt: detail.createdAt,
   });
 
@@ -1196,6 +1203,7 @@ export default function App(): JSX.Element {
   // walked filter (FR-M16); the skipped note in Pick a cluster explains
   // discovery, so it doesn't. The filter is remembered on this device.
   const savedTours = useSavedTourFootprints();
+  const foundSource = useFoundSource();
   const [savedToursFilter, setSavedToursFilterState] =
     useState<SavedToursFilter>(readSavedToursFilter);
   const savedTourCacheIds = useMemo(
@@ -1212,7 +1220,7 @@ export default function App(): JSX.Element {
   const savedToursCounts = useMemo(
     () => ({
       all: savedTours.footprints.length,
-      walked: savedTours.footprints.filter((f) => f.walkCount > 0).length,
+      done: savedTours.footprints.filter(tourDone).length,
     }),
     [savedTours.footprints],
   );
@@ -1566,6 +1574,11 @@ export default function App(): JSX.Element {
       new Set(
         deadTourCaches(openedDetail?.unavailableCaches ?? []).map((u) => u.id),
       ),
+    [openedDetail],
+  );
+  // The opened tour's found caches (ADR-0057): their stops are dimmed.
+  const openedFoundIds = useMemo(
+    () => new Set(openedDetail?.foundCacheIds ?? []),
     [openedDetail],
   );
   const openedUnavailable = useMemo(
@@ -2398,6 +2411,9 @@ export default function App(): JSX.Element {
           <p className="error">{(planMutation.error as Error).message}</p>
         )}
         {viewingOpenedTour && openedDetail && (
+          <TourFindStatus tour={openedDetail} />
+        )}
+        {viewingOpenedTour && openedDetail && (
           <TourCacheNotice
             tour={openedDetail}
             online={online}
@@ -2758,6 +2774,7 @@ export default function App(): JSX.Element {
               savedTourCacheIds={savedTourCacheIds}
               savedToursByCacheId={savedTours.byCacheId}
               unavailableById={openedUnavailable}
+              foundSource={foundSource}
               onOpenSavedTour={openTour}
               walkVisitsByCacheId={
                 viewingOpenedTour ? tourWalks.visitsByCache : undefined
@@ -2780,6 +2797,7 @@ export default function App(): JSX.Element {
               selectedLegIndex={selectedLegIndex}
               onLegSelect={setSelectedLegIndex}
               deadCacheIds={viewingOpenedTour ? openedDeadIds : undefined}
+              foundCacheIds={viewingOpenedTour ? openedFoundIds : undefined}
             />
             <WalkedTrackLayer walks={walkMode ? NO_WALKS : shownWalks} />
             <LegAlternativePreviewLayer

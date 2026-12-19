@@ -79,9 +79,19 @@ export type AuthUser = z.infer<typeof AuthUser>;
  * completion. Kept out of {@link AuthUser}/the session (which is identity only)
  * — it's a stored setting read fresh from the DB, so updating it is never stale.
  */
+/**
+ * Which finds count as "found" everywhere in GCTP (ADR-0057): `gctp` = every
+ * find, including caches marked found in the app; `official` = only
+ * geocaching.com finds (My Finds import) and Adventure Lab completion.
+ */
+export const FoundSource = z.enum(["gctp", "official"]);
+export type FoundSource = z.infer<typeof FoundSource>;
+
 export const ProfileResponse = z.object({
   /** Public GC account GUID (UUID form), or null when the user hasn't set one. */
   gcUserGuid: z.string().nullable(),
+  /** Which finds count as found (ADR-0057). Defaults for an older API. */
+  foundSource: FoundSource.default("gctp"),
 });
 export type ProfileResponse = z.infer<typeof ProfileResponse>;
 
@@ -91,6 +101,7 @@ export type ProfileResponse = z.infer<typeof ProfileResponse>;
  * UUID that appears in the user's profile URL), lower-cased for consistency.
  */
 export const UpdateProfileInput = z.object({
+  /** Omitted = unchanged. */
   gcUserGuid: z
     .string()
     .trim()
@@ -103,6 +114,9 @@ export const UpdateProfileInput = z.object({
           v,
         ),
       { message: "Must be a Geocaching account GUID (UUID form), or empty" },
-    ),
+    )
+    .optional(),
+  /** Which finds count as found (ADR-0057). Omitted = unchanged. */
+  foundSource: FoundSource.optional(),
 });
 export type UpdateProfileInput = z.infer<typeof UpdateProfileInput>;

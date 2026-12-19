@@ -66,3 +66,4 @@ We use lightweight ADRs (Michael Nygard style) to record decisions whose _why_ i
 | [0054](0054-region-coverage-map-and-requests.md) | Region coverage map and region requests on the public page | Accepted |
 | [0055](0055-osrm-mmap-and-clipped-regions.md) | OSRM memory-maps its graph; regions can be cut from a larger extract | Accepted |
 | [0056](0056-saved-tours-with-unavailable-caches.md) | Saved tours with archived, gone or disabled caches: repoint replaced rows, flag, replan without them | Accepted |
+| [0057](0057-found-status-source-and-tours-still-to-find.md) | Which finds count as found (GCTP or official only); tours' caches still to find, done = walked or all found | Accepted |

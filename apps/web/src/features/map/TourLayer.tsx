@@ -90,6 +90,9 @@ const DROPPED_LABEL_LAYER = "gctp-tour-dropped-label";
 const DROPPED_GRAY = "#757575";
 /** Ring of a stop whose cache is archived or gone (ADR-0056). */
 const DEAD_STOP_RING = "#d32f2f";
+/** Found stops fade like found caches do on the map (ADR-0057). */
+const FOUND_STOP_OPACITY: maplibregl.DataDrivenPropertyValueSpecification<number> =
+  ["case", ["==", ["get", "found"], 1], 0.45, 1];
 const DROPPED_AL_ICON = markerImageId("al", DROPPED_GRAY);
 const DROPPED_OPACITY = 0.9;
 
@@ -122,6 +125,7 @@ export function TourLayer({
   selectedLegIndex = null,
   onLegSelect,
   deadCacheIds,
+  foundCacheIds,
 }: {
   result: PlanResult | null;
   caches: readonly CacheSummaryDTO[] | undefined;
@@ -141,6 +145,8 @@ export function TourLayer({
    * drawn grey with a red ring instead of their type colour.
    */
   deadCacheIds?: ReadonlySet<number>;
+  /** Stops already found (ADR-0057): drawn faded, like a found cache. */
+  foundCacheIds?: ReadonlySet<number>;
 }): null {
   const { map, ready } = useMap();
 
@@ -417,6 +423,8 @@ export function TourLayer({
           "#ffffff",
         ],
         "circle-stroke-width": ["case", ["==", ["get", "dead"], 1], 3, 2],
+        "circle-opacity": FOUND_STOP_OPACITY,
+        "circle-stroke-opacity": FOUND_STOP_OPACITY,
       },
     });
     if (stopAlIconOk) {
@@ -435,6 +443,7 @@ export function TourLayer({
           "icon-allow-overlap": true,
           "icon-ignore-placement": true,
         },
+        paint: { "icon-opacity": FOUND_STOP_OPACITY },
       });
     } else {
       // No-canvas fallback (jsdom): a purple circle so AL stops still appear.
@@ -687,6 +696,8 @@ export function TourLayer({
       stageSequence: number;
       /** 1 when the cache is archived or gone (ADR-0056). */
       dead: number;
+      /** 1 when the cache is already found (ADR-0057). */
+      found: number;
       /** Per-type fill colour, PRESERVED in the tour (ADR-0035) — not blanket red. */
       color: string;
       /** Demoted identity for the BR corner badge: type letter / "S{n}"/"L{n}". */
@@ -708,6 +719,7 @@ export function TourLayer({
               isAL,
               stageSequence,
               dead: dead ? 1 : 0,
+              found: foundCacheIds?.has(id) ? 1 : 0,
               color: dead
                 ? DROPPED_GRAY
                 : (TYPE_COLORS[cache.type] ?? TYPE_COLORS.Other),
@@ -802,6 +814,7 @@ export function TourLayer({
           hasTool: s.hasTool,
           stageSequence: s.stageSequence,
           dead: s.dead,
+          found: s.found,
           color: s.color,
           identityText: s.identityText,
         },
@@ -833,7 +846,7 @@ export function TourLayer({
     return () => {
       map.off("zoom", recompute);
     };
-  }, [map, ready, result, caches, deadCacheIds]);
+  }, [map, ready, result, caches, deadCacheIds, foundCacheIds]);
 
   // Keep the parking "P" marker legible when it sits on top of a stop: offset
   // it a few pixels and draw a short leader line back to its true location.

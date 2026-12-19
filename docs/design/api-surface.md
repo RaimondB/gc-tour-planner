@@ -90,7 +90,10 @@ every field); only the HTTP response is mapped down via `toCacheSummary`.
 
 Full detail for a single cache — the popup-only fields the list omits. Returns
 the full `CacheDTO`. Owner-scoped (reuses `findByIds`); **404** when the id isn't
-the current user's (per-user GPX isolation).
+the current user's (per-user GPX isolation). `foundByMe` follows the user's
+found-status choice; `findSource` (`manual` | `gpx-finds-import` |
+`adventure-lab` | null) is the find record's own source, whatever counts
+([ADR-0057](../adr/0057-found-status-source-and-tours-still-to-find.md)).
 
 ## `POST /gpx/upload`
 
@@ -602,11 +605,11 @@ The saved-tour reads carry the freshness check (ETag → `304`) described under 
 | `POST /auth/login` | public | — | Sets session + `csrf` cookies |
 | `POST /auth/logout` | session | yes | Clears cookies (+ deletes Valkey session) |
 | `GET /auth/me` | session | — | Backs the web auth context |
-| `GET /auth/profile` | session | — | Editable settings — the GC account GUID (FR-I19) |
-| `POST /auth/profile` | session | yes | Update profile (GC account GUID for AL completion, FR-I19) |
+| `GET /auth/profile` | session | — | Editable settings — the GC account GUID (FR-I19), `foundSource` `gctp`\|`official` (FR-I23) |
+| `POST /auth/profile` | session | yes | Update profile (GC account GUID for AL completion, FR-I19; `foundSource`, FR-I23); omitted fields stay |
 | `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3) |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
-| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044); `unavailableCaches` `[{ id, status: archived\|missing\|disabled }]` (FR-P2.5, ADR-0056) — also on `/tours/:id` and `/tours/footprints` (which carries `walkCount` too) |
+| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044); `unavailableCaches` `[{ id, status: archived\|missing\|disabled }]` (FR-P2.5, ADR-0056), `foundCount`, `stillToFind` (FR-P2.6, ADR-0057) — also on `/tours/:id` (+ `foundCacheIds`) and `/tours/footprints` (which carries `walkCount` too) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |
 | `PATCH /tours/:id` | session | yes | Rename |
 | `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug, preview |

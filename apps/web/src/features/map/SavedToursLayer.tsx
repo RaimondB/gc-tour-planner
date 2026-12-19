@@ -73,7 +73,7 @@ export function SavedToursLayer({
   editingTourId = null,
 }: {
   enabled: boolean;
-  /** All saved tours, or only the walked / not-walked ones (FR-M16). */
+  /** All saved tours, or only the ones to do / done (FR-M16, ADR-0057). */
   filter?: SavedToursFilter;
   editingTourId?: string | null;
 }): null {

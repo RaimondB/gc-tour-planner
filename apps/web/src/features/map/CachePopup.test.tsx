@@ -1,9 +1,11 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { cleanup, render, screen } from "@testing-library/react";
 import { CachePopup } from "./CachePopup.js";
+
+afterEach(cleanup);
 
 // Reported on UAT: a saved tour's stage whose cache row was gone showed
 // "D … / T …" and "Loading details…" for ever, with a "Mark as found" button
@@ -45,5 +47,54 @@ describe("CachePopup — a saved tour's unavailable cache", () => {
   it("notes a temporarily disabled cache", () => {
     render(<CachePopup {...base} unavailable="disabled" />);
     expect(screen.getByText(/Temporarily disabled/)).toBeTruthy();
+  });
+});
+
+// Where a find comes from, said explicitly (ADR-0057).
+describe("CachePopup — find origin", () => {
+  const base = {
+    code: "GC81RBM",
+    name: "Broeksteenpad",
+    type: "Traditional",
+    difficulty: 1.5,
+    terrain: 2,
+    onToggleFound: vi.fn(),
+  };
+
+  it("says a find is official, or marked in GCTP only", () => {
+    const { rerender } = render(
+      <CachePopup {...base} foundByMe findSource="gpx-finds-import" />,
+    );
+    expect(screen.getByText("Found on geocaching.com.")).toBeTruthy();
+    rerender(
+      <CachePopup
+        {...base}
+        type="Adventure Lab"
+        foundByMe
+        findSource="adventure-lab"
+      />,
+    );
+    expect(screen.getByText("Completed in Adventure Lab.")).toBeTruthy();
+    rerender(<CachePopup {...base} foundByMe findSource="manual" />);
+    expect(screen.getByText(/marked in GCTP only/)).toBeTruthy();
+  });
+
+  it("counting official finds only: a GCTP mark doesn't count and marking is off", () => {
+    render(
+      <CachePopup
+        {...base}
+        foundByMe={false}
+        findSource="manual"
+        foundSource="official"
+      />,
+    );
+    expect(screen.getByText(/it doesn't count/)).toBeTruthy();
+    expect(
+      (
+        screen.getByRole("button", {
+          name: "Mark as found",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
   });
 });

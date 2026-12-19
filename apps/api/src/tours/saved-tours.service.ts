@@ -150,6 +150,8 @@ export class SavedToursService {
       cacheIds: r.cache_ids.map(Number),
       walkCount: r.walk_count,
       unavailableCaches: unavailable(r.unavailable_caches),
+      foundCount: r.found_count,
+      stillToFind: r.still_to_find,
     }));
   }
 
@@ -215,6 +217,8 @@ export class SavedToursService {
       walkedDays: r.walked_days,
       lastWalkedAt: r.last_walked_at?.toISOString() ?? null,
       unavailableCaches: unavailable(r.unavailable_caches),
+      foundCount: r.found_count,
+      stillToFind: r.still_to_find,
       createdAt: r.created_at.toISOString(),
     };
   }
@@ -222,6 +226,7 @@ export class SavedToursService {
   private toDetail(r: TourDetailRow): Tours.SavedTourDetail {
     return {
       ...this.toSummary(r),
+      foundCacheIds: (r.found_cache_ids ?? []).map(Number),
       parkingPoint: r.parking_geojson
         ? (JSON.parse(
             r.parking_geojson,

@@ -78,6 +78,8 @@ const TOUR = {
   hasPreview: false,
   isShared: false,
   startPoint: { type: "Point", coordinates: [5.12, 52.09] },
+  foundCount: 0,
+  stillToFind: 8,
 };
 
 const listTours = vi.fn();
@@ -138,7 +140,7 @@ describe("MyToursPage", () => {
     expect(screen.getByText("Forest loop")).toBeTruthy();
     expect(screen.getByText(/walked 1×/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: "Walked (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "Done (1)" }));
     expect(screen.queryByText("Forest loop")).toBeNull();
     expect(screen.getByText("Heath walk")).toBeTruthy();
     expect(navigate).toHaveBeenLastCalledWith({
@@ -147,7 +149,7 @@ describe("MyToursPage", () => {
       replace: true,
     });
 
-    fireEvent.click(screen.getByRole("button", { name: "Not walked (1)" }));
+    fireEvent.click(screen.getByRole("button", { name: "To do (1)" }));
     expect(screen.queryByText("Heath walk")).toBeNull();
     expect(screen.getByText("Forest loop")).toBeTruthy();
 
@@ -225,11 +227,37 @@ describe("MyToursPage", () => {
     });
   });
 
+  it("shows how many caches a tour still has to find, and counts an all-found tour as done", async () => {
+    const SOME = {
+      ...TOUR,
+      walkCount: 0,
+      foundCount: 3,
+      stillToFind: 5,
+    };
+    const ALL = {
+      ...TOUR,
+      id: "44444444-4444-4444-4444-444444444444",
+      name: "Found loop",
+      walkCount: 0,
+      foundCount: 8,
+      stillToFind: 0,
+    };
+    listTours.mockResolvedValue([SOME, ALL]);
+    renderPage();
+    await screen.findByText("Found loop");
+    expect(screen.getByText("5 of 8 still to find")).toBeTruthy();
+    expect(screen.getByText("all found")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done (1)" }));
+    expect(screen.getByText("Found loop")).toBeTruthy();
+    expect(screen.queryByText("Forest loop")).toBeNull();
+  });
+
   it("starts from the filter in the URL", async () => {
     mockSearch = { walked: "yes" };
     listTours.mockResolvedValue([{ ...TOUR, walkCount: 0 }]);
     renderPage();
-    await screen.findByText("None of your tours has a walk yet.");
+    await screen.findByText("None of your tours is done yet.");
     expect(screen.queryByText("Forest loop")).toBeNull();
   });
 

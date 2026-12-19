@@ -11,7 +11,7 @@ import { importFiles } from "./import-files.js";
  * series showed on the map but never became a cluster — it was in a tour saved
  * minutes before, and nothing said so. Now the tour's caches carry a badge,
  * their popup names the tour, Pick a cluster says what discovery skips, and a
- * map control switches the drawing — all tours, walked or not walked (FR-M16).
+ * map control switches the drawing — all tours, to do or done (FR-M16).
  *
  * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
  */
@@ -185,14 +185,14 @@ test("saved tours: badge, popup line, skipped note and the map control", async (
     .toEqual({ GCSMK01: 0, GCSMK02: 0, [NOT_IN_TOUR]: 0 });
   await expect(note).toBeVisible();
 
-  // The walked filter (FR-M16): the fixture tour has no walks, so "Walked"
-  // draws nothing and "Not walked" draws it, badges included.
-  await choose(/^Walked/);
+  // The done filter (FR-M16): the fixture tour has no walks and nothing
+  // found, so "Done" draws nothing and "To do" draws it, badges included.
+  await choose(/^Done/);
   await expect.poll(() => footprintNames(page)).toEqual([]);
   await expect
     .poll(() => badges(page))
     .toEqual({ GCSMK01: 0, GCSMK02: 0, [NOT_IN_TOUR]: 0 });
-  await choose(/^Not walked/);
+  await choose(/^To do/);
   await expect.poll(() => footprintNames(page)).toContain(TOUR_NAME);
   await expect
     .poll(() => badges(page))

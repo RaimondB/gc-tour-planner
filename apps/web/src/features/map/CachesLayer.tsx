@@ -5,7 +5,12 @@ import { useEffect, useRef } from "react";
 import * as maplibregl from "maplibre-gl";
 import { createRoot } from "react-dom/client";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CacheDTO, CacheSummaryDTO, CacheType } from "@gctp/shared/caches";
+import type {
+  CacheDTO,
+  CacheSummaryDTO,
+  CacheType,
+  FindSource,
+} from "@gctp/shared/caches";
 import type { Tours } from "@gctp/shared";
 import {
   clearSolvedCoordinates,
@@ -17,6 +22,7 @@ import {
   type ListCachesParams,
 } from "../../lib/api.js";
 import type { TourCacheStatus } from "@gctp/shared/tours";
+import type { FoundSource } from "@gctp/shared/auth";
 import { mergeCachesById } from "../planning/halo-caches.js";
 import { OVERLAP_PX } from "./pixel-cluster.js";
 import { collapseByProximity } from "./marker-collapse.js";
@@ -259,6 +265,8 @@ export interface CachesLayerProps {
    * popup says so instead of loading details that no longer exist.
    */
   unavailableById?: ReadonlyMap<number, TourCacheStatus>;
+  /** Which finds count as found for the user (ADR-0057), for the popup. */
+  foundSource?: FoundSource;
   /** Open a saved tour from the popup. */
   onOpenSavedTour?: (tourId: string) => void;
   /** Visits on the opened tour's imported walks, per cache (ADR-0044). */
@@ -279,6 +287,7 @@ export function CachesLayer({
   savedTourCacheIds,
   savedToursByCacheId,
   unavailableById,
+  foundSource = "gctp",
   walkVisitsByCacheId,
   onOpenSavedTour,
 }: CachesLayerProps): null {
@@ -300,6 +309,8 @@ export function CachesLayer({
   savedToursByCacheIdRef.current = savedToursByCacheId;
   const unavailableByIdRef = useRef(unavailableById);
   unavailableByIdRef.current = unavailableById;
+  const foundSourceRef = useRef(foundSource);
+  foundSourceRef.current = foundSource;
   const walkVisitsRef = useRef(walkVisitsByCacheId);
   walkVisitsRef.current = walkVisitsByCacheId;
   const onOpenSavedTourRef = useRef(onOpenSavedTour);
@@ -907,6 +918,8 @@ export function CachesLayer({
       // the summary props so the popup paints instantly, then detail fills in.
       let detail: CacheDTO | null = null;
       let unavailable = unavailableByIdRef.current?.get(id) ?? null;
+      // Set on a toggle here; else the detail read says (ADR-0057).
+      let toggledSource: FindSource | null | undefined;
       let found = props.foundByMe === 1;
       let solved = props.solved === 1;
       // Adventure-Lab completion rollup (FR-I19): how many of this adventure's
@@ -947,6 +960,12 @@ export function CachesLayer({
             savedTours={savedToursByCacheIdRef.current?.get(id) ?? []}
             walkVisits={walkVisitsRef.current?.get(id) ?? []}
             unavailable={unavailable}
+            findSource={
+              toggledSource !== undefined
+                ? toggledSource
+                : (detail?.findSource ?? null)
+            }
+            foundSource={foundSourceRef.current}
             onOpenSavedTour={
               onOpenSavedTourRef.current
                 ? (tourId) => {
@@ -969,6 +988,7 @@ export function CachesLayer({
                 if (found) await unmarkCacheFound(id);
                 else await markCacheFound(id);
                 found = !found;
+                toggledSource = found ? (detail?.findSource ?? "manual") : null;
                 renderPopup();
                 void queryClient.invalidateQueries({ queryKey: ["caches"] });
               } catch (err) {

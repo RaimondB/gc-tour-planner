@@ -84,6 +84,8 @@ interface CacheRow {
   parking_lngs: number[];
   parking_lats: number[];
   found_by_me: boolean;
+  /** Source of the raw find record (detail read only, ADR-0057). */
+  find_source?: string | null;
   /** FR-SF1: COUNT of additional_waypoints rows with type='stages' for this cache. */
   stage_count: number;
   /**
@@ -170,7 +172,7 @@ export class CachesRepository {
         eb
           .exists(
             eb
-              .selectFrom("cache_finds as f")
+              .selectFrom("effective_finds as f")
               .select(sql<number>`1`.as("one"))
               .whereRef("f.cache_id", "=", "c.id")
               .where("f.user_id", "=", p.ownerId),
@@ -217,7 +219,7 @@ export class CachesRepository {
         eb.not(
           eb.exists(
             eb
-              .selectFrom("cache_finds as f")
+              .selectFrom("effective_finds as f")
               .select(sql<number>`1`.as("one"))
               .whereRef("f.cache_id", "=", "c.id")
               .where("f.user_id", "=", p.ownerId),
@@ -333,6 +335,7 @@ export class CachesRepository {
         attributeIds: r.attribute_ids ?? [],
         parkingPoints: parking,
         foundByMe: Boolean(r.found_by_me),
+        findSource: null,
         stageCount: r.stage_count ?? 0,
         // NULL `description_hints` (pre-PR3 rows) maps to an empty
         // array on the DTO. The web layer can't tell "never scanned"
@@ -414,10 +417,17 @@ export class CachesRepository {
     const rows = await this.db
       .insertInto("cache_finds")
       .values(ids.map((r) => ({ cache_id: r.id, user_id: userId, source })))
-      .onConflict((oc) => oc.columns(["cache_id", "user_id"]).doNothing())
-      .returning("cache_id")
+      // An official find takes over a find marked in GCTP, so it still counts
+      // when the user counts official finds only (ADR-0057).
+      .onConflict((oc) =>
+        oc
+          .columns(["cache_id", "user_id"])
+          .doUpdateSet({ source: (eb) => eb.ref("excluded.source") })
+          .where("cache_finds.source", "=", "manual"),
+      )
+      .returning(sql<boolean>`(xmax = 0)`.as("inserted"))
       .execute();
-    return rows.length;
+    return rows.filter((r) => r.inserted).length;
   }
 
   /**
@@ -542,12 +552,20 @@ export class CachesRepository {
         eb
           .exists(
             eb
-              .selectFrom("cache_finds as f")
+              .selectFrom("effective_finds as f")
               .select(sql<number>`1`.as("one"))
               .whereRef("f.cache_id", "=", "c.id")
               .where("f.user_id", "=", userId),
           )
           .as("found_by_me"),
+        // Where the user's find record comes from, whatever counts as found
+        // (ADR-0057) — the popup says "marked in GCTP only" or "official".
+        eb
+          .selectFrom("cache_finds as rf")
+          .select("rf.source")
+          .whereRef("rf.cache_id", "=", "c.id")
+          .where("rf.user_id", "=", userId)
+          .as("find_source"),
         // FR-SF1: same `stage_count` subquery as in `find()`. The
         // planner consumes `findByIds()` results to assemble the
         // chosen cluster — `stageCount` shows up on the tour stops
@@ -604,6 +622,7 @@ export class CachesRepository {
         attributeIds: r.attribute_ids ?? [],
         parkingPoints: parking,
         foundByMe: Boolean(r.found_by_me),
+        findSource: findSource(r.find_source),
         stageCount: r.stage_count ?? 0,
         // NULL `description_hints` (pre-PR3 rows) maps to an empty
         // array on the DTO. The web layer can't tell "never scanned"
@@ -883,7 +902,7 @@ export class CachesRepository {
         AND NOT c.archived
         AND NOT c.disabled
         AND NOT EXISTS (
-          SELECT 1 FROM cache_finds f WHERE f.cache_id = c.id AND f.user_id = ${ownerId}
+          SELECT 1 FROM effective_finds f WHERE f.cache_id = c.id AND f.user_id = ${ownerId}
         )
     `.execute(this.db);
     return result.rows.map((r) => ({
@@ -903,4 +922,10 @@ export class CachesRepository {
       .executeTakeFirst();
     return !!row;
   }
+}
+
+/** A find record's source on the wire; unknown values read as null. */
+function findSource(v: string | null | undefined): Caches.FindSource | null {
+  const parsed = Caches.FindSource.safeParse(v);
+  return parsed.success ? parsed.data : null;
 }

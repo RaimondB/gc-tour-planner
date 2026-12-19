@@ -3,7 +3,8 @@
 
 import { useState, type JSX } from "react";
 import { classifyMulti } from "@gctp/shared/caches";
-import type { CacheType } from "@gctp/shared/caches";
+import type { CacheType, FindSource } from "@gctp/shared/caches";
+import type { FoundSource } from "@gctp/shared/auth";
 import type { Tours } from "@gctp/shared";
 import { AttributeChips } from "../caches/AttributeChips.js";
 import type { SavedTourRef } from "../tours/saved-tour-footprints.js";
@@ -129,6 +130,22 @@ export interface CachePopupProps {
    * temporarily disabled.
    */
   unavailable?: Tours.TourCacheStatus | null;
+  /** Where the user's find record comes from (ADR-0057); null = none. */
+  findSource?: FindSource | null;
+  /** Which finds count as found for the user (Account, ADR-0057). */
+  foundSource?: FoundSource;
+}
+
+/** The find's origin, said explicitly (ADR-0057). */
+function findOriginCopy(
+  findSource: FindSource,
+  foundSource: FoundSource,
+): string {
+  if (findSource === "gpx-finds-import") return "Found on geocaching.com.";
+  if (findSource === "adventure-lab") return "Completed in Adventure Lab.";
+  return foundSource === "official"
+    ? "Marked found in GCTP only — it doesn't count, you count official finds only (Account)."
+    : "Found — marked in GCTP only, not (yet) found on geocaching.com.";
 }
 
 const UNAVAILABLE_COPY: Record<Tours.TourCacheStatus, string> = {
@@ -167,7 +184,12 @@ export function CachePopup({
   walkVisits = [],
   onOpenSavedTour,
   unavailable = null,
+  findSource = null,
+  foundSource = "gctp",
 }: CachePopupProps): JSX.Element {
+  // Counting official finds only: a mark made here wouldn't count, and an
+  // official find isn't ours to remove.
+  const officialOnly = foundSource === "official";
   const gone = unavailable === "missing";
   const [busy, setBusy] = useState(false);
   const [clearingSolved, setClearingSolved] = useState(false);
@@ -224,6 +246,13 @@ export function CachePopup({
           {loadingDetail ? "…" : (terrain ?? "?")}
           {foundByMe && <span className="cache-popup__found-pill">Found</span>}
           {solved && <span className="cache-popup__found-pill">Solved</span>}
+        </div>
+      )}
+      {findSource && (
+        <div
+          className={`cache-popup__meta cache-popup__find-origin${findSource === "manual" ? " cache-popup__find-origin--gctp" : ""}`}
+        >
+          {findOriginCopy(findSource, foundSource)}
         </div>
       )}
       {unavailable && (
@@ -352,8 +381,14 @@ export function CachePopup({
           type="button"
           className={`cache-popup__btn${foundByMe ? " cache-popup__btn--unmark" : ""}`}
           onClick={handleClick}
-          disabled={busy || !online}
-          title={online ? undefined : "Marking found needs a connection."}
+          disabled={busy || !online || officialOnly}
+          title={
+            officialOnly
+              ? "You count official finds only (Account): found status comes from geocaching.com and Adventure Lab."
+              : online
+                ? undefined
+                : "Marking found needs a connection."
+          }
         >
           {busy ? "Saving…" : foundByMe ? "Unmark as found" : "Mark as found"}
         </button>

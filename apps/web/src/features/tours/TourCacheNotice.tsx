@@ -4,7 +4,12 @@
 import { useState, type JSX } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
-import { tourNeedsUpdate, type SavedTourDetail } from "@gctp/shared/tours";
+import {
+  tourAllFound,
+  tourDone,
+  tourNeedsUpdate,
+  type SavedTourDetail,
+} from "@gctp/shared/tours";
 import { deleteTour } from "../../lib/api.js";
 import { deadCachesLabel, disabledCachesLabel } from "./unavailable-caches.js";
 
@@ -106,5 +111,36 @@ export function TourCacheNotice({
       )}
       {error && <p className="error">{error}</p>}
     </div>
+  );
+}
+
+/**
+ * On an opened saved tour not walked yet: how many of its caches are still to
+ * find, under the user's found-source choice (ADR-0057). A walk may not have
+ * been recorded, or caches were found on another day.
+ */
+export function TourFindStatus({
+  tour,
+}: {
+  tour: Pick<
+    SavedTourDetail,
+    "walkCount" | "cacheCount" | "foundCount" | "stillToFind"
+  >;
+}): JSX.Element | null {
+  if (tourAllFound(tour))
+    return (
+      <p className="tour-find-status tour-find-status--done">
+        All caches of this tour are found.
+      </p>
+    );
+  if (tourDone(tour)) return null;
+  return (
+    <p className="tour-find-status">
+      <strong>
+        {tour.stillToFind} of {tour.cacheCount}
+      </strong>{" "}
+      caches still to find
+      {tour.foundCount > 0 ? ` · ${tour.foundCount} already found` : ""}.
+    </p>
   );
 }

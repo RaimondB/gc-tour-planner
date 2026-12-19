@@ -79,6 +79,10 @@ on/off switch: *All saved tours* (default, as before), *Not walked*,
   route profile, and neither goes in the URL — the planner map's other
   display toggles aren't either.
 
+Later the same day ([ADR-0057](0057-found-status-source-and-tours-still-to-find.md)):
+the choices became *To do* / *Done*, and done also covers a tour whose caches
+are all found without a recorded walk.
+
 ## Alternatives considered
 
 - **Hide saved-tour caches from the map.** Rejected: ADR-0038 keeps them
