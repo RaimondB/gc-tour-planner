@@ -44,6 +44,8 @@ export function dropReasonCopy(
       return "Skipped — part of an adventure that didn't fully fit (kept whole).";
     case "candidate-cap":
       return "Skipped — the adventure didn't fit the candidate cap for this tour.";
+    case "found":
+      return "Left out — you've already found it.";
   }
 }
 

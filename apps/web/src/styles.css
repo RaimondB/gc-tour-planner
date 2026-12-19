@@ -2078,6 +2078,15 @@ button.primary:disabled {
   line-height: 1.3;
 }
 
+/* "N already-found caches left out" (ADR-0057) — informational, not a warning. */
+.plan-note {
+  font-size: 0.78rem;
+  color: var(--color-muted);
+  border-left: 3px solid var(--color-muted);
+  padding: 0.4rem 0.55rem;
+  line-height: 1.3;
+}
+
 /* Tour peek headline — stats + (optional) Replan, then a prominent navigate. */
 .tour-peek__row {
   display: flex;

@@ -57,6 +57,13 @@ The owner asked for two things:
    remove).
 7. **Freshness** (ADR-0053) includes `found_source`, so switching it changes
    every tour/walk read's ETag.
+8. **Planning never routes a found cache.** Discovery already leaves found
+   caches out, but replanning a saved tour or a cluster found since discovery
+   still hands them to the planner. `ToursService.planLoop` removes them before
+   either planner runs and reports each as a `found` drop (*Left out — you've
+   already found it*; the plan panel counts them), and completing an Adventure
+   Lab adds only its unfound stages (FR-I19). With fewer than two caches left to
+   find, the plan is refused with a message saying so.
 
 ## Consequences
 

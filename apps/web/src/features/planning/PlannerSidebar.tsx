@@ -720,6 +720,13 @@ export function PlanResultPanel({
           details.
         </div>
       )}
+      {result.droppedCaches.some((d) => d.reason === "found") && (
+        <div className="plan-note">
+          {result.droppedCaches.filter((d) => d.reason === "found").length}{" "}
+          already-found cache(s) left out, so the route only visits the caches
+          still to find.
+        </div>
+      )}
       {result.droppedCaches.some((d) => d.reason === "time") && (
         <div className="plan-warning">
           {result.droppedCaches.filter((d) => d.reason === "time").length}{" "}

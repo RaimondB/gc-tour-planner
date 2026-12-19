@@ -14,8 +14,14 @@ function cache(
   id: number,
   type: string,
   adventureId: string | null = null,
+  found = false,
 ): Caches.CacheDTO {
-  return { id, type, adventureId } as unknown as Caches.CacheDTO;
+  return {
+    id,
+    type,
+    adventureId,
+    foundByMe: found,
+  } as unknown as Caches.CacheDTO;
 }
 
 const ownerId = "o1";
@@ -253,5 +259,52 @@ describe("ToursService.planLoop — strategy selection", () => {
       id: 1,
       reason: "unreachable",
     });
+  });
+});
+
+describe("ToursService.planLoop — found caches are left out", () => {
+  it("replanning a tour with a found cache routes only the caches still to find", async () => {
+    const { svc, greedy } = makeService({
+      mode: "auto",
+      rows: [
+        cache(1, "traditional"),
+        cache(2, "traditional", null, true),
+        cache(3, "traditional"),
+      ],
+    });
+    const res = await svc.planLoop(ownerId, {
+      ...input,
+      cacheIds: [1, 2, 3],
+    } as unknown as Tours.PlanLoopInput);
+    expect(greedy.planLoop).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({ cacheIds: [1, 3] }),
+    );
+    expect(res.droppedCaches).toContainEqual({ id: 2, reason: "found" });
+    expect(res.droppedCacheIds).toContain(2);
+  });
+
+  it("does not pull an Adventure Lab's found stages back in", async () => {
+    const { svc, solver } = makeService({
+      mode: "auto",
+      rows: [cache(1, "Adventure Lab", "A1"), cache(2, "traditional")],
+      stages: [
+        cache(1, "Adventure Lab", "A1"),
+        cache(3, "Adventure Lab", "A1", true),
+        cache(4, "Adventure Lab", "A1"),
+      ],
+    });
+    await svc.planLoop(ownerId, input);
+    const sent = vi.mocked(solver.planLoop).mock.calls[0]![1];
+    expect([...sent.cacheIds].sort()).toEqual([1, 2, 4]);
+  });
+
+  it("says so when fewer than two caches are still to find", async () => {
+    const { svc, greedy } = makeService({
+      mode: "auto",
+      rows: [cache(1, "traditional", null, true), cache(2, "traditional")],
+    });
+    await expect(svc.planLoop(ownerId, input)).rejects.toThrow(/already found/);
+    expect(greedy.planLoop).not.toHaveBeenCalled();
   });
 });

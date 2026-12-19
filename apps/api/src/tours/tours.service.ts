@@ -5,6 +5,7 @@ import {
   Inject,
   Injectable,
   Logger,
+  BadRequestException,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -113,18 +114,43 @@ export class ToursService {
     // fast greedy path. Override with TOUR_PLANNER=greedy (force fast path) or
     // =solver (force the solver for every plan).
     const mode = (this.config.get<string>("TOUR_PLANNER") ?? "auto").trim();
+    const rows = await this.cachesRepo.findByIds(ownerId, input.cacheIds);
+    // Found caches (under the user's found-source choice, ADR-0057) are never
+    // routed: discovery already leaves them out, but a replanned saved tour or a
+    // cluster found since discovery still carries them. They come back as
+    // `found` drops so the user sees why they left the tour.
+    const foundIds = new Set(rows.filter((c) => c.foundByMe).map((c) => c.id));
+    const foundDrops: Tours.DroppedCache[] = [...new Set(input.cacheIds)]
+      .filter((id) => foundIds.has(id))
+      .map((id) => ({ id, reason: "found" }));
+    if (foundDrops.length > 0) {
+      const left = [...new Set(input.cacheIds)].filter(
+        (id) => !foundIds.has(id),
+      );
+      if (left.length < 2)
+        throw new BadRequestException(
+          `${foundDrops.length} of these caches are already found; ${left.length === 0 ? "none is" : "only one is"} left to plan a tour with.`,
+        );
+      input = { ...input, cacheIds: left };
+    }
+
     let useSolver: boolean;
     if (mode === "solver") useSolver = true;
     else if (mode === "greedy") useSolver = false;
-    else {
-      // auto: solver only when the candidate set contains Adventure Lab stages.
-      const rows = await this.cachesRepo.findByIds(ownerId, input.cacheIds);
-      useSolver = rows.some((c) => c.type === "Adventure Lab");
-    }
+    // auto: solver only when the candidate set contains Adventure Lab stages.
+    else
+      useSolver = rows.some(
+        (c) => c.type === "Adventure Lab" && !foundIds.has(c.id),
+      );
 
     if (!useSolver)
       return this.assertFinitePlan(
-        await this.withPlaceLabel(await this.greedy.planLoop(ownerId, input)),
+        await this.withPlaceLabel(
+          this.withPreplanDrops(
+            await this.greedy.planLoop(ownerId, input),
+            foundDrops,
+          ),
+        ),
       );
 
     // Pull in any missing stages of adventures already in the selection so the
@@ -153,7 +179,9 @@ export class ToursService {
       }
     }
     return this.assertFinitePlan(
-      await this.withPlaceLabel(this.withPreplanDrops(result, preplanDrops)),
+      await this.withPlaceLabel(
+        this.withPreplanDrops(result, [...foundDrops, ...preplanDrops]),
+      ),
     );
   }
 
@@ -255,7 +283,8 @@ export class ToursService {
     );
     const byAdventure = new Map<string, number[]>();
     for (const s of stages) {
-      if (s.adventureId == null) continue;
+      // A found stage is done (FR-I19): the adventure is complete without it.
+      if (s.adventureId == null || s.foundByMe) continue;
       const arr = byAdventure.get(s.adventureId) ?? [];
       arr.push(s.id);
       byAdventure.set(s.adventureId, arr);
