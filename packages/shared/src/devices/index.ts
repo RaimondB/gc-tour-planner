@@ -114,9 +114,44 @@ export const DEVICE_LABEL_MAX = 40;
 export const DEVICE_TOUR_LIMIT = 30;
 
 /**
+ * `?n=`: a device app with little memory asks for fewer tours (1 to
+ * DEVICE_TOUR_LIMIT, per part like the limit). Anything else is refused.
+ */
+export const DeviceTourCount = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(DEVICE_TOUR_LIMIT);
+
+/** Decimals kept of a position a device sends: 2 ≈ 1 km. */
+export const DEVICE_NEAR_DECIMALS = 2;
+
+/**
+ * `X-GCTP-Near: <lat>,<lon>`: the device's rough position, so the list holds
+ * the tours that start closest to it (FR-D2.5). Used only to sort that answer:
+ * the API rounds it to DEVICE_NEAR_DECIMALS whatever the device sent, never
+ * stores or logs it. A header, not a query parameter, because request logs
+ * keep the query string. `null` when absent; a malformed value is refused.
+ */
+export function parseDeviceNear(
+  header: string | undefined,
+): [number, number] | null | "invalid" {
+  if (header === undefined || header.trim() === "") return null;
+  const m = /^\s*(-?\d{1,2}(?:\.\d+)?)\s*,\s*(-?\d{1,3}(?:\.\d+)?)\s*$/.exec(
+    header,
+  );
+  if (!m) return "invalid";
+  const lat = Number(m[1]);
+  const lon = Number(m[2]);
+  if (Math.abs(lat) > 90 || Math.abs(lon) > 180) return "invalid";
+  const f = 10 ** DEVICE_NEAR_DECIMALS;
+  return [Math.round(lat * f) / f, Math.round(lon * f) / f];
+}
+
+/**
  * `GET /device/v1/tours`: flat rows `[id, name, meters, caches, rev, walks,
  * lat, lon, label]`,
- * newest first. `?w=0` lists only tours not walked yet (the ones a device app keeps
+ * newest first, or closest first with `X-GCTP-Near` (parseDeviceNear). `?w=0` lists only tours not walked yet (the ones a device app keeps
  * as courses, FR-D4); `?w=1` those and then the walked ones, each part at most
  * DEVICE_TOUR_LIMIT. `rev` (seconds) changes whenever the tour does, so a device app
  * knows a course it stored is out of date; `walks` counts the tour's walks;

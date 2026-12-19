@@ -100,7 +100,9 @@ describe("other services in the policy follow the configuration", () => {
     expect(
       screen.getByText(/Garmin \(Garmin Connect app\):/).parentElement
         ?.textContent,
-    ).toMatch(/device's key, your list of saved tours, and the route/);
+    ).toMatch(
+      /device's key, its rough position when it asks for your tours, your list of saved tours, and the route/,
+    );
     expect(screen.queryByText(/Sign-up check:/)).toBeNull();
     expect(
       screen.getByText(/^Your Garmin Connect link/).parentElement?.textContent,

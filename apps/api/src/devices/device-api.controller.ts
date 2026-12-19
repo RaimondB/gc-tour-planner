@@ -6,6 +6,7 @@ import {
   Body,
   Controller,
   Get,
+  Headers,
   HttpCode,
   Param,
   ParseUUIDPipe,
@@ -14,7 +15,13 @@ import {
   Res,
   UseGuards,
 } from "@nestjs/common";
-import { ApiOperation, ApiQuery, ApiResponse, ApiTags } from "@nestjs/swagger";
+import {
+  ApiHeader,
+  ApiOperation,
+  ApiQuery,
+  ApiResponse,
+  ApiTags,
+} from "@nestjs/swagger";
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import type { Response } from "express";
 import { Devices } from "@gctp/shared";
@@ -71,7 +78,8 @@ export class DeviceApiController {
     description: "Too many requests from this device.",
   })
   @ApiOperation({
-    summary: "Device: the user's saved tours, newest first, compact rows",
+    summary:
+      "Device: the user's saved tours, newest (or with X-GCTP-Near closest) first, compact rows",
   })
   @ApiQuery({
     name: "w",
@@ -79,12 +87,37 @@ export class DeviceApiController {
     description:
       "`0`: only tours not walked yet (the ones a device app keeps); `1`: those plus the walked ones.",
   })
+  @ApiQuery({
+    name: "n",
+    required: false,
+    description: `At most this many tours per part, 1–${Devices.DEVICE_TOUR_LIMIT} (default ${Devices.DEVICE_TOUR_LIMIT}).`,
+  })
+  @ApiHeader({
+    name: "X-GCTP-Near",
+    required: false,
+    description:
+      "`<lat>,<lon>`: the device's rough position; the tours that start closest come first. Rounded to ~1 km, used only for this sort, never stored or logged.",
+  })
+  @ApiResponse({
+    status: 400,
+    description: "`n` out of range or a malformed X-GCTP-Near.",
+  })
   async list(
     @CurrentDevice() device: DeviceActor,
     @Query("w") walked?: string,
+    @Query("n") count?: string,
+    @Headers("x-gctp-near") nearHeader?: string,
   ): Promise<Devices.DeviceTourList> {
     const mode = walked === "0" ? "open" : walked === "1" ? "both" : "all";
-    return this.tours.list(device.userId, mode);
+    let max: number | undefined;
+    if (count !== undefined) {
+      const n = Devices.DeviceTourCount.safeParse(count);
+      if (!n.success) throw new BadRequestException("Invalid tour count");
+      max = n.data;
+    }
+    const near = Devices.parseDeviceNear(nearHeader);
+    if (near === "invalid") throw new BadRequestException("Invalid position");
+    return this.tours.list(device.userId, mode, { max, near });
   }
 
   @Post("walks/sync")

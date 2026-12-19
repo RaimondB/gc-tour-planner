@@ -38,7 +38,7 @@ device                         API                              user (signed in)
 | `POST /devices/approve` | session | yes | `{ userCode, name }` → 204; 404 unknown/expired/used code |
 | `GET /devices` | session | — | `DeviceSummary[]` (active only) |
 | `DELETE /devices/:id` | session | yes | Revoke; 404 if not the user's |
-| `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }`, newest first, ≤ 30; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones (≤ 30 each); `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals), `label` = the name to list (§3); 429 over the device limit |
+| `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }`, newest first, ≤ 30; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones (≤ 30 each); `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals), `label` = the name to list (§3); `?n=1–30` fewer per part; header `X-GCTP-Near: lat,lon` (rounded to 2 decimals server-side, used for this sort only, not stored or logged) → closest `tours.start_point` first, ties newest first (FR-D2.5); 400 bad `n`/position; 429 over the device limit |
 | `GET /device/v1/tours/:id/course.fit` | device bearer | — | `application/vnd.ant.fit`; 404 unknown tour / no course service; 429 over the device limit |
 | `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | — | `{ a?: 1 }` → 200 `DeviceSyncResult` `{ s, n, l }` (FR-D3, §4a); 429 over the device limit |
 

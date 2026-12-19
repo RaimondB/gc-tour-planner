@@ -159,9 +159,12 @@ export function PrivacyPolicy({
           unpair it. If you delete the app without unpairing, its courses may
           stay in the device's Courses until you delete them there. To show how
           far each tour starts from you and list the nearest first, the app
-          reads the device's position; it stays on the device and is never sent
-          to this site. <em>Why:</em> so the device can show and navigate your
-          tours, also without a connection.
+          reads the device's position. When it fetches your tour list it sends
+          that position rounded to about 1 km, so this site can send the tours
+          that start closest to you; the site uses it only to sort that list and
+          doesn&rsquo;t store or log it. <em>Why:</em> so the device can show
+          and navigate your tours, also without a connection, and devices with
+          little memory get the tours nearest to you.
         </li>
         <li>
           <strong>Walks you import</strong> (only with your consent): the walk's
@@ -302,13 +305,13 @@ export function PrivacyPolicy({
           <strong>Garmin (Garmin Connect app):</strong> the GCTP device app on a
           watch or handheld reaches this site through the Garmin Connect app on
           your phone — Garmin's software. Everything the device exchanges with
-          this site passes through it: the device's key, your list of saved
-          tours, and the route and cache positions of your tours (which can
-          include where you park); and, when an activity ends and{" "}
-          <em>Sync walks after an activity</em> is on, a request asking this
-          site to fetch your walks from Garmin now — it carries nothing from the
-          activity. This happens only when you use the device app, under
-          Garmin's privacy terms.
+          this site passes through it: the device's key, its rough position when
+          it asks for your tours, your list of saved tours, and the route and
+          cache positions of your tours (which can include where you park); and,
+          when an activity ends and <em>Sync walks after an activity</em> is on,
+          a request asking this site to fetch your walks from Garmin now — it
+          carries nothing from the activity. This happens only when you use the
+          device app, under Garmin's privacy terms.
         </li>
       </ul>
 
