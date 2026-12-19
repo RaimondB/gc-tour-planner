@@ -16,11 +16,13 @@ const tour = (
   id: string,
   name: string,
   cacheIds: number[],
+  walkCount = 0,
 ): SavedTourFootprint => ({
   id,
   name,
   geometry: line,
   cacheIds,
+  walkCount,
 });
 
 describe("saved-tour footprints", () => {

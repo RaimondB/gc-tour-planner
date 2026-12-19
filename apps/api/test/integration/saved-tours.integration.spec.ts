@@ -501,6 +501,7 @@ describe("M6-γ saved-tours persistence (PostGIS via Testcontainers)", () => {
     // The tour's caches ride along, as numbers on the wire (ADR-0047).
     const wire = await svc.footprints(u.id);
     expect(wire[0]!.cacheIds).toEqual([a, b]);
+    expect(wire[0]!.walkCount).toBe(0);
 
     // Owner-scoped: another user gets nothing.
     expect(await repo.footprints(otherId)).toHaveLength(0);

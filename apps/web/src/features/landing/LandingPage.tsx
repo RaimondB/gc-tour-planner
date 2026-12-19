@@ -85,7 +85,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Saved tours on the map",
-    body: "Your saved loops show as faint footprints on the planner map, so you can see at a glance which areas you've already covered. Click one to open it.",
+    body: "Your saved loops show on the planner map, and their caches carry a badge, so you can see at a glance which areas you've already covered. Show all of them, only the ones you still have to walk, or only the ones you walked. Click one to open it.",
   },
   {
     title: "Import your walks",

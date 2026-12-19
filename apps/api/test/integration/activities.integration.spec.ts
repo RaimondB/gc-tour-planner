@@ -253,6 +253,9 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
       walkCount: 1,
       lastWalkedAt: "2030-06-01T09:00:00.000Z",
     });
+    // The map's walked filter reads the same count off the footprints (FR-M16).
+    const prints = await tours.footprints(me);
+    expect(prints.find((x) => x.id === t)?.walkCount).toBe(1);
     const walks = await service.listForTour(me, t);
     expect(walks).toHaveLength(1);
     expect(walks[0]!.points.length).toBeGreaterThan(100);

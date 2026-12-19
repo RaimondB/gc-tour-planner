@@ -11,7 +11,7 @@ import { importFiles } from "./import-files.js";
  * series showed on the map but never became a cluster — it was in a tour saved
  * minutes before, and nothing said so. Now the tour's caches carry a badge,
  * their popup names the tour, Pick a cluster says what discovery skips, and a
- * map control switches the drawing.
+ * map control switches the drawing — all tours, walked or not walked (FR-M16).
  *
  * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
  */
@@ -111,7 +111,7 @@ async function footprintNames(page: Page): Promise<string[]> {
   });
 }
 
-test("saved tours: badge, popup line, skipped note and the map switch", async ({
+test("saved tours: badge, popup line, skipped note and the map control", async ({
   page,
 }) => {
   await page.goto("/");
@@ -167,19 +167,39 @@ test("saved tours: badge, popup line, skipped note and the map switch", async ({
     `2 caches skipped — already in saved tour “${TOUR_NAME}”`,
   );
 
-  // The map switch hides the drawing and the badges; the note stays.
-  const toggle = page.getByRole("button", { name: "Saved tours" });
-  await expect(toggle).toHaveAttribute("aria-pressed", "true");
-  await toggle.click();
-  await expect(toggle).toHaveAttribute("aria-pressed", "false");
+  // The map control hides the drawing and the badges; the note stays.
+  const control = page.getByRole("button", { name: "Saved tours" });
+  const choose = async (label: RegExp) => {
+    await control.click();
+    await page.getByRole("menuitemradio", { name: label }).click();
+  };
+  await control.click();
+  await expect(
+    page.getByRole("menuitemradio", { name: /^All saved tours/ }),
+  ).toHaveAttribute("aria-checked", "true");
+  await page.keyboard.press("Escape");
+  await choose(/^Hide saved tours/);
   await expect.poll(() => footprintNames(page)).toEqual([]);
   await expect
     .poll(() => badges(page))
     .toEqual({ GCSMK01: 0, GCSMK02: 0, [NOT_IN_TOUR]: 0 });
   await expect(note).toBeVisible();
 
+  // The walked filter (FR-M16): the fixture tour has no walks, so "Walked"
+  // draws nothing and "Not walked" draws it, badges included.
+  await choose(/^Walked/);
+  await expect.poll(() => footprintNames(page)).toEqual([]);
+  await expect
+    .poll(() => badges(page))
+    .toEqual({ GCSMK01: 0, GCSMK02: 0, [NOT_IN_TOUR]: 0 });
+  await choose(/^Not walked/);
+  await expect.poll(() => footprintNames(page)).toContain(TOUR_NAME);
+  await expect
+    .poll(() => badges(page))
+    .toEqual({ GCSMK01: 1, GCSMK02: 1, [NOT_IN_TOUR]: 0 });
+
   // …and Open in the note opens the tour.
-  await toggle.click();
+  await choose(/^All saved tours/);
   await note.getByRole("button", { name: "Open" }).first().click();
   await expect(page.getByRole("heading", { name: "Planned loop" })).toBeVisible(
     {
