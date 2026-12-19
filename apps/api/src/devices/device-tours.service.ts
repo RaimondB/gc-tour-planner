@@ -4,7 +4,7 @@
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Devices, Tours } from "@gctp/shared";
 import { SavedToursRepository } from "../tours/saved-tours.repository.js";
-import { buildCourse } from "./course-geometry.js";
+import { buildCourse, haversine } from "./course-geometry.js";
 import {
   COURSE_SERVICE,
   CourseServiceError,
@@ -76,6 +76,13 @@ function startOf(geojson: string): [number, number] {
 
 export type DeviceTourListMode = "all" | "open" | "both";
 
+export interface DeviceTourListOptions {
+  /** At most this many per part (a small device asks for fewer, FR-D2.5). */
+  max?: number;
+  /** The device's rough `[lat, lon]`: closest start first instead of newest. */
+  near?: [number, number] | null;
+}
+
 /** The device API's view of the user's saved tours (FR-D2). Owner-scoped. */
 @Injectable()
 export class DeviceToursService {
@@ -89,14 +96,29 @@ export class DeviceToursService {
   /**
    * Newest first, at most DEVICE_TOUR_LIMIT tours per part (FR-D2, FR-D4):
    * `open` the tours not walked yet, `both` those and then the walked ones,
-   * `all` the newest of every tour (clients before FR-D4).
+   * `all` the newest of every tour (clients before FR-D4). With `near`, the
+   * tours that start closest to it instead (FR-D2.5; ties stay newest
+   * first); `near` is used for this sort only.
    */
   async list(
     userId: string,
     mode: DeviceTourListMode = "all",
+    { max, near }: DeviceTourListOptions = {},
   ): Promise<Devices.DeviceTourList> {
-    const rows = await this.tours.list(userId); // newest first
-    const limit = Devices.DEVICE_TOUR_LIMIT;
+    const newest = await this.tours.list(userId); // newest first
+    const rows = near
+      ? newest
+          .map((r, i) => {
+            const [lat, lon] = startOf(r.start_geojson);
+            return { r, i, d: haversine([near[1], near[0]], [lon, lat]) };
+          })
+          .sort((a, b) => a.d - b.d || a.i - b.i)
+          .map((x) => x.r)
+      : newest;
+    const limit = Math.min(
+      max ?? Devices.DEVICE_TOUR_LIMIT,
+      Devices.DEVICE_TOUR_LIMIT,
+    );
     let picked = rows.slice(0, limit);
     if (mode !== "all") {
       const open = rows.filter((r) => r.walk_count === 0).slice(0, limit);

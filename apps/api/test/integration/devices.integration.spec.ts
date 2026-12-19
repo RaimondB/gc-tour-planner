@@ -418,6 +418,52 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     ]);
   });
 
+  it("lists the tours closest to the device's rough position, at most n per part (FR-D2.5)", async () => {
+    const user = (
+      await pg.db
+        .insertInto("users")
+        .values({ email: "dev-near@gctp.local", display_name: "Near" })
+        .returning("id")
+        .executeTakeFirstOrThrow()
+    ).id;
+    const saver = new SavedToursService(
+      new SavedToursRepository(pg.db),
+      new CachesRepository(pg.db),
+    );
+    const at = (lng: number, lat: number): Tours.PlanResult => ({
+      ...plan,
+      parking: {
+        ...plan.parking,
+        point: { type: "Point", coordinates: [lng, lat] },
+      },
+    });
+    // Saved oldest to newest: far, near, middle.
+    const far = await saver.save(user, {
+      name: "Far loop",
+      plan: at(6.5, 52.5),
+    });
+    const near = await saver.save(user, {
+      name: "Near loop",
+      plan: at(5.91, 51.91),
+    });
+    const mid = await saver.save(user, {
+      name: "Middle loop",
+      plan: at(6.1, 52.1),
+    });
+    const tours = new DeviceToursService(
+      new SavedToursRepository(pg.db),
+      new FakeCourseService(true),
+    );
+    const ids = async (opts: Parameters<typeof tours.list>[2]) =>
+      (await tours.list(user, "open", opts)).t.map(([id]) => id);
+
+    expect(await ids({})).toEqual([mid.id, near.id, far.id]);
+    expect(await ids({ near: [51.9, 5.9] })).toEqual([near.id, mid.id, far.id]);
+    expect(await ids({ near: [52.5, 6.5] })).toEqual([far.id, mid.id, near.id]);
+    expect(await ids({ near: [51.9, 5.9], max: 2 })).toEqual([near.id, mid.id]);
+    expect(await ids({ max: 1 })).toEqual([mid.id]);
+  });
+
   it("builds a FIT course with one course point per cache, in tour order", async () => {
     const fake = new FakeCourseService(true);
     const tours = new DeviceToursService(new SavedToursRepository(pg.db), fake);

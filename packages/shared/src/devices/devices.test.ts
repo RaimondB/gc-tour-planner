@@ -6,8 +6,10 @@ import {
   DeviceSyncRequest,
   DeviceSyncResult,
   ApproveDeviceInput,
+  DeviceTourCount,
   DeviceTourList,
   normalizeUserCode,
+  parseDeviceNear,
   TokenResponse,
 } from "./index.js";
 
@@ -104,5 +106,35 @@ describe("device tour list wire shape (FR-D2, FR-D4)", () => {
         t: [["id-1", "x", 1, 1, 1, 0, 0, 0, "x".repeat(41)]],
       }).success,
     ).toBe(false);
+  });
+});
+
+describe("nearest tours on small devices (FR-D2.5)", () => {
+  it("rounds the device's position to ~1 km whatever it sent", () => {
+    expect(parseDeviceNear("48.85837,2.29448")).toEqual([48.86, 2.29]);
+    expect(parseDeviceNear(" -33.8688 , 151.2093 ")).toEqual([-33.87, 151.21]);
+    expect(parseDeviceNear("52,6")).toEqual([52, 6]);
+  });
+
+  it("treats a missing header as no position and refuses malformed ones", () => {
+    expect(parseDeviceNear(undefined)).toBeNull();
+    expect(parseDeviceNear("")).toBeNull();
+    for (const bad of [
+      "51.9",
+      "51.9;5.9",
+      "abc,def",
+      "91,5",
+      "51,181",
+      "51.9,5.9,1",
+    ]) {
+      expect(parseDeviceNear(bad)).toBe("invalid");
+    }
+  });
+
+  it("accepts 1 to 30 tours", () => {
+    expect(DeviceTourCount.parse("20")).toBe(20);
+    for (const bad of ["0", "31", "2.5", "x"]) {
+      expect(DeviceTourCount.safeParse(bad).success).toBe(false);
+    }
   });
 });
