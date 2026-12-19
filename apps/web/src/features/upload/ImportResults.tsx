@@ -156,6 +156,28 @@ function UploadSummary({ result }: { result: UploadGpxResult }): JSX.Element {
           {stats.archived > 0 && <>{stats.archived} archived</>}
         </div>
       )}
+      {(stats.probablyArchived.removed > 0 ||
+        stats.probablyArchived.marked > 0) && (
+        <div
+          className="muted"
+          style={{ marginTop: 4 }}
+          title="Caches around this area that newer pocket queries no longer include — probably archived (ADR-0058)."
+        >
+          No longer in your pocket queries here:
+          {stats.probablyArchived.removed > 0 && (
+            <> {stats.probablyArchived.removed} removed</>
+          )}
+          {stats.probablyArchived.removed > 0 &&
+            stats.probablyArchived.marked > 0 && <> ·</>}
+          {stats.probablyArchived.marked > 0 && (
+            <>
+              {" "}
+              {stats.probablyArchived.marked} kept hidden (in a tour, a walk or
+              solved)
+            </>
+          )}
+        </div>
+      )}
       {typeRows.length > 0 && (
         <div style={{ marginTop: 4 }}>
           {typeRows.map(([type, count]) => (

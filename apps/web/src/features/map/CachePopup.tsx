@@ -155,6 +155,8 @@ const UNAVAILABLE_COPY: Record<Tours.TourCacheStatus, string> = {
     "No longer in your cache data — probably archived, or replaced by a newer import.",
   archived: "Archived by its owner — it can't be found any more.",
   disabled: "Temporarily disabled by its owner.",
+  "probably-archived":
+    "Probably archived — your newer pocket queries around here no longer include it. It comes back if a later import has it.",
 };
 
 export function CachePopup({

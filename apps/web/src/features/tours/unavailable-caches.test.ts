@@ -24,6 +24,11 @@ describe("unavailable tour caches (ADR-0056)", () => {
       "1 cache archived, 1 gone",
     );
     expect(deadCachesLabel([disabled])).toBeNull();
+    const probably = { id: 5, status: "probably-archived" as const };
+    expect(deadCachesLabel([probably])).toBe("1 cache probably archived");
+    expect(deadCachesLabel([archived, probably, missing])).toBe(
+      "1 cache archived, 1 probably archived, 1 gone",
+    );
     expect(disabledCachesLabel([archived, disabled])).toBe(
       "1 cache temporarily disabled",
     );

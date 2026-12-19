@@ -209,6 +209,8 @@ export class CachesRepository {
     // supports this hot path.
     if (!p.includeArchived) {
       q = q.where("c.archived", "=", false);
+      // Probably archived (ADR-0058) hides like archived.
+      q = q.where("c.probably_archived_at", "is", null);
     }
     if (!p.includeDisabled) {
       q = q.where("c.disabled", "=", false);
@@ -900,6 +902,7 @@ export class CachesRepository {
         AND c.location && ST_MakeEnvelope(${bbox.west}, ${bbox.south}, ${bbox.east}, ${bbox.north}, 4326)::geography
         AND c.type <> 'Adventure Lab'
         AND NOT c.archived
+        AND c.probably_archived_at IS NULL
         AND NOT c.disabled
         AND NOT EXISTS (
           SELECT 1 FROM effective_finds f WHERE f.cache_id = c.id AND f.user_id = ${ownerId}

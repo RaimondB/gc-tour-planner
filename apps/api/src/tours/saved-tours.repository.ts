@@ -85,24 +85,28 @@ export interface TourDetailRow extends TourSummaryRow {
 
 /**
  * The tour's caches that can't be visited as planned (ADR-0056), checked
- * against the owner's caches by primary key: gone (`missing`), `archived`, or
- * `disabled` (archived wins). Tour order; `[]` when all are fine.
+ * against the owner's caches by primary key: gone (`missing`), `archived`,
+ * `probably-archived` (ADR-0058), or `disabled` (in that order of precedence).
+ * Tour order; `[]` when all are fine.
  */
 const UNAVAILABLE_CACHES = sql`
   (SELECT COALESCE(jsonb_agg(jsonb_build_object(
             'id', x.cid,
             'status', CASE WHEN c.id IS NULL THEN 'missing'
                            WHEN c.archived THEN 'archived'
+                           WHEN c.probably_archived_at IS NOT NULL THEN 'probably-archived'
                            ELSE 'disabled' END) ORDER BY x.i), '[]'::jsonb)
      FROM unnest(tours.cache_ids) WITH ORDINALITY AS x(cid, i)
      LEFT JOIN caches c ON c.id = x.cid AND c.owner_id = tours.owner_id
-     WHERE c.id IS NULL OR c.archived OR c.disabled) AS unavailable_caches
+     WHERE c.id IS NULL OR c.archived OR c.disabled
+        OR c.probably_archived_at IS NOT NULL) AS unavailable_caches
 `;
 
 /**
  * Found status of the tour's caches under the owner's found-source choice
  * (ADR-0057, `effective_finds`): how many are found, and how many can still be
- * found (not found, row present, not archived — a disabled one still counts).
+ * found (not found, row present, not (probably) archived — a disabled one
+ * still counts).
  */
 const FIND_COUNTS = sql`
   (SELECT count(*)::int FROM unnest(tours.cache_ids) AS x(cid)
@@ -110,7 +114,7 @@ const FIND_COUNTS = sql`
                     WHERE f.cache_id = x.cid AND f.user_id = tours.owner_id)) AS found_count,
   (SELECT count(*)::int FROM unnest(tours.cache_ids) AS x(cid)
      JOIN caches c ON c.id = x.cid AND c.owner_id = tours.owner_id
-     WHERE NOT c.archived
+     WHERE NOT c.archived AND c.probably_archived_at IS NULL
        AND NOT EXISTS (SELECT 1 FROM effective_finds f
                         WHERE f.cache_id = x.cid AND f.user_id = tours.owner_id)) AS still_to_find
 `;

@@ -105,6 +105,16 @@ export interface CachesTable {
     Date | null
   >;
   /**
+   * When the cache was judged probably archived (ADR-0058): a newer pocket
+   * query of its area left it out. NULL = not judged so. Hidden like archived;
+   * an import that refreshes the cache clears it.
+   */
+  probably_archived_at: ColumnType<
+    Date | null,
+    Date | null | undefined,
+    Date | null
+  >;
+  /**
    * FR-F8 tool-hint keys (e.g. 'fishingRod', 'binoculars', 'magnet') parsed
    * from the cache description by `scanDescriptionHints`. Three-state
    * nullability:

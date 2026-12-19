@@ -10,7 +10,13 @@ import { StoredPlan } from "./stored-plan.js";
  * `archived` by its owner, `missing` from the user's data altogether, or only
  * temporarily `disabled`. Computed on read against the user's caches.
  */
-export const TourCacheStatus = z.enum(["archived", "missing", "disabled"]);
+export const TourCacheStatus = z.enum([
+  "archived",
+  "missing",
+  "disabled",
+  // ADR-0058: newer pocket queries of its area leave it out.
+  "probably-archived",
+]);
 export type TourCacheStatus = z.infer<typeof TourCacheStatus>;
 
 export const UnavailableTourCache = z.object({

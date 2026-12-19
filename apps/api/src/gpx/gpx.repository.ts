@@ -234,6 +234,8 @@ export class GpxRepository {
                     // Keep the original solved_at if already solved.
                     solved_at: sql<Date>`COALESCE(caches.solved_at, now())`,
                     last_seen_at: sql<Date>`now()`,
+                    // In this import, so not probably archived (ADR-0058).
+                    probably_archived_at: null,
                   }),
               )
               .returning("id")
@@ -301,6 +303,8 @@ export class GpxRepository {
                     adventure_sequential: (eb) =>
                       eb.ref("excluded.adventure_sequential"),
                     last_seen_at: sql<Date>`now()`,
+                    // In this import, so not probably archived (ADR-0058).
+                    probably_archived_at: null,
                   }),
               )
               .returning("id")
@@ -445,6 +449,29 @@ export class GpxRepository {
         relocatedCacheIds,
       };
     });
+  }
+
+  /**
+   * Re-judge the owner's caches near an imported area (ADR-0058): mark the ones
+   * a newer pocket query of their area left out as probably archived, clear
+   * marks that no longer hold, and delete marked caches nothing of the user's
+   * depends on. `bbox` is the imported caches' [west, south, east, north];
+   * the judged area is that box + 1 km.
+   */
+  async judgeProbablyArchived(
+    ownerId: string,
+    bbox: readonly [number, number, number, number],
+  ): Promise<{ marked: number; cleared: number; deleted: number }> {
+    const [w, s, e, n] = bbox;
+    const { rows } = await sql<{
+      marked: number;
+      cleared: number;
+      deleted: number;
+    }>`SELECT * FROM judge_probably_archived(
+         ${ownerId}::uuid,
+         ST_MakeEnvelope(${w}, ${s}, ${e}, ${n}, 4326)::geography,
+         true)`.execute(this.db);
+    return rows[0] ?? { marked: 0, cleared: 0, deleted: 0 };
   }
 
   /**
