@@ -13,32 +13,17 @@
 # the shared `osrm-data` volume.
 #
 # Required env: OSRM_REGIONS (preferred) or OSRM_REGION. Multiple regions
-# come in comma- or space-separated.
+# come in comma- or space-separated; a region may be cut from a larger
+# extract by a boundary relation (`europe/sweden/skane=r54409`, ADR-0055).
+# See infra/osm/regions.sh.
 # Volume:       /data is the same `osrm-data` named volume OSRM mounts.
 
 set -eu
 
-# Resolve the region list (same logic as OSRM's bootstrap.sh — keep in sync).
-if [ -n "${OSRM_REGIONS:-}" ]; then
-  REGION_LIST="${OSRM_REGIONS}"
-elif [ -n "${OSRM_REGION:-}" ]; then
-  REGION_LIST="${OSRM_REGION}"
-else
-  echo "[osm-prep] ERROR: OSRM_REGIONS (or OSRM_REGION) must be set" >&2
-  exit 1
-fi
-
-REGIONS=$(echo "${REGION_LIST}" | tr ',' ' ' | tr -s ' ')
-REGION_COUNT=$(echo "${REGIONS}" | wc -w)
 DATA_DIR="/data"
-
-if [ "${REGION_COUNT}" -eq 1 ]; then
-  TARGET_PBF="${DATA_DIR}/$(echo "${REGIONS}" | tr '/' '-')-latest.osm.pbf"
-else
-  SLUG=$(echo "${REGIONS}" | tr ' ' '\n' | sed 's|/|-|g' | paste -sd+ -)
-  TARGET_PBF="${DATA_DIR}/merged-${SLUG}-latest.osm.pbf"
-fi
-
+# Region list + file names (shared with the OSRM and osm2pgsql entrypoints).
+. /srv/regions.sh
+regions_init osm-prep
 COVERAGE_DIR="${DATA_DIR}/coverage"
 
 # Tools are installed once per run, and only when something must be fetched.
@@ -58,20 +43,61 @@ ensure_tools() {
 
 # Coverage outlines (FR-R1, ADR-0054): Geofabrik publishes each extract's
 # boundary as `<region>.poly`; the api loads them for the public coverage
-# map. Kept in step with the configured regions on every run (a few KB each),
-# also when the extract itself is already there. A missing outline is a
-# warning, never a failed prep: routing doesn't need it.
+# map. A clipped region's outline is its boundary relation exported as
+# `<region>.geojson` (ADR-0055). Kept in step with the configured regions on
+# every run (a few KB each), also when the extract itself is already there.
+# A missing outline is a warning, never a failed prep: routing doesn't need
+# it.
+CLIPS_DIR="${DATA_DIR}/clips"
+
+# The boundary relation (with its members) a clipped region is cut by.
+clip_boundary() { echo "${CLIPS_DIR}/$(region_slug "$1").osm"; }
+
+# Export a clipped region's outline from its boundary, when that is newer.
+clip_outline() {
+  boundary=$(clip_boundary "$1")
+  geo_out="${COVERAGE_DIR}/$(region_path "$1").geojson"
+  if [ ! -f "${boundary}" ]; then
+    echo "[osm-prep] WARN: no boundary for $1 yet; the coverage map won't show it" >&2
+    return 0
+  fi
+  [ -f "${geo_out}" ] && [ "${geo_out}" -nt "${boundary}" ] && return 0
+  ensure_tools
+  mkdir -p "$(dirname "${geo_out}")"
+  echo "[osm-prep] outline: $1 (from its boundary relation)"
+  # type_id marks the relation's area `r<id>`: the api takes its polygons
+  # and name, not those of closed member ways.
+  if osmium export --overwrite -f geojson --geometry-types=polygon \
+       --add-unique-id=type_id -o "${geo_out}.tmp" "${boundary}"; then
+    mv "${geo_out}.tmp" "${geo_out}"
+  else
+    rm -f "${geo_out}.tmp"
+    echo "[osm-prep] WARN: could not export the outline of $1" >&2
+  fi
+}
+
 sync_outlines() {
   mkdir -p "${COVERAGE_DIR}"
-  find "${COVERAGE_DIR}" -name '*.poly' -type f | while read -r f; do
-    rel="${f#"${COVERAGE_DIR}"/}"
-    rel="${rel%.poly}"
-    case " ${REGIONS} " in
-      *" ${rel} "*) ;;
-      *) echo "[osm-prep] outline no longer configured: ${rel}"; rm -f "${f}" ;;
-    esac
-  done
+  find "${COVERAGE_DIR}" \( -name '*.poly' -o -name '*.geojson' \) -type f |
+    while read -r f; do
+      rel="${f#"${COVERAGE_DIR}"/}"
+      keep=""
+      for r in ${REGIONS}; do
+        if [ -n "$(region_clip "${r}")" ]; then want="$(region_path "${r}").geojson"
+        else want="$(region_path "${r}").poly"; fi
+        [ "${rel}" = "${want}" ] && keep=1
+      done
+      if [ -z "${keep}" ]; then
+        echo "[osm-prep] outline no longer configured: ${rel}"
+        rm -f "${f}"
+      fi
+    done
   for r in ${REGIONS}; do
+    if [ -n "$(region_clip "${r}")" ]; then
+      # Before its first cut there is no boundary yet; the cut exports it.
+      [ -f "$(clip_boundary "${r}")" ] && clip_outline "${r}"
+      continue
+    fi
     out="${COVERAGE_DIR}/${r}.poly"
     [ -f "${out}" ] && continue
     ensure_tools
@@ -111,17 +137,53 @@ fi
 
 ensure_tools
 
-# Download each region's PBF if absent.
+# A Geofabrik extract, downloaded unless already there.
+fetch_source() {
+  src_pbf=$(source_pbf "$1")
+  if [ -f "${src_pbf}" ]; then
+    echo "[osm-prep] cached: ${src_pbf}"
+    return 0
+  fi
+  echo "[osm-prep] downloading: $1"
+  wget --tries=5 -O "${src_pbf}.tmp" "https://download.geofabrik.de/$1-latest.osm.pbf"
+  mv "${src_pbf}.tmp" "${src_pbf}"
+}
+
+# Is this Geofabrik path itself a configured (whole) region?
+configured_whole() {
+  for c in ${REGIONS}; do
+    [ -z "$(region_clip "${c}")" ] && [ "$(region_path "${c}")" = "$1" ] && return 0
+  done
+  return 1
+}
+
+# Each region's own PBF: downloaded, or cut from its parent by the boundary
+# relation (ADR-0055). `-s smart` keeps ways and multipolygons that cross the
+# boundary whole, so routes and landuse at the edge stay complete.
 for r in ${REGIONS}; do
-  out="${DATA_DIR}/$(echo "${r}" | tr '/' '-')-latest.osm.pbf"
+  out=$(region_pbf "${r}")
   if [ -f "${out}" ]; then
     echo "[osm-prep] cached: ${out}"
     continue
   fi
-  echo "[osm-prep] downloading: ${r}"
-  mkdir -p "$(dirname "${out}")"
-  wget --tries=5 -O "${out}" \
-    "https://download.geofabrik.de/${r}-latest.osm.pbf"
+  clip=$(region_clip "${r}")
+  if [ -z "${clip}" ]; then
+    fetch_source "${r}"
+    continue
+  fi
+  parent=$(region_source "${r}")
+  fetch_source "${parent}"
+  parent_pbf=$(source_pbf "${parent}")
+  boundary=$(clip_boundary "${r}")
+  mkdir -p "${CLIPS_DIR}"
+  echo "[osm-prep] boundary ${clip} from ${parent}"
+  osmium getid --overwrite -r "${parent_pbf}" "${clip}" -o "${boundary}"
+  echo "[osm-prep] cutting ${r} from ${parent}"
+  osmium extract --overwrite -s smart -p "${boundary}" "${parent_pbf}" -o "${out}.tmp.osm.pbf"
+  mv "${out}.tmp.osm.pbf" "${out}"
+  clip_outline "${r}"
+  # The parent is only the source of the cut; free its disk.
+  configured_whole "${parent}" || rm -f "${parent_pbf}"
 done
 
 if [ "${REGION_COUNT}" -eq 1 ]; then
@@ -130,21 +192,24 @@ if [ "${REGION_COUNT}" -eq 1 ]; then
   exit 0
 fi
 
-# Multi-region merge. `osmium merge` keeps only the latest version when
-# the same (type, id) appears across inputs (per the 1.15 manpage). This
-# only holds if the inputs are sorted (Geofabrik PBFs always are) AND
-# come from a recent enough snapshot that border-node versions are
-# consistent across regions. If you mix PBFs downloaded on different
-# days, you may see osm2pgsql complain with "node id N appears more than
-# once" — the workaround is to delete both regional PBFs from the
-# osrm-data volume and re-run this prep so both come from today's
-# Geofabrik snapshot.
+# Multi-region merge. `osmium merge` drops an object that appears in two
+# inputs only when it is the same version. Extracts downloaded on different
+# days (a region added later, a clip cut from a newer parent, ADR-0055) share
+# large objects — long-distance route relations, border ways — in different
+# versions, and osm2pgsql then refuses the file ("relation id N appears more
+# than once"). `osmium time-filter` reads the merge as history and keeps each
+# object's newest version, so the regions' snapshots may differ.
 set --
 for r in ${REGIONS}; do
-  set -- "$@" "${DATA_DIR}/$(echo "${r}" | tr '/' '-')-latest.osm.pbf"
+  set -- "$@" "$(region_pbf "${r}")"
 done
 echo "[osm-prep] merging ${REGION_COUNT} extracts into ${TARGET_PBF}"
 # --overwrite covers the edge case where a previous run was interrupted
 # mid-write and left a partial file behind.
-osmium merge --overwrite -f pbf -o "${TARGET_PBF}" "$@"
+MERGED="${TARGET_PBF%.osm.pbf}.merge.osm.pbf"
+osmium merge --overwrite -f pbf -o "${MERGED}" "$@"
+echo "[osm-prep] keeping the newest version of objects found in several extracts"
+osmium time-filter --overwrite -f pbf -o "${TARGET_PBF}.tmp.osm.pbf" "${MERGED}"
+rm -f "${MERGED}"
+mv "${TARGET_PBF}.tmp.osm.pbf" "${TARGET_PBF}"
 echo "[osm-prep] done"

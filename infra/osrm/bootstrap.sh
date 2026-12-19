@@ -10,20 +10,13 @@
 # community (the upstream osrm-backend image is alpine), so multi-region
 # merge happens in a Debian-based one-shot service. See osrm/prep.sh.
 #
-# Required env (one of, kept in sync with osm-prep):
-#   OSRM_REGIONS  (preferred) — comma- or space-separated Geofabrik regions.
+# Required env (one of; parsed by infra/osm/regions.sh, as in osm-prep):
+#   OSRM_REGIONS  (preferred) — comma- or space-separated regions.
 #   OSRM_REGION   (legacy)    — single region.
+# Optional:
+#   OSRM_MMAP=0   load the graph into RAM instead of memory-mapping it.
 
 set -eu
-
-if [ -n "${OSRM_REGIONS:-}" ]; then
-  REGION_LIST="${OSRM_REGIONS}"
-elif [ -n "${OSRM_REGION:-}" ]; then
-  REGION_LIST="${OSRM_REGION}"
-else
-  echo "[osrm] ERROR: OSRM_REGIONS (or OSRM_REGION) must be set" >&2
-  exit 1
-fi
 
 DATA_DIR="/data"
 # Custom foot profile (ADR-0013): stock foot.lua + walkable cycleways.
@@ -32,16 +25,9 @@ DATA_DIR="/data"
 PROFILE="/opt/foot-gctp.lua"
 [ -f "${PROFILE}" ] || PROFILE="/opt/foot.lua"
 
-REGIONS=$(echo "${REGION_LIST}" | tr ',' ' ' | tr -s ' ')
-REGION_COUNT=$(echo "${REGIONS}" | wc -w)
-
-# Path-resolution must match osm-prep.sh exactly.
-if [ "${REGION_COUNT}" -eq 1 ]; then
-  TARGET_PBF="${DATA_DIR}/$(echo "${REGIONS}" | tr '/' '-')-latest.osm.pbf"
-else
-  SLUG=$(echo "${REGIONS}" | tr ' ' '\n' | sed 's|/|-|g' | paste -sd+ -)
-  TARGET_PBF="${DATA_DIR}/merged-${SLUG}-latest.osm.pbf"
-fi
+# Region list + the PBF name (shared with osm-prep and the osm2pgsql import).
+. /srv/regions.sh
+regions_init osrm
 OSRM_BASE="${TARGET_PBF%.osm.pbf}.osrm"
 
 if [ ! -f "${TARGET_PBF}" ]; then
@@ -85,7 +71,17 @@ fi
 echo "${CURRENT_VERSION}" > "${VERSION_FILE}"
 echo "[osrm] extract version $(cat "${VERSION_FILE}") -> ${VERSION_FILE}"
 
-echo "[osrm] osrm-routed listening on :5000 (MLD)"
+# --mmap (ADR-0055): serve the graph from the files instead of loading it
+# into RAM. The kernel caches the pages people route over and drops quiet
+# areas under memory pressure, so resident memory follows use, not the area
+# covered. /table timings are unchanged (compute-bound); the first query in an
+# area not used before reads its pages from disk (tens of ms on SSD — keep the
+# osrm-data volume on SSD). OSRM_MMAP=0 loads everything into RAM.
+case "${OSRM_MMAP:-1}" in
+  0 | false | no | off) MMAP_ARGS="" ;;
+  *) MMAP_ARGS="--mmap" ;;
+esac
+echo "[osrm] osrm-routed listening on :5000 (MLD${MMAP_ARGS:+, mmap})"
 # OSRM's default --max-table-size is 100, which trips the tour planner's
 # cluster-discovery /table call (we send the full candidate pool, capped at
 # 2000 in GreedyTspPlanner). Override via env if you ever push the pool higher.
@@ -101,8 +97,17 @@ OSRM_THREADS="${OSRM_THREADS:-4}"
 # URLs carry coordinates, which during an ad-hoc walk include the walker's
 # position (ADR-0037 amendment, ADR-0040). Set INFO locally to debug requests.
 OSRM_VERBOSITY="${OSRM_VERBOSITY:-WARNING}"
-exec osrm-routed --algorithm MLD --port 5000 \
+# osrm-routed starts a connection's keep-alive timer (default 5 s) when it
+# accepts it, and drops the connection once that runs out — also while the
+# request still waits for a free thread. With more requests in flight than
+# OSRM_THREADS (the api allows OSRM_MAX_CONCURRENCY) and /table calls of
+# several seconds, the waiting ones were reset ("other side closed") and a
+# whole walking-precompute job failed. Keep it well above the longest wait.
+OSRM_KEEPALIVE_TIMEOUT="${OSRM_KEEPALIVE_TIMEOUT:-60}"
+# shellcheck disable=SC2086  # MMAP_ARGS is empty or one flag.
+exec osrm-routed --algorithm MLD --port 5000 ${MMAP_ARGS} \
   --max-table-size "${MAX_TABLE_SIZE}" \
   --threads "${OSRM_THREADS}" \
+  --keepalive-timeout "${OSRM_KEEPALIVE_TIMEOUT}" \
   --verbosity "${OSRM_VERBOSITY}" \
   "${OSRM_BASE}"

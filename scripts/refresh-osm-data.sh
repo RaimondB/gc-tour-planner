@@ -9,7 +9,9 @@
 #
 #   1. Wipe cached regional PBFs from the osrm-data volume so the next
 #      osm-prep pulls fresh same-day downloads (matters for multi-region
-#      setups — see infra/osrm/prep.sh for the cross-day caveat).
+#      setups — see infra/osrm/prep.sh for the cross-day caveat). Regions
+#      cut from a larger extract (ADR-0055) are cut again from a fresh
+#      download of their parent.
 #   2. Run osm-prep: re-downloads each region, merges if there's more
 #      than one (the merge step deduplicates byte-identical objects).
 #   3. Wipe the existing .osrm.* preprocessed files and recreate the
