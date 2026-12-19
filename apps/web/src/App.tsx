@@ -836,17 +836,20 @@ export default function App(): JSX.Element {
   }, [openedDetail, online, markPreviewCaptured, queryClient]);
 
   // A fresh search (center/radius change) is a new exploration → leave the
-  // opened tour. Skip the mount run so a resumed tour survives the initial
-  // render (params are restored from localStorage on mount). A *programmatic*
-  // circle change (coverSearchCircle — framing the opened tour / focused
-  // cluster) is NOT a new exploration, so it's ignored via the ref flag.
+  // opened tour. Compared by VALUE against the last search seen, starting from
+  // the one restored on mount, so a resumed tour survives the initial render —
+  // and a re-run with the same circle (StrictMode's double effect, a new
+  // centre array with the same numbers) doesn't close a tour just opened from
+  // My Tours. A *programmatic* circle change (coverSearchCircle — framing the
+  // opened tour / focused cluster) is NOT a new exploration, so it's ignored
+  // via the ref flag.
   const programmaticSearchRef = useRef(false);
-  const searchChangeMountRef = useRef(true);
+  const lastSearchRef = useRef<string | null>(null);
   useEffect(() => {
-    if (searchChangeMountRef.current) {
-      searchChangeMountRef.current = false;
-      return;
-    }
+    const key = `${params.center.join(",")}|${params.radiusM}`;
+    const last = lastSearchRef.current;
+    lastSearchRef.current = key;
+    if (last === null || last === key) return;
     if (programmaticSearchRef.current) {
       programmaticSearchRef.current = false;
       return;
