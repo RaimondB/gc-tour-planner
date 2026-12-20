@@ -145,6 +145,21 @@ export class ActivitiesRepository {
     return res.rows;
   }
 
+  /** The caches on each of the given tours' plans (FR-A3: what a walk counts). */
+  async tourCacheIds(
+    ownerId: string,
+    tourIds: readonly string[],
+  ): Promise<Map<string, Set<number>>> {
+    if (tourIds.length === 0) return new Map();
+    const rows = await this.db
+      .selectFrom("tours")
+      .select(["id", "cache_ids"])
+      .where("owner_id", "=", ownerId)
+      .where("id", "in", [...tourIds])
+      .execute();
+    return new Map(rows.map((r) => [r.id, new Set(r.cache_ids.map(Number))]));
+  }
+
   /**
    * The owner's walks covering at least half of the shorter of it and
    * [startedAt, endedAt]: recordings of the same outing (another device, or a

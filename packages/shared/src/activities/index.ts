@@ -124,6 +124,19 @@ export function resolveVisitOutcome(
   return auto(searched ? "dnf" : "skipped");
 }
 
+/**
+ * Whether a visit counts for the walk's tour (owner, 2026-12-20): a cache on
+ * the tour's plan always does; any other cache the track came near only once
+ * it is found — an extra find counts, a cache merely passed or stood near
+ * is no visit, skip or DNF. Pure.
+ */
+export function countsForTour(
+  v: { cacheId: number; outcome: ResolvedOutcome },
+  planned: ReadonlySet<number>,
+): boolean {
+  return planned.has(v.cacheId) || v.outcome === "found";
+}
+
 /** How an outing went: its caches, each counted once with its best outcome. */
 export const OutingStats = z.object({
   caches: z.number().int().nonnegative(),
