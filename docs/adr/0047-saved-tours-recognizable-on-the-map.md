@@ -60,6 +60,25 @@ the skipped note needs it even with the drawing switched off.
   pool can be smaller (the 2,000-cache cap, boundary growth), so the number is
   "caches here that discovery won't use", which is what the user needs to see.
 
+## Amendment (2026-12-19) — walked filter on the map control
+
+The owner asked for the map to show only the tours still to do, only the
+done ones, or both. The *Saved tours* control becomes a menu instead of an
+on/off switch: *All saved tours* (default, as before), *Not walked*,
+*Walked*, *Hide saved tours*. "Done" is **walked**: at least one imported walk
+(ADR-0044, FR-A2), the test My Tours already filters on. No separate
+"mark as done" flag: it would be a second truth next to the walks.
+
+- `GET /tours/footprints` gains each tour's `walkCount` (the same subquery as
+  the summary's). Freshness already covers walks (ADR-0053), so an imported
+  walk moves a tour from *Not walked* to *Walked* on the next read.
+- Line, pin and badges follow the filter; the popup line and the skipped note
+  (point 3) still cover every saved tour.
+- The filter is remembered per device (`gctp:saved-tours-filter`); show/hide
+  stays where it was, in the planner's display toggles. Neither is part of a
+  route profile, and neither goes in the URL — the planner map's other
+  display toggles aren't either.
+
 ## Alternatives considered
 
 - **Hide saved-tour caches from the map.** Rejected: ADR-0038 keeps them

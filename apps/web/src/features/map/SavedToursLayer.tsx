@@ -8,6 +8,10 @@ import { useTourSession } from "../tours/TourSessionProvider.js";
 import { applyLayerOrder } from "./map-layers.js";
 import { useMap } from "./MapContext.js";
 import {
+  filterFootprints,
+  type SavedToursFilter,
+} from "./saved-tours-filter.js";
+import {
   ensureSavedTourBadgeIcon,
   SAVED_TOUR_BADGE_ICON,
   SAVED_TOUR_COLOR,
@@ -62,9 +66,12 @@ const MARKER_LAYERS = [
  */
 export function SavedToursLayer({
   enabled,
+  filter = "all",
   editingTourId = null,
 }: {
   enabled: boolean;
+  /** All saved tours, or only the walked / not-walked ones (FR-M16). */
+  filter?: SavedToursFilter;
   editingTourId?: string | null;
 }): null {
   const { map, ready } = useMap();
@@ -75,16 +82,16 @@ export function SavedToursLayer({
   useEffect(() => {
     if (!ready) return;
 
-    // Disabled / offline / no data → tear the layers down so they don't linger.
-    if (!enabled || footprints.length === 0) {
+    // Don't double-draw the open tour — TourLayer owns its bright route.
+    const shown = filterFootprints(footprints, filter).filter(
+      (f) => f.id !== openTourId && f.id !== editingTourId,
+    );
+    // Disabled / offline / nothing to draw → tear the layers down so they
+    // don't linger.
+    if (!enabled || shown.length === 0) {
       removeLayers(map);
       return;
     }
-
-    // Don't double-draw the open tour — TourLayer owns its bright route.
-    const shown = footprints.filter(
-      (f) => f.id !== openTourId && f.id !== editingTourId,
-    );
     upsertGeoJsonSource(map, SOURCE, {
       type: "FeatureCollection",
       features: shown.map((f) => ({
@@ -168,7 +175,7 @@ export function SavedToursLayer({
       });
     }
     applyLayerOrder(map);
-  }, [map, ready, enabled, footprints, openTourId, editingTourId]);
+  }, [map, ready, enabled, filter, footprints, openTourId, editingTourId]);
 
   // --- Click → open the tour; pointer cursor on hover --------------------
   useEffect(() => {

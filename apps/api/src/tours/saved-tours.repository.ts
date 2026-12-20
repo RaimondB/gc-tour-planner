@@ -62,6 +62,7 @@ export interface TourFootprintRow {
   geom_geojson: string;
   /** bigint[] — node-pg returns the elements as strings. */
   cache_ids: (string | number)[];
+  walk_count: number;
 }
 
 /** Full row for detail / just-saved responses. */
@@ -274,7 +275,8 @@ export class SavedToursRepository {
 
   /**
    * Lean footprints for the planner-map background layer (Feature 1): id, name,
-   * and a simplified GeoJSON LineString of each saved tour's routed loop. `geom`
+   * a simplified GeoJSON LineString of each saved tour's routed loop, its
+   * cache ids and its walk count (the map's walked filter). `geom`
    * is GEOGRAPHY → cast to geometry for `ST_Simplify` (~5 m tolerance in
    * degrees). Owner-scoped. Kept off the My Tours summary so that hot list stays
    * geometry-free.
@@ -285,7 +287,8 @@ export class SavedToursRepository {
         id,
         name,
         ST_AsGeoJSON(ST_Simplify(geom::geometry, 0.00005)) AS geom_geojson,
-        cache_ids
+        cache_ids,
+        (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count
       FROM tours
       WHERE owner_id = ${ownerId}
       ORDER BY created_at DESC

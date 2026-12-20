@@ -148,6 +148,16 @@ import {
   type MapOverlay,
 } from "./features/map/map-overlay-pref.js";
 import { MapOverlayMenu } from "./features/map/MapOverlayMenu.js";
+import {
+  SavedToursMenu,
+  type SavedToursChoice,
+} from "./features/map/SavedToursMenu.js";
+import {
+  filterFootprints,
+  readSavedToursFilter,
+  writeSavedToursFilter,
+  type SavedToursFilter,
+} from "./features/map/saved-tours-filter.js";
 import { DensityLayer, type DensityPool } from "./features/map/DensityLayer.js";
 import { DensityLegend } from "./features/map/DensityLegend.js";
 import { DataAgeLegend } from "./features/data/DataAgeLegend.js";
@@ -1175,15 +1185,29 @@ export default function App(): JSX.Element {
   // resolves to a marker / coordinate (camera-fit, preview, carousel, export,
   // GPX). Halo is only present once clusters are discovered; before that this is
   // just the base set.
-  // Saved tours on the map (ADR-0047): badges follow the map switch; the
-  // skipped note in Pick a cluster explains discovery, so it doesn't.
+  // Saved tours on the map (ADR-0047): badges follow the map switch and its
+  // walked filter (FR-M16); the skipped note in Pick a cluster explains
+  // discovery, so it doesn't. The filter is remembered on this device.
   const savedTours = useSavedTourFootprints();
+  const [savedToursFilter, setSavedToursFilterState] =
+    useState<SavedToursFilter>(readSavedToursFilter);
   const savedTourCacheIds = useMemo(
     () =>
       planSettings.showSavedTours
-        ? new Set(savedTours.byCacheId.keys())
+        ? new Set(
+            filterFootprints(savedTours.footprints, savedToursFilter).flatMap(
+              (f) => f.cacheIds,
+            ),
+          )
         : undefined,
-    [planSettings.showSavedTours, savedTours.byCacheId],
+    [planSettings.showSavedTours, savedTours.footprints, savedToursFilter],
+  );
+  const savedToursCounts = useMemo(
+    () => ({
+      all: savedTours.footprints.length,
+      walked: savedTours.footprints.filter((f) => f.walkCount > 0).length,
+    }),
+    [savedTours.footprints],
   );
   const skippedSaved = useMemo(
     () =>
@@ -2659,6 +2683,7 @@ export default function App(): JSX.Element {
             />
             <SavedToursLayer
               enabled={planSettings.showSavedTours}
+              filter={savedToursFilter}
               editingTourId={editingTour?.id ?? null}
             />
             <OsmParkingLayer
@@ -2945,25 +2970,22 @@ export default function App(): JSX.Element {
               onImport={() => setYourCaches("caches")}
             />
           )}
-          <button
-            type="button"
-            className={`map-saved-tours-btn${planSettings.showSavedTours ? " map-saved-tours-btn--on" : ""}`}
-            onClick={() =>
-              plannerSettings.editPlan({
-                ...planSettings,
-                showSavedTours: !planSettings.showSavedTours,
-              })
-            }
-            aria-pressed={planSettings.showSavedTours}
-            aria-label="Saved tours"
-            title={
-              planSettings.showSavedTours
-                ? "Hide your saved tours on the map"
-                : "Show your saved tours on the map"
-            }
-          >
-            <Route size={20} aria-hidden="true" />
-          </button>
+          <SavedToursMenu
+            value={planSettings.showSavedTours ? savedToursFilter : "off"}
+            counts={savedToursCounts}
+            onChange={(choice: SavedToursChoice) => {
+              if (choice !== "off") {
+                setSavedToursFilterState(choice);
+                writeSavedToursFilter(choice);
+              }
+              const show = choice !== "off";
+              if (show !== planSettings.showSavedTours)
+                plannerSettings.editPlan({
+                  ...planSettings,
+                  showSavedTours: show,
+                });
+            }}
+          />
           <button
             type="button"
             className="map-frame-btn"

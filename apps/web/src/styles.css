@@ -2312,13 +2312,17 @@ p.error,
   background: #fff;
 }
 
-/* On-map saved-tours switch (ADR-0047), stacked above the frame control. */
-.map-saved-tours-btn {
+/* On-map saved-tours chooser (ADR-0047, FR-M16), stacked above the frame
+   control; its menu opens to the left like the overlay menu. */
+.map-saved-tours {
   /* Top of the right-hand stack: frame (bottom), locate (96 px), walk (148 px). */
   position: absolute;
   right: 12px;
   bottom: 200px;
   z-index: 5;
+}
+
+.map-saved-tours-btn {
   width: 42px;
   height: 42px;
   display: inline-flex;
@@ -2405,6 +2409,11 @@ p.error,
 .map-overlay-menu__item[aria-checked="true"] {
   background: #f5f3ff;
   box-shadow: inset 3px 0 0 #7e57c2;
+}
+
+.map-saved-tours .map-overlay-menu__item[aria-checked="true"] {
+  background: #eef0fb;
+  box-shadow: inset 3px 0 0 #3949ab;
 }
 
 .hex-legend {
@@ -2762,7 +2771,7 @@ p.error,
     bottom: auto;
   }
 
-  .map-saved-tours-btn {
+  .map-saved-tours {
     top: calc(var(--space-3) + 52px + var(--tap-min) + var(--space-2));
     bottom: auto;
   }

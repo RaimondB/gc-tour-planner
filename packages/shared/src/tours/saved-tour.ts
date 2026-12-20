@@ -22,6 +22,12 @@ export const SavedTourFootprint = z.object({
    * older API's footprints during a deploy.
    */
   cacheIds: z.array(z.number().int()).default([]),
+  /**
+   * Imported walks of this tour (FR-A2), so the map can show only the tours
+   * still to walk, or only the walked ones (FR-M16). Same count as the
+   * summary's `walkCount`; defaults to 0 for an older API.
+   */
+  walkCount: z.number().int().nonnegative().default(0),
 });
 export type SavedTourFootprint = z.infer<typeof SavedTourFootprint>;
 

@@ -77,7 +77,7 @@ export class SavedToursController {
   })
   @ApiResponse({
     status: 200,
-    description: "id + name + simplified LineString.",
+    description: "id + name + simplified LineString + cache ids + walk count.",
   })
   async footprints(
     @CurrentUser() user: AuthUser,
