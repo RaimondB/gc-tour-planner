@@ -10,6 +10,7 @@ import { setPasswordErrorMessage } from "./auth-messages.js";
 import { OfflineBadge } from "../shell/OfflineBadge.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import { RouteProfilesSection } from "../route-profiles/RouteProfilesSection.js";
+import { FoundSourceSection } from "./FoundSourceSection.js";
 import { DevicesSection } from "../devices/DevicesSection.js";
 import { PrivacySection } from "../privacy/PrivacySection.js";
 import { GarminSection } from "../activities/GarminSection.js";
@@ -239,6 +240,8 @@ export function AccountPage(): JSX.Element {
           {gcSaving ? "Saving…" : "Save GUID"}
         </button>
       </form>
+
+      <FoundSourceSection />
 
       <RouteProfilesSection />
 

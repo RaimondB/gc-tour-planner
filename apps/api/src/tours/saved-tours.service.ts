@@ -149,6 +149,9 @@ export class SavedToursService {
       geometry: Geo.GeoJsonLineString.parse(JSON.parse(r.geom_geojson)),
       cacheIds: r.cache_ids.map(Number),
       walkCount: r.walk_count,
+      unavailableCaches: unavailable(r.unavailable_caches),
+      foundCount: r.found_count,
+      stillToFind: r.still_to_find,
     }));
   }
 
@@ -213,6 +216,9 @@ export class SavedToursService {
       walkCount: r.walk_count,
       walkedDays: r.walked_days,
       lastWalkedAt: r.last_walked_at?.toISOString() ?? null,
+      unavailableCaches: unavailable(r.unavailable_caches),
+      foundCount: r.found_count,
+      stillToFind: r.still_to_find,
       createdAt: r.created_at.toISOString(),
     };
   }
@@ -220,6 +226,7 @@ export class SavedToursService {
   private toDetail(r: TourDetailRow): Tours.SavedTourDetail {
     return {
       ...this.toSummary(r),
+      foundCacheIds: (r.found_cache_ids ?? []).map(Number),
       parkingPoint: r.parking_geojson
         ? (JSON.parse(
             r.parking_geojson,
@@ -227,7 +234,37 @@ export class SavedToursService {
         : null,
       // Re-validate the stored JSONB on read — the column is untyped at the DB
       // layer, and this guards against a schema drift surfacing bad data.
-      plan: Tours.StoredPlan.parse(r.plan),
+      plan: withoutGoneDrops(
+        Tours.StoredPlan.parse(r.plan),
+        new Set((r.gone_dropped_ids ?? []).map(Number)),
+      ),
     };
   }
+}
+
+/**
+ * A skipped cache the owner no longer has (deleted before its tour could be
+ * repointed, ADR-0056) is left out of the plan as read: Replan sends the
+ * plan's skipped caches back to the planner, which rejects an unknown id.
+ */
+function withoutGoneDrops(
+  plan: Tours.StoredPlan,
+  gone: ReadonlySet<number>,
+): Tours.StoredPlan {
+  if (gone.size === 0) return plan;
+  return {
+    ...plan,
+    droppedCacheIds: plan.droppedCacheIds.filter((id) => !gone.has(id)),
+    droppedCaches: plan.droppedCaches.filter((d) => !gone.has(d.id)),
+  };
+}
+
+/** bigint ids arrive as strings or numbers; the status is the SQL CASE's. */
+function unavailable(
+  rows: { id: string | number; status: string }[] | null,
+): Tours.UnavailableTourCache[] {
+  return (rows ?? []).map((u) => ({
+    id: Number(u.id),
+    status: Tours.TourCacheStatus.parse(u.status),
+  }));
 }

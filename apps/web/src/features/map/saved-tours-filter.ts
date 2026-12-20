@@ -1,21 +1,22 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { SavedTourFootprint } from "@gctp/shared/tours";
+import { tourDone, type SavedTourFootprint } from "@gctp/shared/tours";
 
 /**
  * Which saved tours the planner map draws (FR-M16): all of them, only the
- * ones not walked yet, or only the walked ones. "Walked" means at least one
- * imported walk (FR-A2) — the same test as the My Tours filter.
+ * ones still to do, or only the done ones. Done = a recorded walk, or every
+ * cache that can still be found is found (ADR-0057) — the same test as the
+ * My Tours filter.
  */
-export type SavedToursFilter = "all" | "not-walked" | "walked";
+export type SavedToursFilter = "all" | "todo" | "done";
 
 const KEY = "gctp:saved-tours-filter";
 
 export function readSavedToursFilter(): SavedToursFilter {
   try {
     const v = globalThis.localStorage?.getItem(KEY);
-    if (v === "not-walked" || v === "walked") return v;
+    if (v === "todo" || v === "done") return v;
   } catch {
     // Storage unavailable: fall through to the default.
   }
@@ -36,6 +37,6 @@ export function filterFootprints(
   filter: SavedToursFilter,
 ): readonly SavedTourFootprint[] {
   if (filter === "all") return footprints;
-  const walked = filter === "walked";
-  return footprints.filter((f) => f.walkCount > 0 === walked);
+  const done = filter === "done";
+  return footprints.filter((f) => tourDone(f) === done);
 }

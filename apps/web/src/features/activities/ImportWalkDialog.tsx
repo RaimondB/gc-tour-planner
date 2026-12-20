@@ -234,7 +234,8 @@ export function ImportWalkDialog({
                       <small className="muted">
                         {" "}
                         · {visitLabel(v)}
-                        {!inTour(v.cacheId) && " · not in this tour"}
+                        {!inTour(v.cacheId) &&
+                          " · not in this tour: counts only if found"}
                       </small>
                     </span>
                     <span className="walk-visits__outcome">

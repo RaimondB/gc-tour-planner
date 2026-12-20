@@ -49,6 +49,10 @@ export interface TourSummaryRow {
   walk_count: number;
   walked_days: number;
   last_walked_at: Date | null;
+  /** `[{ id, status }]` for archived / missing / disabled caches (ADR-0056). */
+  unavailable_caches: { id: string | number; status: string }[];
+  found_count: number;
+  still_to_find: number;
   created_at: Date;
   /** Bumped by a trigger on every change (rename, edit) — a course's version. */
   updated_at: Date;
@@ -63,14 +67,53 @@ export interface TourFootprintRow {
   /** bigint[] — node-pg returns the elements as strings. */
   cache_ids: (string | number)[];
   walk_count: number;
+  unavailable_caches: { id: string | number; status: string }[];
+  found_count: number;
+  still_to_find: number;
 }
 
 /** Full row for detail / just-saved responses. */
 export interface TourDetailRow extends TourSummaryRow {
+  /** bigint[] of the tour's found caches, tour order (ADR-0057). */
+  found_cache_ids: (string | number)[];
+  /** bigint[] of skipped (dropped) caches the owner no longer has (ADR-0056). */
+  gone_dropped_ids: (string | number)[];
   parking_geojson: string | null;
   /** Parsed JSONB — validated by the service against StoredPlan. */
   plan: unknown;
 }
+
+/**
+ * The tour's caches that can't be visited as planned (ADR-0056), checked
+ * against the owner's caches by primary key: gone (`missing`), `archived`, or
+ * `disabled` (archived wins). Tour order; `[]` when all are fine.
+ */
+const UNAVAILABLE_CACHES = sql`
+  (SELECT COALESCE(jsonb_agg(jsonb_build_object(
+            'id', x.cid,
+            'status', CASE WHEN c.id IS NULL THEN 'missing'
+                           WHEN c.archived THEN 'archived'
+                           ELSE 'disabled' END) ORDER BY x.i), '[]'::jsonb)
+     FROM unnest(tours.cache_ids) WITH ORDINALITY AS x(cid, i)
+     LEFT JOIN caches c ON c.id = x.cid AND c.owner_id = tours.owner_id
+     WHERE c.id IS NULL OR c.archived OR c.disabled) AS unavailable_caches
+`;
+
+/**
+ * Found status of the tour's caches under the owner's found-source choice
+ * (ADR-0057, `effective_finds`): how many are found, and how many can still be
+ * found (not found, row present, not archived — a disabled one still counts).
+ */
+const FIND_COUNTS = sql`
+  (SELECT count(*)::int FROM unnest(tours.cache_ids) AS x(cid)
+     WHERE EXISTS (SELECT 1 FROM effective_finds f
+                    WHERE f.cache_id = x.cid AND f.user_id = tours.owner_id)) AS found_count,
+  (SELECT count(*)::int FROM unnest(tours.cache_ids) AS x(cid)
+     JOIN caches c ON c.id = x.cid AND c.owner_id = tours.owner_id
+     WHERE NOT c.archived
+       AND NOT EXISTS (SELECT 1 FROM effective_finds f
+                        WHERE f.cache_id = x.cid AND f.user_id = tours.owner_id)) AS still_to_find
+`;
 
 const SUMMARY_COLUMNS = sql`
   id,
@@ -86,6 +129,8 @@ const SUMMARY_COLUMNS = sql`
   (SELECT count(DISTINCT (a.started_at AT TIME ZONE 'UTC')::date)::int
      FROM activities a WHERE a.tour_id = tours.id) AS walked_days,
   (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
+  ${UNAVAILABLE_CACHES},
+  ${FIND_COUNTS},
   created_at,
   updated_at
 `;
@@ -105,6 +150,16 @@ const DETAIL_COLUMNS = sql`
   (SELECT count(DISTINCT (a.started_at AT TIME ZONE 'UTC')::date)::int
      FROM activities a WHERE a.tour_id = tours.id) AS walked_days,
   (SELECT max(a.started_at) FROM activities a WHERE a.tour_id = tours.id) AS last_walked_at,
+  ${UNAVAILABLE_CACHES},
+  ${FIND_COUNTS},
+  (SELECT COALESCE(array_agg(x.cid ORDER BY x.i), '{}')
+     FROM unnest(tours.cache_ids) WITH ORDINALITY AS x(cid, i)
+     WHERE EXISTS (SELECT 1 FROM effective_finds f
+                    WHERE f.cache_id = x.cid AND f.user_id = tours.owner_id)) AS found_cache_ids,
+  (SELECT COALESCE(array_agg(d.id::bigint), '{}')
+     FROM jsonb_array_elements_text(COALESCE(plan->'droppedCacheIds', '[]')) AS d(id)
+     WHERE NOT EXISTS (SELECT 1 FROM caches c
+                        WHERE c.id = d.id::bigint AND c.owner_id = tours.owner_id)) AS gone_dropped_ids,
   plan
 `;
 
@@ -288,7 +343,9 @@ export class SavedToursRepository {
         name,
         ST_AsGeoJSON(ST_Simplify(geom::geometry, 0.00005)) AS geom_geojson,
         cache_ids,
-        (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count
+        (SELECT count(*)::int FROM activities a WHERE a.tour_id = tours.id) AS walk_count,
+        ${UNAVAILABLE_CACHES},
+        ${FIND_COUNTS}
       FROM tours
       WHERE owner_id = ${ownerId}
       ORDER BY created_at DESC

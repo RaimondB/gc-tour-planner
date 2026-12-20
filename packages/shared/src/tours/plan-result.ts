@@ -122,6 +122,8 @@ export type PlanLeg = z.infer<typeof PlanLeg>;
  *  - `candidate-cap`        — a whole adventure / trailing cache cut BEFORE
  *                             planning because the candidate set hit its cap
  *                             (`AUGMENT_MAX_CACHES` / `MAX_LOOP_CACHES`).
+ *  - `found`                — already found (under the user's found-source
+ *                             choice, ADR-0057), left out before planning.
  */
 export const DropReason = z.enum([
   "budget",
@@ -131,6 +133,7 @@ export const DropReason = z.enum([
   "unreachable",
   "adventure-incomplete",
   "candidate-cap",
+  "found",
 ]);
 export type DropReason = z.infer<typeof DropReason>;
 

@@ -14,6 +14,8 @@ import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   MAX_LOOP_CACHES,
+  deadTourCaches,
+  tourDone,
   type ClusterCandidate,
   type ClusterDiagnostics,
   type PlanResult,
@@ -24,6 +26,7 @@ import {
   augmentClusterLabs,
   discoverClusters,
   listCaches,
+  listCachesByIds,
   planLoop,
   saveTour,
   saveTourPreview,
@@ -36,6 +39,12 @@ import {
   useSavedTourFootprints,
 } from "./features/tours/saved-tour-footprints.js";
 import { SkippedSavedToursNote } from "./features/tours/SkippedSavedToursNote.js";
+import {
+  TourCacheNotice,
+  TourFindStatus,
+} from "./features/tours/TourCacheNotice.js";
+import { unavailableById } from "./features/tours/unavailable-caches.js";
+import { useFoundSource } from "./features/auth/use-profile.js";
 import type { ActivityDetail } from "@gctp/shared/activities";
 import { ImportWalkDialog } from "./features/activities/ImportWalkDialog.js";
 import { TourWalks } from "./features/activities/TourWalks.js";
@@ -124,6 +133,7 @@ import {
 } from "./features/planning/PlannerSidebar.js";
 import { ClusterCarousel } from "./features/planning/ClusterCarousel.js";
 import { replanCacheIds } from "./features/planning/replan-cache-ids.js";
+import { missingPlanCacheIds } from "./features/planning/missing-plan-cache-ids.js";
 import {
   haloRadiusMeters,
   mergeCachesById,
@@ -716,6 +726,9 @@ export default function App(): JSX.Element {
     walkCount: detail.walkCount,
     walkedDays: detail.walkedDays,
     lastWalkedAt: detail.lastWalkedAt,
+    unavailableCaches: detail.unavailableCaches,
+    foundCount: detail.foundCount,
+    stillToFind: detail.stillToFind,
     createdAt: detail.createdAt,
   });
 
@@ -836,17 +849,20 @@ export default function App(): JSX.Element {
   }, [openedDetail, online, markPreviewCaptured, queryClient]);
 
   // A fresh search (center/radius change) is a new exploration → leave the
-  // opened tour. Skip the mount run so a resumed tour survives the initial
-  // render (params are restored from localStorage on mount). A *programmatic*
-  // circle change (coverSearchCircle — framing the opened tour / focused
-  // cluster) is NOT a new exploration, so it's ignored via the ref flag.
+  // opened tour. Compared by VALUE against the last search seen, starting from
+  // the one restored on mount, so a resumed tour survives the initial render —
+  // and a re-run with the same circle (StrictMode's double effect, a new
+  // centre array with the same numbers) doesn't close a tour just opened from
+  // My Tours. A *programmatic* circle change (coverSearchCircle — framing the
+  // opened tour / focused cluster) is NOT a new exploration, so it's ignored
+  // via the ref flag.
   const programmaticSearchRef = useRef(false);
-  const searchChangeMountRef = useRef(true);
+  const lastSearchRef = useRef<string | null>(null);
   useEffect(() => {
-    if (searchChangeMountRef.current) {
-      searchChangeMountRef.current = false;
-      return;
-    }
+    const key = `${params.center.join(",")}|${params.radiusM}`;
+    const last = lastSearchRef.current;
+    lastSearchRef.current = key;
+    if (last === null || last === key) return;
     if (programmaticSearchRef.current) {
       programmaticSearchRef.current = false;
       return;
@@ -1189,6 +1205,7 @@ export default function App(): JSX.Element {
   // walked filter (FR-M16); the skipped note in Pick a cluster explains
   // discovery, so it doesn't. The filter is remembered on this device.
   const savedTours = useSavedTourFootprints();
+  const foundSource = useFoundSource();
   const [savedToursFilter, setSavedToursFilterState] =
     useState<SavedToursFilter>(readSavedToursFilter);
   const savedTourCacheIds = useMemo(
@@ -1205,7 +1222,7 @@ export default function App(): JSX.Element {
   const savedToursCounts = useMemo(
     () => ({
       all: savedTours.footprints.length,
-      walked: savedTours.footprints.filter((f) => f.walkCount > 0).length,
+      done: savedTours.footprints.filter(tourDone).length,
     }),
     [savedTours.footprints],
   );
@@ -1396,22 +1413,44 @@ export default function App(): JSX.Element {
     />
   );
 
-  const extraMapCaches = useMemo(
-    () =>
-      mergeCachesById(
-        tourCaches ?? undefined,
-        drawnArea ? areaCachesQuery.data?.caches : undefined,
-      ),
-    [tourCaches, drawnArea, areaCachesQuery.data],
-  );
-
-  const caches = useMemo(
+  const searchedCaches = useMemo(
     () =>
       mergeCachesById(
         mergeCachesById(cachesQuery.data?.caches, haloCachesQuery.data?.caches),
         tourCaches ?? undefined,
       ),
     [cachesQuery.data, haloCachesQuery.data, tourCaches],
+  );
+  // Every cache of the plan is drawn, even one the search doesn't return (out
+  // of the circle or filtered out): those load by id.
+  const missingPlanIds = useMemo(
+    () =>
+      missingPlanCacheIds(
+        planResult,
+        new Set((searchedCaches ?? []).map((c) => c.id)),
+      ),
+    [planResult, searchedCaches],
+  );
+  const planCachesQuery = useQuery({
+    queryKey: ["caches", "by-ids", missingPlanIds],
+    queryFn: ({ signal }) => listCachesByIds(missingPlanIds, signal),
+    enabled: missingPlanIds.length > 0 && online,
+  });
+  const planCaches =
+    missingPlanIds.length > 0 ? planCachesQuery.data?.caches : undefined;
+
+  const extraMapCaches = useMemo(
+    () =>
+      mergeCachesById(
+        mergeCachesById(tourCaches ?? undefined, planCaches),
+        drawnArea ? areaCachesQuery.data?.caches : undefined,
+      ),
+    [tourCaches, planCaches, drawnArea, areaCachesQuery.data],
+  );
+
+  const caches = useMemo(
+    () => mergeCachesById(searchedCaches, planCaches),
+    [searchedCaches, planCaches],
   );
 
   // ── Follow mode: guide the user through the open tour's stops in order ───
@@ -1483,6 +1522,19 @@ export default function App(): JSX.Element {
     );
   }, [openTourId, openedPlan, coverSearchCircle]);
 
+  // Grow the search circle to cover a new plan's route: the planner can route
+  // caches beyond it (a replanned tour's skipped caches, Adventure Lab stages
+  // added to complete an adventure). Grow-only, once per plan.
+  const coveredPlanRef = useRef<PlanResult | null>(null);
+  useEffect(() => {
+    if (!plannedResult || coveredPlanRef.current === plannedResult) return;
+    coveredPlanRef.current = plannedResult;
+    coverSearchCircle(
+      plannedResult.polyline.coordinates as ReadonlyArray<[number, number]>,
+      { recenter: false },
+    );
+  }, [plannedResult, coverSearchCircle]);
+
   // Grow the search circle to cover the SELECTED cluster (incl. AL stages pulled
   // in via "Add nearby Adventure Labs") so edge members beyond the original
   // radius load and the circle encloses them. Keyed on the chosen cluster — NOT
@@ -1552,9 +1604,33 @@ export default function App(): JSX.Element {
   // Replan the live cluster when there is one; otherwise (an opened saved tour,
   // or after a reload — discovered clusters are session-only) replan the
   // current plan's own candidate set, so Replan never depends on discovery.
+  // An opened tour's archived / gone caches are left out (ADR-0056): replanning
+  // it is how the user updates it ("Replan without them").
+  const openedDeadIds = useMemo(
+    () =>
+      new Set(
+        deadTourCaches(openedDetail?.unavailableCaches ?? []).map((u) => u.id),
+      ),
+    [openedDetail],
+  );
+  // The opened tour's found caches (ADR-0057): their stops are dimmed.
+  const openedFoundIds = useMemo(
+    () => new Set(openedDetail?.foundCacheIds ?? []),
+    [openedDetail],
+  );
+  const openedUnavailable = useMemo(
+    () =>
+      viewingOpenedTour && openedDetail
+        ? unavailableById(openedDetail.unavailableCaches)
+        : undefined,
+    [viewingOpenedTour, openedDetail],
+  );
   const fallbackReplanIds = useMemo(
-    () => (planResult ? replanCacheIds(planResult) : []),
-    [planResult],
+    () =>
+      planResult
+        ? replanCacheIds(planResult).filter((id) => !openedDeadIds.has(id))
+        : [],
+    [planResult, openedDeadIds],
   );
   // A plan of the drawn area replans the whole area, so caches a tweak now
   // lets in come back (ADR-0048).
@@ -2371,6 +2447,19 @@ export default function App(): JSX.Element {
         {planMutation.error && (
           <p className="error">{(planMutation.error as Error).message}</p>
         )}
+        {viewingOpenedTour && openedDetail && (
+          <TourFindStatus tour={openedDetail} />
+        )}
+        {viewingOpenedTour && openedDetail && (
+          <TourCacheNotice
+            tour={openedDetail}
+            online={online}
+            canReplan={canReplan}
+            replanPending={planMutation.isPending}
+            onReplan={replan}
+            onDeleted={closeTour}
+          />
+        )}
         {planResult ? (
           <PlanResultPanel
             result={planResult}
@@ -2721,6 +2810,8 @@ export default function App(): JSX.Element {
               }
               savedTourCacheIds={savedTourCacheIds}
               savedToursByCacheId={savedTours.byCacheId}
+              unavailableById={openedUnavailable}
+              foundSource={foundSource}
               onOpenSavedTour={openTour}
               walkVisitsByCacheId={
                 viewingOpenedTour ? tourWalks.visitsByCache : undefined
@@ -2742,6 +2833,8 @@ export default function App(): JSX.Element {
               legPicks={legPicks}
               selectedLegIndex={selectedLegIndex}
               onLegSelect={setSelectedLegIndex}
+              deadCacheIds={viewingOpenedTour ? openedDeadIds : undefined}
+              foundCacheIds={viewingOpenedTour ? openedFoundIds : undefined}
             />
             <WalkedTrackLayer walks={walkMode ? NO_WALKS : shownWalks} />
             <LegAlternativePreviewLayer

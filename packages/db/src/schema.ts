@@ -40,6 +40,11 @@ export interface UsersTable {
     string | null | undefined,
     string | null
   >;
+  /**
+   * Which finds count as found (ADR-0057, migration 1790400000001):
+   * 'gctp' = all, 'official' = geocaching.com + Adventure Lab only.
+   */
+  found_source: Generated<"gctp" | "official">;
   created_at: Generated<Date>;
 }
 
@@ -227,7 +232,18 @@ export interface CacheFindsTable {
   cache_id: number;
   user_id: string;
   found_at: Generated<Date>;
-  /** 'manual' | 'gpx-finds-import' | future: 'gc-com' */
+  /** 'manual' | 'gpx-finds-import' | 'adventure-lab' */
+  source: string;
+}
+
+/**
+ * View `effective_finds` (ADR-0057): the finds that count for each user under
+ * their `found_source` choice. Read this, not `cache_finds`, to ask "found?".
+ */
+export interface EffectiveFindsView {
+  cache_id: number;
+  user_id: string;
+  found_at: Date;
   source: string;
 }
 
@@ -661,6 +677,7 @@ export interface Database {
   additional_waypoints: AdditionalWaypointsTable;
   gpx_uploads: GpxUploadsTable;
   cache_finds: CacheFindsTable;
+  effective_finds: EffectiveFindsView;
   landuse_polygons: LandusePolygonsTable;
   parking_facilities: ParkingFacilitiesTable;
   place_points: PlacePointsTable;

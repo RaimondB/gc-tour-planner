@@ -449,7 +449,8 @@ export class GpxRepository {
 
   /**
    * Idempotently mark a batch of caches as found by `userId`. Returns the
-   * number of new find rows written (existing rows are left untouched).
+   * number of new find rows written; an existing row is left alone, except
+   * that an official find replaces a manual one's source (ADR-0057).
    */
   async recordFinds(
     userId: string,
@@ -466,10 +467,19 @@ export class GpxRepository {
           source,
         })),
       )
-      .onConflict((oc) => oc.columns(["cache_id", "user_id"]).doNothing())
-      .returning("cache_id")
+      // An official find takes over a find marked in GCTP, so it still counts
+      // when the user counts official finds only (ADR-0057).
+      .onConflict((oc) =>
+        source === "manual"
+          ? oc.columns(["cache_id", "user_id"]).doNothing()
+          : oc
+              .columns(["cache_id", "user_id"])
+              .doUpdateSet({ source: (eb) => eb.ref("excluded.source") })
+              .where("cache_finds.source", "=", "manual"),
+      )
+      .returning(sql<boolean>`(xmax = 0)`.as("inserted"))
       .execute();
-    return inserted.length;
+    return inserted.filter((r) => r.inserted).length;
   }
 
   /**

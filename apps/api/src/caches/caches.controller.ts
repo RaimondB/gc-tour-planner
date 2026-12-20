@@ -232,6 +232,36 @@ export class CachesController {
     }
   }
 
+  @Get("by-ids")
+  @ApiOperation({
+    summary:
+      "Lean summaries of specific caches by id, whatever the search circle and filters (a plan's stops and skipped caches)",
+  })
+  @ApiQuery({
+    name: "ids",
+    required: true,
+    type: String,
+    description: `Comma-separated cache ids, at most ${Caches.MAX_CACHES_BY_IDS}. Ids that aren't the current user's are left out.`,
+  })
+  @ApiResponse({
+    status: 200,
+    description: "CacheSummaryDTOs of the user's caches among the ids.",
+  })
+  async byIds(
+    @CurrentUser() user: AuthUser,
+    @Query("ids") idsRaw?: string,
+  ): Promise<Caches.CachesByIdsResponse> {
+    const parsed = Caches.CachesByIdsQuery.safeParse({
+      ids: (idsRaw ?? "")
+        .split(",")
+        .filter((s) => s.trim() !== "")
+        .map(Number),
+    });
+    if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
+    const rows = await this.service.findByIds(user.id, parsed.data.ids);
+    return { caches: rows.map(Caches.toCacheSummary) };
+  }
+
   @Get(":id")
   @ApiOperation({
     summary: "Full detail for one cache (the popup-only fields /caches omits)",

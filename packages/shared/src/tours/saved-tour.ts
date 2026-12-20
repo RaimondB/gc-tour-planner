@@ -6,6 +6,63 @@ import { GeoJsonLineString, GeoJsonPoint } from "../geo/index.js";
 import { StoredPlan } from "./stored-plan.js";
 
 /**
+ * Why a saved tour's cache can no longer be visited as planned (ADR-0056):
+ * `archived` by its owner, `missing` from the user's data altogether, or only
+ * temporarily `disabled`. Computed on read against the user's caches.
+ */
+export const TourCacheStatus = z.enum(["archived", "missing", "disabled"]);
+export type TourCacheStatus = z.infer<typeof TourCacheStatus>;
+
+export const UnavailableTourCache = z.object({
+  id: z.number().int(),
+  status: TourCacheStatus,
+});
+export type UnavailableTourCache = z.infer<typeof UnavailableTourCache>;
+
+/** A saved tour's caches that aren't available, in tour order; usually []. */
+const UnavailableCaches = z.array(UnavailableTourCache).default([]);
+
+/** Caches gone for good (archived or missing), not just disabled. */
+export function deadTourCaches(
+  unavailable: readonly UnavailableTourCache[],
+): UnavailableTourCache[] {
+  return unavailable.filter((u) => u.status !== "disabled");
+}
+
+/**
+ * A tour not done yet with archived or missing caches should be updated
+ * (replanned without them) or deleted (ADR-0056). A done tour is kept as it
+ * is; disabled caches alone only get a note — they often come back.
+ */
+export function tourNeedsUpdate(t: TourDoneInput): boolean {
+  return !tourDone(t) && deadTourCaches(t.unavailableCaches ?? []).length > 0;
+}
+
+/** What {@link tourDone} and {@link tourNeedsUpdate} read off a tour. */
+export interface TourDoneInput {
+  walkCount: number;
+  /** Optional: a tour cached offline before these fields existed has none. */
+  unavailableCaches?: readonly UnavailableTourCache[];
+  foundCount?: number;
+  stillToFind?: number;
+}
+
+/**
+ * A tour is done when it has a recorded walk, or when every cache that can
+ * still be found is found (a walk not recorded, or caches found another day —
+ * ADR-0057). "Found" follows the user's found-source choice.
+ */
+export function tourDone(t: TourDoneInput): boolean {
+  if (t.walkCount > 0) return true;
+  return (t.foundCount ?? 0) > 0 && (t.stillToFind ?? 1) === 0;
+}
+
+/** Done because all caches are found, without a recorded walk. */
+export function tourAllFound(t: TourDoneInput): boolean {
+  return t.walkCount === 0 && tourDone(t);
+}
+
+/**
  * Lean footprint for the planner-map background layer (Feature 1, `GET
  * /tours/footprints`): just enough to draw each saved tour's routed loop as a
  * dim dashed polyline and open it on click. `geometry` is a simplified
@@ -28,6 +85,11 @@ export const SavedTourFootprint = z.object({
    * summary's `walkCount`; defaults to 0 for an older API.
    */
   walkCount: z.number().int().nonnegative().default(0),
+  /** The tour's unavailable caches (ADR-0056): the pin warns when it needs an update. */
+  unavailableCaches: UnavailableCaches,
+  /** Found caches, and caches still to find (ADR-0057) — "done" counts both. */
+  foundCount: z.number().int().nonnegative().default(0),
+  stillToFind: z.number().int().nonnegative().default(0),
 });
 export type SavedTourFootprint = z.infer<typeof SavedTourFootprint>;
 
@@ -73,6 +135,18 @@ export const SavedTourSummary = z.object({
   walkedDays: z.number().int().nonnegative().default(0),
   /** Start of the latest imported walk; null when never walked. */
   lastWalkedAt: z.string().nullable().default(null),
+  /**
+   * The tour's caches that are archived, gone from the user's data, or
+   * disabled (ADR-0056), in tour order. Empty when all are available.
+   */
+  unavailableCaches: UnavailableCaches,
+  /**
+   * How many of the tour's caches are found, and how many can still be found
+   * (not found, not archived or gone), under the user's found-source choice
+   * (ADR-0057).
+   */
+  foundCount: z.number().int().nonnegative().default(0),
+  stillToFind: z.number().int().nonnegative().default(0),
   createdAt: z.string(),
 });
 export type SavedTourSummary = z.infer<typeof SavedTourSummary>;
@@ -84,6 +158,8 @@ export type SavedTourSummary = z.infer<typeof SavedTourSummary>;
  * full `plan` (geometry/totals/legs) are detail-only.
  */
 export const SavedTourDetail = SavedTourSummary.extend({
+  /** The tour's found caches, in tour order (ADR-0057). */
+  foundCacheIds: z.array(z.number().int()).default([]),
   parkingPoint: GeoJsonPoint.nullable(),
   plan: StoredPlan,
 });

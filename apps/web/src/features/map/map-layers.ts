@@ -57,6 +57,7 @@ export const MAP_LAYER_ORDER: readonly string[] = [
   "gctp-saved-tours-line",
   "gctp-saved-tours-hit",
   "gctp-saved-tours-start",
+  "gctp-saved-tours-warn",
 
   // — Drawn area (lasso, ADR-0048): a candidate cluster's outline —
   "gctp-drawn-area-fill",

@@ -15,6 +15,8 @@ export interface UserRow {
   isAdmin: boolean;
   /** Public GC account GUID for Lab2Gpx completion (FR-I19); null when unset. */
   gcUserGuid: string | null;
+  /** Which finds count as found (ADR-0057). */
+  foundSource: "gctp" | "official";
 }
 
 /** Postgres unique-violation SQLSTATE. */
@@ -48,6 +50,7 @@ export class UsersRepository {
         "password_hash",
         "is_admin",
         "gc_user_guid",
+        "found_source",
       ])
       .where("email", "=", email)
       .executeTakeFirst();
@@ -64,6 +67,7 @@ export class UsersRepository {
         "password_hash",
         "is_admin",
         "gc_user_guid",
+        "found_source",
       ])
       .where("id", "=", id)
       .executeTakeFirst();
@@ -96,6 +100,7 @@ export class UsersRepository {
           "password_hash",
           "is_admin",
           "gc_user_guid",
+          "found_source",
         ])
         .executeTakeFirstOrThrow();
       return this.toRow(row);
@@ -130,6 +135,18 @@ export class UsersRepository {
       .execute();
   }
 
+  /** Which finds count as found for this user (ADR-0057). */
+  async setFoundSource(
+    id: string,
+    foundSource: "gctp" | "official",
+  ): Promise<void> {
+    await this.db
+      .updateTable("users")
+      .set({ found_source: foundSource })
+      .where("id", "=", id)
+      .execute();
+  }
+
   private toRow(row: {
     id: string;
     email: string;
@@ -137,6 +154,7 @@ export class UsersRepository {
     password_hash: string | null;
     is_admin: boolean;
     gc_user_guid: string | null;
+    found_source: "gctp" | "official";
   }): UserRow {
     return {
       id: row.id,
@@ -145,6 +163,7 @@ export class UsersRepository {
       passwordHash: row.password_hash,
       isAdmin: row.is_admin,
       gcUserGuid: row.gc_user_guid,
+      foundSource: row.found_source,
     };
   }
 }

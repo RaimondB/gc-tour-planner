@@ -6,6 +6,7 @@ import {
   StoredActivityStats,
   resolveVisitOutcome,
   outingStats,
+  countsForTour,
   SEARCH_STOP_S,
   cleanTrack,
   compareLegs,
@@ -354,6 +355,21 @@ describe("trackFromFixes (fixes from Garmin Connect, ADR-0052)", () => {
     expect(() => trackFromFixes(null, [{ t: 0, lng: 5, lat: 52 }])).toThrow(
       TrackParseError,
     );
+  });
+});
+
+describe("countsForTour", () => {
+  it("counts the tour's planned caches and extra finds, not other caches near the track", () => {
+    const planned = new Set([1, 2]);
+    expect(countsForTour({ cacheId: 1, outcome: "skipped" }, planned)).toBe(
+      true,
+    );
+    expect(countsForTour({ cacheId: 2, outcome: "pending" }, planned)).toBe(
+      true,
+    );
+    expect(countsForTour({ cacheId: 3, outcome: "found" }, planned)).toBe(true);
+    for (const outcome of ["dnf", "skipped", "pending"] as const)
+      expect(countsForTour({ cacheId: 3, outcome }, planned)).toBe(false);
   });
 });
 

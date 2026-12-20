@@ -550,11 +550,15 @@ export class ActivitiesService implements OnModuleInit {
         stateOf(c),
       ]),
     );
+    const planned = await this.repo.tourCacheIds(ownerId, [
+      ...new Set(rows.map((r) => r.tour_id)),
+    ]);
     return parsed.map(({ row, stats }) => {
       const walk = {
         startedAtMs: row.started_at.getTime(),
         endedAtMs: row.ended_at.getTime(),
       };
+      const onPlan = planned.get(row.tour_id) ?? new Set<number>();
       return {
         id: row.id,
         tourId: row.tour_id,
@@ -565,13 +569,17 @@ export class ActivitiesService implements OnModuleInit {
         endedAt: row.ended_at.toISOString(),
         stats: {
           ...stats,
-          visits: stats.visits.map((v) => ({
-            cacheId: v.cacheId,
-            arriveS: v.arriveS,
-            leaveS: v.leaveS,
-            passed: v.passed,
-            ...Activities.resolveVisitOutcome(v, states.get(v.cacheId), walk),
-          })),
+          // Stored whole, counted per tour: a later find, or a move to a
+          // tour that plans the cache, brings a visit back.
+          visits: stats.visits
+            .map((v) => ({
+              cacheId: v.cacheId,
+              arriveS: v.arriveS,
+              leaveS: v.leaveS,
+              passed: v.passed,
+              ...Activities.resolveVisitOutcome(v, states.get(v.cacheId), walk),
+            }))
+            .filter((v) => Activities.countsForTour(v, onPlan)),
         },
       };
     });

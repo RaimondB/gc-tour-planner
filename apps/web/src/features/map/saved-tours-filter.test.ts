@@ -9,7 +9,14 @@ import {
   writeSavedToursFilter,
 } from "./saved-tours-filter.js";
 
-const tour = (name: string, walkCount: number): SavedTourFootprint => ({
+const tour = (
+  name: string,
+  walkCount: number,
+  finds: { foundCount: number; stillToFind: number } = {
+    foundCount: 0,
+    stillToFind: 3,
+  },
+): SavedTourFootprint => ({
   id: "00000000-0000-4000-8000-000000000001",
   name,
   geometry: {
@@ -21,6 +28,8 @@ const tour = (name: string, walkCount: number): SavedTourFootprint => ({
   },
   cacheIds: [],
   walkCount,
+  unavailableCaches: [],
+  ...finds,
 });
 
 describe("saved-tours map filter", () => {
@@ -29,18 +38,20 @@ describe("saved-tours map filter", () => {
   const todo = tour("To do", 0);
   const once = tour("Walked once", 1);
   const twice = tour("Walked twice", 2);
-  const all = [todo, once, twice];
+  const allFound = tour("All found", 0, { foundCount: 3, stillToFind: 0 });
+  const some = tour("Some found", 0, { foundCount: 2, stillToFind: 1 });
+  const all = [todo, once, twice, allFound, some];
 
-  it("keeps every tour, only the unwalked, or only the walked ones", () => {
+  it("keeps every tour, only the ones to do, or only the done ones (walked or all found)", () => {
     expect(filterFootprints(all, "all")).toBe(all);
-    expect(filterFootprints(all, "not-walked")).toEqual([todo]);
-    expect(filterFootprints(all, "walked")).toEqual([once, twice]);
+    expect(filterFootprints(all, "todo")).toEqual([todo, some]);
+    expect(filterFootprints(all, "done")).toEqual([once, twice, allFound]);
   });
 
   it("defaults to all and remembers the choice on this device", () => {
     expect(readSavedToursFilter()).toBe("all");
-    writeSavedToursFilter("walked");
-    expect(readSavedToursFilter()).toBe("walked");
+    writeSavedToursFilter("done");
+    expect(readSavedToursFilter()).toBe("done");
     writeSavedToursFilter("all");
     expect(localStorage.getItem("gctp:saved-tours-filter")).toBeNull();
   });

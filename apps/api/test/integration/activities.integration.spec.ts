@@ -97,9 +97,14 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     return Number(row.id);
   }
 
-  async function tour(owner: string, name: string, line: [number, number][]) {
+  async function tour(
+    owner: string,
+    name: string,
+    line: [number, number][],
+    cacheIds: number[] = [],
+  ) {
     const plan: Tours.PlanResult = {
-      orderedCacheIds: [],
+      orderedCacheIds: cacheIds,
       droppedCacheIds: [],
       droppedCaches: [],
       polyline: { type: "LineString", coordinates: line },
@@ -229,7 +234,7 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     await privacy.grant(me, "walks");
     await privacy.grant(other, "walks");
     const a = await cache(me, "GCWS1", 400, 0);
-    const t = await tour(me, "My loop", [at(0), at(1500), at(0, 20)]);
+    const t = await tour(me, "My loop", [at(0), at(1500), at(0, 20)], [a]);
     const theirs = await tour(other, "Their loop", [at(0), at(1500)]);
 
     await expect(
@@ -288,7 +293,12 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     await privacy.grant(me, "walks");
     const a = await cache(me, "GCWY1", 400, 0);
     const b = await cache(me, "GCWY2", 1000, 0);
-    const t = await tour(me, "Synced loop", [at(0), at(1500), at(0, 20)]);
+    const t = await tour(
+      me,
+      "Synced loop",
+      [at(0), at(1500), at(0, 20)],
+      [a, b],
+    );
     const { activity } = await service.create(me, xml, "gpx", {
       tourId: t,
       outcomes: [],
@@ -325,6 +335,54 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
       outcomes: [{ cacheId: b, outcome: "skipped" }],
     });
     expect(await outcomes()).toEqual({ [a]: "found", [b]: "skipped" });
+  });
+
+  it("a cache off the tour's plan counts only once it is found (FR-A3)", async () => {
+    const me = await user("walk-offplan@gctp.local");
+    await privacy.grant(me, "walks");
+    const planned = await cache(me, "GCWP1", 400, 0);
+    const searched = await cache(me, "GCWP2", 1000, 0); // minutes there, not planned
+    const passed = await cache(me, "GCWP3", 700, 0); // walked by on the way, not planned
+    const t = await tour(
+      me,
+      "Off-plan loop",
+      [at(0), at(1500), at(0, 20)],
+      [planned],
+    );
+    const { activity } = await service.create(me, xml, "gpx", {
+      tourId: t,
+      outcomes: [],
+    });
+    const counted = async () =>
+      (await service.get(me, activity.id)).stats.visits
+        .map((v) => v.cacheId)
+        .sort();
+    const outing = async () =>
+      (await service.outings(me)).find((o) => o.tourId === t);
+
+    expect(activity.stats.visits.map((v) => v.cacheId)).toEqual([planned]);
+    expect(await counted()).toEqual([planned]);
+    expect(await outing()).toMatchObject({ caches: 1, skipped: 0, dnf: 0 });
+    // A sync after the walk turns the unfound off-plan stop into nothing, not a DNF.
+    await pg.db
+      .updateTable("caches")
+      .set({ source_exported_at: new Date("2030-06-02T08:00:00Z") })
+      .where("id", "in", [planned, searched, passed])
+      .execute();
+    expect(await outing()).toMatchObject({ caches: 1, dnf: 1, skipped: 0 });
+
+    // An extra find off the plan counts.
+    await pg.db
+      .insertInto("cache_finds")
+      .values({
+        cache_id: searched,
+        user_id: me,
+        source: "gpx-finds-import",
+        found_at: new Date("2030-06-01T10:00:00Z"),
+      })
+      .execute();
+    expect(await counted()).toEqual([planned, searched].sort());
+    expect(await outing()).toMatchObject({ caches: 2, found: 1, dnf: 1 });
   });
 
   it("the data version moves with every change a tour or walk read shows (ADR-0053)", async () => {

@@ -52,6 +52,8 @@ A visit's outcome is not asked at import; it follows the user's later syncs (own
 4. the cache's data is newer than the walk's end (a sync after the walk shows no find) → *DNF* after a stop of at least `SEARCH_STOP_S` (2 min, the same "searched" as for ad hoc tours in the Garmin import) at a cache not found before; *skipped* after a shorter stop or when found before (owner decision, 2026-12-14: a long stop at a cache still unfound was a search, not a skip);
 5. else → *pending* ("not synced yet").
 
+**Which visits count (owner decision, 2026-12-20).** A walk counts the caches on its tour's plan (`tours.cache_ids`) and any other cache only once it resolves to *found* (`countsForTour`): an extra find counts, a cache off the plan that the track merely passed or stopped near is no visit, skip or DNF — it is left out of the walk's visits, the outing counts and the map popups. All detected visits stay stored; the filter runs on read (`ActivitiesService.resolveSummaries`), so a later find, or moving the walk to a tour that plans the cache, brings a visit back. An ad hoc tour's plan is the caches it visited, so it counts those. The import dialog's preview still lists every cache near the track, marking those off the chosen tour "not in this tour: counts only if found".
+
 GCTP reads finds only (the "found" marker of a pocket query or Adventure Lab export); it does not read the logs a pocket query carries, so a DNF is inferred from the stop as above, and the user can always correct it by hand. Since outcomes are resolved on read, no job revisits walks after a sync.
 
 ## Garmin sync service

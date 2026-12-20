@@ -85,11 +85,11 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Saved tours on the map",
-    body: "Your saved loops show on the planner map, and their caches carry a badge, so you can see at a glance which areas you've already covered. Show all of them, only the ones you still have to walk, or only the ones you walked. Click one to open it.",
+    body: "Your saved loops show on the planner map, and their caches carry a badge, so you can see at a glance which areas you've already covered. Show all of them, only the ones still to do, or only the done ones — walked, or with every cache found. Each tour says how many caches it still has to find, counted from your finds on geocaching.com and in Adventure Lab, and optionally the ones you mark found here. Click one to open it. A tour whose caches have since been archived is flagged, so you can replan it without them or delete it, and replanning a tour skips the caches you have already found.",
   },
   {
     title: "Import your walks",
-    body: "Walked a tour? Import the recorded walk (a GPX from Garmin Connect or your GPS app) and see the route you actually walked next to the plan, how long you spent at each cache, how many you found, didn't find or skipped, and your walking speed — and filter your tours to the ones you walked or still have to. A walk that matches none of your tours becomes a new one. Record on a Garmin? Connect Garmin Connect once and your walks — and geocaching bike rides — arrive by themselves. Walks are stored only with your consent, visible only to you, and deleted when you ask.",
+    body: "Walked a tour? Import the recorded walk (a GPX from Garmin Connect or your GPS app) and see the route you actually walked next to the plan, how long you spent at each cache, how many of the tour's caches you found, didn't find or skipped (plus any extra finds along the way), and your walking speed — and filter your tours to the ones you walked or still have to. A walk that matches none of your tours becomes a new one. Record on a Garmin? Connect Garmin Connect once and your walks — and geocaching bike rides — arrive by themselves. Walks are stored only with your consent, visible only to you, and deleted when you ask.",
   },
   {
     title: "Share a read-only link",

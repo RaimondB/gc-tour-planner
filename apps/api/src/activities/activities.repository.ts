@@ -119,7 +119,7 @@ export class ActivitiesRepository {
         f.found_at,
         COALESCE(c.source_exported_at, c.last_seen_at) AS data_at
       FROM caches c
-      LEFT JOIN cache_finds f ON f.cache_id = c.id AND f.user_id = ${ownerId}
+      LEFT JOIN effective_finds f ON f.cache_id = c.id AND f.user_id = ${ownerId}
       WHERE c.owner_id = ${ownerId}
         AND ST_DWithin(c.location, ${lineOf(line)}::geography, ${radiusM})
     `.execute(this.db);
@@ -139,10 +139,25 @@ export class ActivitiesRepository {
       SELECT c.id, f.found_at,
         COALESCE(c.source_exported_at, c.last_seen_at) AS data_at
       FROM caches c
-      LEFT JOIN cache_finds f ON f.cache_id = c.id AND f.user_id = ${ownerId}
+      LEFT JOIN effective_finds f ON f.cache_id = c.id AND f.user_id = ${ownerId}
       WHERE c.owner_id = ${ownerId} AND c.id = ANY(${sql.val(ids)}::bigint[])
     `.execute(this.db);
     return res.rows;
+  }
+
+  /** The caches on each of the given tours' plans (FR-A3: what a walk counts). */
+  async tourCacheIds(
+    ownerId: string,
+    tourIds: readonly string[],
+  ): Promise<Map<string, Set<number>>> {
+    if (tourIds.length === 0) return new Map();
+    const rows = await this.db
+      .selectFrom("tours")
+      .select(["id", "cache_ids"])
+      .where("owner_id", "=", ownerId)
+      .where("id", "in", [...tourIds])
+      .execute();
+    return new Map(rows.map((r) => [r.id, new Set(r.cache_ids.map(Number))]));
   }
 
   /**

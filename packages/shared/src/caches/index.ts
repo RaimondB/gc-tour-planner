@@ -64,6 +64,14 @@ export type AttributeFilter = z.infer<typeof AttributeFilter>;
 export const AttributeFilterGroups = z.array(z.array(AttributeFilter));
 export type AttributeFilterGroups = z.infer<typeof AttributeFilterGroups>;
 
+/** Source of a find record (ADR-0057). */
+export const FindSource = z.enum([
+  "manual",
+  "gpx-finds-import",
+  "adventure-lab",
+]);
+export type FindSource = z.infer<typeof FindSource>;
+
 export const CacheDTO = z.object({
   id: z.number().int().positive(),
   source: z.string(),
@@ -99,8 +107,18 @@ export const CacheDTO = z.object({
   postedLocation: GeoJsonPoint.nullable().default(null),
   attributeIds: z.array(z.number().int()),
   parkingPoints: z.array(LngLat),
-  /** True if the current user has logged a find for this cache. */
+  /**
+   * True if the cache counts as found for the current user — under their
+   * found-source choice (ADR-0057).
+   */
   foundByMe: z.boolean(),
+  /**
+   * Where the user's find record comes from, whatever counts as found:
+   * marked in GCTP (`manual`), a geocaching.com My Finds import, or Adventure
+   * Lab completion. null = no find, or not read (only `GET /caches/:id` and
+   * the planner's by-id read fill it).
+   */
+  findSource: FindSource.nullable().default(null),
   /**
    * Number of `type='stages'` additional waypoints (FR-SF1). 0 for
    * non-multis; ≤ MULTI_MINI_MAX_STAGES qualifies a Multi cache as a
@@ -269,6 +287,20 @@ export const CacheSummaryDTO = z.object({
   dataDate: z.string().nullable().default(null),
 });
 export type CacheSummaryDTO = z.infer<typeof CacheSummaryDTO>;
+
+/** Most ids one `GET /caches/by-ids` call takes (a plan holds ≤ 50 stops). */
+export const MAX_CACHES_BY_IDS = 200;
+
+/** `GET /caches/by-ids?ids=1,2,3`: specific caches, ignoring circle + filters. */
+export const CachesByIdsQuery = z.object({
+  ids: z.array(z.number().int().positive()).min(1).max(MAX_CACHES_BY_IDS),
+});
+export type CachesByIdsQuery = z.infer<typeof CachesByIdsQuery>;
+
+export const CachesByIdsResponse = z.object({
+  caches: z.array(CacheSummaryDTO),
+});
+export type CachesByIdsResponse = z.infer<typeof CachesByIdsResponse>;
 
 export const CachesSummaryResponse = z.object({
   caches: z.array(CacheSummaryDTO),
