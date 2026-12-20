@@ -67,6 +67,7 @@ const OK = {
     updated: 0,
     stale: 0,
     exportedAt: null,
+    probablyArchived: { marked: 0, removed: 0 },
   },
   myFinds: false,
   duplicate: false,

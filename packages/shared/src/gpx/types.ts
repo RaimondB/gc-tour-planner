@@ -111,6 +111,19 @@ export const UploadStats = z.object({
   stale: z.number().int().nonnegative(),
   /** PQ generation timestamp from `<gpx><time>`; null if absent. */
   exportedAt: z.iso.datetime({ offset: true }).nullable(),
+  /**
+   * ADR-0058: caches around this pocket query's area that newer imports keep
+   * leaving out. `removed` were deleted (nothing of the user's held them);
+   * `marked` were newly marked probably archived and kept hidden (a saved
+   * tour, a walk or solved coordinates hold them). Zero for My Finds,
+   * solved-coordinate and Adventure Lab files.
+   */
+  probablyArchived: z
+    .object({
+      marked: z.number().int().nonnegative(),
+      removed: z.number().int().nonnegative(),
+    })
+    .default({ marked: 0, removed: 0 }),
 });
 export type UploadStats = z.infer<typeof UploadStats>;
 

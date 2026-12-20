@@ -133,6 +133,7 @@ type UploadGpxResult = {
     updated: number; // upsert: overwrote existing
     stale: number; // upsert: skipped (incoming exportedAt < existing)
     exportedAt: string | null; // top-level <gpx><time>
+    probablyArchived: { marked: number; removed: number }; // ADR-0058
   };
   myFinds: boolean; // auto-detected "My Finds" PQ
   duplicate: boolean; // FR-I12 — byte-identical re-upload was skipped
@@ -143,6 +144,7 @@ Side effects:
 
 - **FR-I9**: raw `.gpx` bytes gzipped and persisted to `{UPLOADS_DIR}/{uploadId}.gpx.gz` before parse. Status transitions: `received` → (`parsed` | `failed`). The raw file is kept on the failed path too so a parser fix can be replayed.
 - **FR-I10**: every upserted row's `source_exported_at` is set to the PQ's `<gpx><time>`. The upsert's staleness guard compares incoming vs. existing — older PQs are skipped (counted under `stats.stale`).
+- **FR-I24** ([ADR-0058](../adr/0058-caches-probably-archived-by-staleness.md)): after a Pocket Query import (not My Finds, solved-coordinate or Adventure Lab files) the user's caches within 1 km of the file's caches are re-judged: probably archived ones are deleted (`stats.probablyArchived.removed`) unless a tour, walk, solved coordinates or a find holds them — those are marked and hidden (`marked`).
 - **FR-I12**: the uncompressed XML is SHA-256-hashed and matched against this owner's existing `status='parsed'` uploads (`raw_sha256`). On a match, processing is skipped — no second file stored, no re-parse — and the response is `duplicate: true` with `uploadId` = the existing upload and all counts/stats zero. `force=true` re-processes the existing stored upload instead of skipping. Dedup is per-owner.
 - **FR-I13** (`solvedCoordinates=true`): every cache in the file is marked `solved` and its `location` set to the file's coord; `published_location` (the posted coord) is preserved, and a solved upload never overwrites it (nor does a later normal PQ overwrite a solved `location`). Bypasses the FR-I10 staleness guard. Because the coordinate moved, the upsert deletes those caches' `route_legs` + `cache_landuse` in-transaction and the walking-precompute re-warm recomputes them.
 
@@ -618,7 +620,7 @@ The saved-tour reads carry the freshness check (ETag → `304`) described under 
 | `POST /auth/profile` | session | yes | Update profile (GC account GUID for AL completion, FR-I19; `foundSource`, FR-I23); omitted fields stay |
 | `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3) |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
-| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044); `unavailableCaches` `[{ id, status: archived\|missing\|disabled }]` (FR-P2.5, ADR-0056), `foundCount`, `stillToFind` (FR-P2.6, ADR-0057) — also on `/tours/:id` (+ `foundCacheIds`) and `/tours/footprints` (which carries `walkCount` too) |
+| `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044); `unavailableCaches` `[{ id, status: archived\|missing\|disabled\|probably-archived }]` (FR-P2.5, ADR-0056, ADR-0058), `foundCount`, `stillToFind` (FR-P2.6, ADR-0057) — also on `/tours/:id` (+ `foundCacheIds`) and `/tours/footprints` (which carries `walkCount` too) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |
 | `PATCH /tours/:id` | session | yes | Rename |
 | `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug, preview |

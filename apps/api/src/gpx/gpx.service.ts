@@ -326,8 +326,32 @@ export class GpxService {
       );
     }
 
+    // A pocket query of an area: caches around it that newer imports keep
+    // leaving out are probably archived (ADR-0058). Not for My Finds (found
+    // caches anywhere — says nothing about an area), solved-coordinate files
+    // (a coordinate assertion, not a listing) or Adventure Lab files.
+    const listed = parsed.caches.filter((c) => c.type !== "Adventure Lab");
+    let probablyArchived = { marked: 0, cleared: 0, deleted: 0 };
+    if (
+      !parsed.isMyFinds &&
+      opts.solvedCoordinates !== true &&
+      listed.length > 0
+    ) {
+      probablyArchived = await this.repo.judgeProbablyArchived(
+        ownerId,
+        bboxOf(listed.map((c) => c.location)),
+      );
+      timer.mark("stale");
+    }
+
     await this.repo.markParsed(uploadId, insertedOrUpdated, exportedAtDate);
-    const stats = buildUploadStats(parsed, outcome);
+    const stats = {
+      ...buildUploadStats(parsed, outcome),
+      probablyArchived: {
+        marked: probablyArchived.marked,
+        removed: probablyArchived.deleted,
+      },
+    };
     timer.mark("finish");
 
     // Fire-and-forget enqueue. The job IDs are not surfaced to the upload
@@ -389,6 +413,21 @@ export class GpxService {
   }
 }
 
+/** [west, south, east, north] of the given [lng, lat] points. */
+function bboxOf(
+  points: readonly (readonly [number, number])[],
+): [number, number, number, number] {
+  let [w, s] = points[0]!;
+  let [e, n] = points[0]!;
+  for (const [lng, lat] of points) {
+    if (lng < w) w = lng;
+    if (lng > e) e = lng;
+    if (lat < s) s = lat;
+    if (lat > n) n = lat;
+  }
+  return [w, s, e, n];
+}
+
 /**
  * FR-I12 — the short-circuit response for a byte-identical re-upload.
  * No work was done: counts are zero, `duplicate` is true, and `uploadId`
@@ -415,6 +454,7 @@ function duplicateResult(existing: {
       stale: 0,
       exportedAt:
         existing.exportedAt !== null ? existing.exportedAt.toISOString() : null,
+      probablyArchived: { marked: 0, removed: 0 },
     },
     myFinds: false,
     duplicate: true,
@@ -458,6 +498,7 @@ function buildUploadStats(
     updated: upd,
     stale,
     exportedAt: parsed.exportedAt,
+    probablyArchived: { marked: 0, removed: 0 },
   };
 }
 
