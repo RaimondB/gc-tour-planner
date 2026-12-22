@@ -3,7 +3,9 @@
 
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Devices, Tours } from "@gctp/shared";
+import { CachesRepository } from "../caches/caches.repository.js";
 import { SavedToursRepository } from "../tours/saved-tours.repository.js";
+import { cacheGpx, type DeviceGpxCache } from "./cache-gpx.js";
 import { buildCourse, haversine } from "./course-geometry.js";
 import {
   COURSE_SERVICE,
@@ -91,6 +93,7 @@ export class DeviceToursService {
   constructor(
     private readonly tours: SavedToursRepository,
     @Inject(COURSE_SERVICE) private readonly courses: CourseService,
+    private readonly caches: CachesRepository,
   ) {}
 
   /**
@@ -184,5 +187,59 @@ export class DeviceToursService {
       }
       throw err;
     }
+  }
+
+  /**
+   * One part of the tour's caches as a geocache GPX (FR-D2.6): at most
+   * DEVICE_CACHE_PART caches, in tour order, at the location the course uses
+   * (the one saved with the tour). Type, size, D/T and found state come from
+   * the user's cache data; a cache since removed from it keeps its saved code,
+   * type, name and location, without D/T. Owner-scoped; 404 for someone
+   * else's tour or a part past the end.
+   */
+  async cachesGpx(
+    userId: string,
+    tourId: string,
+    part: number,
+  ): Promise<string> {
+    const row = await this.tours.findById(userId, tourId);
+    if (!row) throw new NotFoundException("Tour not found");
+    const plan = Tours.StoredPlan.parse(row.plan);
+    const per = Devices.DEVICE_CACHE_PART;
+    const ids = plan.orderedCacheIds.slice(part * per, (part + 1) * per);
+    if (ids.length === 0) throw new NotFoundException("No such part");
+
+    const saved = new Map(plan.caches.map((c) => [c.id, c]));
+    const current = new Map(
+      (await this.caches.findByIds(userId, ids)).map((c) => [c.id, c]),
+    );
+    const caches = ids.flatMap((id): DeviceGpxCache[] => {
+      const s = saved.get(id);
+      const c = current.get(id);
+      const at = (s ?? c)?.location.coordinates;
+      if (!at) return [];
+      return [
+        {
+          id,
+          code: c?.code ?? s!.code,
+          name: c?.name ?? s!.name,
+          type: c?.type ?? s!.type,
+          lat: at[1],
+          lon: at[0],
+          difficulty: c?.difficulty ?? null,
+          terrain: c?.terrain ?? null,
+          size: c?.size ?? null,
+          found: c?.foundByMe ?? false,
+          archived: c?.archived ?? false,
+          disabled: c?.disabled ?? false,
+        },
+      ];
+    });
+    const parts = Math.ceil(plan.orderedCacheIds.length / per);
+    const title = deviceLabel(row.name);
+    return cacheGpx(
+      parts > 1 ? `${title} ${part + 1}/${parts}` : title,
+      caches,
+    );
   }
 }

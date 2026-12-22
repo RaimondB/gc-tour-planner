@@ -1,6 +1,6 @@
 # Companion devices — pairing, device API, course contract
 
-Concrete design for [FR-D1–FR-D4](../requirements/devices.md); the why is [ADR-0043](../adr/0043-garmin-companion-app.md). This is the **integration** side only, kept brand-neutral: the device apps (today the GCTP app for Garmin devices) live outside this repository with their own design, and are bound only by the contract below (§7). Code: `apps/api/src/devices/`, wire shapes in `packages/shared/src/devices/`, the Account page section in `apps/web/src/features/devices/`.
+Concrete design for [FR-D1–FR-D4](../requirements/devices.md); the why is [ADR-0043](../adr/0043-garmin-companion-app.md) (and [ADR-0059](../adr/0059-tour-caches-as-device-geocaches.md) for the cache file). This is the **integration** side only, kept brand-neutral: the device apps (today the GCTP app for Garmin devices) live outside this repository with their own design, and are bound only by the contract below (§7). Code: `apps/api/src/devices/`, wire shapes in `packages/shared/src/devices/`, the Account page section in `apps/web/src/features/devices/`.
 
 ## 1. Pairing (RFC 8628 device-code flow)
 
@@ -24,7 +24,7 @@ device                         API                              user (signed in)
 - **Poll answers** are always HTTP 200 with `status` `pending` | `expired` | `ok` (+ `token`): the Connect IQ phone relay does not reliably hand an error response's body to the app, so RFC 8628's `authorization_pending` / `expired_token` travel in the body. A spent, unknown or expired device code is `expired`; the token is returned once (the pairing row is deleted in the same transaction that inserts the token).
 - **Clean-up.** Expired pairings are deleted whenever a new pairing starts. Revoking sets `device_tokens.revoked_at` (the row stays for the record).
 - **Idle tokens.** A token whose `coalesce(last_used_at, created_at)` is older than `DEVICE_TOKEN_IDLE_DAYS` (180) is refused by the guard (`401`, as revoked) and left off `GET /devices`. `last_used_at` is stamped at most once a minute, so an app in use never comes near it.
-- **Rate limits** (Valkey-backed `ThrottlerGuard`): per client IP — pair 10/min, token 30/min, approve 10/min; per device token (`device:<tokenId>`, the guard runs after `DeviceAuthGuard`) — tours 30/min, course.fit 60/min, walks/sync 6/min (`DEVICE_LIMITS`). Over a limit: `429`.
+- **Rate limits** (Valkey-backed `ThrottlerGuard`): per client IP — pair 10/min, token 30/min, approve 10/min; per device token (`device:<tokenId>`, the guard runs after `DeviceAuthGuard`) — tours 30/min, course.fit 60/min, caches.gpx 60/min, walks/sync 6/min (`DEVICE_LIMITS`). Over a limit: `429`.
 - **Pairing cap.** `pair` refuses with `429` while `MAX_LIVE_PAIRINGS` (1000) unexpired pairings exist, so a flood of pairings from many addresses can't grow the table without bound; a pairing lives 10 minutes.
 - **Client header** (FR-D1.6). Device apps send `X-GCTP-Client: <app>/<version> (<details>)` on every request — the GCTP app for Garmin devices sends `GCTP-CIQ/<version> (<part number>; fw <x.yy>; ciq <a.b.c>)`, e.g. `GCTP-CIQ/0.9.0 (006-Bnnnn-00; fw 24.20; ciq 6.0.3)`: the device model by its part number, never a unique id. Only nginx reads it (`app="…"` in the access log, `infra/nginx.conf`); the API ignores it, so no client is refused or answered differently for it.
 - **Phishing.** The approve form says to enter only a code the user's own device shows right now (RFC 8628 §5.4, remote phishing).
@@ -40,6 +40,7 @@ device                         API                              user (signed in)
 | `DELETE /devices/:id` | session | yes | Revoke; 404 if not the user's |
 | `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }`, newest first, ≤ 30; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones (≤ 30 each); `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals), `label` = the name to list (§3); `?n=1–30` fewer per part; header `X-GCTP-Near: lat,lon` (rounded to 2 decimals server-side, used for this sort only, not stored or logged) → closest `tours.start_point` first, ties newest first (FR-D2.5); 400 bad `n`/position; 429 over the device limit |
 | `GET /device/v1/tours/:id/course.fit` | device bearer | — | `application/vnd.ant.fit`; 404 unknown tour / no course service; 429 over the device limit |
+| `GET /device/v1/tours/:id/caches.gpx` | device bearer | — | `?p=` part from 0 (default 0) → `application/gpx+xml`, `Content-Disposition: attachment; filename="gctp-tour-<id>-<p>.gpx"`; ≤ 50 caches per part (§4c); 400 bad `p`; 404 unknown tour / part past the end; 429 over the device limit |
 | `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | — | `{ a?: 1 }` → 200 `DeviceSyncResult` `{ s, n, l }` (FR-D3, §4a); 429 over the device limit |
 
 Scopes: `DeviceAuthGuard` checks the scope a route names with `@DeviceScope()` (default `device:tours:read`). An active token without it gets **403** — never 401, because the device app forgets its pairing on a 401. New pairings get both scopes; migration `1790100000005` granted `device:walks:sync` to the tokens paired before FR-D3.
@@ -98,17 +99,40 @@ What the list gives a device app that keeps the not-yet-walked tours as native c
 
 How an app does this (when it refreshes, its settings, its storage, its list) is the app's own design, outside this repository.
 
+## 4c. Cache file (FR-D2.6)
+
+`DeviceToursService.cachesGpx(userId, tourId, part)` → `cacheGpx()` (`cache-gpx.ts`, pure). For devices that take a GPX download, so a tour's caches appear as real geocaches and not only as course points.
+
+- **Which caches:** `plan.orderedCacheIds` sliced by part, `DEVICE_CACHE_PART` (50) each — the planner caps a loop at 50, so one part almost always; a device app asks for parts `0 … ⌈caches ÷ 50⌉ − 1` from the list row's `caches`. A part past the end is 404.
+- **Each cache:** location from the tour's saved snapshot (`plan.caches`, the one the course uses); code, name, type, size, D/T, `archived`/`disabled` and found (`effective_finds`, the user's found-source choice, ADR-0057) from `CachesRepository.findByIds` (owner-scoped). A cache no longer in the user's data keeps the snapshot's code, type, name and location, without D/T.
+- **Form:** GPX 1.0 with the Groundspeak cache extension, the compact form of a pocket query:
+
+  ```xml
+  <wpt lat="…" lon="…"><name>GC12345</name><desc>name</desc>
+    <sym>Geocache | Geocache Found</sym><type>Geocache|Traditional Cache</type>
+    <groundspeak:cache id="<row id>" available="True|False" archived="True|False">
+      <groundspeak:name>…</groundspeak:name><groundspeak:type>…</groundspeak:type>
+      <groundspeak:container>Small | … | Not chosen</groundspeak:container>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty><groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache></wpt>
+  ```
+
+  Unknown D/T are left out. ~550 B a cache: 50 caches ≈ 28 KB; a 33 KB file passed the phone relay.
+- **Types:** `GROUNDSPEAK_TYPE` (`packages/shared/src/gpx/groundspeak-type.ts`), the inverse of the parser's `normalizeCacheType` (unit-tested round trip) except `Adventure Lab` → `Virtual Cache` (a handheld drops `Lab Cache`) and `Other` → `Unknown Cache`.
+- **Name of the file:** `Content-Disposition: attachment; filename="gctp-tour-<id>-<p>.gpx"`. A device that keeps the file under that name would replace a tour's earlier file instead of adding one; whether a device does is for the device app's tests (Connect IQ itself can't name the file).
+- **What a device does with it** (found on a Garmin handheld; ADR-0059): each download is kept as its own file; a code the device already holds — from an earlier file or the official Geocaching data — keeps its details and found state; later files only add codes. A device app should therefore fetch a tour's file **once per `rev`**, and only when the user allows it.
+
 ## 5. Data
 
 `device_tokens` (`1788000000000`; scopes widened by `1790100000005`) and `device_pairings` (`1788000000001`) — see [data-model.md](data-model.md#device-tokens-and-pairings-fr-d1).
 
 ## 6. Tests
 
-- Unit: course geometry (thinning, leg-based and fallback placement), device names, user-code normalisation.
+- Unit: course geometry (thinning, leg-based and fallback placement), device names, user-code normalisation, the cache GPX (`cache-gpx.spec.ts`: form, read back by our own parser, found, Adventure Lab as Virtual, escaping) and its HTTP answer (`device-api.caches-gpx.spec.ts`: part, content type, file name), the type map round trip.
 - Unit: per-device rate limits (`device-api.throttle.spec.ts`: one device over the limit gets 429, another doesn't), the walk-sync cooldown store.
-- Integration (PostGIS): the pairing lifecycle (pending → approve → token once → spent), refusals (unknown/expired/approved codes), the pairing cap (429), the guard with active/revoked/idle tokens and per-route scopes (403 without the scope), owner scoping of the tour list and course, 404 without a course service. DI wiring spec for the module slice (incl. `GarminModule` exporting `GarminService`). The walk sync from a device (statuses, follow-up chain, cooldown) is in `garmin.integration.spec.ts`.
+- Integration (PostGIS): the pairing lifecycle (pending → approve → token once → spent), refusals (unknown/expired/approved codes), the pairing cap (429), the guard with active/revoked/idle tokens and per-route scopes (403 without the scope), owner scoping of the tour list, course and cache file (current details, saved location, found state, a removed cache from the snapshot, parts), 404 without a course service. DI wiring spec for the module slice (incl. `GarminModule` exporting `GarminService`, `CachesModule` exporting `CachesRepository`). The walk sync from a device (statuses, follow-up chain, cooldown) is in `garmin.integration.spec.ts`.
 - E2E (`device-pairing.smoke.spec.ts`): pair through the API as the device does, approve on the Account page, use the device API, revoke.
-- Inventories: `public-inventory.spec.ts` (pair, token) and `machine-auth-inventory.spec.ts` (tours, course.fit, walks/sync).
+- Inventories: `public-inventory.spec.ts` (pair, token) and `machine-auth-inventory.spec.ts` (tours, course.fit, caches.gpx, walks/sync).
 
 ## 7. Other device brands
 
@@ -118,4 +142,4 @@ The integration is not Garmin-specific. A device app for another brand would reu
 - the tour list and its semantics (§2, §3, §4b) and the walk-sync trigger (§4a);
 - the response rules shaped by the weakest link (small, flat payloads; errors as `200` + status where a relay may drop bodies).
 
-Brand-specific are only: the **course format** (FIT for Garmin, via the optional course service of §4 — another brand would add its format as another `course.<ext>` route, e.g. GPX, behind its own adapter) and the **activity source** the walk sync imports from (Garmin Connect today, ADR-0052; another brand needs its own source connection). The Account page section is named for Garmin today ("Garmin devices"); it lists every paired device.
+Brand-specific are only: the **course format** (FIT for Garmin, via the optional course service of §4 — another brand would add its format as another `course.<ext>` route, e.g. GPX, behind its own adapter; the cache file of §4c is already plain GPX) and the **activity source** the walk sync imports from (Garmin Connect today, ADR-0052; another brand needs its own source connection). The Account page section is named for Garmin today ("Garmin devices"); it lists every paired device.

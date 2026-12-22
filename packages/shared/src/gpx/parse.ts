@@ -216,7 +216,7 @@ interface GroundspeakAttribute {
 }
 
 /** Map a Groundspeak cache type string to our canonical enum, or null if unknown. */
-function normalizeCacheType(raw: string | undefined): CacheType | null {
+export function normalizeCacheType(raw: string | undefined): CacheType | null {
   if (!raw) return null;
   // PQs label types like "Traditional Cache", "Multi-cache", "Unknown Cache", "Earthcache".
   const head = raw.split("|")[0]?.trim() ?? raw.trim();
@@ -240,7 +240,9 @@ function normalizeCacheType(raw: string | undefined): CacheType | null {
   if (lower.startsWith("virtual")) return "Virtual";
   if (lower.startsWith("webcam")) return "Webcam";
   if (lower.startsWith("wherigo")) return "Wherigo";
-  if (lower.startsWith("cito")) return "CITO";
+  // A pocket query spells it out: "Cache In Trash Out Event".
+  if (lower.startsWith("cito") || lower.startsWith("cache in trash out"))
+    return "CITO";
   // Adventure Lab stages. Lab2Gpx exports `<groundspeak:type>Lab Cache</…>` by
   // default; a synthesized export may use "Adventure Lab" directly. Both map to
   // our canonical "Adventure Lab" type.

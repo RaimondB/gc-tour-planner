@@ -123,6 +123,18 @@ export const DeviceTourCount = z.coerce
   .min(1)
   .max(DEVICE_TOUR_LIMIT);
 
+/**
+ * `GET /device/v1/tours/:id/caches.gpx?p=`: at most this many caches per part
+ * (FR-D2.6), in tour order. A device app asks for parts `0` to
+ * `ceil(caches / DEVICE_CACHE_PART) - 1`, `caches` being the tour row's count.
+ * A planned tour holds at most 50 caches, so it is almost always one part;
+ * a 60-cache file (~33 KB) passed the phone relay.
+ */
+export const DEVICE_CACHE_PART = 50;
+
+/** `?p=` of the cache file: the part, from 0. Anything else is refused. */
+export const DeviceCachePartIndex = z.coerce.number().int().min(0).max(99);
+
 /** Decimals kept of a position a device sends: 2 ≈ 1 km. */
 export const DEVICE_NEAR_DECIMALS = 2;
 

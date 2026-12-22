@@ -12,7 +12,7 @@ import {
   type ExecutionContext,
 } from "@nestjs/common";
 import { Reflector } from "@nestjs/core";
-import { Devices, Tours } from "@gctp/shared";
+import { Devices, Gpx, Tours } from "@gctp/shared";
 import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
@@ -352,6 +352,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     const tours = new DeviceToursService(
       new SavedToursRepository(pg.db),
       new FakeCourseService(true),
+      new CachesRepository(pg.db),
     );
     const mine = await tours.list(ownerId);
     expect(mine.v).toBe(1);
@@ -401,6 +402,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     const tours = new DeviceToursService(
       new SavedToursRepository(pg.db),
       new FakeCourseService(true),
+      new CachesRepository(pg.db),
     );
     const rows = async (mode?: Parameters<typeof tours.list>[1]) =>
       (await tours.list(walker, mode)).t.map(([id, , , , , w]) => [id, w]);
@@ -453,6 +455,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     const tours = new DeviceToursService(
       new SavedToursRepository(pg.db),
       new FakeCourseService(true),
+      new CachesRepository(pg.db),
     );
     const ids = async (opts: Parameters<typeof tours.list>[2]) =>
       (await tours.list(user, "open", opts)).t.map(([id]) => id);
@@ -466,7 +469,11 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
 
   it("builds a FIT course with one course point per cache, in tour order", async () => {
     const fake = new FakeCourseService(true);
-    const tours = new DeviceToursService(new SavedToursRepository(pg.db), fake);
+    const tours = new DeviceToursService(
+      new SavedToursRepository(pg.db),
+      fake,
+      new CachesRepository(pg.db),
+    );
     expect((await tours.courseFit(ownerId, tourId)).toString()).toBe("FIT");
     const req = fake.requests[0]!;
     expect(req.coursePoints.map((c) => c.name)).toEqual(["GCDEV1", "GCDEV2"]);
@@ -485,9 +492,107 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     const tours = new DeviceToursService(
       new SavedToursRepository(pg.db),
       new FakeCourseService(false),
+      new CachesRepository(pg.db),
     );
     await expect(tours.courseFit(ownerId, tourId)).rejects.toBeInstanceOf(
       NotFoundException,
     );
+  });
+
+  it("writes the tour's caches as a geocache GPX: current details, saved location, found state (FR-D2.6)", async () => {
+    const [c1, c2] = plan.orderedCacheIds;
+    await pg.db
+      .updateTable("caches")
+      .set({
+        difficulty: 2.5,
+        terrain: 1.5,
+        size: "Micro",
+        type: "Adventure Lab",
+      })
+      .where("id", "=", c2!)
+      .execute();
+    await pg.db
+      .insertInto("cache_finds")
+      .values({ cache_id: c1!, user_id: ownerId, source: "manual" })
+      .execute();
+    const tours = new DeviceToursService(
+      new SavedToursRepository(pg.db),
+      new FakeCourseService(false),
+      new CachesRepository(pg.db),
+    );
+    const parsed = Gpx.parseGpx(await tours.cachesGpx(ownerId, tourId, 0));
+    expect(parsed.warnings).toEqual([]);
+    expect(
+      parsed.caches.map((c) => [
+        c.code,
+        c.type,
+        c.difficulty,
+        c.terrain,
+        c.size,
+      ]),
+    ).toEqual([
+      ["GCDEV1", "Traditional", null, null, "Not chosen"],
+      // An Adventure Lab stage goes as a Virtual Cache (ADR-0059).
+      ["GCDEV2", "Virtual", 2.5, 1.5, "Micro"],
+    ]);
+    expect(parsed.caches[1]!.location).toEqual([5.902, 51.901]);
+    const xml = await tours.cachesGpx(ownerId, tourId, 0);
+    expect(xml.match(/<sym>[^<]+<\/sym>/g)).toEqual([
+      "<sym>Geocache Found</sym>",
+      "<sym>Geocache</sym>",
+    ]);
+
+    // Owner-scoped, and only the parts there are.
+    await expect(tours.cachesGpx(otherId, tourId, 0)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+    await expect(tours.cachesGpx(ownerId, tourId, 1)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
+  it("keeps a cache since removed from the user's data, from the tour's saved copy (FR-D2.6)", async () => {
+    const gone = Number(
+      (
+        await pg.db
+          .insertInto("caches")
+          .values({
+            owner_id: ownerId,
+            source: "gpx",
+            source_id: "GCDEVGONE",
+            code: "GCDEVGONE",
+            type: "Multi",
+            name: "Removed later",
+            difficulty: 3,
+            location: sql<string>`ST_SetSRID(ST_MakePoint(5.95, 51.95), 4326)::geography`,
+            raw: { test: true },
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow()
+      ).id,
+    );
+    const saved = await new SavedToursService(
+      new SavedToursRepository(pg.db),
+      new CachesRepository(pg.db),
+    ).save(ownerId, {
+      name: "Tour with a removed cache",
+      plan: { ...plan, orderedCacheIds: [gone] },
+    });
+    await pg.db.deleteFrom("caches").where("id", "=", gone).execute();
+    const tours = new DeviceToursService(
+      new SavedToursRepository(pg.db),
+      new FakeCourseService(false),
+      new CachesRepository(pg.db),
+    );
+    const [c] = Gpx.parseGpx(
+      await tours.cachesGpx(ownerId, saved.id, 0),
+    ).caches;
+    expect([c!.code, c!.type, c!.name, c!.difficulty]).toEqual([
+      "GCDEVGONE",
+      "Multi",
+      "Removed later",
+      null,
+    ]);
+    expect(c!.location).toEqual([5.95, 51.95]);
   });
 });

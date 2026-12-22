@@ -36,6 +36,7 @@ describe("device API rate limits", () => {
           useValue: {
             list: async () => ({ v: 1, t: [] }),
             courseFit: async () => Buffer.from([1]),
+            cachesGpx: async () => "<gpx/>",
           },
         },
         {
@@ -87,6 +88,16 @@ describe("device API rate limits", () => {
     const get = () =>
       request(app.getHttpServer()).get(COURSE).set("authorization", "device-c");
     const s = await hits(get, DEVICE_LIMITS.courses + 1);
+    expect(s.slice(0, -1).every((x) => x === 200)).toBe(true);
+    expect(s.at(-1)).toBe(429);
+  });
+
+  it("limits cache files per device", async () => {
+    const get = () =>
+      request(app.getHttpServer())
+        .get(COURSE.replace("course.fit", "caches.gpx"))
+        .set("authorization", "device-e");
+    const s = await hits(get, DEVICE_LIMITS.caches + 1);
     expect(s.slice(0, -1).every((x) => x === 200)).toBe(true);
     expect(s.at(-1)).toBe(429);
   });
