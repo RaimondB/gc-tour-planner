@@ -642,6 +642,26 @@ export class CachesRepository {
   }
 
   /**
+   * The hints of these caches, owner-scoped (FR-D2.6): id → hint, only for
+   * caches that have one. Separate from findByIds so the hint text doesn't
+   * travel with every cache DTO.
+   */
+  async findHints(
+    userId: string,
+    ids: readonly number[],
+  ): Promise<Map<number, string>> {
+    if (ids.length === 0) return new Map();
+    const rows = await this.db
+      .selectFrom("caches")
+      .select(["id", "hint"])
+      .where("owner_id", "=", userId)
+      .where("id", "in", ids as unknown as number[])
+      .where("hint", "is not", null)
+      .execute();
+    return new Map(rows.map((r) => [Number(r.id), r.hint as string]));
+  }
+
+  /**
    * FR-I16: all (non-archived) stages of the given Adventure Labs owned by this
    * user — used to "pull in" an adventure's missing stages so the solver can
    * keep adventures complete. Resolves ids via the partial

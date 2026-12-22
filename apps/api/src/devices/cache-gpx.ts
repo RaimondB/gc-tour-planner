@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Gpx } from "@gctp/shared";
+import { Devices, Gpx } from "@gctp/shared";
 
 /** One tour cache as the device's geocache file carries it (FR-D2.6). */
 export interface DeviceGpxCache {
@@ -20,6 +20,8 @@ export interface DeviceGpxCache {
   found: boolean;
   archived: boolean;
   disabled: boolean;
+  /** Plain text; `null` for none (or when the device asked for no hints). */
+  hint: string | null;
 }
 
 // XML 1.0 has no place for most control characters; drop them with the escapes.
@@ -43,6 +45,18 @@ function esc(s: string): string {
   });
 }
 
+/** One line, at most DEVICE_HINT_MAX characters (a longer hint ends in `…`). */
+export function deviceHint(hint: string): string {
+  const line = hint.replace(/\s+/g, " ").trim();
+  const chars = [...line];
+  return chars.length <= Devices.DEVICE_HINT_MAX
+    ? line
+    : `${chars
+        .slice(0, Devices.DEVICE_HINT_MAX - 1)
+        .join("")
+        .trimEnd()}…`;
+}
+
 function wpt(c: DeviceGpxCache): string {
   const type = Gpx.groundspeakType(c.type);
   const name = esc(c.name);
@@ -55,6 +69,11 @@ function wpt(c: DeviceGpxCache): string {
     gs.push(`<groundspeak:difficulty>${c.difficulty}</groundspeak:difficulty>`);
   if (c.terrain !== null)
     gs.push(`<groundspeak:terrain>${c.terrain}</groundspeak:terrain>`);
+  const hint = c.hint === null ? "" : deviceHint(c.hint);
+  if (hint)
+    gs.push(
+      `<groundspeak:encoded_hints>${esc(hint)}</groundspeak:encoded_hints>`,
+    );
   const available = c.archived || c.disabled ? "False" : "True";
   const archived = c.archived ? "True" : "False";
   return (
@@ -70,9 +89,9 @@ function wpt(c: DeviceGpxCache): string {
 
 /**
  * A tour's caches as a compact pocket-query-style GPX 1.0 (FR-D2.6, ADR-0059):
- * name, type, size, D/T and found state per cache, nothing else — no
- * descriptions, hints or logs. A GPS handheld that takes a GPX download stores
- * these as real geocaches.
+ * name, type, size, D/T, found state and hint (one line, cut at
+ * DEVICE_HINT_MAX) per cache, nothing else — no descriptions or logs. A GPS
+ * handheld that takes a GPX download stores these as real geocaches.
  */
 export function cacheGpx(
   title: string,

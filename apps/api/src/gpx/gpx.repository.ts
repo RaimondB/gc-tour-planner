@@ -218,6 +218,7 @@ export class GpxRepository {
                 disabled: c.disabled,
                 source_exported_at: exportedAt,
                 description_hints: c.descriptionHints,
+                hint: c.hint ?? null,
                 adventure_id: c.adventureId,
                 stage_sequence: c.stageSequence,
                 stage_total: c.stageTotal,
@@ -265,6 +266,7 @@ export class GpxRepository {
                 // "scanned, no matches" (`[]`) apart from "never scanned"
                 // (`NULL`, pre-PR3 rows) later when back-filling.
                 description_hints: c.descriptionHints,
+                hint: c.hint ?? null,
                 // Adventure Lab metadata (null for ordinary caches).
                 adventure_id: c.adventureId,
                 stage_sequence: c.stageSequence,
@@ -297,6 +299,10 @@ export class GpxRepository {
                       eb.ref("excluded.source_exported_at"),
                     description_hints: (eb) =>
                       eb.ref("excluded.description_hints"),
+                    // A file without a hint element leaves the stored hint.
+                    ...(c.hint !== undefined
+                      ? { hint: (eb) => eb.ref("excluded.hint") }
+                      : {}),
                     adventure_id: (eb) => eb.ref("excluded.adventure_id"),
                     stage_sequence: (eb) => eb.ref("excluded.stage_sequence"),
                     stage_total: (eb) => eb.ref("excluded.stage_total"),

@@ -192,15 +192,16 @@ export class DeviceToursService {
   /**
    * One part of the tour's caches as a geocache GPX (FR-D2.6): at most
    * DEVICE_CACHE_PART caches, in tour order, at the location the course uses
-   * (the one saved with the tour). Type, size, D/T and found state come from
-   * the user's cache data; a cache since removed from it keeps its saved code,
-   * type, name and location, without D/T. Owner-scoped; 404 for someone
-   * else's tour or a part past the end.
+   * (the one saved with the tour). Type, size, D/T, found state and hint
+   * (unless `hints` is false) come from the user's cache data; a cache since
+   * removed from it keeps its saved code, type, name and location, without
+   * D/T. Owner-scoped; 404 for someone else's tour or a part past the end.
    */
   async cachesGpx(
     userId: string,
     tourId: string,
     part: number,
+    hints = true,
   ): Promise<string> {
     const row = await this.tours.findById(userId, tourId);
     if (!row) throw new NotFoundException("Tour not found");
@@ -210,9 +211,13 @@ export class DeviceToursService {
     if (ids.length === 0) throw new NotFoundException("No such part");
 
     const saved = new Map(plan.caches.map((c) => [c.id, c]));
-    const current = new Map(
-      (await this.caches.findByIds(userId, ids)).map((c) => [c.id, c]),
-    );
+    const [found, hintOf] = await Promise.all([
+      this.caches.findByIds(userId, ids),
+      hints
+        ? this.caches.findHints(userId, ids)
+        : Promise.resolve(new Map<number, string>()),
+    ]);
+    const current = new Map(found.map((c) => [c.id, c]));
     const caches = ids.flatMap((id): DeviceGpxCache[] => {
       const s = saved.get(id);
       const c = current.get(id);
@@ -232,6 +237,7 @@ export class DeviceToursService {
           found: c?.foundByMe ?? false,
           archived: c?.archived ?? false,
           disabled: c?.disabled ?? false,
+          hint: hintOf.get(id) ?? null,
         },
       ];
     });

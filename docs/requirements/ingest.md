@@ -2,7 +2,7 @@
 
 How caches enter the system. Cross-references: [design/data-model.md](../design/data-model.md) for the `caches` schema; [design/gpx-parsing.md](../design/gpx-parsing.md) for the parser.
 
-- **FR-I1.** Accept GPX upload via the web UI. Parse Groundspeak Pocket Query extensions (`groundspeak:cache`, `groundspeak:attributes`, `groundspeak:short_description`, `groundspeak:long_description`) **and** generic GPX waypoints.
+- **FR-I1.** Accept GPX upload via the web UI. Parse Groundspeak Pocket Query extensions (`groundspeak:cache`, `groundspeak:attributes`, `groundspeak:short_description`, `groundspeak:long_description`, `groundspeak:encoded_hints`) **and** generic GPX waypoints. The hint is plain text in the export (geocaching.com only shows it ROT13-encoded) and is kept as `caches.hint` (for the device cache file, FR-D2.6); a file without the hint element leaves a stored hint alone, an empty one clears it.
 - **FR-I2.** Identify and store **additional waypoints** with `type='parking'` (Groundspeak `<sym>Parking Area</sym>`) per cache.
 - **FR-I3.** Upsert by `(source, source_id)` so re-uploading a refreshed PQ updates instead of duplicating.
 - **FR-I4.** Per-user row-level isolation: a user only sees caches they uploaded (or that came from a public source adapter).

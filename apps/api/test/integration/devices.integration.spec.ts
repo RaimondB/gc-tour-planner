@@ -515,6 +515,11 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
       .insertInto("cache_finds")
       .values({ cache_id: c1!, user_id: ownerId, source: "manual" })
       .execute();
+    await pg.db
+      .updateTable("caches")
+      .set({ hint: "Onder de\nsteen" })
+      .where("id", "=", c1!)
+      .execute();
     const tours = new DeviceToursService(
       new SavedToursRepository(pg.db),
       new FakeCourseService(false),
@@ -541,6 +546,15 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
       "<sym>Geocache Found</sym>",
       "<sym>Geocache</sym>",
     ]);
+
+    // The hint in its own field, one line; none when the device asks h=0.
+    expect(parsed.caches.map((c) => c.hint)).toEqual([
+      "Onder de steen",
+      undefined,
+    ]);
+    expect(await tours.cachesGpx(ownerId, tourId, 0, false)).not.toContain(
+      "encoded_hints",
+    );
 
     // Owner-scoped, and only the parts there are.
     await expect(tours.cachesGpx(otherId, tourId, 0)).rejects.toBeInstanceOf(

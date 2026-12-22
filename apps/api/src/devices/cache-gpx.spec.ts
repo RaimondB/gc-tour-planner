@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Gpx } from "@gctp/shared";
+import { Devices, Gpx } from "@gctp/shared";
 import { describe, expect, it } from "vitest";
-import { cacheGpx, type DeviceGpxCache } from "./cache-gpx.js";
+import { cacheGpx, deviceHint, type DeviceGpxCache } from "./cache-gpx.js";
 
 const base: DeviceGpxCache = {
   id: 7,
@@ -18,6 +18,7 @@ const base: DeviceGpxCache = {
   found: false,
   archived: false,
   disabled: false,
+  hint: null,
 };
 
 describe("cacheGpx (FR-D2.6)", () => {
@@ -34,6 +35,8 @@ describe("cacheGpx (FR-D2.6)", () => {
         "<groundspeak:terrain>2</groundspeak:terrain></groundspeak:cache></wpt>",
     );
     expect(xml).not.toMatch(/description|hints|logs/);
+    // No hint: no hint element.
+    expect(xml).not.toContain("encoded_hints");
   });
 
   it("reads back with our own parser: code, type, D/T, size, state", () => {
@@ -97,5 +100,43 @@ describe("cacheGpx (FR-D2.6)", () => {
       "<desc>Rock &amp; roll &lt;here&gt; it&apos;s</desc>",
     );
     expect(Gpx.parseGpx(xml).caches[0]?.name).toBe("Rock & roll <here> it's");
+  });
+
+  it("carries the hint in its own field, as one line, read back by our parser", () => {
+    const xml = cacheGpx("t", [
+      { ...base, hint: "  Onder de steen\n  & achter de <boom>  " },
+    ]);
+    expect(xml).toContain(
+      "<groundspeak:encoded_hints>Onder de steen &amp; achter de &lt;boom&gt;</groundspeak:encoded_hints>",
+    );
+    expect(Gpx.parseGpx(xml).caches[0]?.hint).toBe(
+      "Onder de steen & achter de <boom>",
+    );
+  });
+
+  it("cuts a long hint at DEVICE_HINT_MAX characters", () => {
+    const cut = deviceHint("é".repeat(500));
+    expect([...cut]).toHaveLength(Devices.DEVICE_HINT_MAX);
+    expect(cut.endsWith("…")).toBe(true);
+    expect(deviceHint("short")).toBe("short");
+  });
+
+  it("keeps a full part under the size the phone relay took (33 KB)", () => {
+    const caches = Array.from(
+      { length: Devices.DEVICE_CACHE_PART },
+      (_, i): DeviceGpxCache => ({
+        ...base,
+        id: 1_000_000 + i,
+        code: `GC${(100000 + i).toString(36).toUpperCase()}X`,
+        name: "A rather long cache name & more, up to sixty characters wide",
+        type: "Unknown Cache",
+        size: "Not chosen",
+        lat: -52.123456,
+        lon: -5.123456,
+        hint: "Onder de <steen> & achter de boom ".repeat(20),
+      }),
+    );
+    const bytes = Buffer.byteLength(cacheGpx("x".repeat(40), caches));
+    expect(bytes).toBeLessThan(33_000);
   });
 });

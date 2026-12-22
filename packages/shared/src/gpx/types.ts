@@ -38,6 +38,13 @@ export const ParsedCache = z.object({
    */
   descriptionHints: z.array(z.string()).default([]),
   /**
+   * The cache's hint (`<groundspeak:encoded_hints>`, plain text in the export;
+   * geocaching.com only shows it ROT13-encoded). `null` when the file has the
+   * element but no hint; absent when the file has no hint element at all, so
+   * an import of such a file leaves a stored hint alone.
+   */
+  hint: z.string().nullable().optional(),
+  /**
    * Adventure Lab deep-link GUID, parsed from a stage `<wpt>`'s
    * `<url>https://labs.geocaching.com/goto/<guid></url>`. Shared by every
    * stage of one Adventure → both a grouping key and the source of the

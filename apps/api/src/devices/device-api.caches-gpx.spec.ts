@@ -80,18 +80,25 @@ describe("device cache file: part, type and name", () => {
       `attachment; filename="gctp-tour-${TOUR}-1.gpx"`,
     );
     expect(res.text).toBe("<gpx/>");
-    expect(calls).toEqual([["user-1", TOUR, 1]]);
+    expect(calls).toEqual([["user-1", TOUR, 1, true]]);
   });
 
-  it("asks for part 0 without p", async () => {
+  it("asks for part 0 without p, and with hints unless h=0", async () => {
     await get(`/device/v1/tours/${TOUR}/caches.gpx`).expect(200);
-    expect(calls).toEqual([["user-1", TOUR, 0]]);
+    await get(`/device/v1/tours/${TOUR}/caches.gpx?h=0`).expect(200);
+    await get(`/device/v1/tours/${TOUR}/caches.gpx?h=1`).expect(200);
+    expect(calls).toEqual([
+      ["user-1", TOUR, 0, true],
+      ["user-1", TOUR, 0, false],
+      ["user-1", TOUR, 0, true],
+    ]);
   });
 
-  it("refuses a part that isn't a number from 0, and a malformed tour id", async () => {
+  it("refuses a malformed part, hints switch or tour id", async () => {
     await get(`/device/v1/tours/${TOUR}/caches.gpx?p=-1`).expect(400);
     await get(`/device/v1/tours/${TOUR}/caches.gpx?p=x`).expect(400);
     await get(`/device/v1/tours/${TOUR}/caches.gpx?p=1.5`).expect(400);
+    await get(`/device/v1/tours/${TOUR}/caches.gpx?h=no`).expect(400);
     await get("/device/v1/tours/nope/caches.gpx").expect(400);
     expect(calls).toEqual([]);
   });

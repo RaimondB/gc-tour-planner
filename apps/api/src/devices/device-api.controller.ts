@@ -184,7 +184,15 @@ export class DeviceApiController {
     required: false,
     description: `The part, from 0 (default 0); at most ${Devices.DEVICE_CACHE_PART} caches each, in tour order.`,
   })
-  @ApiResponse({ status: 400, description: "`p` is not a part number." })
+  @ApiQuery({
+    name: "h",
+    required: false,
+    description: "`0`: without hints (default: with each cache's hint).",
+  })
+  @ApiResponse({
+    status: 400,
+    description: "`p` is not a part number, or `h` is not 0 or 1.",
+  })
   @ApiResponse({
     status: 404,
     description: "Unknown tour, or a part past the end.",
@@ -198,10 +206,18 @@ export class DeviceApiController {
     @Param("id", new ParseUUIDPipe()) id: string,
     @Res() res: Response,
     @Query("p") partParam?: string,
+    @Query("h") hintsParam?: string,
   ): Promise<void> {
     const part = Devices.DeviceCachePartIndex.safeParse(partParam ?? "0");
     if (!part.success) throw new BadRequestException("Invalid part");
-    const gpx = await this.tours.cachesGpx(device.userId, id, part.data);
+    if (hintsParam !== undefined && hintsParam !== "0" && hintsParam !== "1")
+      throw new BadRequestException("Invalid hints switch");
+    const gpx = await this.tours.cachesGpx(
+      device.userId,
+      id,
+      part.data,
+      hintsParam !== "0",
+    );
     // A device that names the stored file after it could replace the tour's
     // earlier file instead of adding a copy (ADR-0059).
     res

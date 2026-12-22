@@ -30,7 +30,7 @@ A spike on a Garmin outdoor handheld (made-up caches, 2026-12-22) showed:
 - **Size:** a 60-cache file (~33 KB) passes the phone relay; a planned tour
   holds at most 50 caches.
 - **Form:** the compact form is enough (code, name, type, size, D/T, found
-  symbol); no descriptions, hints or logs are needed.
+  symbol); descriptions and logs aren't needed.
 - **Types:** Traditional, Multi, Unknown, Letterbox, Earthcache and Virtual are
   kept; an entry typed **`Lab Cache` is dropped** (the rest of the file still
   loads); an Adventure Lab stage typed `Virtual Cache` shows. The device's own
@@ -53,15 +53,22 @@ A spike on a Garmin outdoor handheld (made-up caches, 2026-12-22) showed:
    (FR-D2.6). The course keeps its course points (watches, and alerts on a
    handheld).
 2. **Contents:** per cache the code, name, type, size, D/T, found state
-   (the user's found-source choice) and `available`/`archived`, at the
-   location the course uses, in tour order. Nothing else: no descriptions,
-   hints or logs — small, and no extra personal or copyrighted text on the
-   device.
+   (the user's found-source choice), `available`/`archived` and the **hint**,
+   at the location the course uses, in tour order. No descriptions or logs:
+   small, and GCTP doesn't keep them.
+   - The hint goes in the hint field (`groundspeak:encoded_hints`), not the
+     description, so a device shows it only when asked; one line, cut at
+     200 characters. A pocket query exports it as plain text (the site only
+     shows it ROT13-encoded), so it is stored and sent as is. The import
+     keeps it in `caches.hint` (whole); a file without the element leaves a
+     stored hint alone. `?h=0` leaves hints out (a device setting).
 3. **Adventure Lab stages go as `Virtual Cache`**, because a handheld drops
    `Lab Cache`. Every other type goes as a pocket query spells it; a type we
    don't know as `Unknown Cache`.
-4. **Parts of 50 caches** (`DEVICE_CACHE_PART`), so a tour is one file in
-   practice and a larger one still fits the relay.
+4. **Parts of 35 caches** (`DEVICE_CACHE_PART`), so even the worst case
+   (long names, 200-character hints) stays under the 33 KB seen to pass the
+   relay; a tour is one or two files. Raise it once a larger file is seen to
+   pass.
 5. **Once per tour revision.** Because the first file wins and files pile up,
    a device app fetches a tour's file once per `rev`, after its course, and
    only with the user's consent (the Garmin app: a setting, default on). A
@@ -93,8 +100,8 @@ A spike on a Garmin outdoor handheld (made-up caches, 2026-12-22) showed:
   reason for this change.
 - **App-owned waypoints** (Connect IQ can save waypoints it can later
   remove): plain waypoints, not geocaches — no type, D/T or found state.
-- **The full pocket query entry** (description, hint, logs): GCTP doesn't keep
-  most of it, the files would grow past the relay limit, and the official
+- **The full pocket query entry** (descriptions, logs): GCTP doesn't keep
+  them, the files would grow past the relay limit, and the official
   data wins on the device anyway.
 - **Default off:** would have been needed if our copy replaced official data;
   the spike showed it doesn't.

@@ -105,7 +105,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Tours on your Garmin",
-    body: "Pair the GCTP app on a Garmin watch or handheld once: the tours you haven't walked yet wait on it as native courses, with an alert at every cache, and start even without a phone connection. On a GPS handheld the tour's caches also appear as real geocaches, with their type, size and difficulty. Finish the walk and it's back in GCTP within minutes, finds and all.",
+    body: "Pair the GCTP app on a Garmin watch or handheld once: the tours you haven't walked yet wait on it as native courses, with an alert at every cache, and start even without a phone connection. On a GPS handheld the tour's caches also appear as real geocaches, with their type, size, difficulty and hint. Finish the walk and it's back in GCTP within minutes, finds and all.",
   },
 ];
 

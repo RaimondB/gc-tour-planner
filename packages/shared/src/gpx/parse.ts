@@ -31,6 +31,10 @@ export function parseGpx(xml: string): ParsedGpx {
     parseAttributeValue: true,
     trimValues: true,
     isArray: (name) => name === "wpt" || name === "groundspeak:attribute",
+    // A hint is text, never a number: returning a changed value skips the
+    // number parsing (`007` would become 7). toParsedCache trims it again.
+    tagValueProcessor: (name, value) =>
+      name === "groundspeak:encoded_hints" ? ` ${value}` : undefined,
   });
 
   const doc = parser.parse(xml) as {
@@ -207,6 +211,7 @@ interface GroundspeakCache {
   "groundspeak:long_description"?:
     | string
     | { "#text"?: string; "@_html"?: string | boolean };
+  "groundspeak:encoded_hints"?: string | number | { "#text"?: string };
 }
 
 interface GroundspeakAttribute {
@@ -340,12 +345,38 @@ function toParsedCache(
     disabled,
     attributes,
     descriptionHints,
+    ...("groundspeak:encoded_hints" in gs
+      ? { hint: hintText(gs["groundspeak:encoded_hints"]) }
+      : {}),
     adventureId: adventure.adventureId,
     stageSequence: adventure.stageSequence,
     stageTotal: adventure.stageTotal,
     adventureSequential,
     found: adventure.found,
   };
+}
+
+/**
+ * The hint as stored: the export's plain text, numeric character references
+ * decoded (the XML parser leaves `&#233;` as is), trimmed; `null` when empty.
+ */
+function hintText(raw: unknown): string | null {
+  const text =
+    typeof raw === "object" && raw !== null
+      ? (raw as { "#text"?: unknown })["#text"]
+      : raw;
+  if (text === undefined || text === null) return null;
+  const decoded = String(text)
+    .replace(/&#x([0-9a-f]+);/gi, (m, h: string) =>
+      fromCode(parseInt(h, 16), m),
+    )
+    .replace(/&#(\d+);/g, (m, d: string) => fromCode(Number(d), m))
+    .trim();
+  return decoded === "" ? null : decoded;
+}
+
+function fromCode(code: number, original: string): string {
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : original;
 }
 
 /**

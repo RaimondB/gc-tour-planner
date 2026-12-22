@@ -40,7 +40,7 @@ device                         API                              user (signed in)
 | `DELETE /devices/:id` | session | yes | Revoke; 404 if not the user's |
 | `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }`, newest first, ≤ 30; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones (≤ 30 each); `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals), `label` = the name to list (§3); `?n=1–30` fewer per part; header `X-GCTP-Near: lat,lon` (rounded to 2 decimals server-side, used for this sort only, not stored or logged) → closest `tours.start_point` first, ties newest first (FR-D2.5); 400 bad `n`/position; 429 over the device limit |
 | `GET /device/v1/tours/:id/course.fit` | device bearer | — | `application/vnd.ant.fit`; 404 unknown tour / no course service; 429 over the device limit |
-| `GET /device/v1/tours/:id/caches.gpx` | device bearer | — | `?p=` part from 0 (default 0) → `application/gpx+xml`, `Content-Disposition: attachment; filename="gctp-tour-<id>-<p>.gpx"`; ≤ 50 caches per part (§4c); 400 bad `p`; 404 unknown tour / part past the end; 429 over the device limit |
+| `GET /device/v1/tours/:id/caches.gpx` | device bearer | — | `?p=` part from 0 (default 0), `?h=0` without hints → `application/gpx+xml`, `Content-Disposition: attachment; filename="gctp-tour-<id>-<p>.gpx"`; ≤ 35 caches per part (§4c); 400 bad `p` / `h`; 404 unknown tour / part past the end; 429 over the device limit |
 | `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | — | `{ a?: 1 }` → 200 `DeviceSyncResult` `{ s, n, l }` (FR-D3, §4a); 429 over the device limit |
 
 Scopes: `DeviceAuthGuard` checks the scope a route names with `@DeviceScope()` (default `device:tours:read`). An active token without it gets **403** — never 401, because the device app forgets its pairing on a 401. New pairings get both scopes; migration `1790100000005` granted `device:walks:sync` to the tokens paired before FR-D3.
@@ -103,8 +103,8 @@ How an app does this (when it refreshes, its settings, its storage, its list) is
 
 `DeviceToursService.cachesGpx(userId, tourId, part)` → `cacheGpx()` (`cache-gpx.ts`, pure). For devices that take a GPX download, so a tour's caches appear as real geocaches and not only as course points.
 
-- **Which caches:** `plan.orderedCacheIds` sliced by part, `DEVICE_CACHE_PART` (50) each — the planner caps a loop at 50, so one part almost always; a device app asks for parts `0 … ⌈caches ÷ 50⌉ − 1` from the list row's `caches`. A part past the end is 404.
-- **Each cache:** location from the tour's saved snapshot (`plan.caches`, the one the course uses); code, name, type, size, D/T, `archived`/`disabled` and found (`effective_finds`, the user's found-source choice, ADR-0057) from `CachesRepository.findByIds` (owner-scoped). A cache no longer in the user's data keeps the snapshot's code, type, name and location, without D/T.
+- **Which caches:** `plan.orderedCacheIds` sliced by part, `DEVICE_CACHE_PART` (35) each (the planner caps a loop at 50, so at most two parts); a device app asks for parts `0 … ⌈caches ÷ 35⌉ − 1` from the list row's `caches`. A part past the end is 404.
+- **Each cache:** location from the tour's saved snapshot (`plan.caches`, the one the course uses); code, name, type, size, D/T, `archived`/`disabled` and found (`effective_finds`, the user's found-source choice, ADR-0057) from `CachesRepository.findByIds`, the hint from `findHints` (both owner-scoped; `?h=0` skips the hints). A cache no longer in the user's data keeps the snapshot's code, type, name and location, without D/T.
 - **Form:** GPX 1.0 with the Groundspeak cache extension, the compact form of a pocket query:
 
   ```xml
@@ -114,10 +114,12 @@ How an app does this (when it refreshes, its settings, its storage, its list) is
       <groundspeak:name>…</groundspeak:name><groundspeak:type>…</groundspeak:type>
       <groundspeak:container>Small | … | Not chosen</groundspeak:container>
       <groundspeak:difficulty>1.5</groundspeak:difficulty><groundspeak:terrain>2</groundspeak:terrain>
+      <groundspeak:encoded_hints>plain text, one line, ≤ 200 characters</groundspeak:encoded_hints>
     </groundspeak:cache></wpt>
   ```
 
-  Unknown D/T are left out. ~550 B a cache: 50 caches ≈ 28 KB; a 33 KB file passed the phone relay.
+  Unknown D/T and an empty hint are left out. ~550 B a cache plus its hint (median 30 characters in real pocket queries, 99 % under 250): a typical part is ~20–25 KB; the worst case (long names, 200-character hints full of escaped characters) stays under 33 KB, the largest file seen to pass the phone relay (`cache-gpx.spec.ts` checks it). A longer hint is cut to `DEVICE_HINT_MAX` (200) characters, ending in `…`; whitespace becomes single spaces.
+- **Hint:** `caches.hint`, the export's `<groundspeak:encoded_hints>` — plain text in the file (geocaching.com only shows hints ROT13-encoded); kept whole in the database. Sent in the hint field, not the description, so a device shows it only when asked.
 - **Types:** `GROUNDSPEAK_TYPE` (`packages/shared/src/gpx/groundspeak-type.ts`), the inverse of the parser's `normalizeCacheType` (unit-tested round trip) except `Adventure Lab` → `Virtual Cache` (a handheld drops `Lab Cache`) and `Other` → `Unknown Cache`.
 - **Name of the file:** `Content-Disposition: attachment; filename="gctp-tour-<id>-<p>.gpx"`. A device that keeps the file under that name would replace a tour's earlier file instead of adding one; whether a device does is for the device app's tests (Connect IQ itself can't name the file).
 - **What a device does with it** (found on a Garmin handheld; ADR-0059): each download is kept as its own file; a code the device already holds — from an earlier file or the official Geocaching data — keeps its details and found state; later files only add codes. A device app should therefore fetch a tour's file **once per `rev`**, and only when the user allows it.

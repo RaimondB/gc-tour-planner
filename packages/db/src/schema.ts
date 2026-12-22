@@ -133,6 +133,12 @@ export interface CachesTable {
     string[] | null
   >;
   /**
+   * The cache's hint, plain text as a pocket query exports it. NULL = none, or
+   * never imported with one. Read by id only (device cache file, FR-D2.6). See
+   * migration 1790600000000.
+   */
+  hint: ColumnType<string | null, string | null | undefined, string | null>;
+  /**
    * True when `location` holds a user-supplied solved/corrected coordinate
    * (Mystery puzzle solution or Multi final), set via a solvedCoordinates GPX
    * upload. DB default FALSE so insert is optional. Drives the "only solved

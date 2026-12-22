@@ -160,11 +160,11 @@ export function PrivacyPolicy({
           stay in the device's Courses until you delete them there. On a device
           that takes GPX files (a handheld), with <em>Caches as geocaches</em>{" "}
           on, the app also fetches each tour&rsquo;s caches as geocaches: their
-          code, name, type, size, difficulty, terrain and whether you found
-          them. The device keeps these in its own geocache files, which the app
-          can&rsquo;t remove, also not when you unpair it: switch them off or
-          delete them on the device (over USB). To show how far each tour starts
-          from you and list the nearest first, the app reads the device's
+          code, name, type, size, difficulty, terrain, hint and whether you
+          found them. The device keeps these in its own geocache files, which
+          the app can&rsquo;t remove, also not when you unpair it: switch them
+          off or delete them on the device (over USB). To show how far each tour
+          starts from you and list the nearest first, the app reads the device's
           position. When it fetches your tour list it sends that position
           rounded to about 1 km, so this site can send the tours that start
           closest to you; the site uses it only to sort that list and
