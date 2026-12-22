@@ -76,6 +76,7 @@ Content-Type: application/json
 
 - **Path:** the stored plan's polyline, Douglas–Peucker thinned from 2 m tolerance upwards until ≤ 600 points (a FIT record is ~17 bytes → ≤ ~10 KB).
 - **Course points**, one per cache in tour order: with the plan's per-leg metres, at the cumulative leg distance scaled to the drawn path's length (legs include the walk back to the car); without legs (solver plans), at the route's **first close pass** (≤ 40 m, projected onto the segment) after the previous cache, else the nearest point — so a loop that ends where it started doesn't pull early caches to the finish.
+- **Course point type:** `generic` (FIT 0), which a watch draws as a flag — no type looks like a geocache, and a device that takes GPX gets the caches as geocaches as well (§4c, ADR-0059). Until ADR-0059 it was `checkpoint` (ADR-0043); a course already on a device keeps its icons until its tour changes.
 - `FIT_COURSE_SERVICE_URL` unset → the client reports disabled and the route answers 404; a service error or timeout (10 s) is logged and answered 404.
 
 ## 4a. Walk sync from the device (FR-D3)
