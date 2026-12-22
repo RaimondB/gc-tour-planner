@@ -657,6 +657,47 @@ export class GpxRepository {
   }
 
   /**
+   * Every parsed upload with its file kept, all owners, oldest export first
+   * (upload time when the file had no export time),
+   * for the hint backfill: applied in this order, the newest file's hint wins,
+   * as it would have on import.
+   */
+  async listStoredUploads(): Promise<{ id: string; ownerId: string }[]> {
+    const rows = await this.db
+      .selectFrom("gpx_uploads")
+      .select(["id", "owner_id"])
+      .where("raw_size_bytes", "is not", null)
+      .where("status", "=", "parsed")
+      .orderBy(sql`coalesce(exported_at, uploaded_at)`)
+      .orderBy("uploaded_at")
+      .execute();
+    return rows.map((r) => ({ id: r.id, ownerId: r.owner_id }));
+  }
+
+  /**
+   * Set only the hint of the owner's caches by code (the hint backfill):
+   * nothing else on the row changes. Returns how many rows changed.
+   */
+  async setHints(
+    ownerId: string,
+    hints: readonly { code: string; hint: string | null }[],
+  ): Promise<number> {
+    if (hints.length === 0) return 0;
+    const res = await sql`
+      UPDATE caches c SET hint = v.hint
+      FROM unnest(
+        ${hints.map((h) => h.code)}::text[],
+        ${hints.map((h) => h.hint)}::text[]
+      ) AS v(code, hint)
+      WHERE c.owner_id = ${ownerId}
+        AND c.source = 'gpx'
+        AND c.source_id = v.code
+        AND c.hint IS DISTINCT FROM v.hint
+    `.execute(this.db);
+    return Number(res.numAffectedRows ?? 0);
+  }
+
+  /**
    * Look up an upload's owner + raw-storage metadata for the reprocess
    * path. Returns `null` if the upload doesn't exist for this owner —
    * intentionally indistinguishable from "exists but belongs to someone
