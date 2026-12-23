@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useRef, useState, type JSX } from "react";
+import { Info } from "lucide-react";
 import type { ClusterCandidate } from "@gctp/shared/tours";
+import { formatMinutes } from "../../lib/duration.js";
 
 export interface ClusterCarouselProps {
   clusters: ClusterCandidate[];
@@ -135,7 +137,7 @@ function ClusterCard({
           <span className="cluster-card__rank">#{rank}</span>
           <span className="cluster-card__stat">
             <strong>{cluster.cacheIds.length} caches</strong> · ~
-            {loopKm.toFixed(1)} km · ~{minutes(totalMin)}
+            {loopKm.toFixed(1)} km · ~{formatMinutes(totalMin)}
           </span>
         </button>
         <button
@@ -145,7 +147,7 @@ function ClusterCard({
           aria-expanded={open}
           onClick={() => setOpen((v) => !v)}
         >
-          ⓘ
+          <Info size={18} aria-hidden="true" />
         </button>
       </div>
       {open && (
@@ -168,12 +170,4 @@ function ClusterCard({
       )}
     </div>
   );
-}
-
-function minutes(m: number): string {
-  if (!Number.isFinite(m) || m < 0) return "—";
-  const h = Math.floor(m / 60);
-  const mm = Math.round(m - h * 60);
-  if (h === 0) return `${mm} min`;
-  return `${h} h ${mm.toString().padStart(2, "0")} min`;
 }

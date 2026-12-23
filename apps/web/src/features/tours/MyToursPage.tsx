@@ -34,6 +34,7 @@ import {
   unshareTour,
 } from "../../lib/api.js";
 import { parkingNavTarget } from "../../lib/maps.js";
+import { formatMinutes } from "../../lib/duration.js";
 import { cacheTourDetail, pruneCachedTours } from "../../lib/tour-cache.js";
 import { OfflineBadge } from "../shell/OfflineBadge.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
@@ -54,14 +55,6 @@ function away(meters: number): string {
   return meters < 950
     ? `${Math.round(meters / 10) * 10} m away`
     : `${(meters / 1000).toFixed(1)} km away`;
-}
-
-function minutes(seconds: number): string {
-  const m = Math.round(seconds / 60);
-  if (m < 60) return `${m} min`;
-  const h = Math.floor(m / 60);
-  const rem = m % 60;
-  return rem === 0 ? `${h} h` : `${h} h ${rem} min`;
 }
 
 function formatDate(iso: string): string {
@@ -275,7 +268,7 @@ export function MyToursPage(): JSX.Element {
           <OfflineBadge />
           <button
             type="button"
-            className="tours-page__import-walk"
+            className="tours-page__import-walk secondary"
             onClick={() => setWalkImport({ tour: null })}
             disabled={!online}
             title={
@@ -396,7 +389,8 @@ export function MyToursPage(): JSX.Element {
                   <span className="tours-list__name">{tour.name}</span>
                   <span className="tours-list__meta">
                     {tour.cacheCount} caches · {km(tour.totalMeters)} ·{" "}
-                    {minutes(tour.totalSeconds)} · {formatDate(tour.createdAt)}
+                    {formatMinutes(tour.totalSeconds / 60)} walking ·{" "}
+                    {formatDate(tour.createdAt)}
                     {distanceTo(tour) != null && (
                       <span className="badge badge--distance">
                         <LocateFixed size={11} aria-hidden="true" />{" "}

@@ -70,6 +70,7 @@ export function TourWalks({
         <h3>Walks</h3>
         <button
           type="button"
+          className="secondary"
           onClick={onImport}
           disabled={!online}
           title={

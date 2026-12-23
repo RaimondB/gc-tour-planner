@@ -60,6 +60,7 @@ import {
 import { downloadGpx } from "./lib/gpx-download.js";
 import { suggestTourName, tourFilename } from "./lib/tour-filename.js";
 import { captureMapSnapshot } from "./lib/map-snapshot.js";
+import { formatMinutes, walkingMinutes } from "./lib/duration.js";
 import {
   useOnline,
   useRecheckConnectivity,
@@ -1536,7 +1537,7 @@ export default function App(): JSX.Element {
   }, [plannedResult, coverSearchCircle]);
 
   // Grow the search circle to cover the SELECTED cluster (incl. AL stages pulled
-  // in via "Add nearby Adventure Labs") so edge members beyond the original
+  // in via "Add Adventure Labs") so edge members beyond the original
   // radius load and the circle encloses them. Keyed on the chosen cluster — NOT
   // hover (focusedClusterId also changes on hover). Waits for the members'
   // coords (halo query) before acting.
@@ -1907,52 +1908,91 @@ export default function App(): JSX.Element {
               ? "Loading…"
               : `${cacheCount} cache${cacheCount === 1 ? "" : "s"} in radius`}
           </span>
-          <button
-            type="button"
-            className="primary"
-            disabled={cacheCount === 0 || !online}
-            onClick={goToClusters}
-            title={
-              !online
-                ? OFFLINE_REASON
-                : cacheCount === 0
-                  ? "Load caches first (upload a GPX or widen the radius)."
-                  : clustersStale
-                    ? "Search/discovery settings changed — re-run discovery"
-                    : clusters && clusters.length > 0
-                      ? "Go to your discovered clusters"
-                      : "Find walkable cluster loops from these caches"
-            }
-          >
-            {clustersStale ? "Re-discover →" : "Find clusters →"}
-          </button>
+          {cacheCount === 0 && !cachesQuery.isFetching ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setYourCaches("caches")}
+            >
+              Import caches
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              disabled={cacheCount === 0 || !online}
+              onClick={goToClusters}
+              title={
+                !online
+                  ? OFFLINE_REASON
+                  : cacheCount === 0
+                    ? "Load caches first (upload a GPX or widen the radius)."
+                    : clustersStale
+                      ? "Search/discovery settings changed — re-run discovery"
+                      : clusters && clusters.length > 0
+                        ? "Go to your discovered clusters"
+                        : "Find walkable cluster loops from these caches"
+              }
+            >
+              {clustersStale ? "Re-discover →" : "Find clusters →"}
+            </button>
+          )}
         </div>
       );
     }
     if (activeStep === "clusters") {
       const hasClusters = clusters !== null && clusters.length > 0;
       const selectedIds = [...selectedCacheIds];
+      const drawnAreaCard = (
+        <DrawnAreaCard
+          drawing={drawingArea}
+          candidate={areaCand}
+          loading={areaCachesQuery.isFetching && !areaCachesQuery.data}
+          max={MAX_LOOP_CACHES}
+          planning={planMutation.isPending}
+          planDisabledReason={
+            !online
+              ? OFFLINE_REASON
+              : needsPickedStart
+                ? "Pick a start point first"
+                : null
+          }
+          onStartDrawing={() => setDrawingArea(true)}
+          onCancelDrawing={stopDrawing}
+          onPlan={planArea}
+          onEditByHand={() => setSelectedCacheIds(new Set(areaIds ?? []))}
+          onClear={() => setDrawnArea(null)}
+        />
+      );
+      const discover = (
+        <button
+          type="button"
+          className="primary"
+          onClick={onDiscover}
+          disabled={discoverMutation.isPending || !online}
+          title={!online ? OFFLINE_REASON : undefined}
+        >
+          {discoverMutation.isPending ? "Searching…" : "Discover clusters"}
+        </button>
+      );
+      // Before discovery the area button is just a button: it sits beside
+      // Discover clusters instead of on a row of its own.
+      const drawPairsWithDiscover =
+        !hasClusters &&
+        !clustersStale &&
+        !drawingArea &&
+        areaCand == null &&
+        selectedCacheIds.size === 0;
       return (
         <div className="step-peek step-peek--stack">
-          <DrawnAreaCard
-            drawing={drawingArea}
-            candidate={areaCand}
-            loading={areaCachesQuery.isFetching && !areaCachesQuery.data}
-            max={MAX_LOOP_CACHES}
-            planning={planMutation.isPending}
-            planDisabledReason={
-              !online
-                ? OFFLINE_REASON
-                : needsPickedStart
-                  ? "Pick a start point first"
-                  : null
-            }
-            onStartDrawing={() => setDrawingArea(true)}
-            onCancelDrawing={stopDrawing}
-            onPlan={planArea}
-            onEditByHand={() => setSelectedCacheIds(new Set(areaIds ?? []))}
-            onClear={() => setDrawnArea(null)}
-          />
+          {drawPairsWithDiscover ? (
+            <div className="button-row">
+              {drawnAreaCard}
+              {discover}
+            </div>
+          ) : (
+            drawnAreaCard
+          )}
           {selectedCacheIds.size > 0 && (
             <div className="selected-set">
               <div className="selected-set__head">
@@ -2034,17 +2074,7 @@ export default function App(): JSX.Element {
               </button>
             </div>
           )}
-          {!hasClusters && !clustersStale && (
-            <button
-              type="button"
-              className="primary"
-              onClick={onDiscover}
-              disabled={discoverMutation.isPending || !online}
-              title={!online ? OFFLINE_REASON : undefined}
-            >
-              {discoverMutation.isPending ? "Searching…" : "Discover clusters"}
-            </button>
-          )}
+          {!hasClusters && !clustersStale && !drawPairsWithDiscover && discover}
           {hasClusters && (
             <>
               <ClusterCarousel
@@ -2070,24 +2100,34 @@ export default function App(): JSX.Element {
                     {planMutation.isPending
                       ? "Planning…"
                       : needsPickedStart
-                        ? "Click the map to set your start"
+                        ? "Pick your start on the map"
                         : `Plan cluster #${chosenClusterRank} (${chosenCluster.cacheIds.length} caches)`}
                   </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => augmentMutation.mutate(chosenCluster)}
-                    disabled={augmentMutation.isPending || !online}
-                    title={
-                      !online
-                        ? OFFLINE_REASON
-                        : "Fetch nearby Adventure Lab stages and add them to this cluster"
-                    }
-                  >
-                    {augmentMutation.isPending
-                      ? "Finding Adventure Labs…"
-                      : "Add nearby Adventure Labs"}
-                  </button>
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => augmentMutation.mutate(chosenCluster)}
+                      disabled={augmentMutation.isPending || !online}
+                      title={
+                        !online
+                          ? OFFLINE_REASON
+                          : "Fetch nearby Adventure Lab stages and add them to this cluster"
+                      }
+                    >
+                      {augmentMutation.isPending
+                        ? "Finding Adventure Labs…"
+                        : "Add Adventure Labs"}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => editClusterSelection(chosenCluster)}
+                      title="Copy this cluster into an editable selection — shift-click the map to add/remove, then plan it"
+                    >
+                      Edit by hand
+                    </button>
+                  </div>
                   {augmentMutation.data && !augmentMutation.isPending && (
                     <span className="muted">
                       {augmentMutation.data.added > 0
@@ -2097,14 +2137,6 @@ export default function App(): JSX.Element {
                         ` ${augmentMutation.data.skipped} nearby adventure${augmentMutation.data.skipped === 1 ? "" : "s"} didn't connect to this cluster.`}
                     </span>
                   )}
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => editClusterSelection(chosenCluster)}
-                    title="Copy this cluster into an editable selection — shift-click the map to add/remove, then plan it"
-                  >
-                    Edit this cluster by hand
-                  </button>
                 </>
               ) : (
                 <span className="muted">
@@ -2119,8 +2151,10 @@ export default function App(): JSX.Element {
     // tour — a planned (or opened-saved) tour shows its stats + a prominent
     // "Navigate to parking" link right in the always-visible peek.
     if (planResult) {
+      // The same total as the plan summary: walking at your pace + visits.
       const totalMin =
-        planResult.totals.seconds / 60 + planResult.totals.visitMinutes;
+        walkingMinutes(planResult.totals.meters, planSettings.avgWalkingKmh) +
+        planResult.totals.visitMinutes;
       const parkingNav = parkingNavTarget(planResult.parking.point);
       return (
         <div className="step-peek step-peek--stack">
@@ -2128,7 +2162,7 @@ export default function App(): JSX.Element {
             <span className="tour-peek__stats">
               <strong>{(planResult.totals.meters / 1000).toFixed(1)} km</strong>
               <span className="tour-peek__sep">·</span>
-              {formatDurationMin(totalMin)}
+              {formatMinutes(totalMin)}
               <span className="tour-peek__sep">·</span>
               {planResult.orderedCacheIds.length} caches
               {planStale && !planMutation.isPending && (
@@ -2138,7 +2172,9 @@ export default function App(): JSX.Element {
             {canReplan && (
               <button
                 type="button"
-                className="primary"
+                // Save is the step's one primary; Replan leads only once the
+                // plan no longer matches the settings.
+                className={planStale ? "primary" : "secondary"}
                 onClick={replan}
                 disabled={planMutation.isPending || needsPickedStart || !online}
                 title={!online ? OFFLINE_REASON : undefined}
@@ -2151,99 +2187,102 @@ export default function App(): JSX.Element {
               </button>
             )}
           </div>
-          <a
-            className="tour-peek__navigate"
-            href={parkingNav.href}
-            {...(parkingNav.external
-              ? { target: "_blank", rel: "noreferrer" }
-              : {})}
-            title="Navigate to the parking (opens your maps app; works offline)"
-          >
-            <Navigation size={16} aria-hidden="true" /> Navigate to parking
-          </a>
+          <div className="button-row">
+            <a
+              className="tour-peek__navigate"
+              href={parkingNav.href}
+              {...(parkingNav.external
+                ? { target: "_blank", rel: "noreferrer" }
+                : {})}
+              title="Navigate to the parking (opens your maps app; works offline)"
+            >
+              <Navigation size={16} aria-hidden="true" /> Navigate to parking
+            </a>
 
-          {followStops.length > 0 && (
-            <div className="follow">
-              {!following ? (
-                <button
-                  type="button"
-                  className="follow__start"
-                  onClick={() => {
-                    if (!location.position) location.enable();
-                    setFollowing(true);
-                  }}
-                  disabled={location.status === "unavailable"}
-                  title="Track your position and guide you stop-to-stop; walking directions open in your maps app."
-                >
-                  <LocateFixed size={16} aria-hidden="true" /> Follow on foot
-                </button>
-              ) : !location.position ? (
-                <div className="follow__status muted">
-                  Waiting for your GPS position…
-                  <button type="button" onClick={() => setFollowing(false)}>
-                    Stop
+            {followStops.length > 0 && (
+              // Following, its guidance takes the whole row.
+              <div className={following ? "follow follow--on" : "follow"}>
+                {!following ? (
+                  <button
+                    type="button"
+                    className="follow__start"
+                    onClick={() => {
+                      if (!location.position) location.enable();
+                      setFollowing(true);
+                    }}
+                    disabled={location.status === "unavailable"}
+                    title="Track your position and guide you stop-to-stop; walking directions open in your maps app."
+                  >
+                    <LocateFixed size={16} aria-hidden="true" /> Follow on foot
                   </button>
-                </div>
-              ) : followTarget ? (
-                <div className="follow__active">
-                  <div className="follow__next">
-                    <span className="follow__next-label">Next</span>
-                    <strong>{followTarget.code}</strong>
-                    <span className="follow__next-dist">
-                      {followDistanceM! < 950
-                        ? `${Math.round(followDistanceM! / 10) * 10} m`
-                        : `${(followDistanceM! / 1000).toFixed(2)} km`}
-                    </span>
+                ) : !location.position ? (
+                  <div className="follow__status muted">
+                    Waiting for your GPS position…
+                    <button type="button" onClick={() => setFollowing(false)}>
+                      Stop
+                    </button>
                   </div>
-                  <div className="follow__actions">
-                    <a
-                      className="follow__nav"
-                      href={
-                        parkingNavTarget({
+                ) : followTarget ? (
+                  <div className="follow__active">
+                    <div className="follow__next">
+                      <span className="follow__next-label">Next</span>
+                      <strong>{followTarget.code}</strong>
+                      <span className="follow__next-dist">
+                        {followDistanceM! < 950
+                          ? `${Math.round(followDistanceM! / 10) * 10} m`
+                          : `${(followDistanceM! / 1000).toFixed(2)} km`}
+                      </span>
+                    </div>
+                    <div className="follow__actions">
+                      <a
+                        className="follow__nav"
+                        href={
+                          parkingNavTarget({
+                            coordinates: followTarget.coord,
+                          }).href
+                        }
+                        {...(parkingNavTarget({
                           coordinates: followTarget.coord,
-                        }).href
-                      }
-                      {...(parkingNavTarget({
-                        coordinates: followTarget.coord,
-                      }).external
-                        ? { target: "_blank", rel: "noreferrer" }
-                        : {})}
-                      title="Walking directions to this stop (opens your maps app)"
-                    >
-                      <Navigation size={14} aria-hidden="true" /> Navigate
-                    </a>
+                        }).external
+                          ? { target: "_blank", rel: "noreferrer" }
+                          : {})}
+                        title="Walking directions to this stop (opens your maps app)"
+                      >
+                        <Navigation size={14} aria-hidden="true" /> Navigate
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          follow &&
+                          setFollowVisited((p) =>
+                            new Set(p).add(follow.targetIndex),
+                          )
+                        }
+                      >
+                        Mark done
+                      </button>
+                      <button type="button" onClick={() => setFollowing(false)}>
+                        Stop
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="follow__done">
+                    <span>Tour complete 🎉</span>
                     <button
                       type="button"
-                      onClick={() =>
-                        follow &&
-                        setFollowVisited((p) =>
-                          new Set(p).add(follow.targetIndex),
-                        )
-                      }
+                      onClick={() => setFollowVisited(new Set())}
                     >
-                      Mark done
+                      Restart
                     </button>
                     <button type="button" onClick={() => setFollowing(false)}>
                       Stop
                     </button>
                   </div>
-                </div>
-              ) : (
-                <div className="follow__done">
-                  <span>Tour complete 🎉</span>
-                  <button
-                    type="button"
-                    onClick={() => setFollowVisited(new Set())}
-                  >
-                    Restart
-                  </button>
-                  <button type="button" onClick={() => setFollowing(false)}>
-                    Stop
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="gpx-quick">
             {editingTour ? (
@@ -2308,7 +2347,7 @@ export default function App(): JSX.Element {
               onClick={() => saveGpx("track")}
               title="Download a GPX track — your device follows the exact route on the map."
             >
-              <Download size={16} aria-hidden="true" /> GPX track
+              GPX track
             </button>
             <button
               type="button"
@@ -3208,14 +3247,6 @@ export default function App(): JSX.Element {
 const NO_WALKS: readonly ActivityDetail[] = [];
 
 /** Human total duration (walking + visit) for the tour peek headline. */
-function formatDurationMin(totalMin: number): string {
-  const m = Math.round(totalMin);
-  if (m < 60) return `${m} min`;
-  const h = Math.floor(m / 60);
-  const rem = m % 60;
-  return rem === 0 ? `${h} h` : `${h} h ${rem} min`;
-}
-
 function zoomForRadius(radiusM: number): number {
   if (radiusM <= 1_000) return 14;
   if (radiusM <= 2_500) return 13;

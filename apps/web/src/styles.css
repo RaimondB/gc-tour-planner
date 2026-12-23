@@ -1281,6 +1281,9 @@ body,
 /* Details live behind this info icon — no second line on the card by default. */
 .cluster-card__info {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 40px;
   height: 40px;
   margin-right: var(--space-1);
@@ -1650,6 +1653,11 @@ body,
     padding: 0.4rem 0;
   }
 
+  /* In a grid the rows already meet the tap height; no extra padding. */
+  .sidebar .check-grid .checkbox {
+    padding: 0;
+  }
+
   .sidebar input[type="checkbox"],
   .sidebar input[type="radio"] {
     width: 22px;
@@ -1968,6 +1976,89 @@ button.primary:disabled {
   cursor: default;
 }
 
+/* Generic secondary button: the quieter partner of a primary. */
+button.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-1);
+  color: var(--color-text);
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  min-height: var(--tap-min);
+}
+
+button.secondary:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+button.secondary:disabled {
+  color: var(--color-muted);
+  cursor: default;
+}
+
+/* Buttons side by side while they fit at full touch size; the row wraps
+   rather than squeezing a label onto two lines. */
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.button-row > * {
+  flex: 1 1 auto;
+  white-space: nowrap;
+}
+
+.button-row > button,
+.button-row > a,
+.button-row .follow__start {
+  padding-inline: 0.5rem;
+}
+
+.button-row > .tour-peek__navigate {
+  width: auto;
+}
+
+.button-row > .follow {
+  margin: 0;
+  display: flex;
+}
+
+/* Following, the guidance takes the whole row. */
+.button-row > .follow--on {
+  flex-basis: 100%;
+  white-space: normal;
+}
+
+/* Two short fields on one line (longitude + latitude). */
+.field-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-2);
+}
+
+.field-pair > label {
+  min-width: 0;
+}
+
+.field-pair input {
+  width: 100%;
+  box-sizing: border-box;
+}
+
+/* A list of short checkboxes in columns instead of one per line. */
+.check-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  column-gap: var(--space-3);
+}
+
 /* --- Step peek (the always-visible CTA row for the current step) ------ */
 
 .step-peek {
@@ -2136,11 +2227,14 @@ button.primary:disabled {
 /* Quick GPX downloads, surfaced directly in the Tour peek. */
 .gpx-quick {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2);
 }
 
 .gpx-quick button {
-  flex: 1;
+  flex: 1 1 auto;
+  white-space: nowrap;
+  padding-inline: 0.5rem;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2151,7 +2245,7 @@ button.primary:disabled {
   background: var(--color-surface);
   border: 1px solid var(--color-border-strong);
   border-radius: var(--radius-1);
-  padding: 0.5rem 0.9rem;
+  padding-block: 0.5rem;
   font: inherit;
   font-size: 0.9rem;
   cursor: pointer;
@@ -3781,7 +3875,10 @@ button.danger:hover:not(:disabled) {
 .follow__start {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 0.35rem;
+  width: 100%;
+  min-height: var(--tap-min);
   padding: 0.4rem 0.8rem;
   border: 1px solid #2563eb;
   border-radius: 8px;
@@ -3934,12 +4031,9 @@ button.danger:hover:not(:disabled) {
   font-size: 0.95rem;
 }
 .settings-types {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 0.15rem 0.5rem;
-}
-.settings-types > small {
-  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
 }
 .settings-per-type summary {
   cursor: pointer;
@@ -4691,4 +4785,34 @@ button.danger:hover:not(:disabled) {
   flex-shrink: 0;
   font-size: 0.82rem;
   color: #4b5563;
+}
+
+/* Phone: chips at the tap height, and a slimmer card padding where the page
+   already has its own margin. After the base rules so they win. */
+@media (max-width: 768px) {
+  .walk-chip {
+    min-height: var(--tap-min);
+    padding: 0 0.6rem;
+  }
+
+  .account-page .auth-card {
+    padding: 1rem;
+  }
+
+  /* Short chips (the radius) share a row in equal columns instead of
+     wrapping the last one onto a line of its own. */
+  .walk-chips--even {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(3.25rem, 1fr));
+  }
+
+  .walk-chips--even .walk-chip {
+    padding: 0 0.25rem;
+  }
+
+  .sidebar input[type="text"] {
+    min-height: var(--tap-min);
+    box-sizing: border-box;
+  }
 }

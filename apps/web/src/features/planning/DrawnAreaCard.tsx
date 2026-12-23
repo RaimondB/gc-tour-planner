@@ -56,7 +56,7 @@ export function DrawnAreaCard({
         className="secondary drawn-area__start"
         onClick={onStartDrawing}
       >
-        <Lasso size={16} aria-hidden="true" /> Draw your own area
+        <Lasso size={16} aria-hidden="true" /> Draw an area
       </button>
     );
   }

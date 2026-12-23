@@ -30,6 +30,7 @@ import {
 import { planToGpxRoute, planToGpxTrack } from "../../lib/gpx-export.js";
 import { downloadGpx } from "../../lib/gpx-download.js";
 import { tourFilename } from "../../lib/tour-filename.js";
+import { formatMinutes, walkingMinutes } from "../../lib/duration.js";
 import {
   type LegPicks,
   planSignature,
@@ -367,9 +368,9 @@ export function PlannerSidebar({
     <aside className="sidebar planner-sidebar">
       <h2>Find clusters</h2>
       <p className="muted">
-        Press <strong>Discover clusters</strong>, then pick a candidate from the
-        carousel at the top of the drawer to plan its loop. Distance, time and
-        Adventure Labs are set above; everything else is in the profile.
+        Press <strong>Discover clusters</strong>, then pick one of the cluster
+        cards to plan its loop. Distance, time and Adventure Labs are set above;
+        everything else is in the profile.
       </p>
       {!hideDebugOverlays && (
         <DebugOverlaysPanel
@@ -414,8 +415,7 @@ export function PlannerSidebar({
       {clusters === null && !discoverPending && (
         <div className="empty-hint">
           Press <strong>Discover clusters</strong> to find walkable loops from
-          your caches. Then pick a candidate to open it in the{" "}
-          <strong>Tour</strong> tab and plan the route.
+          your caches. Then pick a cluster and plan its loop.
         </div>
       )}
 
@@ -534,8 +534,7 @@ export function PlanResultPanel({
   // Convert distance → walking minutes at the user's pace. OSRM's own seconds
   // were profile-default (~5 km/h) — we ignore them so the user sees their
   // own pace's totals without having to re-run /tours/plan.
-  const walkingMin =
-    avgWalkingKmh > 0 ? (km / avgWalkingKmh) * 60 : Number.POSITIVE_INFINITY;
+  const walkingMin = walkingMinutes(editedLegMetrics.meters, avgWalkingKmh);
   const visitMin = result.totals.visitMinutes;
   const totalMin = walkingMin + visitMin;
 
@@ -671,18 +670,19 @@ export function PlanResultPanel({
           <span className="unit">km</span>
         </div>
         <div>
-          <span className="num">{minutes(totalMin)}</span>
+          <span className="num">{formatMinutes(totalMin)}</span>
           <span className="unit">total</span>
         </div>
       </div>
       <dl className="totals">
         <dt>Walking</dt>
         <dd>
-          {minutes(walkingMin)} <small>@ {avgWalkingKmh.toFixed(1)} km/h</small>
+          {formatMinutes(walkingMin)}{" "}
+          <small>@ {avgWalkingKmh.toFixed(1)} km/h</small>
         </dd>
         <dt>Visit</dt>
         <dd>
-          {minutes(visitMin)}{" "}
+          {formatMinutes(visitMin)}{" "}
           <small>({result.orderedCacheIds.length} caches)</small>
         </dd>
         <dt>Parking</dt>
@@ -716,7 +716,7 @@ export function PlanResultPanel({
               .length
           }{" "}
           selected cache(s) couldn't be linked into the loop on foot within your
-          max-link distance and were left out. Click a gray ✕ marker for
+          max-link distance and were left out. Select a gray ✕ marker for
           details.
         </div>
       )}
@@ -793,10 +793,10 @@ export function PlanResultPanel({
             title={
               result.legs.length === 0
                 ? "This plan has no per-leg alternatives (solver path)."
-                : "Click a leg on the map to swap its geometry for an OSRM alternative."
+                : "Select a leg on the map to swap it for another route."
             }
           />
-          Edit tour (click a leg to swap geometry)
+          Edit tour (select a leg on the map to swap its route)
         </label>
         {hasEdits && (
           <div className="cluster-lab-hint">
@@ -1112,14 +1112,6 @@ function midpoint(
   return [last[0], last[1]];
 }
 
-function minutes(m: number): string {
-  if (!Number.isFinite(m) || m < 0) return "—";
-  const h = Math.floor(m / 60);
-  const mm = Math.round(m - h * 60);
-  if (h === 0) return `${mm} min`;
-  return `${h} h ${mm.toString().padStart(2, "0")} min`;
-}
-
 /**
  * Walking-graph debug overlay + suspicious-edge purge button (FR-UX1
  * moved this out of the Plan tab into the Tools drawer). Owns the
@@ -1295,7 +1287,7 @@ export function TourSettingsPanel({
           )}
         </div>
       ) : (
-        <small className="muted">Click the map to set your start point.</small>
+        <small className="muted">Pick your start point on the map.</small>
       )}
     </div>
   );

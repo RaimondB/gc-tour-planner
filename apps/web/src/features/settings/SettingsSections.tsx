@@ -205,22 +205,24 @@ export function CacheFiltersSection({
         <fieldset className="field">
           <legend>Landuse context</legend>
           {landuseExtras}
-          {LANDUSE_KINDS.map((k) => (
-            <label key={k} className="checkbox">
-              <input
-                type="checkbox"
-                checked={f.contexts.includes(k)}
-                onChange={() =>
-                  set({
-                    contexts: f.contexts.includes(k)
-                      ? f.contexts.filter((c) => c !== k)
-                      : [...f.contexts, k],
-                  })
-                }
-              />
-              {labelForKind(k)}
-            </label>
-          ))}
+          <div className="check-grid">
+            {LANDUSE_KINDS.map((k) => (
+              <label key={k} className="checkbox">
+                <input
+                  type="checkbox"
+                  checked={f.contexts.includes(k)}
+                  onChange={() =>
+                    set({
+                      contexts: f.contexts.includes(k)
+                        ? f.contexts.filter((c) => c !== k)
+                        : [...f.contexts, k],
+                    })
+                  }
+                />
+                {labelForKind(k)}
+              </label>
+            ))}
+          </div>
           <small>
             Tick one or more to only keep caches inside those areas (from
             OpenStreetMap). None ticked = anywhere.
@@ -715,7 +717,7 @@ function TypeChecks({
   onChange: (v: CacheType[]) => void;
 }): JSX.Element {
   return (
-    <>
+    <div className="check-grid">
       {CACHE_TYPES.map((t) => (
         <label key={t} className="checkbox">
           <input
@@ -733,7 +735,7 @@ function TypeChecks({
           {t}
         </label>
       ))}
-    </>
+    </div>
   );
 }
 

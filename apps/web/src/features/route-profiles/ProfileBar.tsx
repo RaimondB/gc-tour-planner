@@ -171,7 +171,11 @@ export function ProfileBar({
         {shown.includes("radiusM") &&
           row(
             "radiusM",
-            <div className="walk-chips" role="group" aria-label="Search radius">
+            <div
+              className="walk-chips walk-chips--even"
+              role="group"
+              aria-label="Search radius"
+            >
               {[...new Set([...RADII, v.radiusM])]
                 .sort((a, b) => a - b)
                 .map((r) => (

@@ -70,39 +70,41 @@ export function FilterSidebar({
       <h2>Search</h2>
 
       <div className="field">
-        <label>
-          Longitude
-          <input
-            type="text"
-            inputMode="decimal"
-            // `lang="en"` keeps any browser-localised number widgets dot-only.
-            lang="en"
-            value={lng}
-            onChange={(e) => setLng(e.target.value)}
-            onBlur={commitCenter}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-          />
-        </label>
-        <label>
-          Latitude
-          <input
-            type="text"
-            inputMode="decimal"
-            lang="en"
-            value={lat}
-            onChange={(e) => setLat(e.target.value)}
-            onBlur={commitCenter}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-            }}
-          />
-        </label>
+        <div className="field-pair">
+          <label>
+            Longitude
+            <input
+              type="text"
+              inputMode="decimal"
+              // `lang="en"` keeps any browser-localised number widgets dot-only.
+              lang="en"
+              value={lng}
+              onChange={(e) => setLng(e.target.value)}
+              onBlur={commitCenter}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              }}
+            />
+          </label>
+          <label>
+            Latitude
+            <input
+              type="text"
+              inputMode="decimal"
+              lang="en"
+              value={lat}
+              onChange={(e) => setLat(e.target.value)}
+              onBlur={commitCenter}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+              }}
+            />
+          </label>
+        </div>
         <button type="button" onClick={useMyLocation}>
           Use my location
         </button>
-        <small>Click the map to set the search center.</small>
+        <small>Move the map to set the search center.</small>
       </div>
 
       {/* Radius + filters: the profile bar and the profile panel (ADR-0046). */}
