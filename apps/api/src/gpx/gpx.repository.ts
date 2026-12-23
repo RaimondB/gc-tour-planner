@@ -218,6 +218,7 @@ export class GpxRepository {
                 disabled: c.disabled,
                 source_exported_at: exportedAt,
                 description_hints: c.descriptionHints,
+                hint: c.hint ?? null,
                 adventure_id: c.adventureId,
                 stage_sequence: c.stageSequence,
                 stage_total: c.stageTotal,
@@ -265,6 +266,7 @@ export class GpxRepository {
                 // "scanned, no matches" (`[]`) apart from "never scanned"
                 // (`NULL`, pre-PR3 rows) later when back-filling.
                 description_hints: c.descriptionHints,
+                hint: c.hint ?? null,
                 // Adventure Lab metadata (null for ordinary caches).
                 adventure_id: c.adventureId,
                 stage_sequence: c.stageSequence,
@@ -297,6 +299,10 @@ export class GpxRepository {
                       eb.ref("excluded.source_exported_at"),
                     description_hints: (eb) =>
                       eb.ref("excluded.description_hints"),
+                    // A file without a hint element leaves the stored hint.
+                    ...(c.hint !== undefined
+                      ? { hint: (eb) => eb.ref("excluded.hint") }
+                      : {}),
                     adventure_id: (eb) => eb.ref("excluded.adventure_id"),
                     stage_sequence: (eb) => eb.ref("excluded.stage_sequence"),
                     stage_total: (eb) => eb.ref("excluded.stage_total"),
@@ -648,6 +654,47 @@ export class GpxRepository {
       exportedAt: row.exported_at,
       parsedCount: row.parsed_count,
     };
+  }
+
+  /**
+   * Every parsed upload with its file kept, all owners, oldest export first
+   * (upload time when the file had no export time),
+   * for the hint backfill: applied in this order, the newest file's hint wins,
+   * as it would have on import.
+   */
+  async listStoredUploads(): Promise<{ id: string; ownerId: string }[]> {
+    const rows = await this.db
+      .selectFrom("gpx_uploads")
+      .select(["id", "owner_id"])
+      .where("raw_size_bytes", "is not", null)
+      .where("status", "=", "parsed")
+      .orderBy(sql`coalesce(exported_at, uploaded_at)`)
+      .orderBy("uploaded_at")
+      .execute();
+    return rows.map((r) => ({ id: r.id, ownerId: r.owner_id }));
+  }
+
+  /**
+   * Set only the hint of the owner's caches by code (the hint backfill):
+   * nothing else on the row changes. Returns how many rows changed.
+   */
+  async setHints(
+    ownerId: string,
+    hints: readonly { code: string; hint: string | null }[],
+  ): Promise<number> {
+    if (hints.length === 0) return 0;
+    const res = await sql`
+      UPDATE caches c SET hint = v.hint
+      FROM unnest(
+        ${hints.map((h) => h.code)}::text[],
+        ${hints.map((h) => h.hint)}::text[]
+      ) AS v(code, hint)
+      WHERE c.owner_id = ${ownerId}
+        AND c.source = 'gpx'
+        AND c.source_id = v.code
+        AND c.hint IS DISTINCT FROM v.hint
+    `.execute(this.db);
+    return Number(res.numAffectedRows ?? 0);
   }
 
   /**

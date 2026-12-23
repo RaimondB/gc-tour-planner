@@ -298,6 +298,12 @@ CREATE TABLE gpx_uploads (
 -- client-side after fetch.
 ALTER TABLE caches ADD COLUMN description_hints TEXT[];
 
+-- Migration 1790600000000: the cache's hint as the export has it
+-- (<groundspeak:encoded_hints>, plain text). NULL = none, or never imported
+-- with one; a file without the element leaves it, an empty one clears it.
+-- Read by id only (device cache file, FR-D2.6): no index.
+ALTER TABLE caches ADD COLUMN hint TEXT;
+
 -- FR-I13 (migration 1779710000000): solved / corrected coordinates.
 -- Invariant: `location` is the coordinate the planner uses and is
 -- AUTHORITATIVE once solved — a non-solved upload (a routine PQ) writes

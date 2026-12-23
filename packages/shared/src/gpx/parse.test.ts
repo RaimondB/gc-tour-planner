@@ -153,6 +153,38 @@ describe("parseGpx", () => {
     expect(norm?.descriptionHints).toEqual([]);
   });
 
+  it("keeps the hint as plain text, absent when the file has no hint element", () => {
+    const wpt = (code: string, hint: string) => `
+        <wpt lat="52.0" lon="5.0">
+          <name>${code}</name>
+          <groundspeak:cache id="1" available="True" archived="False">
+            <groundspeak:name>${code}</groundspeak:name>
+            <groundspeak:type>Traditional Cache</groundspeak:type>
+            ${hint}
+          </groundspeak:cache>
+        </wpt>`;
+    const xml = `<?xml version="1.0"?>
+      <gpx xmlns="http://www.topografix.com/GPX/1/0"
+           xmlns:groundspeak="http://www.groundspeak.com/cache/1/0/1">
+        ${wpt("GCHINT1", "<groundspeak:encoded_hints>  Onder de steen &amp; achter de boom\nmagneet </groundspeak:encoded_hints>")}
+        ${wpt("GCHINT2", "<groundspeak:encoded_hints>007</groundspeak:encoded_hints>")}
+        ${wpt("GCHINT3", "<groundspeak:encoded_hints>Caf&#xE9; &#233;</groundspeak:encoded_hints>")}
+        ${wpt("GCHINT4", "<groundspeak:encoded_hints></groundspeak:encoded_hints>")}
+        ${wpt("GCHINT5", "")}
+      </gpx>`;
+    const by = new Map(parseGpx(xml).caches.map((c) => [c.code, c]));
+    expect(by.get("GCHINT1")?.hint).toBe(
+      "Onder de steen & achter de boom\nmagneet",
+    );
+    // Text, never a number.
+    expect(by.get("GCHINT2")?.hint).toBe("007");
+    expect(by.get("GCHINT3")?.hint).toBe("Café é");
+    // The element without a hint: none.
+    expect(by.get("GCHINT4")?.hint).toBeNull();
+    // No element: unknown, so an import leaves a stored hint alone.
+    expect(by.get("GCHINT5")).not.toHaveProperty("hint");
+  });
+
   it("warns on caches with no waypoints and ignores wpts missing coordinates", () => {
     const xml = `<?xml version="1.0"?>
       <gpx xmlns="http://www.topografix.com/GPX/1/0">

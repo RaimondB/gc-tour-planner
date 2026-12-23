@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { Module } from "@nestjs/common";
+import { CachesModule } from "../caches/caches.module.js";
 import { DatabaseModule } from "../database/database.module.js";
 import { GarminModule } from "../garmin/garmin.module.js";
 import { ToursModule } from "../tours/tours.module.js";
@@ -16,7 +17,7 @@ import { DevicesRepository } from "./devices.repository.js";
 
 /** Garmin companion: device pairing + the compact device API (ADR-0043); walk sync via GarminModule. */
 @Module({
-  imports: [DatabaseModule, ToursModule, GarminModule],
+  imports: [DatabaseModule, ToursModule, GarminModule, CachesModule],
   controllers: [
     DevicePairingController,
     DevicesController,

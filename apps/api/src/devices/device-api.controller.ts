@@ -36,7 +36,12 @@ import {
 import { DeviceToursService } from "./device-tours.service.js";
 
 /** Requests per device token per minute (FR-D2, FR-D3). */
-export const DEVICE_LIMITS = { tours: 30, courses: 60, syncs: 6 } as const;
+export const DEVICE_LIMITS = {
+  tours: 30,
+  courses: 60,
+  caches: 60,
+  syncs: 6,
+} as const;
 
 /**
  * Counted per device token, not per IP: a leaked token or an app stuck in a
@@ -165,5 +170,59 @@ export class DeviceApiController {
   ): Promise<void> {
     const fit = await this.tours.courseFit(device.userId, id);
     res.type("application/vnd.ant.fit").send(fit);
+  }
+
+  @Get("tours/:id/caches.gpx")
+  @UseGuards(ThrottlerGuard)
+  @Throttle(perDevice(DEVICE_LIMITS.caches))
+  @ApiOperation({
+    summary:
+      "Device: the tour's caches as a geocache GPX, for devices that take a GPX download (FR-D2.6)",
+  })
+  @ApiQuery({
+    name: "p",
+    required: false,
+    description: `The part, from 0 (default 0); at most ${Devices.DEVICE_CACHE_PART} caches each, in tour order.`,
+  })
+  @ApiQuery({
+    name: "h",
+    required: false,
+    description: "`0`: without hints (default: with each cache's hint).",
+  })
+  @ApiResponse({
+    status: 400,
+    description: "`p` is not a part number, or `h` is not 0 or 1.",
+  })
+  @ApiResponse({
+    status: 404,
+    description: "Unknown tour, or a part past the end.",
+  })
+  @ApiResponse({
+    status: 429,
+    description: "Too many requests from this device.",
+  })
+  async cachesGpx(
+    @CurrentDevice() device: DeviceActor,
+    @Param("id", new ParseUUIDPipe()) id: string,
+    @Res() res: Response,
+    @Query("p") partParam?: string,
+    @Query("h") hintsParam?: string,
+  ): Promise<void> {
+    const part = Devices.DeviceCachePartIndex.safeParse(partParam ?? "0");
+    if (!part.success) throw new BadRequestException("Invalid part");
+    if (hintsParam !== undefined && hintsParam !== "0" && hintsParam !== "1")
+      throw new BadRequestException("Invalid hints switch");
+    const gpx = await this.tours.cachesGpx(
+      device.userId,
+      id,
+      part.data,
+      hintsParam !== "0",
+    );
+    // A device that names the stored file after it could replace the tour's
+    // earlier file instead of adding a copy (ADR-0059).
+    res
+      .type("application/gpx+xml; charset=utf-8")
+      .attachment(`gctp-tour-${id}-${part.data}.gpx`)
+      .send(gpx);
   }
 }

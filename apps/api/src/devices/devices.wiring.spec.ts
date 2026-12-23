@@ -7,6 +7,8 @@ import { ThrottlerModule } from "@nestjs/throttler";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { DatabaseModule } from "../database/database.module.js";
 import { KYSELY } from "../database/database.tokens.js";
+import { CachesModule } from "../caches/caches.module.js";
+import { CachesRepository } from "../caches/caches.repository.js";
 import { SavedToursRepository } from "../tours/saved-tours.repository.js";
 import { COURSE_SERVICE, type CourseService } from "./course-service.client.js";
 import { GarminModule } from "../garmin/garmin.module.js";
@@ -70,6 +72,7 @@ describe("devices DI wiring", () => {
         DeviceToursService,
         courseServiceProvider,
         SavedToursRepository,
+        CachesRepository,
         // The real one needs the BullMQ queues (Valkey); the module-level
         // import/export is asserted below instead.
         { provide: GarminService, useValue: {} },
@@ -97,6 +100,13 @@ describe("devices DI wiring", () => {
     expect(imports).toContain(GarminModule);
     const exports = Reflect.getMetadata("exports", GarminModule) as unknown[];
     expect(exports).toContain(GarminService);
+  });
+
+  it("gets CachesRepository (the cache file, FR-D2.6) by importing CachesModule, which exports it", () => {
+    const imports = Reflect.getMetadata("imports", DevicesModule) as unknown[];
+    expect(imports).toContain(CachesModule);
+    const exports = Reflect.getMetadata("exports", CachesModule) as unknown[];
+    expect(exports).toContain(CachesRepository);
   });
 
   it("enables FIT courses only when FIT_COURSE_SERVICE_URL is set", async () => {
