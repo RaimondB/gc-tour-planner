@@ -39,7 +39,7 @@ Trailer: when a Claude-assisted commit goes in, include the `Co-Authored-By` lin
 
 Use the [PR template](../../.github/PULL_REQUEST_TEMPLATE.md). One logical change per PR. A PR that does three unrelated things should be three PRs.
 
-Title: same Conventional Commit format as the squash commit will use.
+Title: Conventional Commit format, summarising the whole PR. It appears in the merge commit, and the PR's own commits stay in the history too (see [Merge policy](#merge-policy)), so each commit message must also stand on its own.
 
 Keep PRs small enough to review in one sitting (~400 lines diff is a rough north star). Long-running multi-PR work (e.g. a milestone) gets a tracking issue.
 
@@ -55,7 +55,10 @@ Keep PRs small enough to review in one sitting (~400 lines diff is a rough north
 
 Then:
 
-- **Squash merge** is the default. Keeps `main` linear and one-commit-per-PR.
+- **Merge commit, never squash or rebase-merge** (`gh pr merge --merge`). The PR's commits stay in the history as they were tested, and the merge commit groups them: `git log --first-parent main` shows one entry per PR.
+- **Bring the branch up to date with `main` first**, by rebasing it (see [Several PRs in flight](#several-prs-in-flight)), so the graph stays readable. Don't merge `main` into the branch.
+- **Tidy the branch before merging.** Each commit is one logical step with a Conventional Commit message. Fold fixups and WIP commits into the commit they belong to.
+- **Undo a PR** by reverting its merge commit: `git revert -m 1 <merge-commit>`. To bring the change back later, revert that revert first; merging the same branch again doesn't restore it.
 - Force-pushes to a feature branch are fine while a PR is open. Force-pushes to `main` are not.
 - Never skip pre-commit hooks or sign-off (`--no-verify`, `--no-gpg-sign`) unless the user explicitly asks. If a hook fails, fix the cause, don't bypass.
 
