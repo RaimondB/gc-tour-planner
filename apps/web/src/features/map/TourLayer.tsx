@@ -94,6 +94,20 @@ const DEAD_STOP_RING = "#d32f2f";
 const FOUND_FADE = 0.45;
 const FOUND_STOP_OPACITY: maplibregl.DataDrivenPropertyValueSpecification<number> =
   ["case", ["==", ["get", "found"], 1], FOUND_FADE, 1];
+/**
+ * White on a faded disc is too faint to read, so a found number gets a dark
+ * outline. The others get a transparent one: they must look untouched, and a
+ * zero-width halo still tints the edges of the glyphs.
+ */
+const FOUND_LABEL_HALO = {
+  "text-halo-color": [
+    "case",
+    ["==", ["get", "found"], 1],
+    "#424242",
+    "rgba(0, 0, 0, 0)",
+  ],
+  "text-halo-width": 1.4,
+} satisfies maplibregl.SymbolLayerSpecification["paint"];
 /** The offset disc behind a collapsed group; fades along with a found group. */
 const SHADOW_OPACITY = 0.45;
 const DROPPED_AL_ICON = markerImageId("al", DROPPED_GRAY);
@@ -480,6 +494,7 @@ export function TourLayer({
       },
       paint: {
         "text-color": "#ffffff",
+        ...FOUND_LABEL_HALO,
       },
     });
     // FR-SF5: a wrench badge in the reserved TR corner when the cache needs
@@ -587,6 +602,7 @@ export function TourLayer({
       },
       paint: {
         "text-color": "#ffffff",
+        ...FOUND_LABEL_HALO,
       },
     });
     // Trimmed-by-planner caches (ADR-0035). GREYED OUT — the grey reads as

@@ -164,4 +164,23 @@ describe("TourLayer: groups of overlapping stops", () => {
       fake.paint("gctp-tour-stops-collapsed-label")!["text-opacity"],
     ).toBeUndefined();
   });
+
+  // White on a faded disc was as low as 1.9:1; an outline on found numbers
+  // only. Transparent, not zero width, for the rest: a zero-width halo still
+  // tints the edges of the glyphs.
+  it("outlines the number of found stops and found groups alike, no others", () => {
+    const fake = fakeMap(1000);
+    render(draw(fake, [1, 2, 3]));
+    const stop = fake.paint("gctp-tour-stops-label")!;
+    const group = fake.paint("gctp-tour-stops-collapsed-label")!;
+    expect(stop["text-halo-color"]).toEqual([
+      "case",
+      ["==", ["get", "found"], 1],
+      expect.stringMatching(/^#[0-9a-f]{6}$/),
+      "rgba(0, 0, 0, 0)",
+    ]);
+    expect(stop["text-halo-width"]).toBeGreaterThan(0);
+    expect(group["text-halo-color"]).toEqual(stop["text-halo-color"]);
+    expect(group["text-halo-width"]).toEqual(stop["text-halo-width"]);
+  });
 });

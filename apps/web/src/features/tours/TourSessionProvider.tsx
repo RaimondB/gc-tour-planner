@@ -97,7 +97,11 @@ export function TourSessionProvider({
     // global 60s gcTime would otherwise evict it.
     staleTime: Infinity,
     gcTime: Infinity,
-    retry: false,
+    // Opening fails at once (the offline copy takes over). A refresh of a tour
+    // already on screen, e.g. after marking a find, retries: nothing else
+    // would tell the user that the map is behind.
+    retry: (failures) =>
+      failures < 3 && qc.getQueryData(["tour", openTourId]) !== undefined,
   });
 
   // Mirror the fresh server copy into IndexedDB so it's there offline next time.
