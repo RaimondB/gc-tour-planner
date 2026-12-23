@@ -200,7 +200,10 @@ export default defineConfig({
     }),
   ],
   server: {
-    port: 5173,
+    port: Number(process.env.WEB_PORT ?? 5173),
+    // Fail on a taken port: Vite's silent fallback to the next one would leave
+    // the e2e suite testing whatever other worktree owns this port.
+    strictPort: true,
     proxy: {
       "/api": {
         target: process.env.VITE_API_URL ?? "http://localhost:3030",

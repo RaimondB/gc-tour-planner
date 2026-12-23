@@ -40,6 +40,7 @@ pnpm install        # bootstrap the monorepo
 pnpm dev            # dev stack: postgres + valkey + shared OSRM, runs migrations,
                     # then api + web with hot reload and interleaved logs
 pnpm dev:down       # stop dev infra (volumes preserved)
+pnpm dev:slot list  # dev stacks of parallel git worktrees
 ```
 
 For a full production-shape stack (everything in containers, OSRM preprocessing + OSM import on first boot):

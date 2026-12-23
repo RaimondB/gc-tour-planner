@@ -1,7 +1,17 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { defineConfig, devices } from "@playwright/test";
+
+/** This checkout's own dev stack; each git worktree has its own web port. */
+function devStackUrl(): string {
+  const script = fileURLToPath(
+    new URL("../../scripts/dev-slot.sh", import.meta.url),
+  );
+  return execFileSync("bash", [script, "url"], { encoding: "utf8" }).trim();
+}
 
 export default defineConfig({
   testDir: "./e2e",
@@ -18,7 +28,7 @@ export default defineConfig({
     ? [["list"], ["html", { open: "never" }]]
     : [["list"]],
   use: {
-    baseURL: process.env.E2E_BASE_URL ?? "http://localhost:5173",
+    baseURL: process.env.E2E_BASE_URL ?? devStackUrl(),
     trace: "on-first-retry",
   },
   projects: [

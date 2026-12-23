@@ -12,10 +12,12 @@
 # and the script refuses to bind 3000 if someone tries.
 #
 # What this does:
-#   1. Source scripts/dev.env if present (or just use defaults).
-#   2. Bring up infra: postgres, valkey, osrm via the dev compose file.
-#   3. Wait for postgres health, then run any pending migrations.
-#   4. Launch api (default :3030) + web (default :5173) on the host with
+#   1. Pick this checkout's dev slot (scripts/lib/dev-slot.sh) and source
+#      scripts/dev.env if present (or just use defaults).
+#   2. Bring up infra: postgres and valkey via the dev compose file.
+#   3. Wait for postgres health, create the slot's database if it is new,
+#      then run any pending migrations.
+#   4. Launch api (slot 0: :3030) + web (slot 0: :5173) on the host with
 #      hot reload + interleaved [api]/[web] logs. Ctrl-C stops both;
 #      infra keeps running.
 #
@@ -30,11 +32,9 @@
 
 set -euo pipefail
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-INFRA="$ROOT/infra"
-DEV_COMPOSE="$INFRA/docker-compose.dev.yml"
-DEV_PROJECT="gctp-dev"
-DEV_ENV="$ROOT/scripts/dev.env"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+# shellcheck source=scripts/lib/dev-slot.sh
+. "$ROOT/scripts/lib/dev-slot.sh"
 
 prereq() {
   command -v docker >/dev/null 2>&1 || { echo "missing: docker"; exit 1; }
@@ -44,27 +44,17 @@ prereq() {
 }
 prereq
 
-# Optional per-machine overrides (gitignored). Defaults below if absent.
-if [ -f "$DEV_ENV" ]; then
-  echo "→ Loading $DEV_ENV"
-  set -a
-  # shellcheck disable=SC1090
-  . "$DEV_ENV"
-  set +a
+# Ports, database and Valkey depend on the slot: 0 for the main checkout, 1+ for
+# a linked worktree. Per-machine overrides come from scripts/dev.env (gitignored).
+# Raw GPX uploads go to ./data/uploads (gitignored) so they survive dev:down.
+slot_claim
+if pid="$(slot_pid "$SLOT")"; then
+  slot_die "the dev stack of this checkout already runs (pid $pid); stop it with 'pnpm dev:down'"
 fi
+echo $$ >"$SLOT_REGISTRY/$SLOT/pid"
+slot_env
+echo "→ Dev slot $SLOT ($ROOT)"
 
-POSTGRES_USER_DEV="${POSTGRES_USER_DEV:-gctp}"
-POSTGRES_PASSWORD_DEV="${POSTGRES_PASSWORD_DEV:-gctp-dev}"
-POSTGRES_DB_DEV="${POSTGRES_DB_DEV:-gctp_dev}"
-POSTGRES_PORT_DEV="${POSTGRES_PORT_DEV:-15432}"
-VALKEY_PORT_DEV="${VALKEY_PORT_DEV:-16379}"
-API_PORT_DEV="${API_PORT_DEV:-3030}"
-WEB_PORT_DEV="${WEB_PORT_DEV:-5173}"
-# Raw GPX uploads (gzipped, one per upload id). Dev keeps them on the
-# host under ./data/uploads/ so they survive `pnpm dev:down` AND survive
-# a `git clean` (data/ is in .gitignore). Override in dev.env if you
-# want to point at a shared spot.
-UPLOADS_DIR_DEV="${UPLOADS_DIR_DEV:-$ROOT/data/uploads}"
 # Dev shares UAT's OSRM (read-only HTTP, no data risk; second instance
 # OOMs the host). Override if your UAT runs OSRM on a non-default port,
 # or if you've manually started a dev-only OSRM somewhere else.
@@ -89,14 +79,6 @@ HOST_DB_URL="postgresql://${POSTGRES_USER_DEV}:${POSTGRES_PASSWORD_DEV}@localhos
 HOST_VALKEY_URL="redis://localhost:${VALKEY_PORT_DEV}"
 HOST_OSRM_URL="$OSRM_URL_DEV"
 
-# Export dev-only vars so compose interpolation picks them up.
-export POSTGRES_USER_DEV POSTGRES_PASSWORD_DEV POSTGRES_DB_DEV
-export POSTGRES_PORT_DEV VALKEY_PORT_DEV
-
-compose() {
-  docker compose -p "$DEV_PROJECT" -f "$DEV_COMPOSE" "$@"
-}
-
 echo "→ Starting dev infra (project=$DEV_PROJECT)"
 echo "  postgres   localhost:$POSTGRES_PORT_DEV  ($POSTGRES_DB_DEV)"
 echo "  valkey     localhost:$VALKEY_PORT_DEV"
@@ -106,7 +88,13 @@ mkdir -p "$UPLOADS_DIR_DEV"
 
 # Bring up postgres + valkey synchronously — api needs them at boot.
 # OSRM is not a dev container; we point at UAT's already-running instance.
-compose up -d postgres valkey
+if [ "$SLOT" = 0 ]; then
+  compose_shared up -d postgres valkey
+else
+  # Other worktrees use this Postgres: start it if needed, never recreate it.
+  compose_shared up -d --no-recreate postgres
+  compose_slot "$SLOT" up -d valkey
+fi
 
 # Quick reachability probe on UAT's OSRM. Not fatal — dev iteration on
 # UI / uploads / admin doesn't need OSRM. Planner endpoints 500 until
@@ -117,17 +105,19 @@ fi
 
 echo "→ Waiting for postgres"
 for _ in $(seq 1 30); do
-  if compose exec -T postgres \
-       pg_isready -U "$POSTGRES_USER_DEV" -d "$POSTGRES_DB_DEV" >/dev/null 2>&1; then
+  if compose_shared exec -T postgres \
+       pg_isready -U "$POSTGRES_USER_DEV" -d postgres >/dev/null 2>&1; then
     break
   fi
   sleep 1
 done
-if ! compose exec -T postgres \
-       pg_isready -U "$POSTGRES_USER_DEV" -d "$POSTGRES_DB_DEV" >/dev/null 2>&1; then
+if ! compose_shared exec -T postgres \
+       pg_isready -U "$POSTGRES_USER_DEV" -d postgres >/dev/null 2>&1; then
   echo "  postgres did not become ready in 30s; check 'compose logs postgres'"
   exit 1
 fi
+
+[ "$SLOT" = 0 ] || dev_slot_db
 
 echo "→ Running migrations"
 DATABASE_URL="$HOST_DB_URL" pnpm --filter @gctp/db migrate:up
@@ -180,6 +170,7 @@ TOUR_PLANNER="${TOUR_PLANNER:-greedy}" \
 LOG_LEVEL="${LOG_LEVEL:-info}" \
   run_prefixed api pnpm --filter @gctp/api dev &
 
+WEB_PORT="$WEB_PORT_DEV" \
 VITE_API_URL="http://localhost:$API_PORT_DEV" \
 VITE_TURNSTILE_SITE_KEY="${VITE_TURNSTILE_SITE_KEY:-}" \
 VITE_E2E="${VITE_E2E:-1}" \
