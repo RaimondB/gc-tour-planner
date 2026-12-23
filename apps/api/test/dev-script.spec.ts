@@ -7,7 +7,14 @@
 // stand-ins for docker and pnpm.
 
 import { spawnSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,4 +88,16 @@ describe("scripts/dev.sh", () => {
     }
     expect(runDev().stdout).toContain("api runs with shared=new db=new");
   });
+});
+
+// `pnpm build` empties apps/api/dist. When the dev api ran from there, a build
+// (also the one in `pnpm verify`) could delete main.js just as tsc-watch
+// restarted it, and the api stayed down.
+it("runs the dev api from another folder than the one `pnpm build` empties", () => {
+  const { scripts } = JSON.parse(
+    readFileSync(join(repo, "apps/api/package.json"), "utf8"),
+  ) as { scripts: Record<string, string> };
+  expect(scripts.build).toBe("nest build");
+  expect(scripts.dev).toContain("--outDir .dev/dist");
+  expect(scripts.dev).toContain("node .dev/dist/main.js");
 });

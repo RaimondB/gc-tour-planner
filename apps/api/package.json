@@ -7,14 +7,14 @@
   "main": "./dist/main.js",
   "scripts": {
     "build": "nest build",
-    "dev": "rm -rf dist && tsc-watch -p tsconfig.json --onSuccess \"node dist/main.js\"",
+    "dev": "rm -rf .dev && tsc-watch -p tsconfig.json --outDir .dev/dist --onSuccess \"node .dev/dist/main.js\"",
     "start": "node dist/main.js",
     "lint": "eslint src",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --exclude '**/test/integration/**'",
     "test:integration": "../../scripts/with-test-lock.sh vitest run test/integration",
     "test:watch": "vitest",
-    "clean": "rm -rf dist .turbo"
+    "clean": "rm -rf dist .dev .turbo"
   },
   "dependencies": {
     "@bull-board/api": "7.1.5",

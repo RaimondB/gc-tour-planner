@@ -141,7 +141,7 @@ echo
 
 # `set -m` enables job control so each `&`-backgrounded pipeline gets its
 # own process group. Without this, SIGTERM to pnpm (the direct child)
-# doesn't propagate to tsc-watch's spawned `node dist/main.js` or vite's
+# doesn't propagate to tsc-watch's spawned `node .dev/dist/main.js` or vite's
 # child — they orphan and keep the ports bound after Ctrl-C.
 set -m
 
@@ -151,7 +151,7 @@ cleanup() {
   echo "→ Stopping api/web"
   # `jobs -p` lists pgid leaders (pid == pgid since set -m). `kill -- -PID`
   # sends to the whole process group, catching grandchildren (vite, tsc-watch's
-  # node dist/main.js).
+  # node .dev/dist/main.js).
   for pgid in $(jobs -p); do
     kill -TERM -- "-$pgid" 2>/dev/null || true
   done
