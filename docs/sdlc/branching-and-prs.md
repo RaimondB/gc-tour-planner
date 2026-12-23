@@ -59,6 +59,18 @@ Then:
 - Force-pushes to a feature branch are fine while a PR is open. Force-pushes to `main` are not.
 - Never skip pre-commit hooks or sign-off (`--no-verify`, `--no-gpg-sign`) unless the user explicitly asks. If a hook fails, fix the cause, don't bypass.
 
+### Several PRs in flight
+
+Parallel sessions each work on their own branch in their own worktree (with its own dev slot, see [release-and-deploy.md](release-and-deploy.md#parallel-worktrees-dev-slots)). Branch protection requires a branch to be up to date with `main`, so merges land **one at a time, in an agreed order**:
+
+1. Merge the first PR on green CI.
+2. Rebase the next branch on the new `main`, run the local checks and `pnpm test:e2e` again, and push with `git push --force-with-lease`.
+3. Wait for its CI, then merge; repeat.
+
+After a merge, delete the remote branch, then `pnpm dev:slot drop` and `git worktree remove` the worktree, then delete the local branch. `gh pr merge --delete-branch` can't delete a local branch while a worktree has it checked out.
+
+`gh pr edit` fails on this repository (a deprecated Projects API call); change a PR's body with `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<file>`.
+
 ## CI gate
 
 Two checks **gate** every PR (both required by branch protection):
