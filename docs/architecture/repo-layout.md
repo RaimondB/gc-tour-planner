@@ -37,6 +37,7 @@
 │   └── Dockerfile.*           # api, web, jobs
 ├── docs/                      # requirements/, architecture/, design/, sdlc/, adr/, LICENSING.md
 ├── .claude/agents/            # subagent definitions for Claude Code
+├── .claude/skills/            # task guides for Claude Code (feature flow, test levels, PWA)
 ├── .github/workflows/         # ci.yml (lint+test+build), images.yml
 ├── CLAUDE.md                  # agent instructions for this repo
 ├── turbo.json
