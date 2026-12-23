@@ -153,6 +153,9 @@ export function CommandPanel({
 
   const onPointerDown = (e: ReactPointerEvent) => {
     if (!isMobile) return;
+    // The toggle button handles its own click; capturing its press here would
+    // retarget the click to the bar and run the bar's tap toggle instead.
+    if ((e.target as Element).closest("button")) return;
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = {
       startY: e.clientY,
@@ -230,7 +233,13 @@ export function CommandPanel({
         <button
           type="button"
           className="command-panel__grip-toggle"
-          aria-label={snap === "closed" ? "Open panel" : "Expand panel"}
+          aria-label={
+            snap === "closed"
+              ? "Open panel"
+              : snap === "full"
+                ? "Close panel"
+                : "Expand panel"
+          }
           onClick={() => (snap === "full" ? setSnap("closed") : cycleUp())}
         >
           {snap === "full" ? "▾" : "▴"}

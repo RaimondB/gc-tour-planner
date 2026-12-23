@@ -1281,6 +1281,9 @@ body,
 /* Details live behind this info icon — no second line on the card by default. */
 .cluster-card__info {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 40px;
   height: 40px;
   margin-right: var(--space-1);
@@ -1965,6 +1968,32 @@ button.primary:hover:not(:disabled) {
 button.primary:disabled {
   background: #9ca3af;
   border-color: #9ca3af;
+  cursor: default;
+}
+
+/* Generic secondary button: the quieter partner of a primary. */
+button.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-1);
+  color: var(--color-text);
+  padding: 0.5rem 0.9rem;
+  font: inherit;
+  font-size: 0.9rem;
+  cursor: pointer;
+  min-height: var(--tap-min);
+}
+
+button.secondary:hover:not(:disabled) {
+  background: var(--color-hover);
+}
+
+button.secondary:disabled {
+  color: var(--color-muted);
   cursor: default;
 }
 

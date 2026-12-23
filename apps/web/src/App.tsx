@@ -60,6 +60,7 @@ import {
 import { downloadGpx } from "./lib/gpx-download.js";
 import { suggestTourName, tourFilename } from "./lib/tour-filename.js";
 import { captureMapSnapshot } from "./lib/map-snapshot.js";
+import { formatMinutes, walkingMinutes } from "./lib/duration.js";
 import {
   useOnline,
   useRecheckConnectivity,
@@ -1907,25 +1908,35 @@ export default function App(): JSX.Element {
               ? "Loading…"
               : `${cacheCount} cache${cacheCount === 1 ? "" : "s"} in radius`}
           </span>
-          <button
-            type="button"
-            className="primary"
-            disabled={cacheCount === 0 || !online}
-            onClick={goToClusters}
-            title={
-              !online
-                ? OFFLINE_REASON
-                : cacheCount === 0
-                  ? "Load caches first (upload a GPX or widen the radius)."
-                  : clustersStale
-                    ? "Search/discovery settings changed — re-run discovery"
-                    : clusters && clusters.length > 0
-                      ? "Go to your discovered clusters"
-                      : "Find walkable cluster loops from these caches"
-            }
-          >
-            {clustersStale ? "Re-discover →" : "Find clusters →"}
-          </button>
+          {cacheCount === 0 && !cachesQuery.isFetching ? (
+            <button
+              type="button"
+              className="primary"
+              onClick={() => setYourCaches("caches")}
+            >
+              Import caches
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="primary"
+              disabled={cacheCount === 0 || !online}
+              onClick={goToClusters}
+              title={
+                !online
+                  ? OFFLINE_REASON
+                  : cacheCount === 0
+                    ? "Load caches first (upload a GPX or widen the radius)."
+                    : clustersStale
+                      ? "Search/discovery settings changed — re-run discovery"
+                      : clusters && clusters.length > 0
+                        ? "Go to your discovered clusters"
+                        : "Find walkable cluster loops from these caches"
+              }
+            >
+              {clustersStale ? "Re-discover →" : "Find clusters →"}
+            </button>
+          )}
         </div>
       );
     }
@@ -2070,7 +2081,7 @@ export default function App(): JSX.Element {
                     {planMutation.isPending
                       ? "Planning…"
                       : needsPickedStart
-                        ? "Click the map to set your start"
+                        ? "Pick your start on the map"
                         : `Plan cluster #${chosenClusterRank} (${chosenCluster.cacheIds.length} caches)`}
                   </button>
                   <button
@@ -2119,8 +2130,10 @@ export default function App(): JSX.Element {
     // tour — a planned (or opened-saved) tour shows its stats + a prominent
     // "Navigate to parking" link right in the always-visible peek.
     if (planResult) {
+      // The same total as the plan summary: walking at your pace + visits.
       const totalMin =
-        planResult.totals.seconds / 60 + planResult.totals.visitMinutes;
+        walkingMinutes(planResult.totals.meters, planSettings.avgWalkingKmh) +
+        planResult.totals.visitMinutes;
       const parkingNav = parkingNavTarget(planResult.parking.point);
       return (
         <div className="step-peek step-peek--stack">
@@ -2128,7 +2141,7 @@ export default function App(): JSX.Element {
             <span className="tour-peek__stats">
               <strong>{(planResult.totals.meters / 1000).toFixed(1)} km</strong>
               <span className="tour-peek__sep">·</span>
-              {formatDurationMin(totalMin)}
+              {formatMinutes(totalMin)}
               <span className="tour-peek__sep">·</span>
               {planResult.orderedCacheIds.length} caches
               {planStale && !planMutation.isPending && (
@@ -2138,7 +2151,9 @@ export default function App(): JSX.Element {
             {canReplan && (
               <button
                 type="button"
-                className="primary"
+                // Save is the step's one primary; Replan leads only once the
+                // plan no longer matches the settings.
+                className={planStale ? "primary" : "secondary"}
                 onClick={replan}
                 disabled={planMutation.isPending || needsPickedStart || !online}
                 title={!online ? OFFLINE_REASON : undefined}
@@ -3208,14 +3223,6 @@ export default function App(): JSX.Element {
 const NO_WALKS: readonly ActivityDetail[] = [];
 
 /** Human total duration (walking + visit) for the tour peek headline. */
-function formatDurationMin(totalMin: number): string {
-  const m = Math.round(totalMin);
-  if (m < 60) return `${m} min`;
-  const h = Math.floor(m / 60);
-  const rem = m % 60;
-  return rem === 0 ? `${h} h` : `${h} h ${rem} min`;
-}
-
 function zoomForRadius(radiusM: number): number {
   if (radiusM <= 1_000) return 14;
   if (radiusM <= 2_500) return 13;

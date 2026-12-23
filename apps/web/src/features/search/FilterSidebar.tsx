@@ -102,7 +102,7 @@ export function FilterSidebar({
         <button type="button" onClick={useMyLocation}>
           Use my location
         </button>
-        <small>Click the map to set the search center.</small>
+        <small>Move the map to set the search center.</small>
       </div>
 
       {/* Radius + filters: the profile bar and the profile panel (ADR-0046). */}

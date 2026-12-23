@@ -127,7 +127,7 @@ export function UploadDropzone({
               ? "Reading files…"
               : batch.running
                 ? "Uploading…"
-                : "Drop GPX or Pocket Query zip files here, or click to choose"}
+                : "Choose GPX or Pocket Query zip files, or drop them here"}
         </div>
         {!busy && batch.items.length === 0 && (
           <div className="dropzone__hint">

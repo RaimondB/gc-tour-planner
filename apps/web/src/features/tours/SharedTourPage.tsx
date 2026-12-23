@@ -6,6 +6,7 @@ import { Link, useParams } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
 import type { PlanResult, SharedTour } from "@gctp/shared/tours";
 import { type ApiError, getSharedTour } from "../../lib/api.js";
+import { formatMinutes } from "../../lib/duration.js";
 import { LocateFixed } from "lucide-react";
 import { MapView } from "../map/MapView.js";
 import { TourLayer } from "../map/TourLayer.js";
@@ -16,14 +17,6 @@ import { tourCachesToSummaries } from "./saved-tour-view.js";
 
 function km(meters: number): string {
   return `${(meters / 1000).toFixed(1)} km`;
-}
-
-function minutes(seconds: number): string {
-  const m = Math.round(seconds / 60);
-  if (m < 60) return `${m} min`;
-  const h = Math.floor(m / 60);
-  const rem = m % 60;
-  return rem === 0 ? `${h} h` : `${h} h ${rem} min`;
 }
 
 /** Bounding box [[minLng,minLat],[maxLng,maxLat]] of the routed polyline. */
@@ -165,7 +158,9 @@ export function SharedTourPage(): JSX.Element {
           {shared && (
             <p className="shared-tour__meta">
               {shared.caches.length} caches · {km(shared.totals.meters)} ·{" "}
-              {minutes(shared.totals.seconds)} walking
+              {formatMinutes(shared.totals.seconds / 60)} walking
+              {shared.totals.visitMinutes > 0 &&
+                ` · ${formatMinutes(shared.totals.visitMinutes)} at the caches`}
             </p>
           )}
         </div>
