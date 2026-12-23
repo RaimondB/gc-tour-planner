@@ -5,9 +5,11 @@ import type { CacheSummaryDTO, CacheType } from "@gctp/shared/caches";
 
 /**
  * Build map-ready cache summaries from a saved tour's denormalised snapshots.
- * Snapshots carry only identity + location, so the live-only fields (found,
- * disabled, solved, stages, parking, tool) default off — enough to render the
- * marker when re-opening a saved tour, even if the cache row is gone (FR-P1.3).
+ * Snapshots carry only identity + location, so the live-only fields (disabled,
+ * solved, stages, parking, tool) default off — enough to render the marker when
+ * re-opening a saved tour, even if the cache row is gone (FR-P1.3). Finds come
+ * from the tour's `foundCacheIds`: a found cache the search leaves out is drawn
+ * from here, and its popup must offer *Unmark*, not *Mark*.
  */
 export function tourCachesToSummaries(
   snaps: readonly {
@@ -17,7 +19,9 @@ export function tourCachesToSummaries(
     name: string;
     location: CacheSummaryDTO["location"];
   }[],
+  foundCacheIds: readonly number[] = [],
 ): CacheSummaryDTO[] {
+  const found = new Set(foundCacheIds);
   return snaps.map((s) => ({
     id: s.id,
     code: s.code,
@@ -26,7 +30,7 @@ export function tourCachesToSummaries(
     location: s.location,
     disabled: false,
     solved: false,
-    foundByMe: false,
+    foundByMe: found.has(s.id),
     stageCount: 0,
     parkingPoints: [],
     requiresTool: false,

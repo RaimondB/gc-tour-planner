@@ -138,7 +138,10 @@ export function TourSessionProvider({
   );
 
   const tourCaches = useMemo(
-    () => (detail ? tourCachesToSummaries(detail.plan.caches) : null),
+    () =>
+      detail
+        ? tourCachesToSummaries(detail.plan.caches, detail.foundCacheIds)
+        : null,
     [detail],
   );
   const openedTour = useMemo(

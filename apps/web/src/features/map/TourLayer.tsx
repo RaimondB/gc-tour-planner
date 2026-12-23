@@ -91,8 +91,11 @@ const DROPPED_GRAY = "#757575";
 /** Ring of a stop whose cache is archived or gone (ADR-0056). */
 const DEAD_STOP_RING = "#d32f2f";
 /** Found stops fade like found caches do on the map (ADR-0057). */
+const FOUND_FADE = 0.45;
 const FOUND_STOP_OPACITY: maplibregl.DataDrivenPropertyValueSpecification<number> =
-  ["case", ["==", ["get", "found"], 1], 0.45, 1];
+  ["case", ["==", ["get", "found"], 1], FOUND_FADE, 1];
+/** The offset disc behind a collapsed group; fades along with a found group. */
+const SHADOW_OPACITY = 0.45;
 const DROPPED_AL_ICON = markerImageId("al", DROPPED_GRAY);
 const DROPPED_OPACITY = 0.9;
 
@@ -530,7 +533,12 @@ export function TourLayer({
       paint: {
         "circle-radius": 13,
         "circle-color": ["get", "color"],
-        "circle-opacity": 0.45,
+        "circle-opacity": [
+          "case",
+          ["==", ["get", "found"], 1],
+          SHADOW_OPACITY * FOUND_FADE,
+          SHADOW_OPACITY,
+        ],
         "circle-translate": [4, 4],
       },
     });
@@ -549,6 +557,7 @@ export function TourLayer({
           "icon-allow-overlap": true,
           "icon-ignore-placement": true,
         },
+        paint: { "icon-opacity": FOUND_STOP_OPACITY },
       });
     } else {
       addLayerSafe(STOP_COLLAPSED_CIRCLE_LAYER, {
@@ -560,6 +569,8 @@ export function TourLayer({
           "circle-color": ["get", "color"],
           "circle-stroke-color": "#ffffff",
           "circle-stroke-width": 2,
+          "circle-opacity": FOUND_STOP_OPACITY,
+          "circle-stroke-opacity": FOUND_STOP_OPACITY,
         },
       });
     }
@@ -840,6 +851,8 @@ export function TourLayer({
             count: g.count,
             label: g.label,
             codes: g.members.map((m) => m.code).join(","),
+            // Only a group with nothing left to find fades (FR-P2.6).
+            found: g.members.every((m) => m.found === 1) ? 1 : 0,
             color: colors[0] ?? STOP_COLOR,
             pieIcon: pieImageId(colors),
           },
