@@ -10,13 +10,13 @@ The user (project owner) chose GPLv3 deliberately to keep downstream derivatives
 
 ## 2. Hard compatibility rules
 
-These are not suggestions — CI enforces them.
+These are not suggestions. CI doesn't enforce them for dependencies yet, so check those by hand ([§5](#5-audit-hook)).
 
 ### 2.1 Runtime dependencies
 
 Every direct and transitive runtime dependency must be **GPLv3-compatible**. Acceptable: GPL-2.0+ / GPL-3.0+ / LGPL / MPL-2.0 (unless marked "Incompatible With Secondary Licenses") / Apache-2.0 / MIT / BSD / ISC / Unlicense / CC0. **Not acceptable**: SSPL, RSAL, Commons Clause, Confluent Community License, BUSL (until conversion), CC-BY-NC, anything proprietary.
 
-CI runs a license-checker step that fails on the disallowed list. Adding a dep with an unknown license requires either an ADR explaining why it's compatible or replacing the dep.
+Check the license of every new or upgraded dependency by hand, including the transitive ones it brings in: CI's license-checker step doesn't inspect dependencies yet ([§5](#5-audit-hook)). Adding a dep with an unknown license requires either an ADR explaining why it's compatible or replacing the dep.
 
 ### 2.2 Build-only and dev dependencies
 
@@ -123,7 +123,7 @@ Candidates considered: MapTiler (free tier with attribution), Stadia Maps, Stame
 
 ### 3.10 Auth dependencies (M6)
 
-M6 adds authentication; every new runtime dep is GPLv3-compatible (vet at install time and keep `pnpm licenses:check` green):
+M6 adds authentication; every new runtime dep is GPLv3-compatible (vet by hand at install time, see [§5](#5-audit-hook)):
 
 - **argon2** (MIT) — password hashing. _(shipped M6-α)_
 - **jose** (MIT) — OAuth `state` + Google `id_token` verification. _(shipped M6-α)_
@@ -141,19 +141,11 @@ By contributing a PR you agree your contribution is licensed under GPL-3.0-or-la
 
 ## 5. Audit hook
 
-CI step (defined in `.github/workflows/ci.yml`):
+The `licenses` job in `.github/workflows/ci.yml` runs `pnpm licenses:check`: license-checker with a list of disallowed licenses (the exact command is in the root `package.json`).
 
-```yaml
-licenses:
-  runs-on: ubuntu-latest
-  steps:
-    - uses: actions/checkout@v4
-    - uses: pnpm/action-setup@v3
-    - run: pnpm install --frozen-lockfile
-    - run: pnpm dlx license-checker --production --failOn 'SSPL;RSAL;BUSL-1.1;CC-BY-NC-4.0;Commons-Clause;Confluent Community License' --summary
-```
+**It inspects only the root package, not the direct or transitive dependencies.** A green check says nothing about them. Until that is fixed, whoever adds or upgrades a dependency checks the licenses by hand against [§2.1](#21-runtime-dependencies).
 
-When this fails, **don't skip the check**. Either replace the offending dep, or open an ADR documenting why it's actually compatible (the license-checker is occasionally wrong about SPDX identifiers).
+If you find an incompatible license, or if the check fails, **don't skip it**. Either replace the offending dep, or open an ADR documenting why it's actually compatible (the license-checker is occasionally wrong about SPDX identifiers).
 
 ## 6. Quick reference
 

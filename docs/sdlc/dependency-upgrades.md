@@ -48,6 +48,6 @@ Examples currently triaged as not-reachable:
 1. Branch off `main` (`chore/deps-<cluster>` or an `<area>/<slug>` for migration work).
 2. Apply the bumps; `pnpm install`; commit `package.json` + `pnpm-lock.yaml` together.
 3. Local gates: [`pnpm verify`](testing.md#before-every-push-pnpm-verify), which includes integration and e2e.
-4. **Check the licences of the changed dependencies by hand**, transitive ones too: a major can drag in an SSPL/BUSL package, and `pnpm licenses:check` inspects only the root package. The GPLv3 gate is mandatory, see [LICENSING.md](../LICENSING.md).
+4. **Check the licences of the changed dependencies by hand**, transitive ones too: a major can drag in an SSPL/BUSL package, and `pnpm licenses:check` inspects only the root package. The GPLv3 rule is mandatory, see [LICENSING.md](../LICENSING.md).
 5. Open one PR per cluster (see [branching-and-prs.md](branching-and-prs.md)); list what was **held back** and why.
 6. A breaking-major cluster gets an ADR (status `Proposed`) before the code PR.

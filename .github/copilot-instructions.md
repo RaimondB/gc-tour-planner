@@ -23,7 +23,7 @@ A web app to plan closed-loop geocaching tours. pnpm + Turborepo monorepo, TypeS
     // Copyright (C) 2026 Raimond Brookman and contributors
     // SPDX-License-Identifier: GPL-3.0-or-later
     ```
-11. **Every runtime dep must be GPLv3-compatible.** CI fails on SSPL, RSAL, BUSL, Commons Clause, CC-BY-NC.
+11. **Every runtime dep must be GPLv3-compatible.** Not allowed: SSPL, RSAL, BUSL, Commons Clause, CC-BY-NC. Check by hand: CI doesn't inspect the dependencies yet.
 
 ## Style
 
