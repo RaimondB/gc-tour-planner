@@ -38,6 +38,7 @@ const CHECKS = [
 // Logs each call. EDIT_ON and FAIL_ON are glob patterns for the arguments.
 const FAKE = `#!/usr/bin/env bash
 case "$*" in "ps" | "--version") exit ;; esac
+case "$*" in "test --"*) echo "ERROR Unknown option"; exit 1 ;; esac # as the real pnpm
 echo "$(basename "$0") $* [force=\${TURBO_FORCE:-} url=\${E2E_BASE_URL:-} ci=\${CI:-}]" >>"$CALLS"
 case "$*" in \${EDIT_ON:-}) echo edited >>tracked ;; esac
 case "$*" in \${FAIL_ON:-}) echo "some failure output"; exit 1 ;; esac
@@ -129,10 +130,10 @@ describe("scripts/verify.sh", () => {
 
   it.each([
     ["format:check", "format"],
-    ["lint", "lint"],
-    ["typecheck", "typecheck"],
-    ["build", "build"],
-    ["test", "unit"],
+    ["run lint *", "lint"],
+    ["run typecheck *", "typecheck"],
+    ["run build *", "build"],
+    ["run test *", "unit"],
     ["*test:integration", "integration"],
     ["exec turbo run build*", "integration"],
     ["test:e2e", "e2e"],
@@ -168,7 +169,7 @@ describe("scripts/verify.sh", () => {
 
   it("reports a failure as a failure when another check is skipped", () => {
     setTool("lychee", MISSING_TOOL);
-    const run = verify([], { FAIL_ON: "lint" });
+    const run = verify([], { FAIL_ON: "run lint *" });
     expect(run.rows).toEqual(
       all("pass", { lint: "FAIL", "docs-link": "SKIPPED" }),
     );
@@ -201,13 +202,13 @@ describe("scripts/verify.sh", () => {
 
   it("is incomplete when a file changes during the run, also in a dirty tree", () => {
     appendFileSync(join(checkout, "tracked"), "already dirty\n");
-    const run = verify([], { EDIT_ON: "typecheck" });
+    const run = verify([], { EDIT_ON: "run typecheck *" });
     expect(run.summary).toContain("FILES CHANGED DURING THE RUN");
     expect(run.status).toBe(2);
   });
 
   it("keeps paths and command output out of the summary", () => {
-    const run = verify([], { FAIL_ON: "lint" });
+    const run = verify([], { FAIL_ON: "run lint *" });
     expect(run.stdout).toContain("some failure output");
     expect(run.summary).not.toContain("some failure output");
     expect(run.summary).not.toContain(root);
@@ -216,7 +217,9 @@ describe("scripts/verify.sh", () => {
   it("runs turbo's checks fresh, and e2e on this checkout's stack without retries", () => {
     const run = verify([], { E2E_BASE_URL: "http://elsewhere", CI: "1" });
     for (const script of ["lint", "typecheck", "build", "test"]) {
-      expect(run.calls).toContain(`pnpm ${script} [force=true url= ci=]`);
+      expect(run.calls).toContain(
+        `pnpm run ${script} --continue=dependencies-successful [force=true url= ci=]`,
+      );
     }
     expect(run.calls).toContain("pnpm test:e2e [force= url= ci=]");
   });

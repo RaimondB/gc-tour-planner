@@ -55,11 +55,13 @@ missing() {
 
 # TURBO_FORCE: turbo would replay an old pass when a file it doesn't track as an
 # input changed (some unit tests read files outside their package).
+# --continue: a failure in one package must not hide those in the others.
 run_check() {
+  local go_on="--continue=dependencies-successful"
   case "$1" in
     format) pnpm format:check ;;
-    lint | typecheck | build) TURBO_FORCE=true pnpm "$1" ;;
-    unit) TURBO_FORCE=true pnpm test ;;
+    lint | typecheck | build) TURBO_FORCE=true pnpm run "$1" "$go_on" ;;
+    unit) TURBO_FORCE=true pnpm run test "$go_on" ;;
     integration)
       pnpm exec turbo run build --filter=@gctp/db --filter=@gctp/shared &&
         pnpm --filter @gctp/api test:integration
