@@ -12,10 +12,11 @@ The path for any change, from idea to running in prod:
 
 1. **Branch** off `main` (`<area>/<slug>`). `main` is protected — you can't push to it directly.
 2. **Build and self-validate on dev.** Iterate with `pnpm dev` — the isolated `gctp-dev` compose project on shifted ports (see [release-and-deploy.md](release-and-deploy.md)); run unit / integration / e2e ([testing.md](testing.md)).
-3. **Deploy the branch to UAT for owner acceptance.** UAT runs the in-flight feature branch (check it out + `docker compose up --build -d`); the owner validates the real, container-shape app **before** the PR.
-4. **Push + open a PR** into `main` — only after lint / typecheck / unit tests **and `pnpm test:e2e`** pass locally. Batch commits; every push to an open PR re-runs CI (including e2e when it touches component interfaces or deployment), so no push-fix-push loops. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
-5. **Merge** once CI is green (branch protection enforces a PR + passing checks — see Merge policy).
-6. **Promote to prod.** prod tracks `main` on a **separate host**; after the merge, pull `main` + redeploy there — manual (see [release-and-deploy.md](release-and-deploy.md)).
+3. **Independent review.** Someone who didn't build it does the user's task in the running app and reviews the diff; blockers and should-fix items are fixed before UAT. Claude sessions use the [`ux-reviewer`](../../.claude/agents/ux-reviewer.md) agent; the whole path from brief to merge is in the [`feature`](../../.claude/skills/feature/SKILL.md) skill.
+4. **Deploy the branch to UAT for owner acceptance.** UAT runs the in-flight feature branch (check it out + `docker compose up --build -d`); the owner validates the real, container-shape app **before** the PR.
+5. **Push + open a PR** into `main` — only after lint / typecheck / unit tests **and `pnpm test:e2e`** pass locally. Batch commits; every push to an open PR re-runs CI (including e2e when it touches component interfaces or deployment), so no push-fix-push loops. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
+6. **Merge** once CI is green (branch protection enforces a PR + passing checks — see Merge policy).
+7. **Promote to prod.** prod tracks `main` on a **separate host**; after the merge, pull `main` + redeploy there — manual (see [release-and-deploy.md](release-and-deploy.md)).
 
 The tiers: **dev** is the author/agent inner loop, **UAT** is the owner's pre-PR acceptance tier (it *does* run feature branches), and **prod** is the always-`main` live tier. Keep prod's checkout exactly on `main`.
 

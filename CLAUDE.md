@@ -87,6 +87,9 @@ See [.claude/agents/](.claude/agents/) for repo-local subagent definitions:
 - **`db-migration-author`** — writes node-pg-migrate SQL with matching PostGIS indexes and updates Kysely types.
 - **`nest-module-scaffolder`** — scaffolds a new NestJS module (module/controller/service/repository/spec) following our layering rules.
 - **`solver-adapter-implementer`** — drops in a `SolverTourPlanner` against the `TourPlannerStrategy` interface (for when M5+ needs it).
+- **`ux-reviewer`** — independent UX and quality review of a finished change in the running app; reports findings, never edits code.
+
+To take a feature or fix from brief to merged PR, use the [`feature`](.claude/skills/feature/SKILL.md) skill.
 
 ## When in doubt
 
