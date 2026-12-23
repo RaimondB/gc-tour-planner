@@ -14,7 +14,7 @@ These are not suggestions — CI enforces them.
 
 ### 2.1 Runtime dependencies
 
-Every direct and transitive runtime dependency must be **GPLv3-compatible**. Acceptable: GPL-2.0+ / GPL-3.0+ / LGPL / Apache-2.0 / MIT / BSD / ISC / Unlicense / CC0. **Not acceptable**: SSPL, RSAL, Commons Clause, Confluent Community License, BUSL (until conversion), CC-BY-NC, anything proprietary.
+Every direct and transitive runtime dependency must be **GPLv3-compatible**. Acceptable: GPL-2.0+ / GPL-3.0+ / LGPL / MPL-2.0 (unless marked "Incompatible With Secondary Licenses") / Apache-2.0 / MIT / BSD / ISC / Unlicense / CC0. **Not acceptable**: SSPL, RSAL, Commons Clause, Confluent Community License, BUSL (until conversion), CC-BY-NC, anything proprietary.
 
 CI runs a license-checker step that fails on the disallowed list. Adding a dep with an unknown license requires either an ADR explaining why it's compatible or replacing the dep.
 
@@ -176,4 +176,5 @@ When this fails, **don't skip the check**. Either replace the offending dep, or 
 | @nestjs/throttler | MIT                           | M6 auth: login rate limiting (§3.10)                            |
 | h3-js             | Apache-2.0                    | Data-age map: H3 hexagon binning in the API (ADR-0049)          |
 | @tanstack/react-router | MIT                      | M6 web routing: public vs. protected views (§3.10)             |
+| @axe-core/playwright, axe-core | MPL-2.0         | Test-only accessibility checks; never shipped. MPL-2.0 is GPLv3-compatible (its §3.3) |
 | Google OAuth lib  | MIT (openid-client / passport-google-oauth20) | M6 auth: confirm final choice (§3.10)             |

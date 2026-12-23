@@ -103,7 +103,7 @@ The app does **not**:
 
 - Journey rail is an ordered stepper (`<ol>` + buttons) with `aria-current="step"`, disabled+`title` for locked steps, and ←/→ keyboard navigation.
 - The bottom sheet is `role="dialog"`; the drag handle doubles as a tap-to-cycle-snap button.
-- All interactive targets meet the ≥44 px floor (`--tap-min`); cluster rows are real buttons so they work on touch without hover.
+- Interactive targets meet the ≥44 px floor (`--tap-min`); the older controls that don't yet are listed in `apps/web/e2e/ux-known-issues.ts`, and the [UX checks](../sdlc/testing.md#ux-checks-accessibility-touch-targets-screenshots) fail on new ones. Cluster rows are real buttons so they work on touch without hover.
 - **Side by side when they fit.** Related buttons share a row (`.button-row`: each keeps its label on one line and the row wraps rather than squeezing it) — *Draw an area* + *Discover clusters*, *Add Adventure Labs* + *Edit by hand*, *Navigate to parking* + *Follow on foot*, *Save tour* + *GPX track* + *GPX route*. Short fields pair up (longitude + latitude), the radius chips share one line in equal columns, and short checkbox lists (cache types, landuse) sit in columns (`.check-grid`). Labels are kept short enough for a ~390 px phone; a narrower screen wraps a pair back onto two rows.
 - Animations respect `prefers-reduced-motion`.
 
