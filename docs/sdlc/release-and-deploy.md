@@ -12,16 +12,17 @@ pnpm dev:down       # stop dev infra (volumes preserved)
 `pnpm dev` is a thin wrapper around [scripts/dev.sh](../../scripts/dev.sh) that:
 
 1. Sources `scripts/dev.env` if present (defaults used otherwise — see [scripts/dev.env.example](../../scripts/dev.env.example)).
-2. Brings up dev infra (`postgres`, `valkey`) via [infra/docker-compose.dev.yml](../../infra/docker-compose.dev.yml) under compose project name **`gctp-dev`** with host ports shifted **+10000** from UAT defaults:
+2. Builds `packages/shared` and `packages/db`, which api and web import as built code. Later edits to them aren't watched. After one, restart `pnpm dev`: rebuilding the package alone doesn't reliably restart the api, which then keeps running the old code.
+3. Brings up dev infra (`postgres`, `valkey`) via [infra/docker-compose.dev.yml](../../infra/docker-compose.dev.yml) under compose project name **`gctp-dev`** with host ports shifted **+10000** from UAT defaults:
    - postgres `localhost:15432`
    - valkey `localhost:16379`
-3. **OSRM is shared with UAT** (`http://localhost:5000`, UAT's host-published port). Running a second OSRM instance OOMs the host — the NL-foot extract peaks at ~5-6 GiB during preprocessing and UAT already holds 8 GiB of the 16 GiB host. Dev only makes read-only HTTP calls; no risk to UAT data. Override via `OSRM_URL_DEV` if your UAT runs OSRM elsewhere.
-4. Refuses to start if `API_PORT_DEV=3000` (another service on the host owns 3000).
-5. Probes the OSRM URL (non-fatal): warns if unreachable. Planner endpoints 500 until UAT's OSRM is up; everything else (uploads, filtering, map markers, admin) works regardless.
-6. Waits for postgres health (~5 s).
-7. Runs any pending migrations via `pnpm --filter @gctp/db migrate:up`.
-8. Launches api on `localhost:3030` and web on `localhost:5173` in parallel with interleaved `[api]`/`[web]` logs.
-9. `Ctrl-C` cleans up api+web. Infra stays up.
+4. **OSRM is shared with UAT** (`http://localhost:5000`, UAT's host-published port). Running a second OSRM instance OOMs the host — the NL-foot extract peaks at ~5-6 GiB during preprocessing and UAT already holds 8 GiB of the 16 GiB host. Dev only makes read-only HTTP calls; no risk to UAT data. Override via `OSRM_URL_DEV` if your UAT runs OSRM elsewhere.
+5. Refuses to start if `API_PORT_DEV=3000` (another service on the host owns 3000).
+6. Probes the OSRM URL (non-fatal): warns if unreachable. Planner endpoints 500 until UAT's OSRM is up; everything else (uploads, filtering, map markers, admin) works regardless.
+7. Waits for postgres health (~5 s).
+8. Runs any pending migrations via `pnpm --filter @gctp/db migrate:up`.
+9. Launches api on `localhost:3030` and web on `localhost:5173` in parallel with interleaved `[api]`/`[web]` logs.
+10. `Ctrl-C` cleans up api+web. Infra stays up.
 
 ### Parallel worktrees: dev slots
 
