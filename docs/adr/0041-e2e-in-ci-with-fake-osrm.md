@@ -34,7 +34,10 @@ refused connections from GitHub runners on most attempts, even with retries.
      `app.module.ts`, `auth/**`;
    - api ↔ db / routing: `packages/db/migrations/**`, the OSRM HTTP client;
    - deployment: `infra/**`, `apps/web/vite.config.ts`, `pnpm-lock.yaml`;
-   - the suite itself: `apps/web/e2e/**`, Playwright config, test helpers.
+   - the suite itself: `apps/web/e2e/**`, Playwright config, test helpers, and
+     how it is started: `apps/web/package.json`, `scripts/e2e.sh`,
+     `scripts/with-test-lock.sh`, `scripts/dev-slot.sh`, `scripts/lib/**`, and
+     the workflow itself.
 
    Everything else (component internals, UI, planner logic) is left to the
    unit and integration levels, which should already catch it.

@@ -4,6 +4,7 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test } from "@playwright/test";
+import type { CachesSummaryResponse } from "@gctp/shared/caches";
 import { openYourCaches } from "./import-files.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -22,6 +23,11 @@ const FIXTURE = join(__dirname, "fixtures", "smoke-pq.gpx");
 test("GPX upload ingests caches and unlocks the Pick-a-cluster step", async ({
   page,
 }) => {
+  // A dev database that has run the suite before already holds the fixture
+  // caches. Show an empty area until the upload, so the step starts gated.
+  const caches = "**/api/caches?*";
+  const empty: CachesSummaryResponse = { caches: [], clustersHint: [] };
+  await page.route(caches, (r) => r.fulfill({ json: empty }));
   await page.goto("/");
 
   // The "Find caches" step is active on load and renders the upload dropzone,
@@ -33,6 +39,8 @@ test("GPX upload ingests caches and unlocks the Pick-a-cluster step", async ({
   await expect(clustersChip).toBeDisabled(); // no caches yet → step is gated
 
   const panel = await openYourCaches(page);
+  await expect(clustersChip).toBeDisabled(); // …also once the caches are loaded
+  await page.unroute(caches);
   await panel.locator('input[type="file"]').setInputFiles(FIXTURE);
 
   // The dropzone swaps to a success summary with the FR-I11 stats. Our fixture
