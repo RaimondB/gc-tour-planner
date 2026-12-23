@@ -14,10 +14,11 @@
 # What this does:
 #   1. Pick this checkout's dev slot (scripts/lib/dev-slot.sh) and source
 #      scripts/dev.env if present (or just use defaults).
-#   2. Bring up infra: postgres and valkey via the dev compose file.
-#   3. Wait for postgres health, create the slot's database if it is new,
+#   2. Build packages/shared and packages/db, which api and web import built.
+#   3. Bring up infra: postgres and valkey via the dev compose file.
+#   4. Wait for postgres health, create the slot's database if it is new,
 #      then run any pending migrations.
-#   4. Launch api (slot 0: :3030) + web (slot 0: :5173) on the host with
+#   5. Launch api (slot 0: :3030) + web (slot 0: :5173) on the host with
 #      hot reload + interleaved [api]/[web] logs. Ctrl-C stops both;
 #      infra keeps running.
 #
@@ -78,6 +79,13 @@ fi
 HOST_DB_URL="postgresql://${POSTGRES_USER_DEV}:${POSTGRES_PASSWORD_DEV}@localhost:${POSTGRES_PORT_DEV}/${POSTGRES_DB_DEV}"
 HOST_VALKEY_URL="redis://localhost:${VALKEY_PORT_DEV}"
 HOST_OSRM_URL="$OSRM_URL_DEV"
+
+# api and web import the built packages, so a pull or branch switch would leave
+# them on the old code. tsc skips the output when its build info looks current,
+# even if dist is gone: remove that first.
+echo "→ Building packages/shared + packages/db"
+rm -f "$ROOT"/packages/{shared,db}/tsconfig.tsbuildinfo
+(cd "$ROOT" && pnpm --filter @gctp/shared --filter @gctp/db build)
 
 echo "→ Starting dev infra (project=$DEV_PROJECT)"
 echo "  postgres   localhost:$POSTGRES_PORT_DEV  ($POSTGRES_DB_DEV)"

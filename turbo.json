@@ -21,6 +21,15 @@
       "dependsOn": ["^build"],
       "outputs": ["coverage/**"]
     },
+    "@gctp/api#test": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/scripts/dev.sh",
+        "$TURBO_ROOT$/scripts/lib/**"
+      ],
+      "outputs": ["coverage/**"]
+    },
     "test:e2e": {
       "dependsOn": ["^build"],
       "cache": false,
