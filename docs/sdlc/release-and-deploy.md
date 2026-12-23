@@ -113,7 +113,7 @@ It re-downloads the regional PBFs, re-preprocesses OSRM, and re-imports landuse 
 ## What's deliberately not here yet
 
 - **No CI auto-deploy.** Both UAT (feature branch) and prod (`main`) are promoted manually — `git checkout … && docker compose up --build -d` on the relevant host. Auto-deploy-on-merge for prod is a future option; the blast radius of a bad merge is why it's still a human step.
-- No rollback button. Rollback = `git revert` on `main` + re-promote (or, on UAT, check out a known-good branch and rebuild).
+- No rollback button. Rollback = revert the PR's merge commit (`git revert -m 1 <merge-commit>`) through a PR to `main` + re-promote (or, on UAT, check out a known-good branch and rebuild).
 
 ## Production (prod tier)
 
