@@ -35,6 +35,12 @@ on:
       - "apps/web/e2e/**"
       - "apps/web/playwright.config.ts"
       - "apps/web/src/lib/test-helpers.ts"
+      # …and how it is started
+      - "apps/web/package.json"
+      - "scripts/e2e.sh"
+      - "scripts/with-test-lock.sh"
+      - "scripts/dev-slot.sh"
+      - "scripts/lib/**"
       - ".github/workflows/e2e.yml"
   push:
     branches: [main]
@@ -61,6 +67,12 @@ on:
       - "apps/web/e2e/**"
       - "apps/web/playwright.config.ts"
       - "apps/web/src/lib/test-helpers.ts"
+      # …and how it is started
+      - "apps/web/package.json"
+      - "scripts/e2e.sh"
+      - "scripts/with-test-lock.sh"
+      - "scripts/dev-slot.sh"
+      - "scripts/lib/**"
       - ".github/workflows/e2e.yml"
   workflow_dispatch:
 
@@ -163,7 +175,7 @@ jobs:
           cat "$RUNNER_TEMP/web.log"
           exit 1
 
-      - run: pnpm --filter @gctp/web exec playwright test
+      - run: pnpm --filter @gctp/web test:e2e
 
       - if: failure()
         run: |

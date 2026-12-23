@@ -83,7 +83,7 @@ A test that fails now and then is a race. Often it is in the app, not the test:
 the settings panel once took focus back on every re-render, so a key press
 sometimes went nowhere — it only showed as a "flaky" phone e2e. Before retrying past one:
 
-- Reproduce the failure rate: `pnpm exec playwright test <spec> -g "<name>" --repeat-each 10 --retries 0 --trace off`.
+- Reproduce the failure rate: `pnpm --filter @gctp/web test:e2e <spec> -g "<name>" --repeat-each 10 --retries 0 --trace off`.
 - Read Playwright's wait log: "not enabled" and "not stable" point to different
   causes. Log the element's state at the moment of failure, then find out why it is in that state.
 - Fix the cause and pin it with a unit test where possible (seen red first); the e2e then stops flaking.
