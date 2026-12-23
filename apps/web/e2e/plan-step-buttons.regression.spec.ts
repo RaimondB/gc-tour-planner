@@ -10,7 +10,7 @@ import { importFiles } from "./import-files.js";
  * Regression (cognitive walkthrough, 2026-12-23):
  *  - the cluster card's details button was a "ⓘ" glyph that rendered as an
  *    empty box where the font lacks it;
- *  - "Add nearby Adventure Labs", "Edit this cluster by hand" and "Import a
+ *  - "Add Adventure Labs", "Edit by hand" and "Import a
  *    walk" rendered as bare browser buttons (`.secondary` had no style);
  *  - a planned tour showed two orange primaries (Replan and Save tour), so the
  *    next step was unclear. Save is the one primary; Replan only takes the lead
@@ -65,12 +65,8 @@ test("cluster and tour controls: icon, styled secondaries, one primary", async (
   await expect(info).toHaveText("");
 
   await card.locator(".cluster-card__main").click();
-  await expectStyled(
-    page.getByRole("button", { name: "Add nearby Adventure Labs" }),
-  );
-  await expectStyled(
-    page.getByRole("button", { name: "Edit this cluster by hand" }),
-  );
+  await expectStyled(page.getByRole("button", { name: "Add Adventure Labs" }));
+  await expectStyled(page.getByRole("button", { name: "Edit by hand" }));
 
   await page.getByRole("button", { name: /Plan cluster #/ }).click();
   await expect(page.getByRole("heading", { name: "Planned loop" })).toBeVisible(

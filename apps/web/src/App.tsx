@@ -1537,7 +1537,7 @@ export default function App(): JSX.Element {
   }, [plannedResult, coverSearchCircle]);
 
   // Grow the search circle to cover the SELECTED cluster (incl. AL stages pulled
-  // in via "Add nearby Adventure Labs") so edge members beyond the original
+  // in via "Add Adventure Labs") so edge members beyond the original
   // radius load and the circle encloses them. Keyed on the chosen cluster — NOT
   // hover (focusedClusterId also changes on hover). Waits for the members'
   // coords (halo query) before acting.
@@ -1943,27 +1943,56 @@ export default function App(): JSX.Element {
     if (activeStep === "clusters") {
       const hasClusters = clusters !== null && clusters.length > 0;
       const selectedIds = [...selectedCacheIds];
+      const drawnAreaCard = (
+        <DrawnAreaCard
+          drawing={drawingArea}
+          candidate={areaCand}
+          loading={areaCachesQuery.isFetching && !areaCachesQuery.data}
+          max={MAX_LOOP_CACHES}
+          planning={planMutation.isPending}
+          planDisabledReason={
+            !online
+              ? OFFLINE_REASON
+              : needsPickedStart
+                ? "Pick a start point first"
+                : null
+          }
+          onStartDrawing={() => setDrawingArea(true)}
+          onCancelDrawing={stopDrawing}
+          onPlan={planArea}
+          onEditByHand={() => setSelectedCacheIds(new Set(areaIds ?? []))}
+          onClear={() => setDrawnArea(null)}
+        />
+      );
+      const discover = (
+        <button
+          type="button"
+          className="primary"
+          onClick={onDiscover}
+          disabled={discoverMutation.isPending || !online}
+          title={!online ? OFFLINE_REASON : undefined}
+        >
+          {discoverMutation.isPending ? "Searching…" : "Discover clusters"}
+        </button>
+      );
+      // Before discovery the area button is just a button: it sits beside
+      // Discover clusters instead of on a row of its own.
+      const drawPairsWithDiscover =
+        !hasClusters &&
+        !clustersStale &&
+        !drawingArea &&
+        areaCand == null &&
+        selectedCacheIds.size === 0;
       return (
         <div className="step-peek step-peek--stack">
-          <DrawnAreaCard
-            drawing={drawingArea}
-            candidate={areaCand}
-            loading={areaCachesQuery.isFetching && !areaCachesQuery.data}
-            max={MAX_LOOP_CACHES}
-            planning={planMutation.isPending}
-            planDisabledReason={
-              !online
-                ? OFFLINE_REASON
-                : needsPickedStart
-                  ? "Pick a start point first"
-                  : null
-            }
-            onStartDrawing={() => setDrawingArea(true)}
-            onCancelDrawing={stopDrawing}
-            onPlan={planArea}
-            onEditByHand={() => setSelectedCacheIds(new Set(areaIds ?? []))}
-            onClear={() => setDrawnArea(null)}
-          />
+          {drawPairsWithDiscover ? (
+            <div className="button-row">
+              {drawnAreaCard}
+              {discover}
+            </div>
+          ) : (
+            drawnAreaCard
+          )}
           {selectedCacheIds.size > 0 && (
             <div className="selected-set">
               <div className="selected-set__head">
@@ -2045,17 +2074,7 @@ export default function App(): JSX.Element {
               </button>
             </div>
           )}
-          {!hasClusters && !clustersStale && (
-            <button
-              type="button"
-              className="primary"
-              onClick={onDiscover}
-              disabled={discoverMutation.isPending || !online}
-              title={!online ? OFFLINE_REASON : undefined}
-            >
-              {discoverMutation.isPending ? "Searching…" : "Discover clusters"}
-            </button>
-          )}
+          {!hasClusters && !clustersStale && !drawPairsWithDiscover && discover}
           {hasClusters && (
             <>
               <ClusterCarousel
@@ -2084,21 +2103,31 @@ export default function App(): JSX.Element {
                         ? "Pick your start on the map"
                         : `Plan cluster #${chosenClusterRank} (${chosenCluster.cacheIds.length} caches)`}
                   </button>
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => augmentMutation.mutate(chosenCluster)}
-                    disabled={augmentMutation.isPending || !online}
-                    title={
-                      !online
-                        ? OFFLINE_REASON
-                        : "Fetch nearby Adventure Lab stages and add them to this cluster"
-                    }
-                  >
-                    {augmentMutation.isPending
-                      ? "Finding Adventure Labs…"
-                      : "Add nearby Adventure Labs"}
-                  </button>
+                  <div className="button-row">
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => augmentMutation.mutate(chosenCluster)}
+                      disabled={augmentMutation.isPending || !online}
+                      title={
+                        !online
+                          ? OFFLINE_REASON
+                          : "Fetch nearby Adventure Lab stages and add them to this cluster"
+                      }
+                    >
+                      {augmentMutation.isPending
+                        ? "Finding Adventure Labs…"
+                        : "Add Adventure Labs"}
+                    </button>
+                    <button
+                      type="button"
+                      className="secondary"
+                      onClick={() => editClusterSelection(chosenCluster)}
+                      title="Copy this cluster into an editable selection — shift-click the map to add/remove, then plan it"
+                    >
+                      Edit by hand
+                    </button>
+                  </div>
                   {augmentMutation.data && !augmentMutation.isPending && (
                     <span className="muted">
                       {augmentMutation.data.added > 0
@@ -2108,14 +2137,6 @@ export default function App(): JSX.Element {
                         ` ${augmentMutation.data.skipped} nearby adventure${augmentMutation.data.skipped === 1 ? "" : "s"} didn't connect to this cluster.`}
                     </span>
                   )}
-                  <button
-                    type="button"
-                    className="secondary"
-                    onClick={() => editClusterSelection(chosenCluster)}
-                    title="Copy this cluster into an editable selection — shift-click the map to add/remove, then plan it"
-                  >
-                    Edit this cluster by hand
-                  </button>
                 </>
               ) : (
                 <span className="muted">
@@ -2166,99 +2187,102 @@ export default function App(): JSX.Element {
               </button>
             )}
           </div>
-          <a
-            className="tour-peek__navigate"
-            href={parkingNav.href}
-            {...(parkingNav.external
-              ? { target: "_blank", rel: "noreferrer" }
-              : {})}
-            title="Navigate to the parking (opens your maps app; works offline)"
-          >
-            <Navigation size={16} aria-hidden="true" /> Navigate to parking
-          </a>
+          <div className="button-row">
+            <a
+              className="tour-peek__navigate"
+              href={parkingNav.href}
+              {...(parkingNav.external
+                ? { target: "_blank", rel: "noreferrer" }
+                : {})}
+              title="Navigate to the parking (opens your maps app; works offline)"
+            >
+              <Navigation size={16} aria-hidden="true" /> Navigate to parking
+            </a>
 
-          {followStops.length > 0 && (
-            <div className="follow">
-              {!following ? (
-                <button
-                  type="button"
-                  className="follow__start"
-                  onClick={() => {
-                    if (!location.position) location.enable();
-                    setFollowing(true);
-                  }}
-                  disabled={location.status === "unavailable"}
-                  title="Track your position and guide you stop-to-stop; walking directions open in your maps app."
-                >
-                  <LocateFixed size={16} aria-hidden="true" /> Follow on foot
-                </button>
-              ) : !location.position ? (
-                <div className="follow__status muted">
-                  Waiting for your GPS position…
-                  <button type="button" onClick={() => setFollowing(false)}>
-                    Stop
+            {followStops.length > 0 && (
+              // Following, its guidance takes the whole row.
+              <div className={following ? "follow follow--on" : "follow"}>
+                {!following ? (
+                  <button
+                    type="button"
+                    className="follow__start"
+                    onClick={() => {
+                      if (!location.position) location.enable();
+                      setFollowing(true);
+                    }}
+                    disabled={location.status === "unavailable"}
+                    title="Track your position and guide you stop-to-stop; walking directions open in your maps app."
+                  >
+                    <LocateFixed size={16} aria-hidden="true" /> Follow on foot
                   </button>
-                </div>
-              ) : followTarget ? (
-                <div className="follow__active">
-                  <div className="follow__next">
-                    <span className="follow__next-label">Next</span>
-                    <strong>{followTarget.code}</strong>
-                    <span className="follow__next-dist">
-                      {followDistanceM! < 950
-                        ? `${Math.round(followDistanceM! / 10) * 10} m`
-                        : `${(followDistanceM! / 1000).toFixed(2)} km`}
-                    </span>
+                ) : !location.position ? (
+                  <div className="follow__status muted">
+                    Waiting for your GPS position…
+                    <button type="button" onClick={() => setFollowing(false)}>
+                      Stop
+                    </button>
                   </div>
-                  <div className="follow__actions">
-                    <a
-                      className="follow__nav"
-                      href={
-                        parkingNavTarget({
+                ) : followTarget ? (
+                  <div className="follow__active">
+                    <div className="follow__next">
+                      <span className="follow__next-label">Next</span>
+                      <strong>{followTarget.code}</strong>
+                      <span className="follow__next-dist">
+                        {followDistanceM! < 950
+                          ? `${Math.round(followDistanceM! / 10) * 10} m`
+                          : `${(followDistanceM! / 1000).toFixed(2)} km`}
+                      </span>
+                    </div>
+                    <div className="follow__actions">
+                      <a
+                        className="follow__nav"
+                        href={
+                          parkingNavTarget({
+                            coordinates: followTarget.coord,
+                          }).href
+                        }
+                        {...(parkingNavTarget({
                           coordinates: followTarget.coord,
-                        }).href
-                      }
-                      {...(parkingNavTarget({
-                        coordinates: followTarget.coord,
-                      }).external
-                        ? { target: "_blank", rel: "noreferrer" }
-                        : {})}
-                      title="Walking directions to this stop (opens your maps app)"
-                    >
-                      <Navigation size={14} aria-hidden="true" /> Navigate
-                    </a>
+                        }).external
+                          ? { target: "_blank", rel: "noreferrer" }
+                          : {})}
+                        title="Walking directions to this stop (opens your maps app)"
+                      >
+                        <Navigation size={14} aria-hidden="true" /> Navigate
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          follow &&
+                          setFollowVisited((p) =>
+                            new Set(p).add(follow.targetIndex),
+                          )
+                        }
+                      >
+                        Mark done
+                      </button>
+                      <button type="button" onClick={() => setFollowing(false)}>
+                        Stop
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="follow__done">
+                    <span>Tour complete 🎉</span>
                     <button
                       type="button"
-                      onClick={() =>
-                        follow &&
-                        setFollowVisited((p) =>
-                          new Set(p).add(follow.targetIndex),
-                        )
-                      }
+                      onClick={() => setFollowVisited(new Set())}
                     >
-                      Mark done
+                      Restart
                     </button>
                     <button type="button" onClick={() => setFollowing(false)}>
                       Stop
                     </button>
                   </div>
-                </div>
-              ) : (
-                <div className="follow__done">
-                  <span>Tour complete 🎉</span>
-                  <button
-                    type="button"
-                    onClick={() => setFollowVisited(new Set())}
-                  >
-                    Restart
-                  </button>
-                  <button type="button" onClick={() => setFollowing(false)}>
-                    Stop
-                  </button>
-                </div>
-              )}
-            </div>
-          )}
+                )}
+              </div>
+            )}
+          </div>
 
           <div className="gpx-quick">
             {editingTour ? (
@@ -2323,7 +2347,7 @@ export default function App(): JSX.Element {
               onClick={() => saveGpx("track")}
               title="Download a GPX track — your device follows the exact route on the map."
             >
-              <Download size={16} aria-hidden="true" /> GPX track
+              GPX track
             </button>
             <button
               type="button"

@@ -118,7 +118,10 @@ test("draw an area, plan it, and keep it across a reload", async ({ page }) => {
     await api(page, `/tours/${t.id}`, { method: "DELETE" });
 
   await page.getByRole("button", { name: /Pick a cluster/ }).click();
-  await page.getByRole("button", { name: "Draw your own area" }).click();
+  await page
+    .locator(".command-panel")
+    .getByRole("button", { name: "Draw an area" })
+    .click();
   await expect(
     page.getByRole("status").filter({ hasText: "let go to finish" }),
   ).toBeVisible();
@@ -154,7 +157,9 @@ test("draw an area, plan it, and keep it across a reload", async ({ page }) => {
     .getByRole("button", { name: "Clear" })
     .click();
   await expect(
-    page.getByRole("button", { name: "Draw your own area" }),
+    page
+      .locator(".command-panel")
+      .getByRole("button", { name: "Draw an area" }),
   ).toBeVisible();
   await expect.poll(() => drawnRing(page)).toBe(0);
 });
