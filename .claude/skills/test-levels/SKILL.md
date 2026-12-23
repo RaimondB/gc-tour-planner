@@ -77,6 +77,25 @@ VITE_E2E` (both compile-time literals), so every `vite build` folds it to
 `false` and esbuild strips the helper from the bundle — even if `VITE_E2E=1`
 leaks into a prod build. Verify with `grep __gctp apps/web/dist/**/*.js` (empty).
 
+## Flaky e2e: a suspected bug, not noise
+
+A test that fails now and then is a race. Often it is in the app, not the test:
+the settings panel once took focus back on every re-render, so a key press
+sometimes went nowhere — it only showed as a "flaky" phone e2e. Before retrying past one:
+
+- Reproduce the failure rate: `pnpm exec playwright test <spec> -g "<name>" --repeat-each 10 --retries 0 --trace off`.
+- Read Playwright's wait log: "not enabled" and "not stable" point to different
+  causes. Log the element's state at the moment of failure, then find out why it is in that state.
+- Fix the cause and pin it with a unit test where possible (seen red first); the e2e then stops flaking.
+
+Playwright traps seen here:
+
+- `page.waitForFunction` with an **async** predicate resolves after one
+  evaluation even when it returns `false`. Use
+  `await expect.poll(() => page.evaluate(async () => …)).toBe(true)`.
+- Two controls with the same name (a map button and a panel button) fail
+  strict mode: scope the locator to its region (`page.locator(".command-panel")`).
+
 ## Checklist before opening the PR
 
 - [ ] New/changed pure logic has unit tests covering edge cases (target 90 %+).

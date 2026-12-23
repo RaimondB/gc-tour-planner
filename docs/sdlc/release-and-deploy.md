@@ -85,6 +85,8 @@ The path for any change:
    - `git fetch && git checkout <branch> && git pull --ff-only`
    - `cd infra && docker compose up --build -d` — recreates the stack + the `cloudflared` connector (migrations run via the one-shot `migrate` service, below). A single service is enough for a web-only change: `docker compose up --build -d web`.
    - `docker compose logs -f api web cloudflared` for the first minute.
+   - Check that the deploy took: each rebuilt container's `CreatedAt` is from this run, a string new in this change is in the served bundle (`docker compose exec web grep -l '<string>' /usr/share/nginx/html/assets/*.js`), and `/api/health` answers through `web`. A compose run can exit 0 and still leave an old container running.
+   - UAT runs one branch at a time. Say which branch or commit it runs whenever that changes, so no one tests against code they don't expect.
 3. **PR** — open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links). Merge on green.
 4. **prod** — prod tracks `main` on a separate host; promote **manually** after the merge. On the prod host:
    - `git checkout main && git pull --ff-only` — prod must sit exactly on `main`; if `--ff-only` refuses, the checkout drifted (don't force — investigate).
@@ -127,4 +129,5 @@ Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architect
 1. `docker compose logs --tail 200 <service>` first.
 2. Check `valkey-cli MONITOR` if BullMQ jobs look stuck.
 3. `docker compose exec postgres psql ...` to read state directly.
-4. If it's a planner regression: bisect with `git log -- apps/api/src/tours/`, redeploy the last-known-good commit.
+4. Every `/api/*` request gets a 502 right after `api` (or `solver`) was recreated without `web`: nginx still holds the old container's address. `docker compose restart web`.
+5. If it's a planner regression: bisect with `git log -- apps/api/src/tours/`, redeploy the last-known-good commit.
