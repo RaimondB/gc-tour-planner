@@ -23,6 +23,24 @@ pnpm dev:down       # stop dev infra (volumes preserved)
 8. Launches api on `localhost:3030` and web on `localhost:5173` in parallel with interleaved `[api]`/`[web]` logs.
 9. `Ctrl-C` cleans up api+web. Infra stays up.
 
+### Parallel worktrees: dev slots
+
+Several git worktrees can run `pnpm dev` at the same time. Each checkout has a **slot** ([scripts/lib/dev-slot.sh](../../scripts/lib/dev-slot.sh)): the main checkout is always slot 0 and keeps the ports above; a linked worktree claims the lowest free slot (1–4, `DEV_SLOT_MAX`) on its first `pnpm dev`. There is nothing to configure.
+
+| Part            | Slot 0           | Slot *n*                               | Shared?                   |
+| --------------- | ---------------- | -------------------------------------- | ------------------------- |
+| OSRM            | UAT's            | UAT's                                  | yes (read-only)           |
+| Postgres server | `:15432`         | the same server                        | yes                       |
+| Database        | `gctp_dev`       | `gctp_dev_s<n>`                        | no — migrations differ    |
+| Valkey          | `:16379`         | `:16379+n` (own container)             | no — job queues can't mix |
+| api / web       | `:3030` / `:5173` | `:3030+10n` / `:5173+10n`             | no                        |
+
+- **Database.** A new slot's database is a copy of `gctp_dev_template`, which is built once from `gctp_dev`, landuse polygons included, so no slot repeats the OSM import. Refresh it with `pnpm dev:slot template`; existing slots keep their data.
+- **Settings.** A worktree without its own `scripts/dev.env` inherits the main checkout's, except the ports, the uploads folder and `AUTH_DEV_BYPASS` (on: Google sign-in only redirects back to the main checkout's port).
+- **Stopping.** `pnpm dev:down` in a worktree stops that slot only. In the main checkout it stops the shared Postgres too, so it refuses while another slot runs (`--force` overrides).
+- **Cleaning up.** Before removing a worktree run `pnpm dev:slot drop` in it: it frees the slot and deletes its database. Forgot? `pnpm dev:slot prune` drops the slots of worktrees that are gone. `pnpm dev:slot list` shows them all.
+- **Memory.** A running slot costs roughly 2 GB (api and web with their watchers), so stop slots you aren't using.
+
 ### Separation from UAT
 
 The dev stack runs in its own compose project with its own state. The one deliberate exception is OSRM, which is shared read-only.

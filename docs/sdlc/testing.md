@@ -18,7 +18,7 @@ For anything that touches SQL, PostGIS spatial fragments, or the routing/route_l
 
 - Location: `apps/api/test/integration/`.
 - Setup: a PostGIS Testcontainer spun up per test file; migrations run on boot. Shared service wiring (real collaborators against the container DB + faithful fakes for the queue / compute pool / OSRM) lives in `integration-helpers.ts`.
-- Run: `pnpm --filter @gctp/api test:integration` (needs Docker).
+- Run: `pnpm --filter @gctp/api test:integration` (needs Docker). It shares the cross-worktree test lock with e2e (below).
 - **CI:** runs in the `integration` job — on merges to `main` (the pre-UAT point) and on manual `workflow_dispatch`, **not** on every PR (it's Docker-bound and slower). It is intentionally **not** a branch-protection required check; a red run means "don't promote to UAT yet". So it can drift if only unit CI is watched — run it before cutting a UAT version.
 - **Never mock the database.** Mocked DB tests passed at a previous project while the prod migration was broken — the no-mock rule is a hard rule (see CLAUDE.md). The same applies to the OSRM and Overpass clients in integration scope: use a fake (e.g. the in-process `FakeOsrmClient`) if you need determinism, but the SQL must hit a real Postgres.
 
@@ -27,7 +27,8 @@ For anything that touches SQL, PostGIS spatial fragments, or the routing/route_l
 For the actual user flow: GPX upload → filter → plan → save.
 
 - Location: `apps/web/e2e/`.
-- Stack: the **dev stack** (`pnpm dev`: web :5173 → api :3030, dev Postgres/Valkey, UAT's OSRM) with the dev-login bypass and `VITE_E2E=1` — see [E2E test helpers](#e2e-test-helpers-vite_e2e). Point elsewhere with `E2E_BASE_URL`.
+- Stack: the **dev stack** (`pnpm dev`: web :5173 → api :3030, dev Postgres/Valkey, UAT's OSRM) with the dev-login bypass and `VITE_E2E=1` — see [E2E test helpers](#e2e-test-helpers-vite_e2e). Each git worktree tests its own [dev slot](release-and-deploy.md#parallel-worktrees-dev-slots) automatically. Point elsewhere with `E2E_BASE_URL`.
+- **One heavy run at a time.** `test:e2e` and `test:integration` take a lock shared by all worktrees ([scripts/with-test-lock.sh](../../scripts/with-test-lock.sh)); a second run waits for the first. Don't bypass it. Unit tests, lint and typecheck run in parallel freely.
 - **CI:** the `e2e` workflow runs the whole suite on PR pushes that **change an interface between components or the deployment** — wire schemas (`packages/shared`), the web API client, API controllers / auth / bootstrap, migrations, the OSRM client, `infra/`, Vite config, the lockfile, or the e2e suite itself (exact list in the workflow) — against a fresh PostGIS + Valkey and a **fake OSRM** (`infra/ci/fake-osrm.mjs`: straight lines, OSRM's wire format — [ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)). A newer push cancels the running job.
 - **Locally before every push — required.** Run `pnpm test:e2e` against your dev stack and push only when it's green; batch commits instead of push-fix-push loops on an open PR (each push costs a full CI run). If CI's e2e fails, reproduce it locally before pushing a fix.
 - **E2E tests the integration points, not routing quality.** Don't assert real-road details (exact metres, leg alternatives) — CI's routes are straight lines. Routing behaviour belongs in unit/integration tests; a bug that needs real road geometry is reproduced there or as a local e2e against the dev stack (real OSRM).
