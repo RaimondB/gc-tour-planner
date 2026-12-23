@@ -6,9 +6,10 @@ Three layers. Each catches what the others miss; don't substitute.
 
 `pnpm verify` ([scripts/verify.sh](../../scripts/verify.sh)) runs every local check: `format`, `lint`, `typecheck`, `build`, `unit`, `integration`, `e2e`, `licence` and `docs-link`. Start this worktree's `pnpm dev` first, for e2e. It keeps going after a failure, so one run shows everything, and ends with a summary to paste in the PR.
 
-- **Only some checks:** `pnpm verify lint unit`. Docs-only changes need just `pnpm verify docs-link`. The summary lists the others as skipped.
+- **Only some checks:** `pnpm verify lint unit`. Docs-only changes need just `pnpm verify docs-link`. The summary lists the others as skipped and stays INCOMPLETE, with the line "every selected check passed" when they did.
 - **A skipped check is not a pass.** The summary says PASS only when all nine ran and passed. A check is skipped when you didn't select it, or when something it needs is missing: Docker for `integration`, this worktree's running dev stack for `e2e`, [lychee](https://lychee.cli.rs) for `docs-link`. Say in the PR why a skip is acceptable.
-- **Exit code:** 0 all passed, 1 something failed, 2 incomplete (nothing failed, but a check was skipped or files changed during the run).
+- **Exit code:** 0 all passed, 1 something failed, 2 incomplete (nothing failed, but a check was skipped or files changed during the run), 64 wrong arguments, 130 interrupted. Use Ctrl-C: a signal to only the pnpm process takes effect when the running check ends.
+- **`licence` covers little:** `pnpm licenses:check` inspects only the root package, not the dependencies. Check the licence of a new or upgraded dependency by hand ([LICENSING.md](../LICENSING.md#2-hard-compatibility-rules)).
 - **Fresh results:** `lint`, `typecheck`, `build` and `unit` ignore the turbo cache, which can replay an old pass when a file outside the package changed.
 - `integration` and `e2e` wait for the [test lock](#e2e-tests--playwright) when another worktree has it. The waiting counts in their duration.
 

@@ -10,9 +10,15 @@
 #
 # Exit code: 0 every check passed, 1 a check failed, 2 incomplete (nothing
 # failed, but a check was skipped or files changed during the run), 64 wrong
-# arguments. integration and e2e take the cross-worktree test lock themselves.
+# arguments, 130 interrupted. integration and e2e take the cross-worktree test
+# lock themselves.
 
 set -uo pipefail
+
+# package.json starts this script with `exec`: pnpm takes a script killed by Ctrl-C
+# for a success, and a shell in between is killed that way, so `pnpm verify && …`
+# would go on. Without that shell, pnpm passes on this exit code.
+trap 'echo "✘ pnpm verify was interrupted: no result" >&2; exit 130' INT TERM
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT" || exit 1
@@ -84,8 +90,6 @@ tree_state() {
   git diff HEAD | git hash-object --stdin
 }
 
-trap 'echo "✘ pnpm verify was interrupted: no result" >&2; exit 130' INT TERM
-
 COMMIT="$(git rev-parse --short=12 HEAD)"
 TREE="no uncommitted changes"
 [ -z "$(git status --porcelain)" ] || TREE="WITH UNCOMMITTED CHANGES"
@@ -99,12 +103,14 @@ done
 
 ROWS=""
 FAILED=""
+SELECTED_SKIPPED=""
 passed=0 failed=0 skipped=0
 for name in $ALL; do
   result=SKIPPED time="-" reason="not selected"
   case "$SELECTED" in *" $name "*) reason="$(missing "$name")" ;; esac
   if [ -n "$reason" ]; then
     skipped=$((skipped + 1))
+    [ "$reason" = "not selected" ] || SELECTED_SKIPPED=1
   else
     printf '\n=== %s ===\n' "$name"
     start=$SECONDS
@@ -116,6 +122,7 @@ for name in $ALL; do
       failed=$((failed + 1))
       FAILED="$FAILED $name"
     fi
+    [ "$name" != licence ] || reason="root package only, not the dependencies"
     time="$(((SECONDS - start) / 60))m$(printf '%02d' $(((SECONDS - start) % 60)))s"
   fi
   ROWS="$ROWS$(printf '%-12s %-8s %7s  %s' "$name" "$result" "$time" "$reason")"$'\n'
@@ -138,6 +145,9 @@ printf '\n```\n'
 echo "pnpm verify: $headline ($passed passed, $failed failed, $skipped skipped)"
 echo "commit $COMMIT, $TREE"
 [ -z "$changed" ] || echo "FILES CHANGED DURING THE RUN: run it again"
+if [ $# -gt 0 ] && [ "$code" = 2 ] && [ -z "$changed$SELECTED_SKIPPED" ]; then
+  echo "every selected check passed; the others did not run"
+fi
 printf '\n%s```\n' "$ROWS" | sed 's/ *$//'
 [ -z "$FAILED" ] || printf '\nAfter the fix, check only what failed first: pnpm verify%s\n' "$FAILED"
 exit "$code"

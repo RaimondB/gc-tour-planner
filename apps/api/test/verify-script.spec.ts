@@ -10,13 +10,14 @@ import type { ChildProcess } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { hostname, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -35,13 +36,21 @@ const CHECKS = [
   "docs-link",
 ];
 
-// Logs each call. EDIT_ON and FAIL_ON are glob patterns for the arguments.
+// The real one, for how it passes on an interrupt. Its stand-in comes first on
+// the PATH of the script under test.
+const realPnpm = execFileSync("bash", ["-c", "command -v pnpm"], {
+  encoding: "utf8",
+}).trim();
+
+// Logs each call. EDIT_ON, FAIL_ON and BLOCK_ON are glob patterns for the
+// arguments. An interrupted pnpm can exit 0, so the blocked one does.
 const FAKE = `#!/usr/bin/env bash
 case "$*" in "ps" | "--version") exit ;; esac
 case "$*" in "test --"*) echo "ERROR Unknown option"; exit 1 ;; esac # as the real pnpm
 echo "$(basename "$0") $* [force=\${TURBO_FORCE:-} url=\${E2E_BASE_URL:-} ci=\${CI:-}]" >>"$CALLS"
 case "$*" in \${EDIT_ON:-}) echo edited >>tracked ;; esac
 case "$*" in \${FAIL_ON:-}) echo "some failure output"; exit 1 ;; esac
+case "$*" in \${BLOCK_ON:-}) trap "exit 0" INT; touch "$CALLS.blocked"; sleep 20 ;; esac
 `;
 
 describe("scripts/verify.sh", () => {
@@ -58,7 +67,7 @@ describe("scripts/verify.sh", () => {
     mkdirSync(join(root, "bin"));
     for (const name of ["pnpm", "docker", "lychee"]) setTool(name, FAKE);
     mkdirSync(join(checkout, "scripts"), { recursive: true });
-    for (const file of ["scripts/verify.sh", "scripts/lib"]) {
+    for (const file of ["package.json", "scripts/verify.sh", "scripts/lib"]) {
       cpSync(join(repo, file), join(checkout, file), { recursive: true });
     }
     writeFileSync(join(checkout, "tracked"), "");
@@ -98,9 +107,13 @@ describe("scripts/verify.sh", () => {
     writeFileSync(join(slot, "pid"), String(devStack.pid));
   }
 
-  function verify(args: string[] = [], extraEnv: Record<string, string> = {}) {
+  function verify(
+    args: string[] = [],
+    extraEnv: Record<string, string> = {},
+    cwd = checkout,
+  ) {
     const run = spawnSync("bash", ["scripts/verify.sh", ...args], {
-      cwd: checkout,
+      cwd,
       encoding: "utf8",
       timeout: 30_000,
       env: { ...env(), ...extraEnv },
@@ -114,6 +127,27 @@ describe("scripts/verify.sh", () => {
         .map(([name, result]) => [name, result]),
     );
     return { ...run, summary, rows, calls: readFileSync(calls, "utf8") };
+  }
+
+  /** Ctrl-C (SIGINT to the whole process group) while the lint check runs. */
+  async function interrupt(command: string) {
+    const shell = spawn("bash", ["-c", `${command} lint && echo NEXT`], {
+      cwd: checkout,
+      detached: true,
+      // corepack finds its pnpm under HOME.
+      env: { ...env(), HOME: process.env.HOME, BLOCK_ON: "run lint *" },
+    });
+    let output = "";
+    shell.stdout.on("data", (data) => (output += data));
+    shell.stderr.on("data", (data) => (output += data));
+    const closed = new Promise<number | null>((resolve) =>
+      shell.on("close", resolve),
+    );
+    await expect
+      .poll(() => existsSync(`${calls}.blocked`), { timeout: 10_000 })
+      .toBe(true);
+    process.kill(-shell.pid!, "SIGINT");
+    return { status: await closed, output };
   }
 
   const all = (result: string, except: Record<string, string> = {}) => ({
@@ -155,6 +189,7 @@ describe("scripts/verify.sh", () => {
     expect(run.rows).toEqual(all("pass", { [name]: "SKIPPED" }));
     expect(run.summary).toContain("INCOMPLETE (8 passed, 0 failed, 1 skipped)");
     expect(run.summary).toContain(reason);
+    expect(run.stderr).toContain(`! ${name} will be skipped: ${reason}`);
     expect(run.status).toBe(2);
   });
 
@@ -183,7 +218,26 @@ describe("scripts/verify.sh", () => {
     );
     expect(run.summary).toContain("not selected");
     expect(run.calls.trim().split("\n")).toHaveLength(2);
+    expect(run.summary).toContain("INCOMPLETE (2 passed, 0 failed, 7 skipped)");
+    expect(run.summary).toContain("every selected check passed");
     expect(run.status).toBe(2);
+  });
+
+  it("doesn't say that every selected check passed when one didn't", () => {
+    const passed = "every selected check passed";
+    expect(verify().summary).not.toContain(passed);
+    expect(
+      verify(["lint", "e2e"], { FAIL_ON: "run lint *" }).summary,
+    ).not.toContain(passed);
+    expect(verify(["lint"], { EDIT_ON: "run lint *" }).summary).not.toContain(
+      passed,
+    );
+    setTool("lychee", MISSING_TOOL);
+    expect(verify(["lint", "docs-link"]).summary).not.toContain(passed);
+  });
+
+  it("says that the licence check doesn't cover the dependencies", () => {
+    expect(verify().summary).toMatch(/licence .*not the dependencies/);
   });
 
   it("refuses an unknown check without running anything", () => {
@@ -191,6 +245,33 @@ describe("scripts/verify.sh", () => {
     expect(run.stderr).toContain("unknown check 'e2'");
     expect(run.calls).toBe("");
     expect(run.status).toBe(64);
+  });
+
+  it("stops the caller's next command when interrupted through pnpm", async () => {
+    const run = await interrupt(`'${realPnpm}' verify`);
+    expect(run.output).toContain("interrupted: no result");
+    expect(run.output).not.toContain("NEXT");
+    expect(run.output).not.toContain("pnpm verify: ");
+    expect(run.status).toBe(130);
+  }, 20_000);
+
+  it("exits 130 without a summary when the script itself is interrupted", async () => {
+    const run = await interrupt("scripts/verify.sh");
+    expect(run.output).toContain("interrupted: no result");
+    expect(run.output).not.toContain("pnpm verify: ");
+    expect(run.status).toBe(130);
+  }, 20_000);
+
+  it("skips e2e when only other worktrees' dev stacks are running", () => {
+    const linked = join(root, "linked");
+    git("worktree", "add", "-q", linked);
+    const slot = join(checkout, ".git/gctp-dev-slots/1");
+    mkdirSync(slot);
+    writeFileSync(join(slot, "worktree"), join(root, "another"));
+    writeFileSync(join(slot, "pid"), String(devStack?.pid));
+    const run = verify([], {}, linked);
+    expect(run.rows).toEqual(all("pass", { e2e: "SKIPPED" }));
+    expect(run.calls).not.toContain("test:e2e");
   });
 
   it("names the commit and whether there were uncommitted changes", () => {
@@ -207,11 +288,12 @@ describe("scripts/verify.sh", () => {
     expect(run.status).toBe(2);
   });
 
-  it("keeps paths and command output out of the summary", () => {
+  it("keeps paths, the hostname and command output out of the summary", () => {
     const run = verify([], { FAIL_ON: "run lint *" });
     expect(run.stdout).toContain("some failure output");
     expect(run.summary).not.toContain("some failure output");
     expect(run.summary).not.toContain(root);
+    expect(run.summary).not.toContain(hostname());
   });
 
   it("runs turbo's checks fresh, and e2e on this checkout's stack without retries", () => {

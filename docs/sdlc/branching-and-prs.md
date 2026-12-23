@@ -80,7 +80,7 @@ After a merge, delete the remote branch, then `pnpm dev:slot drop` and `git work
 Two checks **gate** every PR (both required by branch protection):
 
 - **`build`** — `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`. Note: `format:check` does **not** cover Markdown — that's hand-authored prose; see `docs-links` for the check that does apply to it.
-- **`licenses`** — `pnpm licenses:check` (every runtime dep must be GPLv3-compatible).
+- **`licenses`** — `pnpm licenses:check`. Every runtime dep must be GPLv3-compatible, but this check inspects only the root package, not the dependencies: check those by hand.
 
 One check is **advisory** (runs on every PR, but deliberately **not** in branch protection's required list, so it never blocks a merge):
 

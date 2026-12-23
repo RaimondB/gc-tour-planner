@@ -25,6 +25,7 @@
       "dependsOn": ["^build"],
       "inputs": [
         "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/scripts/dev.sh",
         "$TURBO_ROOT$/scripts/verify.sh",
         "$TURBO_ROOT$/scripts/lib/**",

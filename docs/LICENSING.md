@@ -101,8 +101,8 @@ documented here under ADR-0008 and is **superseded** by ADR-0009. The
 AGPL §13 network-clause concerns from that note no longer apply because
 no AGPL code runs at request time anymore.
 
-The license-checker (`pnpm licenses:check`) only scans the Node.js
-dependency graph, so neither osm2pgsql nor osmium-tool appears there.
+The license-checker (`pnpm licenses:check`) inspects only the root
+package today: not the Node.js dependencies, and not osm2pgsql or osmium-tool.
 The audit trail lives in this file and in ADR-0009.
 
 ### 3.7 Tile sources
