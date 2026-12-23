@@ -27,15 +27,26 @@ const WPTS = `<?xml version="1.0"?><gpx>
 const LAB = `<?xml version="1.0"?><gpx ${GS} xmlns:lab2gpx="https://lab2gpx.gcutils.de">
 <wpt lat="52.1" lon="5.1"><name>LC1</name><groundspeak:cache id="1"/></wpt></gpx>`;
 
-const zip = (members: Record<string, string | Uint8Array>) =>
+const zip = (members: Record<string, string>) =>
   zipSync(
     Object.fromEntries(
-      Object.entries(members).map(([k, v]) => [
-        k,
-        typeof v === "string" ? strToU8(v) : v,
-      ]),
+      Object.entries(members).map(([k, v]) => [k, strToU8(v)]),
     ),
   );
+
+/**
+ * A zip whose first member declares `size` bytes in the central directory but
+ * holds only a small GPX. The limits read the declared size, so building (and
+ * deflating) 64 MiB is not needed; that timed out on a busy machine.
+ */
+const zipDeclaring = (size: number, first: string, second: string) => {
+  const z = zipSync({ [first]: strToU8(CACHES), [second]: strToU8(CACHES) });
+  const view = new DataView(z.buffer, z.byteOffset, z.byteLength);
+  let at = 0;
+  while (view.getUint32(at, true) !== 0x02014b50) at++;
+  view.setUint32(at + 24, size, true);
+  return z;
+};
 
 describe("classifyGpxText", () => {
   it("recognises a Pocket Query cache file and counts its caches", () => {
@@ -108,9 +119,8 @@ describe("zip members", () => {
   });
 
   it("rejects a member over the cap by its declared size, without inflating it", () => {
-    const big = new Uint8Array(GPX_MAX_FILE_BYTES + 1).fill(0x20);
     const { members, rejected } = listZipGpxMembers(
-      zip({ "bomb.gpx": big, "ok.gpx": CACHES }),
+      zipDeclaring(GPX_MAX_FILE_BYTES + 1, "bomb.gpx", "ok.gpx"),
     );
     expect(members.map((m) => m.name)).toEqual(["ok.gpx"]);
     expect(rejected).toEqual([
