@@ -67,7 +67,7 @@ Say in the request that a yes covers the push, the PR and the merge on green CI.
 
 After acceptance:
 
-- `pnpm format:check`, `lint`, `typecheck`, `test`, `licenses:check` and `test:e2e` all pass; `test:integration` too when SQL changed. Push once.
+- With `pnpm dev` running, [`pnpm verify`](../../../docs/sdlc/testing.md#before-every-push-pnpm-verify) passes on the commit you push. Paste its summary in the PR. A skipped check is not a pass: tell the owner which one and why. Push once.
 - Tidy the commits; follow the [PR template](../../../.github/PULL_REQUEST_TEMPLATE.md).
 - Check the PR title and description before you create or edit the PR. A push check doesn't see them, so run its text mode on them if this machine has one (the `pre-push` hook names the script); otherwise reread them for the next point.
 - The repo is public: no deployment details, private repositories, or real tour, cache or place names in code, commits, branch names, PR text or screenshots. If a local push check blocks the push, reword; never use `--no-verify`.

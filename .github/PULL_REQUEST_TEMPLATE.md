@@ -33,13 +33,11 @@ Docs and code change together — see [docs/sdlc/docs-policy.md](../docs/sdlc/do
 
 ## Verification
 
-- [ ] `pnpm lint` passes
-- [ ] `pnpm typecheck` passes
-- [ ] `pnpm test` passes
-- [ ] `pnpm test:e2e` passed locally before pushing (CI's `e2e` workflow re-runs it when interfaces / deployment change)
+- [ ] `pnpm verify` ran on the pushed commit, with nothing failed; its summary is pasted below, with a reason for each skipped check (docs-only: `pnpm verify docs-link`)
 - [ ] Bug fix: the repro test was written first and seen failing on the pre-fix code (name it + paste the failure line below)
-- [ ] `pnpm licenses:check` passes
 - [ ] No Groundspeak icons added; OSM attribution preserved on any map view changed
+
+Paste the `pnpm verify` summary here.
 
 ## Notes for reviewer
 
