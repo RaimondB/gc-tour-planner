@@ -43,6 +43,8 @@ const zipDeclaring = (size: number, first: string, second: string) => {
   let at = 0;
   while (view.getUint32(at, true) !== 0x02014b50) at++;
   view.setUint32(at + 24, size, true);
+  // Break the first member's packed data: any attempt to inflate it throws.
+  z[30 + first.length] = 0xff;
   return z;
 };
 
@@ -111,7 +113,6 @@ describe("expandBatch", () => {
     ]);
     expect(out.find((f) => f.name === "bomb.gpx")).toMatchObject({
       kind: "rejected",
-      // The listing's reason; a member rejected after inflating has another one.
       reason: "Too large to import",
       blob: expect.objectContaining({ size: 0 }),
     });
