@@ -27,7 +27,7 @@ import {
 import type { Queue } from "bullmq";
 import type { WalkingPrecomputeJobData } from "../jobs/walking-precompute/walking-precompute.types.js";
 import { QUEUE_WALKING_PRECOMPUTE } from "../queues/queue.tokens.js";
-import { GpxRepository } from "./gpx.repository.js";
+import { type CacheUpsertOutcome, GpxRepository } from "./gpx.repository.js";
 import { AL_SYNC_FILENAME } from "./import-names.js";
 import { GpxStorageService } from "./gpx-storage.service.js";
 import { PhaseTimer } from "./phase-timer.js";
@@ -452,6 +452,7 @@ function duplicateResult(existing: {
       new: 0,
       updated: 0,
       stale: 0,
+      outdated: 0,
       exportedAt:
         existing.exportedAt !== null ? existing.exportedAt.toISOString() : null,
       probablyArchived: { marked: 0, removed: 0 },
@@ -468,7 +469,7 @@ function duplicateResult(existing: {
  */
 function buildUploadStats(
   parsed: ParsedGpx,
-  outcome: ReadonlyMap<string, "new" | "updated" | "stale">,
+  outcome: ReadonlyMap<string, CacheUpsertOutcome>,
 ): UploadStats {
   const byType: Record<string, number> = {};
   let disabled = 0;
@@ -484,10 +485,14 @@ function buildUploadStats(
   let nu = 0;
   let upd = 0;
   let stale = 0;
+  let outdated = 0;
   for (const o of outcome.values()) {
     if (o === "new") nu += 1;
     else if (o === "updated") upd += 1;
-    else stale += 1;
+    else {
+      stale += 1;
+      if (o === "outdated") outdated += 1;
+    }
   }
   return {
     total: parsed.caches.length,
@@ -497,6 +502,7 @@ function buildUploadStats(
     new: nu,
     updated: upd,
     stale,
+    outdated,
     exportedAt: parsed.exportedAt,
     probablyArchived: { marked: 0, removed: 0 },
   };

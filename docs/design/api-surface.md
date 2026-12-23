@@ -132,6 +132,7 @@ type UploadGpxResult = {
     new: number; // upsert: inserted
     updated: number; // upsert: overwrote existing
     stale: number; // upsert: skipped (incoming exportedAt < existing)
+    outdated: number; // part of stale where the existing copy is ≥ 24 h newer (an old file)
     exportedAt: string | null; // top-level <gpx><time>
     probablyArchived: { marked: number; removed: number }; // ADR-0058
   };
@@ -143,7 +144,7 @@ type UploadGpxResult = {
 Side effects:
 
 - **FR-I9**: raw `.gpx` bytes gzipped and persisted to `{UPLOADS_DIR}/{uploadId}.gpx.gz` before parse. Status transitions: `received` → (`parsed` | `failed`). The raw file is kept on the failed path too so a parser fix can be replayed.
-- **FR-I10**: every upserted row's `source_exported_at` is set to the PQ's `<gpx><time>`. The upsert's staleness guard compares incoming vs. existing — older PQs are skipped (counted under `stats.stale`).
+- **FR-I10**: every upserted row's `source_exported_at` is set to the PQ's `<gpx><time>`. The upsert's staleness guard compares incoming vs. existing — older PQs are skipped (counted under `stats.stale`; those ≥ 24 h older than the stored copy also under `stats.outdated`).
 - **FR-I24** ([ADR-0058](../adr/0058-caches-probably-archived-by-staleness.md)): after a Pocket Query import (not My Finds, solved-coordinate or Adventure Lab files) the user's caches within 1 km of the file's caches are re-judged: probably archived ones are deleted (`stats.probablyArchived.removed`) unless a tour, walk, solved coordinates or a find holds them — those are marked and hidden (`marked`).
 - **FR-I12**: the uncompressed XML is SHA-256-hashed and matched against this owner's existing `status='parsed'` uploads (`raw_sha256`). On a match, processing is skipped — no second file stored, no re-parse — and the response is `duplicate: true` with `uploadId` = the existing upload and all counts/stats zero. `force=true` re-processes the existing stored upload instead of skipping. Dedup is per-owner.
 - **FR-I13** (`solvedCoordinates=true`): every cache in the file is marked `solved` and its `location` set to the file's coord; `published_location` (the posted coord) is preserved, and a solved upload never overwrites it (nor does a later normal PQ overwrite a solved `location`). Bypasses the FR-I10 staleness guard. Because the coordinate moved, the upsert deletes those caches' `route_legs` + `cache_landuse` in-transaction and the walking-precompute re-warm recomputes them.

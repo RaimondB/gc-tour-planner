@@ -2,12 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { Inject, Injectable } from "@nestjs/common";
-import type { ParsedCache, ParsedWaypoint } from "@gctp/shared/gpx";
+import {
+  OUTDATED_AFTER_HOURS,
+  type ParsedCache,
+  type ParsedWaypoint,
+} from "@gctp/shared/gpx";
 import type { Database } from "@gctp/db";
 import { type Kysely, sql } from "kysely";
 import { KYSELY } from "../database/database.tokens.js";
 
-export type CacheUpsertOutcome = "new" | "updated" | "stale";
+/**
+ * `stale`: skipped because the stored copy is newer; `outdated`: skipped,
+ * and the stored copy is at least `OUTDATED_AFTER_HOURS` newer (FR-I11).
+ */
+export type CacheUpsertOutcome = "new" | "updated" | "stale" | "outdated";
 
 /**
  * Cheap equirectangular distance in metres between two lng/lat points. Used
@@ -179,7 +187,11 @@ export class GpxRepository {
 
         if (isStale) {
           cacheIdByCode.set(c.code, existing.id);
-          outcome.set(c.code, "stale");
+          const gapMs = existing.exportedAt!.getTime() - exportedAt!.getTime();
+          outcome.set(
+            c.code,
+            gapMs >= OUTDATED_AFTER_HOURS * 3_600_000 ? "outdated" : "stale",
+          );
           continue;
         }
 

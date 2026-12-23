@@ -29,14 +29,20 @@ export function SlideInPanel({
 }): JSX.Element {
   const panelRef = useRef<HTMLDivElement>(null);
 
+  // The owner may pass a new callback on every render; reading it through a
+  // ref keeps the effect to mount only, so a re-render never takes focus away
+  // from a field in the panel.
+  const closeRef = useRef(onRequestClose);
+  closeRef.current = onRequestClose;
+
   useEffect(() => {
     panelRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onRequestClose();
+      if (e.key === "Escape") closeRef.current();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [onRequestClose]);
+  }, []);
 
   // A wheel over a focused number/range field scrolls the panel instead of
   // changing the value.

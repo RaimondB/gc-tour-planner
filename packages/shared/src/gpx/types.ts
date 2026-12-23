@@ -97,6 +97,13 @@ export type ParsedWaypoint = z.infer<typeof ParsedWaypoint>;
  * Drives the "what just happened" summary block the web dropzone
  * shows after a successful upload.
  */
+/**
+ * A skipped cache counts as outdated when the copy already stored is at
+ * least this much newer than the uploaded file (FR-I11). Shorter gaps are
+ * overlapping Pocket Queries of one run or one day, not old data.
+ */
+export const OUTDATED_AFTER_HOURS = 24;
+
 export const UploadStats = z.object({
   /** Distinct cache count from the upload (sum of all `byType` values). */
   total: z.number().int().nonnegative(),
@@ -113,9 +120,16 @@ export const UploadStats = z.object({
   /**
    * Skipped: an existing row had a newer `source_exported_at` than
    * this upload's `<gpx><time>`, so the upsert was a no-op for it
-   * (FR-I10 staleness guard).
+   * (FR-I10 staleness guard). Usually overlap: the cache is also in a
+   * Pocket Query generated later (often seconds later, in the same run).
    */
   stale: z.number().int().nonnegative(),
+  /**
+   * The part of `stale` where the kept copy is at least
+   * `OUTDATED_AFTER_HOURS` newer than this file: the file itself is old,
+   * and a fresh Pocket Query would be needed to update these caches.
+   */
+  outdated: z.number().int().nonnegative().default(0),
   /** PQ generation timestamp from `<gpx><time>`; null if absent. */
   exportedAt: z.iso.datetime({ offset: true }).nullable(),
   /**
