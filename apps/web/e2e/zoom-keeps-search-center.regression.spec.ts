@@ -29,20 +29,24 @@ async function mapReady(page: Page): Promise<void> {
   );
   // Let the initial camera settle (load + framing) before measuring: the
   // reticle only follows the centre once the camera moves.
-  await page.waitForFunction(
-    async () => {
-      const map = (window as any).__gctp.map;
-      if (map.isMoving() || !map.loaded()) return false;
-      await new Promise((r) => setTimeout(r, 400));
-      if (map.isMoving()) return false;
-      const data = await map.getSource("gctp-search-center").getData();
-      const [lng, lat] = data.features[0].geometry.coordinates;
-      const c = map.getCenter();
-      return Math.abs(lng - c.lng) < 1e-4 && Math.abs(lat - c.lat) < 1e-4;
-    },
-    null,
-    { timeout: 20_000, polling: 250 },
-  );
+  // Polled with `page.evaluate`: `waitForFunction` takes an async predicate's
+  // Promise as truthy and would resolve on the first evaluation.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const map = (window as any).__gctp.map;
+          if (map.isMoving() || !map.loaded()) return false;
+          await new Promise((r) => setTimeout(r, 400));
+          if (map.isMoving()) return false;
+          const data = await map.getSource("gctp-search-center").getData();
+          const [lng, lat] = data.features[0].geometry.coordinates;
+          const c = map.getCenter();
+          return Math.abs(lng - c.lng) < 1e-4 && Math.abs(lat - c.lat) < 1e-4;
+        }),
+      { timeout: 20_000, intervals: [250] },
+    )
+    .toBe(true);
 }
 
 /** Where the search-centre dot is, and the map's centre. */
