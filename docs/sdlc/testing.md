@@ -35,6 +35,20 @@ For the actual user flow: GPX upload → filter → plan → save.
 - **E2E tests the integration points, not routing quality.** Don't assert real-road details (exact metres, leg alternatives) — CI's routes are straight lines. Routing behaviour belongs in unit/integration tests; a bug that needs real road geometry is reproduced there or as a local e2e against the dev stack (real OSRM).
 - Slow: ~minutes. Don't write E2E tests for things a unit or integration test could cover instead.
 
+### UX checks (accessibility, touch targets, screenshots)
+
+`apps/web/e2e/ux-checks.spec.ts` opens the main screens at desktop and phone size, including the empty, error and offline-banner states, and on each one:
+
+- runs the axe WCAG 2.2 A/AA rules,
+- on the phone, checks that every control is at least 44×44 px (`--tap-min`, [ux-strategy.md](../design/ux-strategy.md#accessibility--touch)),
+- saves a screenshot to `apps/web/ux-screenshots/<device>/<screen>.png`. The folder is git-ignored: the screenshots can show the dev user's own data, so check one before sharing it. They are for looking at, not compared pixel by pixel. The `.json` beside each screenshot also lists the known issues found and what axe couldn't decide.
+
+Run only these: `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. CI runs them only when it runs the e2e suite, so not for a PR that changes only styles or components: run them locally before every push.
+
+- **New screen or state?** Add an `auditScreen(page, "<name>")` call to the spec.
+- **A failure** names the rule, the element and the measured value. Fix the UI. `ux-known-issues.ts` holds only the problems that existed when the checks were added; a new entry needs the owner's OK, and it covers only that kind of element at today's size. Most entries go by class, so a new control of a listed kind (another `button.primary`, say) is covered too: check new controls by eye. The last test fails on entries that match nothing any more: remove an entry together with its fix.
+- Axe finds only part of the accessibility problems. It can't judge text over the map, keyboard flow or whether a label is clear; a reviewer still checks those.
+
 ## Bugs: reproduce first, then fix
 
 **Every bug gets an automated reproduction *before* the fix, and that

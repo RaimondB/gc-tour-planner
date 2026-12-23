@@ -24,6 +24,8 @@ coverage/
 *.lcov
 playwright-report/
 test-results/
+# Every screen from the e2e UX checks; may show the dev user's own data.
+apps/web/ux-screenshots/
 .nyc_output/
 
 # Editor / OS

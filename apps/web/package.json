@@ -29,6 +29,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@axe-core/playwright": "4.14.1",
     "@gctp/config": "workspace:*",
     "@playwright/test": "1.60.0",
     "@testing-library/dom": "10.4.1",
