@@ -32,6 +32,22 @@ const zip = (name: string, members: Record<string, string>) => ({
   ]),
 });
 
+/**
+ * A zip whose first member declares `size` bytes in the central directory but
+ * holds only a small GPX. The limits read the declared size, so building (and
+ * deflating) 64 MiB is not needed; that timed out on a busy machine.
+ */
+const zipDeclaring = (size: number, first: string, second: string) => {
+  const z = zipSync({ [first]: strToU8(CACHES), [second]: strToU8(CACHES) });
+  const view = new DataView(z.buffer, z.byteOffset, z.byteLength);
+  let at = 0;
+  while (view.getUint32(at, true) !== 0x02014b50) at++;
+  view.setUint32(at + 24, size, true);
+  // Break the first member's packed data: any attempt to inflate it throws.
+  z[30 + first.length] = 0xff;
+  return z;
+};
+
 describe("expandBatch", () => {
   it("passes a loose GPX through, with no zip", async () => {
     const [f] = await expandBatch([file("view.gpx", CACHES)]);
@@ -91,13 +107,13 @@ describe("expandBatch", () => {
   });
 
   it("rejects an over-cap member without inflating it", async () => {
-    const big = new Uint8Array(MAX_GPX_BYTES + 1).fill(0x20);
-    const z = zipSync({ "bomb.gpx": big, "ok.gpx": strToU8(CACHES) });
+    const z = zipDeclaring(MAX_GPX_BYTES + 1, "bomb.gpx", "ok.gpx");
     const out = await expandBatch([
       { name: "bomb.zip", blob: new Blob([z as BlobPart]) },
     ]);
     expect(out.find((f) => f.name === "bomb.gpx")).toMatchObject({
       kind: "rejected",
+      reason: "Too large to import",
       blob: expect.objectContaining({ size: 0 }),
     });
     expect(out.find((f) => f.name === "ok.gpx")?.kind).toBe("caches");
