@@ -162,6 +162,7 @@ describe("pnpm dev:sql on a real Postgres", () => {
     ["SET ROLE gctp", denied],
     ["SET SESSION AUTHORIZATION gctp", denied],
     ["ALTER ROLE gctp_ro SUPERUSER", denied],
+    ["ALTER ROLE gctp_ro VALID UNTIL 'infinity'", denied],
     ["GRANT gctp TO gctp_ro", denied],
     ["COPY probe TO PROGRAM 'cat'", denied],
     ["COPY probe TO '/tmp/probe'", denied],
@@ -222,32 +223,68 @@ describe("pnpm dev:sql on a real Postgres", () => {
     expect(rows).toEqual([{ object: "pg_settings" }]);
   });
 
-  it("cannot log in over the network", async () => {
+  /** Logs in as gctp_ro through the published port, which asks for a password. */
+  async function networkLogin(password: string) {
     const url = new URL(fix.url);
     url.username = "gctp_ro";
-    for (const password of ["", "gctp", "gctp_ro"]) {
-      url.password = password;
-      const db = createDb({ url: url.toString() });
-      await expect(sql`SELECT 1`.execute(db)).rejects.toThrow(/password/);
+    url.password = password;
+    const db = createDb({ url: url.toString() });
+    try {
+      return (await sql`SELECT current_user AS u`.execute(db)).rows;
+    } finally {
       await db.destroy();
     }
+  }
+
+  it("cannot log in over the network, also not with a password it set", async () => {
+    await createLogin();
+    for (const password of ["", "gctp", "gctp_ro"]) {
+      await expect(networkLogin(password)).rejects.toThrow(/password/);
+    }
+    const own = `${WRITABLE}ALTER ROLE gctp_ro PASSWORD 'own'`;
+    expect(devSql(own).status).toBe(0);
+    await expect(networkLogin("own")).rejects.toThrow(
+      "password authentication failed",
+    );
+    // The same login works once the password may be used: only that stops it.
+    await admin("ALTER ROLE gctp_ro VALID UNTIL 'infinity'");
+    expect(await networkLogin("own")).toEqual([{ u: "gctp_ro" }]);
+    await createLogin();
+    await expect(networkLogin("own")).rejects.toThrow(
+      "password authentication failed",
+    );
   });
 
-  // A login may change its own password and defaults; the next `pnpm dev`
-  // puts them back.
+  // A login may change its own password and defaults, for all databases or for
+  // one; the next `pnpm dev` puts them back.
   it("is reset when it is created again", async () => {
-    const change = `${WRITABLE}ALTER ROLE gctp_ro PASSWORD 'x';
-      ALTER ROLE gctp_ro SET default_transaction_read_only = off`;
-    expect(devSql(change).status).toBe(0);
+    await admin(`CREATE DATABASE "odd ""name"`);
+    const change = ["", "IN DATABASE gctp_test ", 'IN DATABASE "odd ""name" ']
+      .map(
+        (where) => `
+          ALTER ROLE gctp_ro ${where}SET default_transaction_read_only = off;
+          ALTER ROLE gctp_ro ${where}SET statement_timeout = 0;`,
+      )
+      .join("");
+    expect(
+      devSql(`${WRITABLE}ALTER ROLE gctp_ro PASSWORD 'x';${change}`).status,
+    ).toBe(0);
+    const inEffect = () =>
+      devSql(`SELECT current_setting('default_transaction_read_only') AS ro,
+        current_setting('statement_timeout') AS timeout`).stdout;
+    expect(inEffect()).toMatch(/off \| 0/);
+
     await createLogin();
+    expect(inEffect()).toMatch(/on \| 30s/);
     const { rows } = await sql`
-      SELECT a.rolpassword, r.rolconfig
-      FROM pg_authid a JOIN pg_roles r USING (oid)
+      SELECT a.rolpassword, s.setdatabase::int AS database, s.setconfig
+      FROM pg_authid a LEFT JOIN pg_db_role_setting s ON s.setrole = a.oid
       WHERE a.rolname = 'gctp_ro'`.execute(fix.db);
     expect(rows).toEqual([
       {
         rolpassword: null,
-        rolconfig: [
+        database: 0,
+        setconfig: [
           "default_transaction_read_only=on",
           "statement_timeout=30s",
         ],

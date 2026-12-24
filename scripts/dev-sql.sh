@@ -30,16 +30,25 @@ if [ "${1:-}" = --pnpm-args ]; then
   set -- ${args[@]+"${args[@]}"}
 fi
 
+usage='usage: pnpm dev:sql [--main] "SELECT ..."'
+if [ "${1:-}" = --help ]; then
+  echo "$usage"
+  exit
+fi
 main=""
 if [ "${1:-}" = --main ]; then
   main=1
   shift
 fi
-if [ $# != 1 ] || [ -z "$1" ]; then
-  echo 'usage: pnpm dev:sql [--main] "SELECT ..."' >&2
-  exit 2
-fi
-sql="$1"
+sql="${1:-}"
+[ $# = 1 ] || sql=""
+case "$sql" in
+  --*$'\n'*) ;; # SQL that starts with a comment line
+  "" | -*)
+    echo "$usage" >&2
+    exit 2
+    ;;
+esac
 
 # psql runs a -c value that starts with a backslash itself: `\!` is a shell and
 # `\c - gctp` logs in as superuser. Further on, a backslash is a syntax error.
@@ -51,7 +60,7 @@ case "$sql" in
 esac
 
 slot_find
-[ -n "$SLOT" ] || slot_die "this worktree has no dev slot yet: run 'pnpm dev' first"
+[ -n "$SLOT$main" ] || slot_die "this worktree has no dev slot yet: run 'pnpm dev' first"
 slot_env
 db="$POSTGRES_DB_DEV"
 if [ -n "$main" ] && [ "$SLOT" != 0 ]; then db="$DEV_BASE_DB"; fi

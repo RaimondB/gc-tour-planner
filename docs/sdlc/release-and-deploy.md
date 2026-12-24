@@ -39,7 +39,13 @@ Several git worktrees can run `pnpm dev` at the same time. Each checkout has a *
 
 - **Database.** A new slot's database is a copy of `gctp_dev_template`, which is built once from `gctp_dev`, landuse polygons included, so no slot repeats the OSM import. Refresh it with `pnpm dev:slot template`; existing slots keep their data.
 - **Reading the data.** `pnpm dev:sql "SELECT ..."` queries this checkout's database, `pnpm dev:sql --main "SELECT ..."` the main one. It takes one SQL argument and no psql commands (`\d`). It logs in as `gctp_ro`, a login on the shared server that `pnpm dev` creates. That login can read every table, in any slot's database, and has no right to change one. Queries stop after 30 s unless they change that limit.
-  What it doesn't prevent: temporary tables and new large objects (neither changes existing data), and the login changing its own password or defaults, which the next `pnpm dev` resets.
+- **What `pnpm dev:sql` doesn't prevent.** A query can:
+  - create temporary tables and new large objects; neither changes existing data.
+  - change the login's own settings, also per database. The next `pnpm dev` resets them.
+  - set the login's own password. That opens no network login: the password counts as expired, and the login can't change that.
+  - read everything on the dev server, including the password hash of the admin login. `pg_read_all_data` covers that table too, and there is no simple way to exclude it.
+
+  `scripts/dev.env` runs as shell code, so whoever can edit it decides what the command does.
 - **Settings.** A worktree without its own `scripts/dev.env` inherits the main checkout's, except the ports, the uploads folder and `AUTH_DEV_BYPASS` (on: Google sign-in only redirects back to the main checkout's port).
 - **Stopping.** `pnpm dev:down` in a worktree stops that slot only. In the main checkout it stops the shared Postgres too, so it refuses while another slot runs (`--force` overrides).
 - **Cleaning up.** Before removing a worktree run `pnpm dev:slot drop` in it: it frees the slot and deletes its database. Forgot? `pnpm dev:slot prune` drops the slots of worktrees that are gone. `pnpm dev:slot list` shows them all.

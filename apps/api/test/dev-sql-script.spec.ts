@@ -136,11 +136,30 @@ describe("scripts/dev-sql.sh", () => {
     ["two queries", ["SELECT 1", "SELECT 2"]],
     ["a psql option", ["-U", "gctp"]],
     ["an option after --main", ["--main", "-U", "gctp"]],
+    ["an unknown option", ["--version"]],
+    ["an unknown option after --main", ["--main", "-l"]],
+    ["a second --main", ["--main", "--main"]],
   ])("prints the usage for %s", (_, args) => {
     const { docker, status, stderr } = devSql(args);
     expect(stderr).toContain('usage: pnpm dev:sql [--main] "SELECT ..."');
     expect(status).toBe(2);
     expect(docker).toBeUndefined();
+  });
+
+  it("prints the usage for --help, also through pnpm", () => {
+    for (const result of [
+      devSql(["--help"]),
+      run("pnpm", ["dev:sql", "--help"]),
+    ]) {
+      expect(result.stdout).toContain("usage: pnpm dev:sql");
+      expect(result.status).toBe(0);
+      expect(result.docker).toBeUndefined();
+    }
+  });
+
+  it("takes SQL that starts with a comment line", () => {
+    const query = "--main\nSELECT 1";
+    expect(devSql([query]).docker?.slice(5)).toEqual(psqlOn("gctp_dev", query));
   });
 
   it.each([["\\! id"], ["\\c - gctp"], ["\\"]])(
@@ -171,6 +190,18 @@ describe("scripts/dev-sql.sh", () => {
     expect(stderr).toContain("no dev slot yet: run 'pnpm dev' first");
     expect(status).toBe(1);
     expect(docker).toBeUndefined();
+  });
+
+  it("reads the main database from a worktree without a slot", () => {
+    writeFileSync(
+      join(checkout, "scripts/dev.env"),
+      "POSTGRES_DB_DEV=renamed\n",
+    );
+    const cwd = linkedWorktree({ slot: false });
+    const { docker, status } = devSql(["--main", "SELECT 1"], { cwd });
+    expect(docker?.slice(5)).toEqual(psqlOn("renamed", "SELECT 1"));
+    expect(status).toBe(0);
+    expect(existsSync(join(checkout, ".git/gctp-dev-slots"))).toBe(false);
   });
 
   it("points to pnpm dev only when psql could not connect", () => {
