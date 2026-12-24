@@ -61,7 +61,7 @@ Give the owner:
 
 Ask before changing what runs on UAT. UAT holds one feature at a time: say which branch and commit it runs now and which it would get, and how you checked that (for example the checkout's branch and commit, and when the containers were built).
 
-Say in the request that a yes covers the push, the PR and the merge on green CI. Ask again only if a check fails or the code changes after the acceptance; a rebase without conflicts doesn't count as a change.
+Say in the request that a yes covers the push and the PR; the merge gets its own request on green CI (step 7). Ask again only if a check fails or the code changes after the acceptance; a rebase without conflicts doesn't count as a change.
 
 ## 6. PR
 
@@ -74,7 +74,7 @@ After acceptance:
 
 ## 7. Merge
 
-On green CI: `gh pr merge --merge`, never squash or rebase-merge ([merge policy](../../../docs/sdlc/branching-and-prs.md#merge-policy)). Then:
+On green CI, run `pnpm land:check <pr>` and then the `pnpm land` line it prints, unchanged. The permission request for that line is the owner's approval of the merge, so have the summary of the change in front of them. If it is refused, stop. Never merge another way or set `owner-approval` yourself ([merge policy](../../../docs/sdlc/branching-and-prs.md#merge-policy)). Then:
 
 - Give the owner what this change adds to the next production upgrade: migrations, new or changed settings, jobs to run by hand. Say "nothing" if there is nothing.
 - `pnpm dev:slot drop`, and remove the worktree and branch you created.
