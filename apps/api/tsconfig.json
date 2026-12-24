@@ -16,6 +16,13 @@
     "noUncheckedIndexedAccess": false,
     "types": ["node", "multer"]
   },
+  // pnpm hard-links package files between worktrees. Without this, an install in any
+  // of them looks like an edit to tsc's watcher and restarts the dev api. Both lists
+  // are needed; the leading "/" also covers the node_modules of parent folders.
+  "watchOptions": {
+    "excludeDirectories": ["/**/node_modules"],
+    "excludeFiles": ["/**/node_modules"]
+  },
   "include": ["src/**/*"],
   "exclude": ["node_modules", "dist", "test", "**/*.spec.ts", "**/*.test.ts"]
 }
