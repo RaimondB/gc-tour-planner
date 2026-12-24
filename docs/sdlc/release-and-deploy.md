@@ -43,7 +43,8 @@ Several git worktrees can run `pnpm dev` at the same time. Each checkout has a *
   - create temporary tables and new large objects; neither changes existing data.
   - change the login's own settings, also per database. The next `pnpm dev` resets them.
   - set the login's own password. That opens no network login: the password counts as expired, and the login can't change that.
-  - read everything on the dev server, including the password hash of the admin login. `pg_read_all_data` covers that table too, and there is no simple way to exclude it.
+  - read every table on the dev server, including the password hash of the admin login. `pg_read_all_data` covers that table too, and there is no simple way to exclude it.
+  - keep running after its caller is killed: up to the 30 s limit, or without end if it switched that limit off.
 
   `scripts/dev.env` runs as shell code, so whoever can edit it decides what the command does.
 - **Settings.** A worktree without its own `scripts/dev.env` inherits the main checkout's, except the ports, the uploads folder and `AUTH_DEV_BYPASS` (on: Google sign-in only redirects back to the main checkout's port).
