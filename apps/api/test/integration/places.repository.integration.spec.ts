@@ -183,10 +183,11 @@ describe("a planned tour's place label (ADR-0036)", () => {
   });
 
   it("uses the place most of the walk is around, not the one it starts in", async () => {
+    // Two villages: a town would also win for being a town.
     await place("village", "Elmwick", 0, 0);
-    await place("town", "Marketbridge", 3000, 0);
+    await place("village", "Oakhollow", 3000, 0);
     const route = [at(0, 0), ...square(2500, 0, 1000), at(0, 0)];
-    expect(await plannedLabel(repo, route)).toBe("Marketbridge");
+    expect(await plannedLabel(repo, route)).toBe("Oakhollow");
   });
 
   it("ignores a forest the walk only starts in", async () => {
