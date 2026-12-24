@@ -34,7 +34,7 @@ All of it is pure and lives in `packages/shared/src/activities` (`track.ts`, `st
 
 `matchTours` samples ≤ 200 points evenly from the track and, per tour of the user, counts the share within **50 m** of the tour's route (`ST_DWithin` on `tours.geom`); tours with no point near are left out, the best five are returned. The import dialog preselects the tour the user opened it from, else the best match when ≥ 50 % of the walk follows it, else "a new ad hoc tour". There is no date rule: a tour is often saved (or re-saved) after it was walked.
 
-**Ad hoc tour** (no tour chosen): a `StoredPlan` built from the walk — `polyline` = the thinned track, `orderedCacheIds` = the caches visited (not passed) in visit order with their snapshot, `parking` = the start (`type: "user"`), `legs: []`, totals from the walk, `placeLabel` from OSM places (ADR-0036); named after the track's name or the place, plus the date; `tours.origin = 'adhoc'`. The tour and the walk are inserted in one transaction.
+**Ad hoc tour** (no tour chosen): a `StoredPlan` built from the walk — `polyline` = the thinned track, `orderedCacheIds` = the caches visited (not passed) in visit order with their snapshot, `parking` = the start (`type: "user"`), `legs: []`, totals from the walk, `placeLabel` = the place most of the walk is in or around, by the same rule as a planned tour ([ADR-0036](../adr/0036-osm-place-names.md); no label when the lookup fails, never a failed import); named after the track's name or the place, plus the date; `tours.origin = 'adhoc'`. The tour and the walk are inserted in one transaction.
 
 ## Storage
 

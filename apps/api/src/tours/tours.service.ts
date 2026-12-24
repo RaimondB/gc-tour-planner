@@ -186,18 +186,19 @@ export class ToursService {
   }
 
   /**
-   * Attach a human "place" label (nearest town / named park, ADR-0036) resolved
-   * from the tour's start anchor, so the client can name the tour + its GPX
-   * file recognisably. Best-effort: any failure (or no match) leaves the plan
+   * Attach a human "place" label (ADR-0036): the named park or the settlement
+   * most of the route is in or around, so the client can name the tour + its
+   * GPX file recognisably. Best-effort: any failure (or no match) leaves the plan
    * unlabelled — naming falls back to the parking name, then distance + caches.
    */
   private async withPlaceLabel(
     result: Tours.PlanResult,
   ): Promise<Tours.PlanResult> {
     if (result.placeLabel) return result;
-    const [lng, lat] = result.parking.point.coordinates;
     try {
-      const label = await this.places.resolvePlaceLabel(lng, lat);
+      const label = await this.places.resolvePlaceLabel(
+        result.polyline.coordinates,
+      );
       return label ? { ...result, placeLabel: label } : result;
     } catch (err) {
       this.logger.debug(
