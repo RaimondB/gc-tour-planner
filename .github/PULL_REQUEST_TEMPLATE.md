@@ -33,7 +33,7 @@ Docs and code change together — see [docs/sdlc/docs-policy.md](../docs/sdlc/do
 
 ## Verification
 
-- [ ] `pnpm verify` ran on the pushed commit, with nothing failed; its summary is pasted below, with a reason for each skipped check (docs-only: `pnpm verify docs-link`)
+- [ ] The checks [this change needs](../docs/sdlc/testing.md#which-checks-a-change-needs) ran on the pushed commit, with nothing failed; the row and the `pnpm verify` summary are pasted below
 - [ ] Bug fix: the repro test was written first and seen failing on the pre-fix code (name it + paste the failure line below)
 - [ ] No Groundspeak icons added; OSM attribution preserved on any map view changed
 

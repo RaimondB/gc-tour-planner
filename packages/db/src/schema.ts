@@ -292,7 +292,7 @@ export interface LandusePolygonsTable {
 
 /**
  * Named OSM settlement nodes (place=city/town/village/hamlet/suburb) — the
- * source of a tour's "place" label, resolved by nearest-point to the tour start
+ * source of a tour's "place" label, resolved by nearest-point along its route
  * (ADR-0036). Populated by the osm2pgsql pass that builds landuse_polygons;
  * schema declared in `infra/osm2pgsql/osm-features.lua` and
  * `packages/db/migrations/1786000000001_place_points.sql` — keep in lockstep.

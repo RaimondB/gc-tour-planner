@@ -132,7 +132,7 @@ CREATE TABLE place_points (                                   -- ADR-0036
   geom       GEOMETRY(Point, 4326) NOT NULL,                  -- settlement centre node
   PRIMARY KEY (osm_id)
 );
--- Nearest-place lookup names a tour by its town (KNN geom <-> point + ST_Distance cap).
+-- Names a tour by the place most of its route is around (bbox on geom + ST_Distance cap).
 CREATE INDEX place_points_geom_gix  ON place_points USING GIST (geom);
 CREATE INDEX place_points_place_idx ON place_points (place);
 

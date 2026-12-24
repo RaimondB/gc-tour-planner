@@ -14,7 +14,7 @@ The path for any change, from idea to running in prod:
 2. **Build and self-validate on dev.** Iterate with `pnpm dev` — the isolated `gctp-dev` compose project on shifted ports (see [release-and-deploy.md](release-and-deploy.md)); run unit / integration / e2e ([testing.md](testing.md)).
 3. **Independent review.** Someone who didn't build it does the user's task in the running app and reviews the diff; blockers and should-fix items are fixed before UAT. Claude sessions use the [`ux-reviewer`](../../.claude/agents/ux-reviewer.md) agent; the whole path from brief to merge is in the [`feature`](../../.claude/skills/feature/SKILL.md) skill.
 4. **Deploy the branch to UAT for owner acceptance.** UAT runs the in-flight feature branch (check it out + `docker compose up --build -d`); the owner validates the real, container-shape app **before** the PR.
-5. **Push + open a PR** into `main` — only after [`pnpm verify`](testing.md#before-every-push-pnpm-verify) passes locally; paste its summary in the PR. Batch commits; every push to an open PR re-runs CI (including e2e when it touches component interfaces or deployment), so no push-fix-push loops. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
+5. **Push + open a PR** into `main` — only after [the checks the change needs](testing.md#which-checks-a-change-needs) pass locally; paste the `pnpm verify` summary in the PR. Batch commits; every push to an open PR re-runs CI (including e2e when it touches component interfaces or deployment), so no push-fix-push loops. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
 6. **Merge** once CI is green (branch protection enforces a PR + passing checks — see Merge policy).
 7. **Promote to prod.** prod tracks `main` on a **separate host**; after the merge, pull `main` + redeploy there — manual (see [release-and-deploy.md](release-and-deploy.md)).
 
@@ -68,7 +68,7 @@ Then:
 Parallel sessions each work on their own branch in their own worktree (with its own dev slot, see [release-and-deploy.md](release-and-deploy.md#parallel-worktrees-dev-slots)). Branch protection requires a branch to be up to date with `main`, so merges land **one at a time, in an agreed order**:
 
 1. Merge the first PR on green CI.
-2. Rebase the next branch on the new `main`, run `pnpm verify` again, and push with `git push --force-with-lease`.
+2. Rebase the next branch on the new `main`, run [its checks](testing.md#which-checks-a-change-needs) again, and push with `git push --force-with-lease`.
 3. Wait for its CI, then merge; repeat.
 
 After a merge, delete the remote branch, then `pnpm dev:slot drop` and `git worktree remove` the worktree, then delete the local branch. `gh pr merge --delete-branch` can't delete a local branch while a worktree has it checked out.
@@ -86,6 +86,6 @@ One check is **advisory** (runs on every PR, but deliberately **not** in branch 
 
 - **`docs-links`** — lychee, run **offline**: flags relative links and in-page `#anchor`s between Markdown files that don't resolve to a real path/heading. It goes red on a broken link as a visible signal, but a stale doc link shouldn't block shipping code — fix it in-PR or in follow-up. External URLs are intentionally **not** checked (non-deterministic). This is the integrity check for our heavily cross-linked docs/ADRs now that Prettier no longer touches Markdown.
 
-`pnpm test:e2e` (Playwright) runs locally before every push, in `pnpm verify`, and in the `e2e` workflow when a PR changes component interfaces or deployment ([ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)); it is path-filtered, so it is not a required check (a PR that skips it would never report). Treat red e2e as blocking anyway. Red CI on a **required** check blocks merge; a red `docs-links` does not.
+`pnpm test:e2e` (Playwright) runs locally before every push that changes the app, in `pnpm verify`, and in the `e2e` workflow when a PR changes component interfaces or deployment ([ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)); it is path-filtered, so it is not a required check (a PR that skips it would never report). Treat red e2e as blocking anyway. Red CI on a **required** check blocks merge; a red `docs-links` does not.
 
 > To promote `docs-links` from advisory to blocking later, add it to branch protection's required-status-checks list (a GitHub repo setting).

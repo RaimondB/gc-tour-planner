@@ -188,11 +188,12 @@ export const PlanResult = z.object({
    */
   legs: z.array(PlanLeg).default([]),
   /**
-   * Human "place" label for the tour — the nearest town / named park resolved
-   * server-side from OSM (ADR-0036), e.g. "Wageningen" or "Bospark". Drives a
-   * recognisable default tour name + GPX filename. Absent when nothing resolves
-   * (or for plans made before this existed); the client falls back to the
-   * parking name, then distance + cache count.
+   * Human "place" label for the tour — the named park or the settlement most
+   * of the route is in or around, resolved server-side from OSM (ADR-0036),
+   * e.g. "Wageningen" or "Bospark". Drives a recognisable default tour name +
+   * GPX filename. Absent when nothing resolves (or for plans made before this
+   * existed); the client falls back to the parking name, then distance + cache
+   * count.
    */
   placeLabel: z.string().optional(),
 });
