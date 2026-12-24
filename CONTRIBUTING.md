@@ -47,15 +47,13 @@ pnpm --filter @gctp/api dev
 pnpm --filter @gctp/web dev
 ```
 
-Quality gates (all must pass):
+Quality gates (all must pass). Run them with `pnpm dev` running in another terminal, and paste the summary in your PR:
 
 ```bash
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm test:e2e
-pnpm licenses:check
+pnpm verify
 ```
+
+It lists the checks it had to skip, and why. See [testing.md](docs/sdlc/testing.md#before-every-push-pnpm-verify).
 
 ## Coding conventions
 

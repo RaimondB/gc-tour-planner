@@ -2,6 +2,17 @@
 
 Three layers. Each catches what the others miss; don't substitute.
 
+## Before every push: `pnpm verify`
+
+`pnpm verify` ([scripts/verify.sh](../../scripts/verify.sh)) runs every local check: `format`, `lint`, `typecheck`, `build`, `unit`, `integration`, `e2e`, `licence` and `docs-link`. Start this worktree's `pnpm dev` first, for e2e. It keeps going after a failure, so one run shows everything, and ends with a summary to paste in the PR.
+
+- **Only some checks:** `pnpm verify lint unit`. Docs-only changes need just `pnpm verify docs-link`. The summary lists the others as skipped and stays INCOMPLETE, with the line "every selected check passed" when they did.
+- **A skipped check is not a pass.** The summary says PASS only when all nine ran and passed. A check is skipped when you didn't select it, or when something it needs is missing: Docker for `integration`, this worktree's running dev stack for `e2e`, [lychee](https://lychee.cli.rs) for `docs-link`. Say in the PR why a skip is acceptable.
+- **Exit code:** 0 all passed, 1 something failed, 2 incomplete (nothing failed, but a check was skipped or files changed during the run), 64 wrong arguments, 130 interrupted. Use Ctrl-C: a signal to only the pnpm process takes effect when the running check ends.
+- **`licence` covers little:** `pnpm licenses:check` inspects only the root package, not the dependencies. Check the licence of a new or upgraded dependency by hand ([LICENSING.md](../LICENSING.md#2-hard-compatibility-rules)).
+- **Fresh results:** `lint`, `typecheck`, `build` and `unit` ignore the turbo cache, which can replay an old pass when a file outside the package changed.
+- `integration` and `e2e` wait for the [test lock](#e2e-tests--playwright) when another worktree has it. The waiting counts in their duration.
+
 ## Unit tests — pure functions
 
 For pure logic with no I/O: the GPX parser, TSP, clustering, score functions, marginal-trim, planner sub-routines, zod-derived helpers.
@@ -31,7 +42,7 @@ For the actual user flow: GPX upload → filter → plan → save.
 - **One heavy run at a time.** `test:e2e` and `test:integration` take a lock shared by all worktrees ([scripts/with-test-lock.sh](../../scripts/with-test-lock.sh)); a second run waits for the first. Don't bypass it. Unit tests, lint and typecheck run in parallel freely.
 - **The host's network doesn't matter.** Chromium drops its connections when any network interface on the host changes, and every container that starts or stops changes one, so pages used to lose half their modules (`net::ERR_NETWORK_CHANGED`) while other work ran. `test:e2e` ([scripts/e2e.sh](../../scripts/e2e.sh)) hides those changes from the browser with [without-netlink.py](../../scripts/lib/without-netlink.py) (Linux; without `python3` it warns and runs unprotected). Inside a run `sudo` and `os.networkInterfaces()` don't work. Start one spec the same way: `pnpm --filter @gctp/web test:e2e e2e/<name>.spec.ts`, not a bare `playwright test`.
 - **CI:** the `e2e` workflow runs the whole suite on PR pushes that **change an interface between components or the deployment** — wire schemas (`packages/shared`), the web API client, API controllers / auth / bootstrap, migrations, the OSRM client, `infra/`, Vite config, the lockfile, or the e2e suite itself and the scripts that start it (exact list in the workflow) — against a fresh PostGIS + Valkey and a **fake OSRM** (`infra/ci/fake-osrm.mjs`: straight lines, OSRM's wire format — [ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)). A newer push cancels the running job.
-- **Locally before every push — required.** Run `pnpm test:e2e` against your dev stack and push only when it's green; batch commits instead of push-fix-push loops on an open PR (each push costs a full CI run). If CI's e2e fails, reproduce it locally before pushing a fix.
+- **Locally before every push — required**, as part of [`pnpm verify`](#before-every-push-pnpm-verify). Push only when it's green; batch commits instead of push-fix-push loops on an open PR (each push costs a full CI run). If CI's e2e fails, reproduce it locally before pushing a fix.
 - **E2E tests the integration points, not routing quality.** Don't assert real-road details (exact metres, leg alternatives) — CI's routes are straight lines. Routing behaviour belongs in unit/integration tests; a bug that needs real road geometry is reproduced there or as a local e2e against the dev stack (real OSRM).
 - Slow: ~minutes. Don't write E2E tests for things a unit or integration test could cover instead.
 
