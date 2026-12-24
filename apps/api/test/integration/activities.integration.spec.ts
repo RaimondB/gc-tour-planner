@@ -457,4 +457,42 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     expect(walks).toHaveLength(0);
     expect(Privacy.PRIVACY_VERSION).toBeTruthy();
   });
+
+  it("names an unnamed walk after the village it is around, not a town 5 km away", async () => {
+    const me = await user("walk-place@gctp.local");
+    await privacy.grant(me, "walks");
+    for (const [id, place, name, e, n] of [
+      [1, "village", "Elmwick", 750, 200],
+      [2, "town", "Marketbridge", 750, 5000],
+    ] as const) {
+      const [lng, lat] = at(e, n);
+      await sql`
+        INSERT INTO place_points (osm_id, place, name, geom)
+        VALUES (${id}, ${place}, ${name},
+          ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326))
+      `.execute(pg.db);
+    }
+    const unnamed = xml.replace("<name>Test walk</name>", "");
+    const created = await service.create(me, unnamed, "gpx", { outcomes: [] });
+    const adhoc = await tours.getById(me, created.activity.tourId);
+    expect(adhoc.name).toBe("Walk in Elmwick · 2030-06-01");
+  });
+
+  it("still imports a walk when the place lookup fails", async () => {
+    const me = await user("walk-noplace@gctp.local");
+    await privacy.grant(me, "walks");
+    const failing = new ActivitiesService(
+      new ActivitiesRepository(pg.db),
+      new SavedToursRepository(pg.db),
+      {
+        resolvePlaceLabel: () => Promise.reject(new Error("no database")),
+      } as unknown as PlacesRepository,
+      privacy,
+      new ConsentPurgeRegistry(),
+    );
+    const unnamed = xml.replace("<name>Test walk</name>", "");
+    const created = await failing.create(me, unnamed, "gpx", { outcomes: [] });
+    const adhoc = await tours.getById(me, created.activity.tourId);
+    expect(adhoc.name).toBe("Walk · 2030-06-01");
+  });
 });

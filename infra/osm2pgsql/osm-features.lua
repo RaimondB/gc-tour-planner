@@ -6,13 +6,15 @@
 -- Single Lua script, four output tables, single PBF pass:
 --   * landuse_polygons    — landuse / natural / leisure polygons used for
 --                           cluster scoring (ADR-0009); `name` anchors a tour's
---                           "place" when it sits in a named park/forest (ADR-0036).
+--                           "place" when most of it is in a named park/forest
+--                           (ADR-0036).
 --   * parking_facilities  — amenity=parking nodes/ways/relations used for
 --                           tour-start picking + map overlay (ADR-0011).
 --   * car_roads           — quiet, car-accessible road ways used to snap
 --                           "nearest road" tour-start parking (ADR-0012).
 --   * place_points        — named settlement nodes (place=city/town/village/
---                           hamlet/suburb) used to name a tour by its town (ADR-0036).
+--                           hamlet/suburb) used to name a tour by the place it
+--                           is around (ADR-0036).
 --
 -- Schema must stay in lockstep with the matching migrations:
 --   * packages/db/migrations/1779610000000_landuse_polygons.sql
@@ -81,8 +83,8 @@ end
 --
 -- Named settlement nodes (place=city/town/village/hamlet/suburb) — the source
 -- of a tour's human "place" label ("Wageningen"). Points only (OSM maps
--- settlements as a node at the centre); the nearest one to a tour's start
--- anchors its name. Deliberately excludes finer place kinds (neighbourhood /
+-- settlements as a node at the centre); the one nearest to most of a tour's
+-- route names it. Deliberately excludes finer place kinds (neighbourhood /
 -- locality / isolated_dwelling) to keep the table small and the labels
 -- recognisable. See ADR-0036.
 
