@@ -20,9 +20,10 @@ pnpm dev:down       # stop dev infra (volumes preserved)
 5. Refuses to start if `API_PORT_DEV=3000` (another service on the host owns 3000).
 6. Probes the OSRM URL (non-fatal): warns if unreachable. Planner endpoints 500 until UAT's OSRM is up; everything else (uploads, filtering, map markers, admin) works regardless.
 7. Waits for postgres health (~5 s).
-8. Runs any pending migrations via `pnpm --filter @gctp/db migrate:up`.
-9. Launches api on `localhost:3030` and web on `localhost:5173` in parallel with interleaved `[api]`/`[web]` logs.
-10. `Ctrl-C` cleans up api+web. Infra stays up.
+8. Creates or resets the read-only login that `pnpm dev:sql` uses ([below](#parallel-worktrees-dev-slots)).
+9. Runs any pending migrations via `pnpm --filter @gctp/db migrate:up`.
+10. Launches api on `localhost:3030` and web on `localhost:5173` in parallel with interleaved `[api]`/`[web]` logs.
+11. `Ctrl-C` cleans up api+web. Infra stays up.
 
 ### Parallel worktrees: dev slots
 
@@ -37,6 +38,15 @@ Several git worktrees can run `pnpm dev` at the same time. Each checkout has a *
 | api / web       | `:3030` / `:5173` | `:3030+10n` / `:5173+10n`             | no                        |
 
 - **Database.** A new slot's database is a copy of `gctp_dev_template`, which is built once from `gctp_dev`, landuse polygons included, so no slot repeats the OSM import. Refresh it with `pnpm dev:slot template`; existing slots keep their data.
+- **Reading the data.** `pnpm dev:sql "SELECT ..."` queries this checkout's database, `pnpm dev:sql --main "SELECT ..."` the main one. It takes one SQL argument and no psql commands (`\d`). It logs in as `gctp_ro`, a login on the shared server that `pnpm dev` creates. That login can read every table, in any slot's database, and has no right to change one. Queries stop after 30 s unless they change that limit.
+- **What `pnpm dev:sql` doesn't prevent.** A query can:
+  - create temporary tables and new large objects; neither changes existing data.
+  - change the login's own settings, also per database. The next `pnpm dev` resets them.
+  - set the login's own password. That opens no network login: the password counts as expired, and the login can't change that.
+  - read every table on the dev server, including the password hash of the admin login. `pg_read_all_data` covers that table too, and there is no simple way to exclude it.
+  - keep running after its caller is killed: up to the 30 s limit, or without end if it switched that limit off.
+
+  `scripts/dev.env` runs as shell code, so whoever can edit it decides what the command does.
 - **Settings.** A worktree without its own `scripts/dev.env` inherits the main checkout's, except the ports, the uploads folder and `AUTH_DEV_BYPASS` (on: Google sign-in only redirects back to the main checkout's port).
 - **Stopping.** `pnpm dev:down` in a worktree stops that slot only. In the main checkout it stops the shared Postgres too, so it refuses while another slot runs (`--force` overrides).
 - **Cleaning up.** Before removing a worktree run `pnpm dev:slot drop` in it: it frees the slot and deletes its database. Forgot? `pnpm dev:slot prune` drops the slots of worktrees that are gone. `pnpm dev:slot list` shows them all.

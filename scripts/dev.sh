@@ -16,8 +16,8 @@
 #      scripts/dev.env if present (or just use defaults).
 #   2. Build packages/shared and packages/db, which api and web import built.
 #   3. Bring up infra: postgres and valkey via the dev compose file.
-#   4. Wait for postgres health, create the slot's database if it is new,
-#      then run any pending migrations.
+#   4. Wait for postgres health, create the slot's database if it is new and
+#      the read-only login of `pnpm dev:sql`, then run any pending migrations.
 #   5. Launch api (slot 0: :3030) + web (slot 0: :5173) on the host with
 #      hot reload + interleaved [api]/[web] logs. Ctrl-C stops both;
 #      infra keeps running.
@@ -126,6 +126,7 @@ if ! compose_shared exec -T postgres \
 fi
 
 [ "$SLOT" = 0 ] || dev_slot_db
+dev_ro_login
 
 echo "→ Running migrations"
 DATABASE_URL="$HOST_DB_URL" pnpm --filter @gctp/db migrate:up
