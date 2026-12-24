@@ -53,7 +53,7 @@ Quality gates (all must pass). Run them with `pnpm dev` running in another termi
 pnpm verify
 ```
 
-It lists the checks it had to skip, and why. See [testing.md](docs/sdlc/testing.md#before-every-push-pnpm-verify).
+It lists the checks it had to skip, and why. Some changes need fewer checks, such as docs only: see [testing.md](docs/sdlc/testing.md#which-checks-a-change-needs).
 
 ## Coding conventions
 
