@@ -59,17 +59,20 @@ refused connections from GitHub runners on most attempts, even with retries.
 5. **Local first.** Each push costs a full run, so the SDLC requires running
    `pnpm test:e2e` locally before pushing and batching commits — no
    push-fix-push loops on an open PR. Docs-only changes need only the docs-link
-   check. Locally the dev stack uses the real
-   (shared) OSRM, so real routing still gets exercised before every push.
+   check, and tools that affect neither the app nor how tests or the dev
+   stack start skip e2e (2026-12-24,
+   [testing.md](../sdlc/testing.md#which-checks-a-change-needs)). Locally the
+   dev stack uses the real (shared) OSRM, so real routing still gets exercised
+   before every push that changes the app.
 
 ## Consequences
 
 - E2E regressions at component boundaries show up on the PR that causes
   them; a change inside one component (e.g. a map layer) doesn't run e2e in
   CI, so its bugs need unit/integration tests — the local `pnpm test:e2e`
-  before every push still exercises the flows. No external downloads,
-  no data cache, deterministic routes. A run is install + build + Chromium +
-  suite, in parallel with `build`.
+  before every push that changes the app still exercises the flows. No external
+  downloads, no data cache, deterministic routes. A run is install + build +
+  Chromium + suite, in parallel with `build`.
 - A bug that only reproduces with real road geometry can't be an e2e test in
   CI; reproduce it at the unit/integration level, or as a local e2e against the
   dev stack.

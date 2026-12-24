@@ -50,8 +50,9 @@ export function tourFilename(
 /**
  * The single "place" anchor for a tour, used by **both** the save name and the
  * GPX filename so the two can never diverge. Prefers the server-resolved place
- * label (nearest town / named park, ADR-0036), then the named OSM parking
- * feature, else null. Trimmed + bounded so it's a safe name/filename component.
+ * label (the place most of the route is around, ADR-0036), then the named OSM
+ * parking feature, else null. Trimmed + bounded so it's a safe name/filename
+ * component.
  */
 export function tourPlace(plan: PlanResult): string | null {
   const raw = plan.placeLabel ?? plan.parking.osm?.name ?? null;

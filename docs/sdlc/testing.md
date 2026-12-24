@@ -6,12 +6,32 @@ Three layers. Each catches what the others miss; don't substitute.
 
 `pnpm verify` ([scripts/verify.sh](../../scripts/verify.sh)) runs every local check: `format`, `lint`, `typecheck`, `build`, `unit`, `integration`, `e2e`, `licence` and `docs-link`. Start this worktree's `pnpm dev` first, for e2e. It keeps going after a failure, so one run shows everything, and ends with a summary to paste in the PR.
 
-- **Only some checks:** `pnpm verify lint unit`. Docs-only changes need just `pnpm verify docs-link`. The summary lists the others as skipped and stays INCOMPLETE, with the line "every selected check passed" when they did.
-- **A skipped check is not a pass.** The summary says PASS only when all nine ran and passed. A check is skipped when you didn't select it, or when something it needs is missing: Docker for `integration`, this worktree's running dev stack for `e2e`, [lychee](https://lychee.cli.rs) for `docs-link`. Say in the PR why a skip is acceptable.
+- **Only some checks:** `pnpm verify lint unit`. Which checks a change needs: [below](#which-checks-a-change-needs). The summary lists the others as skipped and stays INCOMPLETE, with the line "every selected check passed" when they did.
+- **A skipped check is not a pass.** The summary says PASS only when all nine ran and passed. A check is skipped when you didn't select it, or when something it needs is missing: Docker for `integration`, this worktree's running dev stack for `e2e`, [lychee](https://lychee.cli.rs) for `docs-link`. Say in the PR why a skipped check that the change needs is acceptable.
 - **Exit code:** 0 all passed, 1 something failed, 2 incomplete (nothing failed, but a check was skipped or files changed during the run), 64 wrong arguments, 130 interrupted. Use Ctrl-C: a signal to only the pnpm process takes effect when the running check ends.
 - **`licence` covers little:** `pnpm licenses:check` inspects only the root package, not the dependencies. Check the licence of a new or upgraded dependency by hand ([LICENSING.md](../LICENSING.md#2-hard-compatibility-rules)).
 - **Fresh results:** `lint`, `typecheck`, `build` and `unit` ignore the turbo cache, which can replay an old pass when a file outside the package changed.
 - `integration` and `e2e` wait for the [test lock](#e2e-tests--playwright) when another worktree has it. The waiting counts in their duration.
+
+### Which checks a change needs
+
+The bigger the impact, the more checks. When several rows apply, run the checks of all of them; when in doubt, take the heavier row.
+
+| Change | Before the push |
+|---|---|
+| Docs only, including agent and skill files | `pnpm verify docs-link` |
+| Tools that affect neither the app nor how tests or the dev stack start | the quick checks, plus the tool's own integration test if it has one |
+| Web only | the quick checks and `e2e` |
+| API or planner | everything: `pnpm verify` |
+| `packages/shared`, `packages/db`, auth, offline/PWA, dependencies, `infra/`, CI, test setup, build and lint configuration (`packages/config`, `turbo.json`, tsconfig), `pnpm dev` and its scripts | everything, and the reviewer runs everything too |
+
+Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, under two minutes. For a web-only change, add `e2e` to that list.
+
+- **A new or changed test is not test setup.** It follows the row of the code it tests. Test setup is what many tests share: the Playwright and Vitest configuration, helpers and shared fixtures (such as `global-setup.ts`, `import-files.ts`, `ux-audit.ts`, `integration-helpers.ts`, `test-helpers.ts`) and the scripts that start the tests. A new fixture for one spec is not.
+- **While building or fixing,** run only the tests for the part that changed.
+- **Before the push,** run the row's checks once, on the final version after taking in `main`. Run them again only when the code changes after that.
+- **The reviewer** uses the app, reads the diff and tries to break it. For a change to the screens that includes the [UX checks](#ux-checks-accessibility-touch-targets-screenshots), for their screenshots. Only for the last row does the reviewer run everything: on the branch under review, so before the builder's own run for the push.
+- **In the PR,** name the row next to the summary. A selection always ends as INCOMPLETE; that is fine when every check of the row passed.
 
 ## Unit tests — pure functions
 
@@ -42,7 +62,7 @@ For the actual user flow: GPX upload → filter → plan → save.
 - **One heavy run at a time.** `test:e2e` and `test:integration` take a lock shared by all worktrees ([scripts/with-test-lock.sh](../../scripts/with-test-lock.sh)); a second run waits for the first. Don't bypass it. Unit tests, lint and typecheck run in parallel freely.
 - **The host's network doesn't matter.** Chromium drops its connections when any network interface on the host changes, and every container that starts or stops changes one, so pages used to lose half their modules (`net::ERR_NETWORK_CHANGED`) while other work ran. `test:e2e` ([scripts/e2e.sh](../../scripts/e2e.sh)) hides those changes from the browser with [without-netlink.py](../../scripts/lib/without-netlink.py) (Linux; without `python3` it warns and runs unprotected). Inside a run `sudo` and `os.networkInterfaces()` don't work. Start one spec the same way: `pnpm --filter @gctp/web test:e2e e2e/<name>.spec.ts`, not a bare `playwright test`.
 - **CI:** the `e2e` workflow runs the whole suite on PR pushes that **change an interface between components or the deployment** — wire schemas (`packages/shared`), the web API client, API controllers / auth / bootstrap, migrations, the OSRM client, `infra/`, Vite config, the lockfile, or the e2e suite itself and the scripts that start it (exact list in the workflow) — against a fresh PostGIS + Valkey and a **fake OSRM** (`infra/ci/fake-osrm.mjs`: straight lines, OSRM's wire format — [ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)). A newer push cancels the running job.
-- **Locally before every push — required**, as part of [`pnpm verify`](#before-every-push-pnpm-verify). Push only when it's green; batch commits instead of push-fix-push loops on an open PR (each push costs a full CI run). If CI's e2e fails, reproduce it locally before pushing a fix.
+- **Locally before a push — required** when [the change needs it](#which-checks-a-change-needs), so for every change to the app. Push only when it's green; batch commits instead of push-fix-push loops on an open PR (each push costs a full CI run). If CI's e2e fails, reproduce it locally before pushing a fix.
 - **E2E tests the integration points, not routing quality.** Don't assert real-road details (exact metres, leg alternatives) — CI's routes are straight lines. Routing behaviour belongs in unit/integration tests; a bug that needs real road geometry is reproduced there or as a local e2e against the dev stack (real OSRM).
 - Slow: ~minutes. Don't write E2E tests for things a unit or integration test could cover instead.
 
@@ -54,7 +74,7 @@ For the actual user flow: GPX upload → filter → plan → save.
 - on the phone, checks that every control is at least 44×44 px (`--tap-min`, [ux-strategy.md](../design/ux-strategy.md#accessibility--touch)),
 - saves a screenshot to `apps/web/ux-screenshots/<device>/<screen>.png`. The folder is git-ignored: the screenshots can show the dev user's own data, so check one before sharing it. They are for looking at, not compared pixel by pixel. The `.json` beside each screenshot also lists the known issues found and what axe couldn't decide.
 
-Run only these: `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. CI runs them only when it runs the e2e suite, so not for a PR that changes only styles or components: run them locally before every push.
+Run only these: `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. CI runs them only when it runs the e2e suite, so not for a PR that changes only styles or components: run them locally before the push.
 
 - **New screen or state?** Add an `auditScreen(page, "<name>")` call to the spec.
 - **A failure** names the rule, the element and the measured value. Fix the UI. `ux-known-issues.ts` holds only the problems that existed when the checks were added; a new entry needs the owner's OK, and it covers only that kind of element at today's size. Most entries go by class, so a new control of a listed kind (another `button.primary`, say) is covered too: check new controls by eye. The last test fails on entries that match nothing any more: remove an entry together with its fix.

@@ -49,7 +49,7 @@ For a full production-shape stack (everything in containers, OSRM preprocessing 
 cd infra && cp .env.example .env && docker compose up --build
 ```
 
-Before a push: `pnpm verify` (all checks). Single tasks: `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm test:e2e` · `pnpm licenses:check`. More detail — including the dev/UAT split — is in [CLAUDE.md](CLAUDE.md) and [docs/sdlc/](docs/sdlc/index.md).
+Before a push: `pnpm verify` (all checks; [some changes need fewer](docs/sdlc/testing.md#which-checks-a-change-needs)). Single tasks: `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm test:e2e` · `pnpm licenses:check`. More detail — including the dev/UAT split — is in [CLAUDE.md](CLAUDE.md) and [docs/sdlc/](docs/sdlc/index.md).
 
 ## Repository
 

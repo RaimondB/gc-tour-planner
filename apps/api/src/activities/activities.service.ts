@@ -5,6 +5,7 @@ import {
   BadRequestException,
   ForbiddenException,
   Injectable,
+  Logger,
   NotFoundException,
   type OnModuleInit,
 } from "@nestjs/common";
@@ -79,6 +80,8 @@ interface ParsedWalk {
  */
 @Injectable()
 export class ActivitiesService implements OnModuleInit {
+  private readonly logger = new Logger(ActivitiesService.name);
+
   constructor(
     private readonly repo: ActivitiesRepository,
     private readonly tours: SavedToursRepository,
@@ -619,10 +622,22 @@ export class ActivitiesService implements OnModuleInit {
     return { track, line, near, stats };
   }
 
+  /** The place a walk is around. A failed lookup must not stop the import. */
+  private async placeOf(walk: ParsedWalk): Promise<string | null> {
+    try {
+      return await this.places.resolvePlaceLabel(walk.line.coordinates);
+    } catch (err) {
+      // Not the message: a database error may quote the walk's positions.
+      this.logger.debug(`place-label resolve failed: ${(err as Error).name}`);
+      return null;
+    }
+  }
+
   /**
    * The tour a walk makes when it matches none of the user's tours (FR-A2):
    * the track is the route, the caches visited (not walked past) in visit
-   * order are its caches, the start is its parking, named after the place.
+   * order are its caches, the start is its parking, named after the place most
+   * of it is around (ADR-0036).
    */
   private async adhocTour(
     ownerId: string,
@@ -633,7 +648,7 @@ export class ActivitiesService implements OnModuleInit {
     const [lng, lat] = walk.line.coordinates[0]!;
     const visited = stats.visits.filter((v) => !v.passed);
     const byId = new Map(walk.near.map((c) => [Number(c.id), c]));
-    const place = await this.places.resolvePlaceLabel(lng, lat);
+    const place = await this.placeOf(walk);
     const plan: Tours.StoredPlan = {
       orderedCacheIds: visited.map((v) => v.cacheId),
       droppedCacheIds: [],
