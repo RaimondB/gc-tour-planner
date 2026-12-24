@@ -28,18 +28,22 @@ const HEAD = "a".repeat(40);
 const OTHER = "b".repeat(40);
 const TITLE = "fix(web): keep the plan after a reload";
 const API = "repos/RaimondB/gc-tour-planner";
+const POLICY =
+  "Pull request #12 is not mergeable: the base branch policy prohibits the merge.";
+const CONFLICT =
+  "Pull request #12 is not mergeable: the merge commit cannot be cleanly created.";
 
 // Like GitHub, it merges only a marked commit that is still the PR's last one,
 // and refuses with the same message when the mark is missing.
-const FAKE_GH = `#!/usr/bin/env node
+const STAND_IN = `
 const { appendFileSync, existsSync, readFileSync, writeFileSync } = require("node:fs");
 const { CALLS, STATE } = process.env;
-const args = process.argv.slice(2);
+module.exports = (args) => {
 const call = args.join(" ");
 appendFileSync(CALLS, JSON.stringify(args) + "\\n");
 const gh = JSON.parse(readFileSync(STATE, "utf8"));
 const save = () => writeFileSync(STATE, JSON.stringify(gh));
-const policy = "Pull request #12 is not mergeable: the base branch policy prohibits the merge.";
+const policy = "${POLICY}";
 const count = (part) => (gh.counts[part] = (gh.counts[part] ?? 0) + 1);
 
 // Holds this call until the test has sent its signal.
@@ -48,8 +52,9 @@ if (gh.holdAt && call.includes(gh.holdAt)) {
   while (!existsSync(CALLS + ".go")) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
 }
 
+const inRange = (n, { from = 1, to = Infinity }) => n >= from && n <= to;
 let output = "", error;
-const broken = gh.broken.find((b) => call.includes(b.call) && count("broken " + b.call) >= (b.from ?? 1));
+const broken = gh.broken.find((b) => call.includes(b.call) && inRange(count("broken " + b.call), b));
 if (broken) {
   if (broken.answer !== undefined) output = broken.answer;
   if (broken.answer === undefined || broken.exit) error = "HTTP 502";
@@ -58,8 +63,7 @@ for (const change of gh.changes) {
   if (call.includes(change.after) && count("change " + change.after) === (change.time ?? 1)) Object.assign(gh.pr, change.pr);
 }
 save();
-if (output) console.log(output);
-if (error) { console.error(error); process.exitCode = 1; }
+return { output, error };
 
 function answer() {
   const api = "${API}/";
@@ -78,6 +82,7 @@ function answer() {
     gh.marks[args[3].slice((api + "statuses/").length)] = args[5].slice("state=".length);
     json({});
   } else if (args[0] === "pr" && args[1] === "merge") {
+    if (gh.falseSuccess) return;
     if (gh.mergeError) error = gh.mergeError;
     else if (gh.slowMerges-- > 0 || gh.marks[gh.pr.head.sha] !== "success") error = policy;
     else if (args.at(-1) !== gh.pr.head.sha) error = "Head branch was modified";
@@ -87,6 +92,32 @@ function answer() {
     }
   } else error = "the stand-in for gh doesn't know: " + call;
 }
+};
+`;
+
+const GH_COMMAND = `#!/usr/bin/env node
+const { output, error } = require("../stand-in.cjs")(process.argv.slice(2));
+if (output) console.log(output);
+if (error) { console.error(error); process.exitCode = 1; }
+`;
+
+// Answers inside the script's own process. Hundreds of real gh processes would
+// slow down the tests that run at the same time.
+const GH_IN_PROCESS = `
+const childProcess = require("node:child_process");
+const { EventEmitter } = require("node:events");
+const { PassThrough } = require("node:stream");
+childProcess.spawn = (command, args) => {
+  if (command !== "gh") throw new Error("unexpected command " + command);
+  const { output, error } = require("./stand-in.cjs")(args);
+  const child = Object.assign(new EventEmitter(), { stdout: new PassThrough(), stderr: new PassThrough() });
+  child.stdout.end(output);
+  child.stderr.end(error);
+  const ended = [child.stdout, child.stderr].map((stream) => new Promise((resolve) => stream.on("end", resolve)));
+  Promise.all(ended).then(() => child.emit("close", error ? 1 : 0, null));
+  return child;
+};
+require("node:module").syncBuiltinESMExports();
 `;
 
 const run = (
@@ -133,10 +164,13 @@ const readyToLand = () => ({
     answer?: string;
     exit?: boolean;
     from?: number;
+    to?: number;
   }[],
   /** What someone else does to the PR right after a call. */
   changes: [] as { after: string; time?: number; pr: object }[],
   mergeError: "",
+  /** gh reports a merge that didn't happen. */
+  falseSuccess: false,
   slowMerges: 0,
   connectionLost: false,
   holdAt: "",
@@ -148,7 +182,9 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
   beforeAll(() => {
     top = mkdtempSync(join(tmpdir(), "gctp-land-"));
     mkdirSync(join(top, "bin"));
-    writeFileSync(join(top, "bin/gh"), FAKE_GH, { mode: 0o755 });
+    writeFileSync(join(top, "stand-in.cjs"), STAND_IN);
+    writeFileSync(join(top, "in-process.cjs"), GH_IN_PROCESS);
+    writeFileSync(join(top, "bin/gh"), GH_COMMAND, { mode: 0o755 });
     mkdirSync(join(top, "scripts"));
     for (const file of ["package.json", "scripts/land.mjs"]) {
       cpSync(join(repo, file), join(top, file));
@@ -206,7 +242,10 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
   }
 
   const land = (state: State, ...args: string[]) =>
-    start(state, process.execPath, ["scripts/land.mjs", ...args]);
+    start(state, process.execPath, [
+      ...["--require", "./in-process.cjs", "scripts/land.mjs"],
+      ...args,
+    ]);
   const landIt = (state: State) => land(state, "12", HEAD, TITLE);
   const check = (state: State) => land(state, "--check", "12");
   const ready = (change: (state: State) => void = () => {}) => {
@@ -496,19 +535,17 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
     );
     expect(run.merges).toBe(0);
     expect(run.after.marks).toEqual({ [HEAD]: "failure" });
-    expect(run.stderr).toContain("not merged, and owner-approval taken back");
+    expect(run.stderr).toContain("PR 12 not merged. owner-approval taken back");
     expect(run.stderr).toContain("HTTP 502");
     expect(run.status).toBe(1);
   });
 
   it("takes the mark back when the merge fails, and can be run again", async () => {
-    const failed = await landIt(
-      ready((s) => (s.mergeError = "Merge conflict")),
-    );
+    const failed = await landIt(ready((s) => (s.mergeError = CONFLICT)));
     expect(failed.stderr).toContain(
-      "not merged, and owner-approval taken back",
+      "PR 12 not merged. owner-approval taken back",
     );
-    expect(failed.stderr).toContain("Merge conflict");
+    expect(failed.stderr).toContain(CONFLICT);
     expect(failed.merges).toBe(1);
     expect(failed.after.marks).toEqual({ [HEAD]: "failure" });
     expect(failed.status).toBe(1);
@@ -521,12 +558,12 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
   it("says so when the mark can't be taken back", async () => {
     const run = await landIt(
       ready((s) => {
-        s.mergeError = "Merge conflict";
+        s.mergeError = CONFLICT;
         s.broken.push({ call: "state=failure" });
       }),
     );
     expect(run.after.marks).toEqual({ [HEAD]: "success" });
-    expect(run.stderr).toContain("Merge conflict");
+    expect(run.stderr).toContain(CONFLICT);
     expect(run.stderr).toContain("MAY STILL HAVE owner-approval");
     expect(run.stderr).toContain("HTTP 502");
     expect(run.status).toBe(1);
@@ -575,6 +612,69 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
     expect(run.stderr).toContain("UNKNOWN whether PR 12 was merged");
     expect(run.stderr).toContain("may still have owner-approval");
     expect(run.after.marks).toEqual({ [HEAD]: "success" });
+    expect(run.status).toBe(1);
+  });
+
+  it("reads the PR again when GitHub doesn't answer after the merge", async () => {
+    const run = await landIt(
+      ready((s) => s.broken.push({ call: "pulls/12", from: 3, to: 4 })),
+    );
+    expect(run.stdout).toContain("PR 12 merged into main");
+    expect(run.status).toBe(0);
+  });
+
+  it.each([
+    ["not mergeable", CONFLICT, 1],
+    ["the base branch policy", POLICY, 1],
+    ["a GitHub error", "GraphQL: Head branch was modified (mergePR)", 1],
+  ])(
+    "takes the mark back after a refusal by %s, also when the PR can't be read",
+    async (_, mergeError, merges) => {
+      const run = await landIt(
+        ready((s) => {
+          s.mergeError = mergeError;
+          s.broken.push({ call: "pulls/12", from: 3 });
+        }),
+      );
+      expect(run.merges).toBe(merges);
+      expect(run.stderr).toContain(
+        "PR 12 not merged. owner-approval taken back",
+      );
+      expect(run.stderr).toContain("could not be read afterwards");
+      expect(run.after.marks).toEqual({ [HEAD]: "failure" });
+      expect(run.status).toBe(1);
+    },
+  );
+
+  it.each([
+    ["connection reset by peer"],
+    ["gh ended with SIGTERM"],
+    ["HTTP 502: Bad Gateway"],
+    ["GraphQL: Something went wrong while executing your query."],
+  ])("doesn't claim that nothing was merged after '%s'", async (mergeError) => {
+    const lost = ready((s) => (s.mergeError = mergeError));
+    const run = await landIt(lost);
+    expect(run.stderr).toContain(
+      "GitHub doesn't show PR 12 as merged yet; check the PR",
+    );
+    expect(run.stderr).toContain(mergeError);
+    expect(run.stderr).not.toContain("not merged");
+    expect(run.after.marks).toEqual({ [HEAD]: "failure" });
+    expect(run.status).toBe(1);
+
+    lost.broken.push({ call: "pulls/12", from: 3 });
+    const unread = await landIt(lost);
+    expect(unread.stderr).toContain("UNKNOWN whether PR 12 was merged");
+    expect(unread.after.marks).toEqual({ [HEAD]: "success" });
+    expect(unread.status).toBe(1);
+  });
+
+  it("doesn't believe gh when it reports a merge that didn't happen", async () => {
+    const run = await landIt(ready((s) => (s.falseSuccess = true)));
+    expect(run.merges).toBe(1);
+    expect(run.stdout).not.toContain("merged into main");
+    expect(run.stderr).toContain("doesn't show PR 12 as merged yet");
+    expect(run.after.marks).toEqual({ [HEAD]: "failure" });
     expect(run.status).toBe(1);
   });
 
@@ -657,7 +757,7 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
     "still takes the mark back after %s while doing so (%s)",
     async (signal, _, command, args) => {
       const state = ready((s) => {
-        s.mergeError = "Merge conflict";
+        s.mergeError = CONFLICT;
         s.holdAt = "state=failure";
       });
       const run = await start(state, command, [...args], signal);

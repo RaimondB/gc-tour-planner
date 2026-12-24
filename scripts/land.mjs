@@ -27,6 +27,9 @@ const GREEN = ["success", "neutral", "skipped"]; // what GitHub counts as passed
 const MERGE_ATTEMPTS = 4;
 const RETRY_MS = Number(process.env.LAND_RETRY_MS ?? 2000); // the tests set 0
 const NOT_YET = /base branch policy prohibits the merge/;
+// GitHub's or gh's own no. Any other error, such as a lost connection, leaves
+// open whether the merge happened.
+const REFUSED = /not mergeable|HTTP 4\d\d|GraphQL: (?!Something went wrong)/;
 
 // Characters that don't show, or change the order in which others show.
 const INVISIBLE =
@@ -254,32 +257,50 @@ const setMark = (commit, state, description) =>
     ...["-f", `description=${description}`],
   );
 
+/** The PR after a change, or the error when GitHub doesn't answer three times. */
+async function readPrAgain(number) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return { pr: await readPr(number) };
+    } catch (error) {
+      if (attempt === 3) return { error: error.message };
+      await sleep(RETRY_MS);
+    }
+  }
+}
+
 /**
- * Sets the mark and merges. Returns why the merge failed, or nothing when gh
- * says it worked; what really happened is for the caller to find out.
+ * Sets the mark and merges. Returns nothing when gh says it worked, or why not
+ * and whether it is sure that nothing was merged. What really happened is for
+ * the caller to find out.
  */
 async function markAndMerge(number, commit, title) {
   const mark = await setMark(
     ...[commit, "success", `The owner approved merging PR ${number}`],
   );
-  if (!mark.ok) return `setting ${MARK} failed: ${mark.error}`;
+  if (!mark.ok) {
+    return { reason: `setting ${MARK} failed: ${mark.error}`, sure: true };
+  }
   console.log(`✔ ${MARK} set on ${commit}`);
 
   for (let attempt = 1; ; attempt++) {
-    if (interrupted) return "interrupted";
+    if (interrupted) return { reason: "interrupted", sure: true };
     const merge = await gh(
       ...["pr", "merge", number, "--repo", REPO],
       ...["--merge", "--match-head-commit", commit],
     );
     if (merge.ok) return undefined;
+    const failure = { reason: merge.error, sure: REFUSED.test(merge.error) };
     if (attempt === MERGE_ATTEMPTS || !NOT_YET.test(merge.error)) {
-      return merge.error;
+      return failure;
     }
     await sleep(RETRY_MS);
-    const pr = await readPr(number);
-    if (pr.merged) return merge.error;
+    const { pr } = await readPrAgain(number);
+    if (!pr || pr.merged) return failure;
     const problems = [...prProblems(pr), ...differences(pr, commit, title)];
-    if (problems.length > 0) return `the PR changed:${lines(problems)}`;
+    if (problems.length > 0) {
+      return { reason: `the PR changed:${lines(problems)}`, sure: true };
+    }
   }
 }
 
@@ -315,27 +336,20 @@ async function land(number, commit, title) {
     ...differences(now, commit, title),
   ]);
 
-  let failure;
-  try {
-    failure = await markAndMerge(number, commit, title);
-  } catch (error) {
-    failure = error.message;
-  }
+  const failure = await markAndMerge(number, commit, title);
 
   // Ask GitHub instead of trusting the exit code: a lost connection can hide a
   // merge that did happen.
-  let after;
-  try {
-    after = await readPr(number);
-  } catch (error) {
+  const { pr: after, error } = await readPrAgain(number);
+  if (!after && !failure?.sure) {
     stop(
-      `UNKNOWN whether PR ${number} was merged: ${error.message}\n` +
-        (failure ? `Before that: ${failure}\n` : "") +
+      `UNKNOWN whether PR ${number} was merged: ${error}\n` +
+        (failure ? `Before that: ${failure.reason}\n` : "") +
         `${commit} may still have ${MARK}. Look at the PR on GitHub. If it is ` +
-        `open, the next 'pnpm land' for this commit sets the mark again or takes it back.`,
+        `still open, run the same line again.`,
     );
   }
-  if (after.merged) {
+  if (after?.merged) {
     const problems = differences(after, commit, title);
     if (problems.length > 0) {
       stop(`PR ${number} IS MERGED, but not as approved:${lines(problems)}`);
@@ -344,12 +358,18 @@ async function land(number, commit, title) {
     return;
   }
 
-  failure ??= "gh reported a merge, but the PR is still not merged";
+  // Without a clear refusal the merge may still be on its way.
+  const result = failure?.sure
+    ? `PR ${number} not merged`
+    : `GitHub doesn't show PR ${number} as merged yet; check the PR`;
+  const reason =
+    (failure?.reason ?? "gh reported a merge") +
+    (after ? "" : `\nThe PR could not be read afterwards: ${error}`);
   const undo = await setMark(commit, "failure", `PR ${number} was not merged`);
   stop(
     undo.ok
-      ? `PR ${number} not merged, and ${MARK} taken back from ${commit}: ${failure}`
-      : `PR ${number} not merged: ${failure}\n` +
+      ? `${result}. ${MARK} taken back from ${commit}: ${reason}`
+      : `${result}: ${reason}\n` +
           `${commit} MAY STILL HAVE ${MARK}, so it could be merged without a new ` +
           `approval. Taking it back failed: ${undo.error}`,
   );

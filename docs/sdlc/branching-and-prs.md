@@ -65,6 +65,7 @@ Land a PR with two commands ([scripts/land.mjs](../../scripts/land.mjs)):
 - `pnpm land` changes nothing unless the PR is open, not a draft, goes to `main`, and has exactly that last commit and title; the branch is up to date with `main`; every review conversation is resolved; and every check that ran on the commit is finished and green, so also `e2e` and `docs-links`.
 - It looks at the PR again just before it sets the mark. A gap of about a second stays, in which someone could change the title or the base branch; the command then reports that the PR isn't merged as approved. The commit can't change unnoticed: GitHub merges only the one given.
 - **When the merge doesn't happen, it takes the mark back** (`owner-approval` becomes `failure`), also after Ctrl-C. Solve the reason it gives and run the command again. If it says the mark may still be there, tell the owner: that commit could be merged without a new approval.
+- **After a forced kill** (`SIGKILL`, a crash) or when it doesn't know the result, look at the PR. If it is still open, run the same line again.
 - When the PR was already merged as given, it says so and changes nothing.
 - Don't set `owner-approval` by hand and don't merge with `gh pr merge` or the button on GitHub.
 
