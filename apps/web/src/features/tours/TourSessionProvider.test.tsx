@@ -105,13 +105,14 @@ function renderProvider() {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={qc}>
       <TourSessionProvider>
         <Harness />
       </TourSessionProvider>
     </QueryClientProvider>,
   );
+  return { ...view, qc };
 }
 
 beforeEach(() => {
@@ -218,6 +219,25 @@ describe("TourSessionProvider", () => {
     fireEvent.click(screen.getByText("mark"));
     await waitFor(() =>
       expect(screen.getByTestId("preview").textContent).toBe("true"),
+    );
+  });
+
+  // A find was stored but the re-read failed: the popup said found, the map
+  // and the count did not, until the tour was opened again.
+  it("retries a failed refresh of the open tour", async () => {
+    getTour.mockResolvedValueOnce(detail("t1", false));
+    const { qc } = renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() =>
+      expect(screen.getByTestId("preview").textContent).toBe("false"),
+    );
+    getTour
+      .mockRejectedValueOnce(new Error("blip"))
+      .mockResolvedValue(detail("t1", true));
+    void qc.invalidateQueries({ queryKey: ["tour"] });
+    await waitFor(
+      () => expect(screen.getByTestId("preview").textContent).toBe("true"),
+      { timeout: 4000 },
     );
   });
 

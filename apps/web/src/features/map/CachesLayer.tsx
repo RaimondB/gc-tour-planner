@@ -48,6 +48,7 @@ import { CachePopup } from "./CachePopup.js";
 import { PARKING_MIN_ZOOM } from "./parking-zoom.js";
 import { isDragGesture } from "./pointer-drag.js";
 import type { SavedTourRef } from "../tours/saved-tour-footprints.js";
+import { refreshAfterFind } from "./refresh-after-find.js";
 
 const CACHES_SOURCE = "gctp-caches";
 const CACHES_CIRCLE_LAYER = "gctp-caches-circle";
@@ -990,7 +991,7 @@ export function CachesLayer({
                 found = !found;
                 toggledSource = found ? (detail?.findSource ?? "manual") : null;
                 renderPopup();
-                void queryClient.invalidateQueries({ queryKey: ["caches"] });
+                refreshAfterFind(queryClient, id);
               } catch (err) {
                 console.error("toggle found failed", err);
               }
