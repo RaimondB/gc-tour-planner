@@ -98,7 +98,7 @@ The path for any change:
    - `docker compose logs -f api web cloudflared` for the first minute.
    - Check that the deploy took: each rebuilt container's `CreatedAt` is from this run, a string new in this change is in the served bundle (`docker compose exec web grep -l '<string>' /usr/share/nginx/html/assets/*.js`), and `/api/health` answers through `web`. A compose run can exit 0 and still leave an old container running.
    - UAT runs one branch at a time. Say which branch or commit it runs whenever that changes, so no one tests against code they don't expect.
-3. **PR** — open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links). Merge on green.
+3. **PR** — open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links). On green, land it with `pnpm land`, which the owner approves ([merge policy](branching-and-prs.md#merge-policy)).
 4. **prod** — prod tracks `main` on a separate host; promote **manually** after the merge. On the prod host:
    - `git checkout main && git pull --ff-only` — prod must sit exactly on `main`; if `--ff-only` refuses, the checkout drifted (don't force — investigate).
    - `cd infra && docker compose up --build -d`, then tail logs to confirm health + tunnel registration.

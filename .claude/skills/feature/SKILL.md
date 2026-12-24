@@ -74,7 +74,7 @@ After acceptance:
 
 ## 7. Merge
 
-On green CI, run `pnpm land:check <pr>` and then the `pnpm land` line it prints, unchanged. The permission request for that line is the owner's approval of the merge, so have the summary of the change in front of them. If it is refused, stop. Never merge another way or set `owner-approval` yourself ([merge policy](../../../docs/sdlc/branching-and-prs.md#merge-policy)). Then:
+On green CI, from an up-to-date checkout of `main`, run `pnpm land:check <pr>` and then the `pnpm land` line it prints, unchanged. The permission request for that line is the owner's approval of the merge, so have the summary of the change in front of them. If it is refused, stop. Never merge another way or set `owner-approval` yourself ([merge policy](../../../docs/sdlc/branching-and-prs.md#merge-policy)). Then:
 
 - Give the owner what this change adds to the next production upgrade: migrations, new or changed settings, jobs to run by hand. Say "nothing" if there is nothing.
 - `pnpm dev:slot drop`, and remove the worktree and branch you created.

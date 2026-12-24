@@ -61,8 +61,11 @@ Land a PR with two commands ([scripts/land.mjs](../../scripts/land.mjs)):
 1. `pnpm land:check <pr>` only reads. It says why the PR can't land yet, or prints the exact command for step 2.
 2. `pnpm land <pr> <full commit> '<PR title>'` sets `owner-approval` on that commit and merges it. **The owner approves this command; that is the approval of the merge.** In a Claude session it is the permission request for the command, so show the owner the change first.
 
-- `pnpm land` changes nothing unless the PR is open, not a draft, goes to `main`, and has exactly that last commit and title; the branch is up to date with `main`; and every check that ran on the commit is finished and green, so also `e2e` and `docs-links`.
-- "Marked but not merged" means that the commit has `owner-approval` but GitHub refused the merge, for example because of an open conversation. Solve that and run the command again. When it was already merged, it says so and changes nothing.
+- **Run both from an up-to-date checkout of `main`,** not from the PR's branch: a branch that changes the script would land itself by its own rules.
+- `pnpm land` changes nothing unless the PR is open, not a draft, goes to `main`, and has exactly that last commit and title; the branch is up to date with `main`; every review conversation is resolved; and every check that ran on the commit is finished and green, so also `e2e` and `docs-links`.
+- It looks at the PR again just before it sets the mark. A gap of about a second stays, in which someone could change the title or the base branch; the command then reports that the PR isn't merged as approved. The commit can't change unnoticed: GitHub merges only the one given.
+- **When the merge doesn't happen, it takes the mark back** (`owner-approval` becomes `failure`), also after Ctrl-C. Solve the reason it gives and run the command again. If it says the mark may still be there, tell the owner: that commit could be merged without a new approval.
+- When the PR was already merged as given, it says so and changes nothing.
 - Don't set `owner-approval` by hand and don't merge with `gh pr merge` or the button on GitHub.
 
 Then:
@@ -82,7 +85,7 @@ Parallel sessions each work on their own branch in their own worktree (with its 
 2. Rebase the next branch on the new `main`, run [its checks](testing.md#which-checks-a-change-needs) again, and push with `git push --force-with-lease`.
 3. Wait for its CI, then land it; repeat. The rebased commit needs its own `owner-approval`, so ask the owner only when the PR is next.
 
-After a merge, delete the remote branch, then `pnpm dev:slot drop` and `git worktree remove` the worktree, then delete the local branch. `gh pr merge --delete-branch` can't delete a local branch while a worktree has it checked out.
+After a merge, delete the remote branch, then `pnpm dev:slot drop` and `git worktree remove` the worktree, then delete the local branch, which git refuses while a worktree has it checked out.
 
 `gh pr edit` fails on this repository (a deprecated Projects API call); change a PR's body with `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<file>`.
 

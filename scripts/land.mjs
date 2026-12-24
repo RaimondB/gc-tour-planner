@@ -7,59 +7,102 @@
 //   pnpm land <pr> <full commit> '<PR title>'    marks that commit owner-approved and merges it
 //
 // The owner approves the `pnpm land` command by its arguments, so it does
-// nothing unless they are exactly what GitHub has.
+// nothing unless they are exactly what GitHub has. When the merge doesn't
+// happen it takes the mark back: a marked commit could be merged unasked.
 // Exit codes: 0 done (or, for the check, ready), 1 refused or failed, 2 usage.
 
-import { spawnSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { setTimeout as sleep } from "node:timers/promises";
 
-const REPO = "RaimondB/gc-tour-planner";
+const OWNER = "RaimondB";
+const NAME = "gc-tour-planner";
+const REPO = `${OWNER}/${NAME}`;
 const MARK = "owner-approval";
 const REQUIRED = ["build", "licenses"];
 const ACTIONS_APP = 15368; // GitHub Actions; another app can't stand in for our CI
 const GREEN = ["success", "neutral", "skipped"]; // what GitHub counts as passed
+
+// GitHub can take a moment to see the new mark, and refuses the merge until then.
+const MERGE_ATTEMPTS = 4;
+const RETRY_MS = Number(process.env.LAND_RETRY_MS ?? 2000); // the tests set 0
+const NOT_YET = /base branch policy prohibits the merge/;
+
+// Characters that don't show, or change the order in which others show.
+const INVISIBLE =
+  /[\p{C}\p{Zl}\p{Zp}\u034f\u115f\u1160\u17b4\u17b5\u2800\u3164\uffa0]/u;
 
 class Stop extends Error {}
 const stop = (message) => {
   throw new Stop(message);
 };
 
-function gh(...args) {
-  const run = spawnSync("gh", args, {
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "pipe"],
-    timeout: 60_000,
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_HOST: "github.com" },
-  });
-  const error =
-    run.error?.message ?? (run.stderr.trim() || `exit ${run.status}`);
-  return { ok: !run.error && run.status === 0, out: run.stdout, error };
+// An interrupt never ends the run halfway: it is acted on between two calls.
+let interrupted = false;
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(signal, () => (interrupted = true));
+}
+// A closed terminal or pipe must not end it either.
+for (const stream of [process.stdout, process.stderr]) {
+  stream.on("error", () => {});
 }
 
-/** One GitHub API answer. Anything but valid JSON with a zero exit stops the run. */
-function api(path, ...options) {
-  const { ok, out, error } = gh("api", `repos/${REPO}/${path}`, ...options);
-  if (!ok) stop(`GitHub could not be asked for ${path}: ${error}`);
+/** Runs gh in its own process group, where an interrupt of ours doesn't reach it. */
+function gh(...args) {
+  return new Promise((resolve) => {
+    const child = spawn("gh", args, {
+      detached: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: 60_000,
+      env: { ...process.env, GH_PROMPT_DISABLED: "1", GH_HOST: "github.com" },
+    });
+    let out = "";
+    let err = "";
+    child.stdout.setEncoding("utf8").on("data", (data) => (out += data));
+    child.stderr.setEncoding("utf8").on("data", (data) => (err += data));
+    child.on("error", (e) => resolve({ ok: false, out, error: e.message }));
+    child.on("close", (code, signal) =>
+      resolve({
+        ok: code === 0,
+        out,
+        error: err.trim() || `gh ended with ${signal ?? `exit code ${code}`}`,
+      }),
+    );
+  });
+}
+
+/** One GitHub answer. Anything but valid JSON with a zero exit stops the run. */
+async function api(what, ...args) {
+  const { ok, out, error } = await gh("api", ...args);
+  if (!ok) stop(`GitHub could not be asked for ${what}: ${error}`);
   try {
     return JSON.parse(out);
   } catch {
-    return stop(`unexpected answer from GitHub for ${path}`);
+    return unexpected(what);
   }
 }
+const unexpected = (what) => stop(`unexpected answer from GitHub for ${what}`);
+const isText = (value) => typeof value === "string" && value !== "";
 
 /** A complete list. A second page would hide checks, so it is refused. */
-function list(path, key) {
-  const answer = api(`${path}?per_page=100`);
+async function list(path, key, valid) {
+  const answer = await api(path, `repos/${REPO}/${path}?per_page=100`);
   const items = answer?.[key];
   if (!Array.isArray(items) || answer.total_count !== items.length) {
     stop(`incomplete answer from GitHub for ${path}`);
   }
+  if (!items.every((item) => item && valid(item))) unexpected(path);
   return items;
 }
 
-function readPr(number) {
-  const pr = api(`pulls/${number}`);
+const validCheck = (check) =>
+  isText(check.status) &&
+  (check.status !== "completed" || isText(check.conclusion)) &&
+  Number.isInteger(check.app?.id);
+
+async function readPr(number) {
+  const what = `PR ${number}`;
+  const pr = await api(what, `repos/${REPO}/pulls/${number}`);
   const found = {
     title: pr?.title,
     state: pr?.state,
@@ -70,12 +113,10 @@ function readPr(number) {
   };
   const valid =
     String(pr?.number) === number &&
-    [found.title, found.state, found.base].every(
-      (v) => typeof v === "string",
-    ) &&
+    [found.title, found.state, found.base].every(isText) &&
     [found.draft, found.merged].every((v) => typeof v === "boolean") &&
     /^[0-9a-f]{40}$/.test(found.head);
-  if (!valid) stop(`unexpected answer from GitHub for PR ${number}`);
+  if (!valid) unexpected(what);
   return found;
 }
 
@@ -86,32 +127,47 @@ function prProblems(pr) {
   if (pr.draft) problems.push("the PR is a draft");
   if (pr.base !== "main")
     problems.push(`the PR goes to '${pr.base}', not main`);
-  // Invisible or reordering characters would make the approved line misleading.
-  if (/\p{C}/u.test(pr.title)) {
+  // They would make the line the owner approves misleading.
+  if (INVISIBLE.test(pr.title)) {
     problems.push("the title has invisible or control characters");
   }
   return problems;
 }
 
-/** Why this commit can't land: behind main, or a check that isn't green. */
-function commitProblems(commit) {
+/** How this PR differs from what the owner approved. */
+function differences(pr, commit, title) {
   const problems = [];
-  const { behind_by: behind } = api(`compare/main...${commit}`) ?? {};
-  if (!Number.isInteger(behind)) stop("unexpected answer from GitHub for main");
-  if (behind > 0)
+  if (pr.head !== commit) problems.push(`the PR's last commit is ${pr.head}`);
+  if (pr.title !== title) {
+    problems.push(`the PR's title is ${JSON.stringify(pr.title)}`);
+  }
+  if (pr.base !== "main")
+    problems.push(`the PR goes to '${pr.base}', not main`);
+  return problems;
+}
+
+/** Why this commit can't land: behind main, or a check that isn't green. */
+async function commitProblems(commit) {
+  const problems = [];
+  const compared = await api("main", `repos/${REPO}/compare/main...${commit}`);
+  const behind = compared?.behind_by;
+  if (!Number.isInteger(behind)) unexpected("main");
+  if (behind !== 0)
     problems.push(`the branch is ${behind} commit(s) behind main`);
 
-  const runs = list(`commits/${commit}/check-runs`, "check_runs");
+  const runs = await list(
+    `commits/${commit}/check-runs`,
+    "check_runs",
+    (run) => isText(run.name) && validCheck(run),
+  );
   for (const name of REQUIRED) {
-    const own = runs.filter(
-      (run) => run.name === name && run.app?.id === ACTIONS_APP,
-    );
+    const own = runs.filter((r) => r.name === name && r.app.id === ACTIONS_APP);
     if (own.length === 0) problems.push(`the check '${name}' did not run`);
-    // Skipped counts as passed on GitHub, but then nothing was built.
-    else if (
-      own.some((r) => r.status === "completed" && r.conclusion === "skipped")
-    ) {
-      problems.push(`the check '${name}' was skipped`);
+    // Skipped and neutral count as passed on GitHub, but then nothing was proved.
+    for (const { conclusion } of own) {
+      if (conclusion === "skipped" || conclusion === "neutral") {
+        problems.push(`the check '${name}' was not done: ${conclusion}`);
+      }
     }
   }
   for (const run of runs) {
@@ -124,8 +180,12 @@ function commitProblems(commit) {
 
   // A workflow can be waiting, or fail to start, before it has any check run.
   // Suites of other apps can stay queued forever without running anything.
-  const suites = list(`commits/${commit}/check-suites`, "check_suites");
-  for (const suite of suites.filter((s) => s.app?.id === ACTIONS_APP)) {
+  const suites = await list(
+    `commits/${commit}/check-suites`,
+    "check_suites",
+    validCheck,
+  );
+  for (const suite of suites.filter((s) => s.app.id === ACTIONS_APP)) {
     if (suite.status !== "completed") {
       problems.push("a CI workflow has not finished");
     } else if (!GREEN.includes(suite.conclusion)) {
@@ -133,21 +193,51 @@ function commitProblems(commit) {
     }
   }
 
-  for (const status of list(`commits/${commit}/status`, "statuses")) {
+  const statuses = await list(
+    `commits/${commit}/status`,
+    "statuses",
+    (status) => isText(status.context) && isText(status.state),
+  );
+  for (const status of statuses) {
     if (status.context !== MARK && status.state !== "success") {
       problems.push(`the status '${status.context}' is ${status.state}`);
     }
   }
-  return [...new Set(problems)];
+  return problems;
 }
 
-const lines = (problems) => problems.map((p) => `\n  - ${p}`).join("");
+/** GitHub refuses a merge with open review conversations, after the mark. */
+async function conversationProblems(number) {
+  const query =
+    `query{repository(owner:"${OWNER}",name:"${NAME}"){pullRequest(number:${number})` +
+    `{reviewThreads(first:100){totalCount nodes{isResolved}}}}}`;
+  const what = "the review conversations";
+  const answer = await api(what, "graphql", "-f", `query=${query}`);
+  const threads = answer?.data?.repository?.pullRequest?.reviewThreads;
+  const nodes = threads?.nodes;
+  if (
+    !Array.isArray(nodes) ||
+    threads.totalCount !== nodes.length ||
+    !nodes.every((node) => typeof node?.isResolved === "boolean")
+  ) {
+    stop(`incomplete answer from GitHub for ${what}`);
+  }
+  const open = nodes.filter((node) => !node.isResolved).length;
+  return open > 0 ? [`${open} review conversation(s) not resolved`] : [];
+}
+
+const lines = (problems) =>
+  [...new Set(problems)].map((p) => `\n  - ${p}`).join("");
 const shellQuote = (text) => `'${text.replaceAll("'", `'\\''`)}'`;
 
-function check(number) {
-  const pr = readPr(number);
+async function check(number) {
+  const pr = await readPr(number);
   if (pr.merged) stop(`PR ${number} is already merged`);
-  const problems = [...prProblems(pr), ...commitProblems(pr.head)];
+  const problems = [
+    ...prProblems(pr),
+    ...(await commitProblems(pr.head)),
+    ...(await conversationProblems(number)),
+  ];
   if (problems.length > 0) {
     stop(`PR ${number} can't land yet:${lines(problems)}`);
   }
@@ -157,60 +247,112 @@ function check(number) {
   console.log(`pnpm land ${number} ${pr.head} ${shellQuote(pr.title)}`);
 }
 
-function land(number, commit, title) {
-  const pr = readPr(number);
+const setMark = (commit, state, description) =>
+  gh(
+    ...["api", "--method", "POST", `repos/${REPO}/statuses/${commit}`],
+    ...["-f", `state=${state}`, "-f", `context=${MARK}`],
+    ...["-f", `description=${description}`],
+  );
+
+/**
+ * Sets the mark and merges. Returns why the merge failed, or nothing when gh
+ * says it worked; what really happened is for the caller to find out.
+ */
+async function markAndMerge(number, commit, title) {
+  const mark = await setMark(
+    ...[commit, "success", `The owner approved merging PR ${number}`],
+  );
+  if (!mark.ok) return `setting ${MARK} failed: ${mark.error}`;
+  console.log(`✔ ${MARK} set on ${commit}`);
+
+  for (let attempt = 1; ; attempt++) {
+    if (interrupted) return "interrupted";
+    const merge = await gh(
+      ...["pr", "merge", number, "--repo", REPO],
+      ...["--merge", "--match-head-commit", commit],
+    );
+    if (merge.ok) return undefined;
+    if (attempt === MERGE_ATTEMPTS || !NOT_YET.test(merge.error)) {
+      return merge.error;
+    }
+    await sleep(RETRY_MS);
+    const pr = await readPr(number);
+    if (pr.merged) return merge.error;
+    const problems = [...prProblems(pr), ...differences(pr, commit, title)];
+    if (problems.length > 0) return `the PR changed:${lines(problems)}`;
+  }
+}
+
+async function land(number, commit, title) {
+  const pr = await readPr(number);
   if (pr.merged) {
-    if (pr.head !== commit) {
-      stop(`PR ${number} is already merged, but with commit ${pr.head}`);
+    const problems = differences(pr, commit, title);
+    if (problems.length > 0) {
+      stop(
+        `PR ${number} is already merged, but not as given:${lines(problems)}`,
+      );
     }
     console.log(`✔ PR ${number} is already merged. Nothing changed.`);
     return;
   }
-  const problems = prProblems(pr);
-  if (pr.head !== commit) problems.push(`the PR's last commit is ${pr.head}`);
-  if (pr.title !== title) {
-    problems.push(`the PR's title is ${JSON.stringify(pr.title)}`);
-  }
-  if (problems.length === 0) problems.push(...commitProblems(commit));
-  if (problems.length > 0) {
-    stop(`PR ${number} not merged, nothing changed:${lines(problems)}`);
+
+  const refuse = (problems) => {
+    if (interrupted) problems.push("interrupted");
+    if (problems.length > 0) {
+      stop(`PR ${number} not merged, nothing changed:${lines(problems)}`);
+    }
+  };
+  refuse([...prProblems(pr), ...differences(pr, commit, title)]);
+  refuse([
+    ...(await commitProblems(commit)),
+    ...(await conversationProblems(number)),
+  ]);
+  // The checks took a while, so look once more just before the first change.
+  const now = await readPr(number);
+  refuse([
+    ...(now.merged ? ["someone else merged it just now"] : []),
+    ...prProblems(now),
+    ...differences(now, commit, title),
+  ]);
+
+  let failure;
+  try {
+    failure = await markAndMerge(number, commit, title);
+  } catch (error) {
+    failure = error.message;
   }
 
-  const mark = gh(
-    ...["api", "--method", "POST", `repos/${REPO}/statuses/${commit}`],
-    ...["-f", "state=success", "-f", `context=${MARK}`],
-    ...["-f", `description=The owner approved merging PR ${number}`],
-  );
-  if (!mark.ok) {
-    stop(
-      `PR ${number} not merged: setting ${MARK} on ${commit} failed ` +
-        `(it may be set all the same): ${mark.error}`,
-    );
-  }
-  console.log(`✔ ${MARK} set on ${commit}`);
-
-  const merge = gh(
-    ...["pr", "merge", number, "--repo", REPO],
-    ...["--merge", "--match-head-commit", commit],
-  );
   // Ask GitHub instead of trusting the exit code: a lost connection can hide a
   // merge that did happen.
   let after;
   try {
-    after = readPr(number);
+    after = await readPr(number);
   } catch (error) {
     stop(
-      `the commit is marked, but whether PR ${number} was merged is unknown. ` +
-        `Run 'pnpm land:check ${number}'. ${merge.ok ? "" : `${merge.error}\n`}${error.message}`,
+      `UNKNOWN whether PR ${number} was merged: ${error.message}\n` +
+        (failure ? `Before that: ${failure}\n` : "") +
+        `${commit} may still have ${MARK}. Look at the PR on GitHub. If it is ` +
+        `open, the next 'pnpm land' for this commit sets the mark again or takes it back.`,
     );
   }
-  if (!after.merged) {
-    stop(
-      `MARKED BUT NOT MERGED: ${commit} has ${MARK}, PR ${number} is still open. ` +
-        `${merge.ok ? "GitHub gave no reason" : merge.error}`,
-    );
+  if (after.merged) {
+    const problems = differences(after, commit, title);
+    if (problems.length > 0) {
+      stop(`PR ${number} IS MERGED, but not as approved:${lines(problems)}`);
+    }
+    console.log(`✔ PR ${number} merged into main with a merge commit`);
+    return;
   }
-  console.log(`✔ PR ${number} merged into main with a merge commit`);
+
+  failure ??= "gh reported a merge, but the PR is still not merged";
+  const undo = await setMark(commit, "failure", `PR ${number} was not merged`);
+  stop(
+    undo.ok
+      ? `PR ${number} not merged, and ${MARK} taken back from ${commit}: ${failure}`
+      : `PR ${number} not merged: ${failure}\n` +
+          `${commit} MAY STILL HAVE ${MARK}, so it could be merged without a new ` +
+          `approval. Taking it back failed: ${undo.error}`,
+  );
 }
 
 /**
@@ -225,7 +367,7 @@ function pnpmArgs() {
   return (input.match(string) ?? []).map((s) => JSON.parse(s));
 }
 
-function main() {
+async function main() {
   let args = process.argv.slice(2);
   const checkOnly = args[0] === "--check";
   if (checkOnly) args.shift();
@@ -246,13 +388,12 @@ function main() {
     );
     return 2;
   }
-  if (checkOnly) check(number);
-  else land(number, commit, title);
+  await (checkOnly ? check(number) : land(number, commit, title));
   return 0;
 }
 
 try {
-  process.exitCode = main();
+  process.exitCode = await main();
 } catch (error) {
   // An unexpected error is a refusal too, never a pass.
   console.error(`✘ ${error instanceof Stop ? error.message : error.stack}`);
