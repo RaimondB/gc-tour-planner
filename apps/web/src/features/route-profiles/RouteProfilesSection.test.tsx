@@ -55,28 +55,53 @@ async function openEditor() {
 }
 
 describe("RouteProfilesSection editor", () => {
-  it("changes a setting and saves it without crashing", async () => {
+  it("switches a setting off and saves it without crashing", async () => {
     updateRouteProfile.mockResolvedValue({});
     const skip = await openEditor();
-    const before = skip.checked;
+    expect(skip.checked).toBe(true);
     fireEvent.click(skip);
-    expect(skip.checked).toBe(!before);
+    expect(skip.checked).toBe(false);
 
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(updateRouteProfile).toHaveBeenCalledOnce());
     expect(
       updateRouteProfile.mock.calls[0]![1].settings.filters
         .excludeSavedTourCaches,
-    ).toBe(!before);
+    ).toBe(false);
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull(),
     );
   });
 
-  it("closes without a change", async () => {
-    await openEditor();
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+  it.each(["Cancel", "Close"])(
+    "closes without a question after no change (%s)",
+    async (button) => {
+      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+      await openEditor();
+      fireEvent.click(screen.getByRole("button", { name: button }));
+      expect(confirm).not.toHaveBeenCalled();
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
+    },
+  );
+
+  it("asks before it discards a change", async () => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const skip = await openEditor();
+    fireEvent.click(skip);
+
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(confirm).toHaveBeenCalledExactlyOnceWith(
+      "Discard your changes to this profile?",
+    );
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    expect(skip.isConnected).toBe(true);
+    expect(skip.checked).toBe(false);
+
+    confirm.mockReturnValue(true);
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(confirm).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(updateRouteProfile).not.toHaveBeenCalled();
   });
 });
