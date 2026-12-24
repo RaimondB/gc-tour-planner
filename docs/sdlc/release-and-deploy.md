@@ -22,7 +22,7 @@ pnpm dev:down       # stop dev infra (volumes preserved)
 7. Waits for postgres health (~5 s).
 8. Creates or resets the read-only login that `pnpm dev:sql` uses ([below](#parallel-worktrees-dev-slots)).
 9. Runs any pending migrations via `pnpm --filter @gctp/db migrate:up`.
-10. Launches api on `localhost:3030` and web on `localhost:5173` in parallel with interleaved `[api]`/`[web]` logs. An edit in `apps/api/src` recompiles and restarts the api. Installed packages (`node_modules`) aren't watched: pnpm shares their files between worktrees, so an install in one worktree used to restart the api in the others. After installing a package that the code already imports, restart `pnpm dev`.
+10. Launches api on `localhost:3030` and web on `localhost:5173` in parallel with interleaved `[api]`/`[web]` logs. An edit in `apps/api/src` recompiles and restarts the api. Installed packages (`node_modules`) aren't watched: pnpm shares their files between worktrees, so an install in one worktree used to restart the api in the others. After installing a package that the code already imports, or upgrading an installed package, restart `pnpm dev`.
 11. `Ctrl-C` cleans up api+web. Infra stays up.
 
 ### Parallel worktrees: dev slots
