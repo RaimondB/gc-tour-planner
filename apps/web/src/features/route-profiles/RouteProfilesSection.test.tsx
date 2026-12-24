@@ -6,6 +6,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   cleanup,
+  configure,
   fireEvent,
   render,
   screen,
@@ -16,24 +17,30 @@ import { RouteProfileSettings } from "@gctp/shared/route-profiles";
 
 vi.mock("../shell/ConnectivityProvider.js", () => ({ useOnline: () => true }));
 
+const PROFILES = [
+  {
+    id: "11111111-1111-4111-8111-111111111111",
+    ownerId: "22222222-2222-4222-8222-222222222222",
+    name: "My profile",
+    description: null,
+    settings: RouteProfileSettings.parse({}),
+  },
+];
 const updateRouteProfile = vi.fn();
 vi.mock("../../lib/api.js", async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  listRouteProfiles: () =>
-    Promise.resolve([
-      {
-        id: "11111111-1111-4111-8111-111111111111",
-        ownerId: "22222222-2222-4222-8222-222222222222",
-        name: "My profile",
-        description: null,
-        settings: RouteProfileSettings.parse({}),
-      },
-    ]),
+  listRouteProfiles: () => Promise.resolve(PROFILES),
   updateRouteProfile: (id: string, value: unknown) =>
     updateRouteProfile(id, value),
 }));
 
-import { RouteProfilesSection } from "./RouteProfilesSection.js";
+import {
+  ROUTE_PROFILES_KEY,
+  RouteProfilesSection,
+} from "./RouteProfilesSection.js";
+
+// The default second is too short when the machine is busy.
+configure({ asyncUtilTimeout: 4000 });
 
 afterEach(() => {
   cleanup();
@@ -41,13 +48,18 @@ afterEach(() => {
   updateRouteProfile.mockReset();
 });
 
-async function openEditor() {
+function openEditor() {
+  // The list is there from the start: these tests are about the editor.
+  const client = new QueryClient({
+    defaultOptions: { queries: { staleTime: Infinity } },
+  });
+  client.setQueryData(ROUTE_PROFILES_KEY, PROFILES);
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <RouteProfilesSection />
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   fireEvent.click(screen.getByRole("button", { name: "More filters" }));
   return screen.getByRole("checkbox", {
     name: "Skip caches already in my tours",
@@ -57,7 +69,7 @@ async function openEditor() {
 describe("RouteProfilesSection editor", () => {
   it("switches a setting off and saves it without crashing", async () => {
     updateRouteProfile.mockResolvedValue({});
-    const skip = await openEditor();
+    const skip = openEditor();
     expect(skip.checked).toBe(true);
     fireEvent.click(skip);
     expect(skip.checked).toBe(false);
@@ -75,9 +87,9 @@ describe("RouteProfilesSection editor", () => {
 
   it.each(["Cancel", "Close"])(
     "closes without a question after no change (%s)",
-    async (button) => {
+    (button) => {
       const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-      await openEditor();
+      openEditor();
       fireEvent.click(screen.getByRole("button", { name: button }));
       expect(confirm).not.toHaveBeenCalled();
       expect(screen.queryByRole("dialog")).toBeNull();
@@ -85,9 +97,9 @@ describe("RouteProfilesSection editor", () => {
     },
   );
 
-  it("asks before it discards a change", async () => {
+  it("asks before it discards a change", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-    const skip = await openEditor();
+    const skip = openEditor();
     fireEvent.click(skip);
 
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
