@@ -44,7 +44,10 @@ export function RouteProfileEditor({
     description !== (initial.description ?? "") ||
     canonical(settings) !==
       canonical(RouteProfileSettings.parse(initial.settings));
-  useEffect(() => onDirtyChange?.(dirty), [dirty, onDirtyChange]);
+  // Braces matter: a value returned here would be run by React as a cleanup.
+  useEffect(() => {
+    onDirtyChange?.(dirty);
+  }, [dirty, onDirtyChange]);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
