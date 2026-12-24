@@ -58,7 +58,8 @@ refused connections from GitHub runners on most attempts, even with retries.
    Vite in dev mode, the only mode with the `window.__gctp` helpers.
 5. **Local first.** Each push costs a full run, so the SDLC requires running
    `pnpm test:e2e` locally before pushing and batching commits — no
-   push-fix-push loops on an open PR. Locally the dev stack uses the real
+   push-fix-push loops on an open PR. Docs-only changes need only the docs-link
+   check. Locally the dev stack uses the real
    (shared) OSRM, so real routing still gets exercised before every push.
 
 ## Consequences
