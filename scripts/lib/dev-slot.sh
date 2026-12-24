@@ -206,6 +206,11 @@ dev_slot_db() {
   exec 8>&-
 }
 
+# Creates or resets the read-only login of dev-sql.sh.
+dev_ro_login() {
+  dev_psql postgres <"$ROOT/scripts/lib/dev-ro-login.sql" >/dev/null
+}
+
 # Stops slot $1's api/web, when they run.
 slot_stop_app() {
   local pid

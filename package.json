@@ -18,6 +18,7 @@
     "dev": "scripts/dev.sh",
     "dev:down": "scripts/dev-down.sh",
     "dev:slot": "scripts/dev-slot.sh",
+    "dev:sql": "scripts/dev-sql.sh --pnpm-args <<'PNPM_ARGS'\n",
     "dev:turbo": "turbo run dev",
     "lint": "turbo run lint",
     "typecheck": "turbo run typecheck",
