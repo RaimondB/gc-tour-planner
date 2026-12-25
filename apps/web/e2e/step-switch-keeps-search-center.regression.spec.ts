@@ -120,6 +120,9 @@ async function roundTrip(
   page: Page,
   opts: { expandSheet?: boolean } = {},
 ): Promise<void> {
+  // Every step redraws the map, at up to a second per frame on a busy machine:
+  // measured there, steady progress but 34 to 41 s in all.
+  test.setTimeout(60_000);
   await page.goto("/");
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
@@ -149,6 +152,14 @@ async function roundTrip(
     await page.getByRole("button", { name: "Expand panel" }).click();
     await page.waitForTimeout(400);
   }
+
+  // Move the map away: Discover may leave it on the search centre, and then a
+  // step switch that doesn't re-centre would go unnoticed. A `jumpTo` has no
+  // user event, so the app doesn't take it as a new search centre.
+  await page.evaluate(([lng, lat]) => {
+    (window as any).__gctp.map.jumpTo({ center: [lng + 0.03, lat + 0.02] });
+  }, before);
+  expect(near((await centres(page)).map, before), "map moved away").toBe(false);
 
   // …and back to "Find caches".
   await page.getByRole("button", { name: /Find caches/ }).click();

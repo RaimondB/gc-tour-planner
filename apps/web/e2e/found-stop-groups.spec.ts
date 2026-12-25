@@ -3,6 +3,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
+import { deleteToursAfterEach } from "./saved-tours.js";
 
 /**
  * Groups of overlapping stops in an opened saved tour (FR-P2.6): a group fades
@@ -183,6 +184,8 @@ async function toggleInPopup(
   ).toBeCloseTo(ZOOMED_IN, 5);
 }
 
+deleteToursAfterEach((name) => name === TOUR_NAME);
+
 const A = POD_A.join(",");
 const B = POD_B.join(",");
 
@@ -257,7 +260,7 @@ for (const [size, hideFound, use] of [
         },
       );
       expect(plan.orderedCacheIds).toHaveLength(CODES.length);
-      const saved = await api<{ id: string }>(page, "/tours", {
+      await api(page, "/tours", {
         method: "POST",
         body: { name: TOUR_NAME, plan },
       });
@@ -324,7 +327,6 @@ for (const [size, hideFound, use] of [
       await expect.poll(() => groups(page)).toEqual({ [A]: 1, [B]: 0 });
 
       for (const code of CODES) await setFound(code, false);
-      await api(page, `/tours/${saved.id}`, { method: "DELETE" });
     });
   });
 }

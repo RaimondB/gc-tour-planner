@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
+import { deleteToursAfterEach } from "./saved-tours.js";
 
 /**
  * Import a walk (FR-A1–FR-A5, ADR-0044): from a saved tour on My tours, the
@@ -170,6 +171,9 @@ async function cleanUp(page: Page): Promise<void> {
   // Withdrawing deletes every walk (and ad hoc tour) of the e2e user.
   await api(page, "/privacy/consents/walks", { method: "DELETE" });
 }
+
+// The clean-up inside the test needs a working page; this one doesn't.
+deleteToursAfterEach((name) => name === TOUR_NAME);
 
 test("import a walk on a saved tour: consent, visits, walked track", async ({
   page,
