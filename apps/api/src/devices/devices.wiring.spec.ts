@@ -4,7 +4,10 @@
 import { ConfigModule } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import { ThrottlerModule } from "@nestjs/throttler";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { AccountResetRegistry } from "../auth/account-reset.registry.js";
+import { AuthModule } from "../auth/auth.module.js";
+import { SessionService } from "../auth/session.service.js";
 import { DatabaseModule } from "../database/database.module.js";
 import { KYSELY } from "../database/database.tokens.js";
 import { CachesModule } from "../caches/caches.module.js";
@@ -76,6 +79,9 @@ describe("devices DI wiring", () => {
         // The real one needs the BullMQ queues (Valkey); the module-level
         // import/export is asserted below instead.
         { provide: GarminService, useValue: {} },
+        // From AuthModule in the app; asserted below too.
+        AccountResetRegistry,
+        { provide: SessionService, useValue: {} },
       ],
     })
       .overrideProvider(KYSELY)
@@ -93,6 +99,27 @@ describe("devices DI wiring", () => {
     expect(ref.get(DeviceAuthGuard)).toBeInstanceOf(DeviceAuthGuard);
     expect(ref.get<CourseService>(COURSE_SERVICE).enabled).toBe(false);
     await ref.close();
+  });
+
+  it("signs up to disconnect devices at the first Google sign-in (FR-P5b)", async () => {
+    const ref = await compile(undefined);
+    const disconnect = vi
+      .spyOn(ref.get(DevicesRepository), "disconnectAll")
+      .mockResolvedValue(undefined);
+    await ref.init();
+    await ref.get(AccountResetRegistry).run("u1");
+    expect(disconnect).toHaveBeenCalledWith("u1", expect.any(Date));
+    await ref.close();
+  });
+
+  it("shares AuthModule's registry and sessions by importing it, not by providing its own", () => {
+    const meta = (key: string, module: object) =>
+      Reflect.getMetadata(key, module) as unknown[];
+    expect(meta("imports", DevicesModule)).toContain(AuthModule);
+    for (const shared of [AccountResetRegistry, SessionService]) {
+      expect(meta("exports", AuthModule)).toContain(shared);
+      expect(meta("providers", DevicesModule)).not.toContain(shared);
+    }
   });
 
   it("gets GarminService (walk sync, FR-D3) by importing GarminModule, which exports it", () => {

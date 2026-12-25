@@ -1,7 +1,7 @@
 # ADR-0021 — Authentication & session strategy
 
 - **Status:** Accepted
-- **Date:** 2026-06-06
+- **Date:** 2026-06-06; decision 5 amended 2026-12-25
 - **Deciders:** Raimond Brookman (owner)
 
 ## Context
@@ -17,6 +17,8 @@ The requirement ([FR-P4](../requirements/persistence-sharing.md)) calls for emai
 3. **CSRF:** double-submit cookie. A non-httpOnly `csrf` cookie is echoed in an `X-CSRF-Token` header on all state-changing methods; `SameSite=Lax` is the primary defense, the token is defense-in-depth.
 4. **Guard:** a global `JwtAuthGuard` replaces `DevUserMiddleware`. Everything is authenticated by default; a `@Public()` decorator exempts the small, enumerated set in [the public-endpoint inventory](../design/auth-and-sharing.md). A dev/e2e bypass stays behind `AUTH_DEV_BYPASS=1`, hard-refused under `NODE_ENV=production`.
 5. **Google OAuth:** authorization-code flow, shipped in M6-α. Links to an existing account by **verified** email, else creates an OAuth-only user (`password_hash IS NULL`). A signed `state` parameter protects the round-trip. **No Google access/refresh tokens are persisted** — we keep project identity only, reinforcing the "no third-party creds in DB" hard rule. Library preference: lightweight `openid-client` + `jose`; `passport-google-oauth20` (MIT) as fallback.
+
+   **Amended 2026-12-25 — the first Google sign-in confirms the address.** `users.email_confirmed` records whether Google has confirmed an account's email address. An account that Google sign-in creates is confirmed from the start. The first Google sign-in to an existing account whose address isn't confirmed yet confirms it and **resets the earlier sign-in methods**: the password is removed, every session ends, paired devices and approved pairings are disconnected. Caches, tours and walks stay. It happens once per account; a password set afterwards is an ordinary second way to sign in. The app tells the user what was reset. If a step fails there is no session, and the next Google sign-in does the whole reset again. Steps and their order: [design/auth-and-sharing.md §6a](../design/auth-and-sharing.md#6a-the-first-google-sign-in-fr-p5b). Rejected: asking for the old password before linking (someone who forgot it couldn't sign in with Google either) and a confirmation email (needs email infrastructure, still deferred).
 6. **Rate limiting:** `@nestjs/throttler` with a Valkey store, per-IP and per-email on `/auth/login` and `/auth/register`, generic errors (no user enumeration).
 
 ## Alternatives considered

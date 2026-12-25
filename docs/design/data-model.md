@@ -15,6 +15,7 @@ CREATE TABLE users (
   email         CITEXT UNIQUE NOT NULL,
   display_name  TEXT NOT NULL,
   password_hash TEXT,                          -- nullable: OAuth-only users
+  email_confirmed BOOLEAN NOT NULL DEFAULT FALSE, -- by Google (FR-P5b, 1790700000000)
   created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 

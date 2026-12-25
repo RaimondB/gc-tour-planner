@@ -4,6 +4,7 @@
 import { Module } from "@nestjs/common";
 import { APP_GUARD } from "@nestjs/core";
 import { DatabaseModule } from "../database/database.module.js";
+import { AccountResetRegistry } from "./account-reset.registry.js";
 import { authConfigProvider, AUTH_CONFIG } from "./auth.config.js";
 import { AuthController } from "./auth.controller.js";
 import { AuthService } from "./auth.service.js";
@@ -40,6 +41,7 @@ import "./auth.types.js"; // side-effect: augments Express.Request.
     DevUserService,
     GoogleOAuthService,
     TurnstileService,
+    AccountResetRegistry,
     AuthService,
     { provide: APP_GUARD, useClass: JwtAuthGuard },
   ],
@@ -49,6 +51,7 @@ import "./auth.types.js"; // side-effect: augments Express.Request.
     UsersRepository,
     PasswordService,
     TurnstileService,
+    AccountResetRegistry,
   ],
 })
 export class AuthModule {}
