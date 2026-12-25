@@ -3,6 +3,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
+import { deleteToursAfterEach } from "./saved-tours.js";
 
 /**
  * A saved tour whose cache is archived later (ADR-0056): My Tours flags it and
@@ -74,6 +75,8 @@ async function api<T>(
   ) as Promise<T>;
 }
 
+deleteToursAfterEach((name) => name === TOUR_NAME);
+
 test("a tour with an archived cache is flagged and replanned without it", async ({
   page,
 }) => {
@@ -139,6 +142,4 @@ test("a tour with an archived cache is flagged and replanned without it", async 
   const after = await stored();
   expect(after.plan.orderedCacheIds).not.toContain(ids.get(ARCHIVED));
   expect(after.plan.orderedCacheIds).toHaveLength(2);
-
-  await api(page, `/tours/${saved.id}`, { method: "DELETE" });
 });

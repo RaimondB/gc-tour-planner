@@ -1,8 +1,13 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { importFiles } from "./import-files.js";
+import {
+  apiOutsidePage as api,
+  deleteTours,
+  deleteToursAfterEach,
+} from "./saved-tours.js";
 
 /**
  * A saved tour keeps its name (ADR-0036, FR-P2.4): opening, reloading,
@@ -50,37 +55,11 @@ function gpx(): Buffer {
 </gpx>`);
 }
 
-/** Outside the page, so that it also works when the page is stuck. */
-async function api<T>(
-  page: Page,
-  path: string,
-  method = "GET",
-  data?: unknown,
-): Promise<T> {
-  const csrf = (await page.context().cookies()).find((c) => c.name === "csrf");
-  const res = await page.request.fetch(`/api${path}`, {
-    method,
-    data,
-    headers: csrf ? { "X-CSRF-Token": decodeURIComponent(csrf.value) } : {},
-  });
-  if (!res.ok())
-    throw new Error(`${path} → ${res.status()} ${await res.text()}`);
-  return (res.status() === 204 ? null : await res.json()) as T;
-}
+// By place: a tour this test finds renamed must go too.
+const isOurs = (name: string) =>
+  [OLD_PLACE, NEW_PLACE].some((place) => name.startsWith(`${place} — `));
 
-async function deleteTours(page: Page): Promise<void> {
-  const tours = await api<{ id: string; name: string }[]>(page, "/tours");
-  // By place: a tour this test finds renamed must go too.
-  for (const t of tours.filter((t) =>
-    [OLD_PLACE, NEW_PLACE].some((place) => t.name.startsWith(`${place} — `)),
-  ))
-    await api(page, `/tours/${t.id}`, "DELETE");
-}
-
-// Runs after a failure too: a leftover tour would show up in other specs.
-test.afterEach(async ({ page }) => {
-  await deleteTours(page);
-});
+deleteToursAfterEach(isOurs);
 
 test("a saved tour keeps its name when a replan ends up around another place", async ({
   page,
@@ -90,7 +69,7 @@ test("a saved tour keeps its name when a replan ends up around another place", a
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
   });
-  await deleteTours(page);
+  await deleteTours(page, isOurs);
   await importFiles(page, {
     name: "keeps-name.gpx",
     mimeType: "application/gpx+xml",

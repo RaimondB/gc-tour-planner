@@ -10,6 +10,7 @@ import {
   seenIssues,
   touchFindings,
 } from "./ux-audit.js";
+import { deleteTours, deleteToursAfterEach } from "./saved-tours.js";
 import { KNOWN_ISSUES } from "./ux-known-issues.js";
 
 /**
@@ -82,23 +83,7 @@ async function onlyFixtureTours(page: Page): Promise<void> {
   });
 }
 
-async function deleteFixtureTours(page: Page): Promise<void> {
-  await page.evaluate(async (name) => {
-    const csrf = document.cookie
-      .split("; ")
-      .find((c) => c.startsWith("csrf="))
-      ?.slice(5);
-    const tours = (await (await fetch("/api/tours")).json()) as {
-      id: string;
-      name: string;
-    }[];
-    for (const t of tours.filter((t) => t.name === name))
-      await fetch(`/api/tours/${t.id}`, {
-        method: "DELETE",
-        headers: csrf ? { "X-CSRF-Token": decodeURIComponent(csrf) } : {},
-      });
-  }, TOUR_NAME);
-}
+const isOurs = (name: string) => name === TOUR_NAME;
 
 // Guards the checks themselves: each kind of problem is really reported.
 test("the checks catch a missing label, low contrast and a small button", async ({
@@ -142,6 +127,8 @@ const DEVICES = [
 /** Device tests that passed in this worker; a failure starts a new worker. */
 let passed = 0;
 
+deleteToursAfterEach(isOurs);
+
 for (const device of DEVICES)
   test.describe(device.name, () => {
     // Half-finished transitions would be measured as low contrast.
@@ -179,7 +166,7 @@ for (const device of DEVICES)
       test.setTimeout(180_000);
       await onlyFixtureTours(page);
       await openPlanner(page, "caches");
-      await deleteFixtureTours(page);
+      await deleteTours(page, isOurs);
       await importFiles(page, FIXTURE);
       await expect(
         page.getByRole("note", { name: "Data may be out of date" }),
@@ -241,7 +228,6 @@ for (const device of DEVICES)
       await page.waitForURL("**/tours", { timeout: 30_000 });
       await expect(page.getByText(TOUR_NAME).first()).toBeVisible();
       await auditScreen(page, "my-tours");
-      await deleteFixtureTours(page);
     });
 
     test("empty, error and offline states", async ({ page }) => {

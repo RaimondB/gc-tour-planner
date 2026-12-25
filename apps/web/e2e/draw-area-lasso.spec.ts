@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
+import { deleteTours } from "./saved-tours.js";
 
 /**
  * Draw your own area (ADR-0048): in Pick a cluster, drawing a lasso on the map
@@ -27,48 +28,6 @@ const RING: [number, number][] = [
   [5.121, 52.097],
   [5.113, 52.092],
 ];
-
-interface ApiInit {
-  method?: string;
-  body?: unknown;
-}
-
-/** Call the API from the page, with the session cookie + double-submit CSRF. */
-async function api<T>(
-  page: Page,
-  path: string,
-  init: ApiInit = {},
-): Promise<T> {
-  return page.evaluate(
-    async ({ path, init }) => {
-      const csrf = document.cookie
-        .split("; ")
-        .find((c) => c.startsWith("csrf="))
-        ?.slice(5);
-      const res = await fetch(`/api${path}`, {
-        method: init.method ?? "GET",
-        credentials: "include",
-        headers: {
-          ...(init.body !== undefined
-            ? { "Content-Type": "application/json" }
-            : {}),
-          ...(csrf ? { "X-CSRF-Token": decodeURIComponent(csrf) } : {}),
-        },
-        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      });
-      if (!res.ok)
-        throw new Error(`${path} → ${res.status} ${await res.text()}`);
-      return res.status === 204 ? null : res.json();
-    },
-    { path, init },
-  ) as Promise<T>;
-}
-
-async function deleteFixtureTours(page: Page): Promise<void> {
-  const tours = await api<{ id: string; name: string }[]>(page, "/tours");
-  for (const t of tours.filter((t) => t.name === TOUR_NAME))
-    await api(page, `/tours/${t.id}`, { method: "DELETE" });
-}
 
 async function drawnRing(page: Page): Promise<number> {
   return page.evaluate(async () => {
@@ -98,6 +57,9 @@ async function drawLasso(page: Page): Promise<void> {
 }
 
 test("draw an area, plan it, and keep it across a reload", async ({ page }) => {
+  // A tour left by another spec would hold two of the three caches. Before the
+  // page opens: it keeps the list it has loaded.
+  await deleteTours(page, (name) => name === TOUR_NAME);
   await page.goto("/");
   await page.evaluate((center) => {
     localStorage.setItem(
@@ -112,10 +74,6 @@ test("draw an area, plan it, and keep it across a reload", async ({ page }) => {
     timeout: 15_000,
   });
   await importFiles(page, FIXTURE);
-  // A tour left by another spec would hold two of the three caches.
-  const tours = await api<{ id: string; name: string }[]>(page, "/tours");
-  for (const t of tours.filter((t) => t.name === TOUR_NAME))
-    await api(page, `/tours/${t.id}`, { method: "DELETE" });
 
   await page.getByRole("button", { name: /Pick a cluster/ }).click();
   await page

@@ -3,6 +3,7 @@
 
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
+import { deleteToursAfterEach } from "./saved-tours.js";
 
 /**
  * Every cache of a plan is drawn, even one outside the search circle.
@@ -101,6 +102,8 @@ const stopCodes = (page: Page) =>
   drawnCodes(page, ["gctp-tour-stops", "gctp-tour-stops-collapsed"]);
 const skippedCodes = (page: Page) => drawnCodes(page, ["gctp-tour-dropped"]);
 
+deleteToursAfterEach((name) => name === TOUR_NAME);
+
 test("a tour draws its plan caches outside the search circle", async ({
   page,
 }) => {
@@ -133,7 +136,7 @@ test("a tour draws its plan caches outside the search circle", async ({
       timePerCacheMinutes: 3,
     },
   });
-  const saved = await api<{ id: string }>(page, "/tours", {
+  await api(page, "/tours", {
     method: "POST",
     body: {
       name: TOUR_NAME,
@@ -168,6 +171,4 @@ test("a tour draws its plan caches outside the search circle", async ({
     ...(await skippedCodes(page)),
   ];
   await expect.poll(codes, { timeout: 20_000 }).toContain(FAR.code);
-
-  await api(page, `/tours/${saved.id}`, { method: "DELETE" });
 });

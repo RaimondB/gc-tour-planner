@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
+import { deleteToursAfterEach } from "./saved-tours.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(__dirname, "fixtures", "replan-repro.gpx");
@@ -114,6 +115,8 @@ interface DroppedCache {
   id: number;
   reason: string;
 }
+
+deleteToursAfterEach((name) => name === TOUR_NAME);
 
 test("tapping a skipped cache after replanning an opened saved tour keeps the replan", async ({
   page,
@@ -323,6 +326,4 @@ test("tapping a skipped cache after replanning an opened saved tour keeps the re
   expect(
     await page.evaluate(() => localStorage.getItem("gctp:opened-tour-id")),
   ).toBe("null");
-
-  if (!reproTourId) await api(page, `/tours/${tourId}`, { method: "DELETE" });
 });
