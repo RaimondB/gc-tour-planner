@@ -240,8 +240,14 @@ export function PrivacyPolicy({
           IP address for a few minutes. The web server logs each request with a{" "}
           <em>shortened</em> IP address (its last part removed), the page
           requested and, from a watch app, the app version and watch model;
-          these logs are deleted after {days(facts.logRetentionDays)}. The
-          application's own logs record errors and timings — not your IP
+          these logs are deleted after {days(facts.logRetentionDays)}.{" "}
+          {facts.services.googleSignIn && (
+            <>
+              If a first Google sign-in is interrupted, we remember for at most
+              30 days that we still have to show you a message about it.{" "}
+            </>
+          )}
+          The application's own logs record errors and timings — not your IP
           address, email or what you upload. The hosting and network provider
           named below may keep its own connection logs under its own terms.{" "}
           <em>Why:</em> security and keeping the service running.
