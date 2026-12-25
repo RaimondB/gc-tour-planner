@@ -28,17 +28,45 @@ test.use({
   contextOptions: { reducedMotion: "reduce" },
 });
 
-/** All on one row, none overflowing it, each at least the tap height. */
+/** Rounding of positions, in px. */
+const MARGIN = 1;
+
+/**
+ * All on one row, side by side, none sticking out of that row or the screen,
+ * each at least the tap height. The row is the closest element around them all.
+ */
 async function expectOneRow(...items: Locator[]): Promise<void> {
   for (const item of items) await expect(item).toBeVisible();
-  // Together: each one waits until the browser has drawn the map.
-  const boxes = await Promise.all(
-    items.map(async (item) => (await item.boundingBox())!),
-  );
+  // One reading for all: each one waits until the browser has drawn the map.
+  const elements = await Promise.all(items.map((i) => i.elementHandle()));
+  const { row, boxes } = await items[0]!.page().evaluate((els) => {
+    const box = (el: Element) => {
+      const { left, right, top, height } = el.getBoundingClientRect();
+      return { left, right, top, height };
+    };
+    let around = els[0]!.parentElement!;
+    while (!els.every((el) => around.contains(el)))
+      around = around.parentElement!;
+    return { row: box(around), boxes: els.map((el) => box(el!)) };
+  }, elements);
+  const screen = { left: 0, right: items[0]!.page().viewportSize()!.width };
   for (const b of boxes) {
     expect(b.height, "tap height").toBeGreaterThanOrEqual(TAP_MIN);
-    expect(Math.abs(b.y - boxes[0]!.y), "same row").toBeLessThan(2);
+    expect(Math.abs(b.top - boxes[0]!.top), "same row").toBeLessThan(2);
+    for (const [name, area] of Object.entries({ screen, row })) {
+      expect(b.left, `left edge of the ${name}`).toBeGreaterThanOrEqual(
+        area.left - MARGIN,
+      );
+      expect(b.right, `right edge of the ${name}`).toBeLessThanOrEqual(
+        area.right + MARGIN,
+      );
+    }
   }
+  boxes.sort((a, b) => a.left - b.left);
+  for (let i = 1; i < boxes.length; i++)
+    expect(boxes[i]!.left, "no overlap").toBeGreaterThanOrEqual(
+      boxes[i - 1]!.right - MARGIN,
+    );
 }
 
 async function snapTo(page: Page, snap: string): Promise<void> {
@@ -70,7 +98,9 @@ test("buttons share rows on a phone, at touch size", async ({ page }) => {
   await snapTo(page, "full");
   const body = page.locator(".command-panel__body");
   const radius = body.getByRole("group", { name: "Search radius" });
-  await expectOneRow(...(await radius.getByRole("button").all()));
+  const chips = radius.getByRole("button");
+  await expect(chips.nth(1), "at least two radius chips").toBeVisible();
+  await expectOneRow(...(await chips.all()));
   await expectOneRow(
     body.getByRole("textbox", { name: "Longitude" }),
     body.getByRole("textbox", { name: "Latitude" }),
