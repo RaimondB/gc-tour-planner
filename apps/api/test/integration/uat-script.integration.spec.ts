@@ -141,6 +141,7 @@ const FILES: Record<string, string> = {
   "api.cjs": API,
   "web/index.html": PAGE("one"),
   "web/assets/app.js": "console.log(1)",
+  "packages/db/migrations/.gitkeep": "",
   "packages/db/migrations/1000000000001_first.sql": `${HEADER}CREATE TABLE first (id int);\n`,
 };
 

@@ -91,8 +91,9 @@ function git(args) {
       .join("\n");
   }
   if (args[0] === "ls-tree") {
-    return (world.migrations[args[2]] ?? refuse("no such commit"))
-      .map((file) => `packages/db/migrations/${file}.sql`)
+    const files = world.migrations[args[2]] ?? refuse("no such commit");
+    return [".gitkeep", ...files.map((f) => (f.includes(".") ? f : `${f}.sql`))]
+      .map((file) => `packages/db/migrations/${file}`)
       .join("\n");
   }
   return refuse(`the stand-in for git doesn't know: ${call}`);

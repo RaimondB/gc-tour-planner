@@ -327,6 +327,21 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect((await uat(line, withMigration)).status).toBe(0);
     });
 
+    it("reads this repo's own migrations", async () => {
+      const files = readdirSync(join(repo, "packages/db/migrations"))
+        .filter((file) => file !== ".gitkeep") // the stand-in has it always
+        .sort();
+      const names = files.map((file) => file.replace(/\.sql$/, ""));
+      const { stdout, stderr } = await uat("check claude/x", (w) => {
+        w.migrations[OLD] = w.migrations[MAIN] = w.migrations[NEW] = files;
+        w.applied = names.slice(0, -2);
+      });
+      expect(stderr).toBe("");
+      expect(stdout).toContain(
+        `\npnpm uat ${DEPLOY} --migration ${names.at(-2)} --migration ${names.at(-1)}\n`,
+      );
+    });
+
     it("says so when UAT already runs the branch", async () => {
       const { stdout, status } = await uat(
         "check claude/x",
@@ -583,6 +598,16 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
     expect(deployed.status).toBe(1);
     expectUntouched(deployed);
     expect(deployed.calls.join()).not.toMatch(/ build | up |pg_dump/);
+  });
+
+  // The migration tool would run it, as JavaScript.
+  it("refuses a migration that isn't an .sql file", async () => {
+    const { stderr, status } = await uat(
+      "check claude/x",
+      (w) => (w.migrations[NEW] = [FIRST, `${SECOND}.js`]),
+    );
+    expect(stderr).toContain(`${SECOND}.js is not an .sql file`);
+    expect(status).toBe(1);
   });
 
   it("refuses a backup folder inside the repo, also through a link", async () => {
