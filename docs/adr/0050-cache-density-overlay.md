@@ -47,7 +47,7 @@ cluster density so that a manual search finds candidate clusters quickly.
    a **Map overlay** button (same hexagon icon and place) that opens a small
    menu: *No overlay*, *Data age*, *Cache density*. Two hexagon layers on top
    of each other would be unreadable, so they exclude each other. The choice
-   is remembered per device (`gctp:map-overlay`; the old `gctp:show-data-age`
+   is remembered in the browser for the account (`map-overlay`; the old `show-data-age`
    is migrated). *Show where on the map* in the stale-data notice still picks
    *Data age*. Each overlay has its own legend in the same place.
 6. **`POST /tours/density-grid`.** The request carries the view, the

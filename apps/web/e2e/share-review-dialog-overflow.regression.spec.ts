@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { expect, test } from "@playwright/test";
+import { storeBeforeOpening } from "./stored-settings.js";
 
 /**
  * Regression: picking many files on the "back from geocaching.com" card made
@@ -14,9 +15,7 @@ test("the share review dialog fits a phone screen and scrolls a long file list",
   page,
 }) => {
   // Arm the card as if the Pocket Queries link was tapped a minute ago.
-  await page.addInitScript(() => {
-    localStorage.setItem("gctp.pq.openedAt", String(Date.now() - 60_000));
-  });
+  await storeBeforeOpening(page, { "pq.openedAt": Date.now() - 60_000 });
   await page.goto("/");
   await expect(page.getByText(/Back from geocaching\.com/)).toBeVisible();
 

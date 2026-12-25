@@ -2,6 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { tourDone, type SavedTourFootprint } from "@gctp/shared/tours";
+import {
+  accountKey,
+  readStored,
+  writeStored,
+} from "../../lib/account-storage.js";
 
 /**
  * Which saved tours the planner map draws (FR-M16): all of them, only the
@@ -11,25 +16,15 @@ import { tourDone, type SavedTourFootprint } from "@gctp/shared/tours";
  */
 export type SavedToursFilter = "all" | "todo" | "done";
 
-const KEY = "gctp:saved-tours-filter";
+const NAME = "saved-tours-filter";
 
 export function readSavedToursFilter(): SavedToursFilter {
-  try {
-    const v = globalThis.localStorage?.getItem(KEY);
-    if (v === "todo" || v === "done") return v;
-  } catch {
-    // Storage unavailable: fall through to the default.
-  }
-  return "all";
+  const v = readStored(accountKey(NAME));
+  return v === "todo" || v === "done" ? v : "all";
 }
 
 export function writeSavedToursFilter(v: SavedToursFilter): void {
-  try {
-    if (v === "all") globalThis.localStorage?.removeItem(KEY);
-    else globalThis.localStorage?.setItem(KEY, v);
-  } catch {
-    // Private mode / storage full: the choice just won't be remembered.
-  }
+  writeStored(accountKey(NAME), v === "all" ? null : v);
 }
 
 export function filterFootprints(

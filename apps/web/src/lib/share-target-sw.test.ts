@@ -6,8 +6,10 @@
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { tellServiceWorker } from "./local-data.js";
+import { setCurrentAccount } from "./account-storage.js";
 import { fakeCacheStorage } from "./fake-cache-storage.js";
-import { listSharedBatches } from "./shared-files.js";
+import { sweepSharedBatches } from "./shared-files.js";
 
 /**
  * Runs public/share-target-sw.js in a fake SW global and drives its fetch
@@ -66,6 +68,7 @@ function share(files: File[]): Request {
 
 describe("share-target-sw.js", () => {
   it("stages shared files and redirects to the app with the batch id", async () => {
+    setCurrentAccount("anna");
     const res = await dispatch(
       share([
         new File(["<gpx/>"], "123.zip", { type: "application/zip" }),
@@ -76,10 +79,19 @@ describe("share-target-sw.js", () => {
     const loc = new URL(res!.headers.get("location")!);
     expect(loc.pathname).toBe("/");
     const id = loc.searchParams.get("share");
-    const [batch] = await listSharedBatches();
+    const [batch] = await sweepSharedBatches();
     expect(batch?.id).toBe(id);
     expect(batch?.files.map((f) => f.name)).toEqual(["123.zip", "view.gpx"]);
     expect(await batch!.files[1]!.blob.text()).toBe("<gpx>v</gpx>");
+  });
+
+  it("records who was signed in", async () => {
+    await tellServiceWorker("anna");
+    await dispatch(share([new File(["<gpx/>"], "a.gpx")]));
+    setCurrentAccount("ben");
+    expect(await sweepSharedBatches()).toEqual([]);
+    setCurrentAccount("anna");
+    expect(await sweepSharedBatches()).toHaveLength(1);
   });
 
   it("redirects with share=empty when no files arrived", async () => {

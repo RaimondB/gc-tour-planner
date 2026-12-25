@@ -1,0 +1,630 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+//
+// Checks with the real service worker that client state belongs to the
+// signed-in account (FR-P6): what it stored carries the account's id and is
+// cleared when the account changes, a late answer isn't stored after that, also
+// with two tabs or a restarted worker, and the same person still has the
+// session and tours offline. Also that a deleted account leaves nothing behind
+// when the page is gone before the answer.
+// Run after `pnpm --filter @gctp/web build`:
+// `pnpm --filter @gctp/web check:pwa-account [folder for screenshots]`.
+// Serves dist/ with a stub API to Chromium (skill frontend-pwa-offline: the
+// service worker only runs in a production build).
+import { createServer } from "node:http";
+import { existsSync, readFileSync, statSync } from "node:fs";
+import { extname, join } from "node:path";
+import { chromium } from "@playwright/test";
+
+const dist = process.env.DIST ?? new URL("../dist", import.meta.url).pathname;
+const shots = process.argv[2];
+/** On a free port, so that two worktrees can run this at once. */
+let BASE;
+const SLOW_MS = 8000; // over the service worker's 5 s
+
+const at = (dx) => ({ type: "Point", coordinates: [5.45 + dx, 52.24] });
+const line = {
+  type: "LineString",
+  coordinates: [at(0), at(0.002), at(0)].map((p) => p.coordinates),
+};
+function account(n, name) {
+  const id = `${String(n).repeat(8)}-1111-4111-8111-111111111111`;
+  const cache = {
+    id: 990000 + n,
+    code: `GC${name}`,
+    type: "Traditional",
+    name: `${name} cache`,
+    location: at(0.002),
+  };
+  const summary = {
+    id: `${String(n).repeat(8)}-aaaa-4aaa-8aaa-aaaaaaaaaaaa`,
+    name: `${name} tour`,
+    totalMeters: 1000,
+    totalSeconds: 900,
+    cacheCount: 1,
+    isShared: false,
+    hasPreview: false,
+    startPoint: at(0),
+    createdAt: "2026-01-01T00:00:00.000Z",
+    stillToFind: 1,
+  };
+  return {
+    name,
+    user: {
+      id,
+      email: `${name.toLowerCase()}@example.test`,
+      displayName: name,
+      isAdmin: false,
+    },
+    caches: [
+      {
+        ...cache,
+        disabled: false,
+        foundByMe: false,
+        parkingPoints: [],
+        requiresTool: false,
+      },
+    ],
+    summary,
+    detail: {
+      ...summary,
+      parkingPoint: at(0),
+      plan: {
+        orderedCacheIds: [cache.id],
+        polyline: line,
+        totals: { meters: 1000, seconds: 900, visitMinutes: 5 },
+        parking: { type: "user", point: at(0), reason: "" },
+        scoreBreakdown: {},
+        caches: [cache],
+      },
+    },
+  };
+}
+const ANNA = account(1, "ANNAMARK");
+const BEN = account(2, "BENMARK");
+
+let session = null;
+/** Per kind of request: how long the answer takes, "drop" for none,
+ * "fail", or "once" to answer one and fail after that. */
+let tours = 0;
+let me = 0;
+let down = false;
+/** How the server ends a deletion. The session is over at once, except with a
+ * 404: then the account was gone before, and its session was left. */
+let deletion = 204;
+
+const types = {
+  ".js": "text/javascript",
+  ".css": "text/css",
+  ".html": "text/html",
+  ".webmanifest": "application/manifest+json",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+};
+const server = createServer(async (req, res) => {
+  const { pathname } = new URL(req.url, "http://localhost");
+  if (!pathname.startsWith("/api/")) {
+    let file = join(dist, pathname);
+    if (!existsSync(file) || statSync(file).isDirectory())
+      file = join(dist, "index.html");
+    res.writeHead(200, {
+      "Content-Type": types[extname(file)] ?? "application/octet-stream",
+      "Cache-Control": "no-cache",
+    });
+    return res.end(readFileSync(file));
+  }
+  if (down) return req.destroy();
+  const path = pathname.slice(4);
+  let body = "";
+  for await (const chunk of req) body += chunk;
+  if (path === "/auth/logout") session = null;
+  if (path === "/auth/login" || path === "/auth/register")
+    session = JSON.parse(body).email === ANNA.user.email ? ANNA : BEN;
+  if (path === "/privacy/delete-account" && deletion === 404) {
+    res.writeHead(404, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({ message: "Account not found" }));
+  }
+  if (path === "/privacy/delete-account") {
+    session = null;
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    return res.writeHead(deletion).end();
+  }
+  if (/^\/caches\/\d+\/finds$/.test(path)) return res.writeHead(503).end();
+  // The answer is for whoever is signed in when the request arrives.
+  const a = session;
+  // Only the answers the worker stores: with all of them slow, the browser has
+  // no connection left for the sign-out.
+  const wait = /^\/tours(\/[^/]+-[^/]+-[^/]+-[^/]+-[^/]+)?$/.test(path)
+    ? tours
+    : path.startsWith("/auth/me")
+      ? me
+      : 0;
+  if (wait === "once") me = "fail";
+  if (wait === "drop") return;
+  if (wait === "fail") return res.destroy();
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  const send = (value, status = 200) => {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(value));
+  };
+  if (path === "/health") return send({ status: "ok" });
+  if (path === "/auth/logout") return send(null);
+  if (!a) return send({ message: "no session" }, 401);
+  if (path.startsWith("/auth/")) return send(a.user);
+  if (path === "/caches") return send({ caches: a.caches, clustersHint: [] });
+  if (path === "/tours") return send([a.summary]);
+  if (path === `/tours/${a.summary.id}`) return send(a.detail);
+  return send({ message: "not in this check" }, 404);
+});
+await new Promise((resolve) => server.listen(0, resolve));
+BASE = `http://localhost:${server.address().port}`;
+
+const browser = await chromium.launch();
+let failed = 0;
+function check(what, ok) {
+  console.log(`${ok ? "PASS" : "FAIL"}  ${what}`);
+  if (!ok) failed += 1;
+}
+
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+/** All the service worker stored for an account, as text. */
+const stored = (page) =>
+  page.evaluate(async () => {
+    let out = "";
+    for (const name of ["auth-me", "saved-tours"]) {
+      if (!(await caches.has(name))) continue;
+      const cache = await caches.open(name);
+      for (const req of await cache.keys())
+        out += await (await cache.match(req)).text();
+    }
+    return out;
+  });
+/** Addresses under which tour answers are stored. */
+const tourKeys = (page) =>
+  page.evaluate(async () =>
+    (await (await caches.open("saved-tours")).keys()).map((r) => r.url),
+  );
+/** What the worker keeps about when it stored what. */
+const times = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const open = indexedDB.open("workbox-expiration");
+        open.onupgradeneeded = () => open.transaction.abort();
+        open.onerror = () => resolve("[]");
+        open.onsuccess = () => {
+          const all = open.result
+            .transaction("cache-entries")
+            .objectStore("cache-entries")
+            .getAll();
+          all.onsuccess = () => {
+            open.result.close();
+            resolve(JSON.stringify(all.result));
+          };
+        };
+      }),
+  );
+/** Stop the service worker; the next request starts it again. */
+async function restartWorker(context, page) {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("ServiceWorker.enable");
+  await cdp.send("ServiceWorker.stopAllWorkers");
+  await cdp.detach();
+}
+/** The answer to a request for the tours, as text. */
+const askTours = (page) =>
+  page.evaluate(() =>
+    fetch("/api/tours").then(
+      (res) => res.text(),
+      () => "no answer",
+    ),
+  );
+const text = (page) => page.evaluate(() => document.body.innerText);
+/** Did the page show `mark` at any moment in the next `ms`? */
+async function showedWithin(page, mark, ms) {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if ((await text(page).catch(() => "")).includes(mark)) return true;
+    await wait(100);
+  }
+  return false;
+}
+async function shoot(page, name) {
+  if (shots) await page.screenshot({ path: join(shots, `${name}.png`) });
+}
+async function toMyTours(page) {
+  await page.locator('a[href="/tours"]:visible').first().click();
+  await page.waitForURL(/\/tours$/);
+}
+async function fill(page, a) {
+  await page.getByLabel("Email").fill(a.user.email);
+  await page.getByLabel("Password").fill("a long passphrase 42");
+  await page.locator('form button[type="submit"]').click();
+  await page.waitForURL(`${BASE}/`);
+}
+async function signUp(page, a) {
+  await page.getByLabel("Display name").fill(a.name);
+  await fill(page, a);
+}
+
+/** Anna signs in, sees her tour, and has it opened. */
+async function start(size) {
+  session = null;
+  tours = me = 0;
+  down = false;
+  const context = await browser.newContext(
+    size === "phone"
+      ? {
+          viewport: { width: 390, height: 844 },
+          isMobile: true,
+          hasTouch: true,
+        }
+      : { viewport: { width: 1280, height: 800 } },
+  );
+  const page = await context.newPage();
+  page.setDefaultTimeout(20_000);
+  await page.goto(`${BASE}/login`);
+  await page.evaluate(() => navigator.serviceWorker.ready.then(() => 0));
+  await page.reload();
+  await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await fill(page, ANNA);
+  await toMyTours(page);
+  await page.getByText("ANNAMARK tour").waitFor();
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  await page.waitForURL(`${BASE}/`);
+  await wait(1500);
+  return { context, page };
+}
+/** Put a setting, a shared file and an unsent find there, for both accounts. */
+const storeForAccounts = (page) =>
+  page.evaluate(
+    async (ids) => {
+      const shared = await caches.open("shared-files");
+      const db = await new Promise((resolve) => {
+        const open = indexedDB.open("gctp-walk", 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("session");
+        open.onsuccess = () => resolve(open.result);
+      });
+      const store = db
+        .transaction("session", "readwrite")
+        .objectStore("session");
+      for (const id of ids) store.put(true, ["find", id, 5]);
+      db.close();
+      for (const id of ids) {
+        localStorage.setItem(`gctp:account:${id}:planner-settings`, "{}");
+        const headers = {
+          "X-Gctp-Account": id,
+          "X-Gctp-Shared-At": String(Date.now()),
+        };
+        await shared.put(
+          `/_shared/${id}/0/a.gpx`,
+          new Response("", { headers }),
+        );
+      }
+    },
+    [ANNA.user.id, BEN.user.id],
+  );
+/** Which of those are still there for an account. */
+const keptFor = (page, a) =>
+  page.evaluate(async (id) => {
+    const finds = await new Promise((resolve) => {
+      const open = indexedDB.open("gctp-walk", 1);
+      open.onsuccess = () => {
+        const all = open.result
+          .transaction("session")
+          .objectStore("session")
+          .getAllKeys();
+        all.onsuccess = () => {
+          open.result.close();
+          resolve(all.result);
+        };
+      };
+    });
+    const kept = [];
+    if (Object.keys(localStorage).some((k) => k.includes(id)))
+      kept.push("settings");
+    if (await caches.match(`/_shared/${id}/0/a.gpx`)) kept.push("shared");
+    if (JSON.stringify(finds).includes(id)) kept.push("find");
+    return kept.join(" ");
+  }, a.user.id);
+async function askDeletion(page) {
+  await page.goto(`${BASE}/account`);
+  await page.getByRole("button", { name: /Delete my account/ }).click();
+  await page.getByLabel(/Type your account email/).fill(ANNA.user.email);
+  await page.locator(".privacy-section__delete button[type='submit']").click();
+}
+async function signOut(page, size) {
+  if (size === "phone") {
+    await page.getByRole("button", { name: "Menu" }).click();
+    await page.locator("#header-menu").getByText("Sign out").click();
+  } else await page.getByRole("button", { name: "Sign out" }).click();
+  await page.waitForURL(/\/welcome$/);
+}
+
+// The same person, without a connection.
+{
+  const { context, page } = await start("desktop");
+  await page.reload();
+  await wait(2000);
+  check(
+    "the session and tours are stored",
+    (await stored(page)).includes("ANNAMARK"),
+  );
+  const keys = await tourKeys(page);
+  check(
+    "every stored tour answer carries the account's id",
+    keys.length > 0 &&
+      keys.every((k) => k.endsWith(`?account=${ANNA.user.id}`)),
+  );
+  down = true;
+  await page.reload();
+  await page.getByRole("heading", { name: "Planned loop" }).waitFor();
+  check("offline: still signed in, with the tour open", true);
+  const live = await page.evaluate(() =>
+    fetch("/api/auth/me/").then(
+      () => "answered",
+      () => "no answer",
+    ),
+  );
+  const kept = await page.evaluate(() =>
+    fetch("/api/auth/me").then(
+      () => "answered",
+      () => "no answer",
+    ),
+  );
+  check("offline: /auth/me/ has no stored answer", live === "no answer");
+  check("offline: /auth/me has one", kept === "answered");
+  await restartWorker(context, page);
+  check(
+    "offline: a restarted worker still has the tours",
+    (await askTours(page)).includes("ANNAMARK"),
+  );
+  await page.evaluate(async () => {
+    await caches.delete("account-epoch");
+    await (
+      await caches.open("saved-tours")
+    ).put("/api/tours", new Response("ANNAMARK, stored without an account"));
+  });
+  check(
+    "offline: without an account nothing is served",
+    (await askTours(page)) === "no answer",
+  );
+  await context.close();
+}
+
+// Signing out, then another account in a new tab.
+for (const [size, answers] of [
+  ["desktop", 0],
+  ["desktop", SLOW_MS],
+  ["phone", "drop"],
+]) {
+  const how =
+    answers === 0 ? "normal" : answers === "drop" ? "no answers" : "slow";
+  const at = `${size}, ${how}`;
+  const { context, page } = await start(size);
+  if (size === "phone") await page.reload();
+  await shoot(page, `${size}-${answers}-1-first-account`);
+  await signOut(page, size);
+  await wait(500);
+  await shoot(page, `${size}-${answers}-2-signed-out`);
+  check(
+    `${at}: nothing stored after sign-out`,
+    !(await stored(page)).includes("ANNAMARK") &&
+      !(await times(page)).includes(ANNA.user.id),
+  );
+
+  down = true;
+  const offline = await context.newPage();
+  await offline.goto(`${BASE}/`);
+  await offline.waitForURL(/\/welcome$/).catch(() => {});
+  check(
+    `${at}: reopened offline, nobody is signed in`,
+    new URL(offline.url()).pathname === "/welcome" &&
+      !(await text(offline)).includes("ANNAMARK"),
+  );
+  await offline.close();
+  down = false;
+
+  await page.close();
+  const next = await context.newPage();
+  next.setDefaultTimeout(20_000);
+  await next.goto(`${BASE}/register`);
+  tours = answers;
+  await signUp(next, BEN);
+  await wait(1500);
+  await shoot(next, `${size}-${answers}-3-next-account`);
+  await toMyTours(next);
+  check(
+    `${at}: the next account's My tours never shows the first's`,
+    !(await showedWithin(next, "ANNAMARK", 10_000)),
+  );
+  await shoot(next, `${size}-${answers}-4-next-account-tours`);
+  down = true;
+  await next.reload();
+  check(
+    `${at}: nor after reopening offline`,
+    !(await showedWithin(next, "ANNAMARK", 7_000)) &&
+      !(await stored(next)).includes("ANNAMARK"),
+  );
+  await context.close();
+}
+
+// Answers on their way while the account ends.
+{
+  const { context, page } = await start("desktop");
+  tours = me = 3000;
+  await page.evaluate(() => {
+    void fetch("/api/tours").catch(() => {});
+    void fetch("/api/auth/me").catch(() => {});
+  });
+  await wait(300);
+  await signOut(page, "desktop");
+  await wait(5000);
+  check(
+    "late answers aren't stored",
+    !(await stored(page)).includes("ANNAMARK"),
+  );
+  await context.close();
+}
+
+// Two tabs: one waits for an answer while the account changes in the other.
+for (const restart of [false, true]) {
+  const how = restart ? ", worker restarted" : "";
+  const { context, page } = await start("desktop");
+  const other = await context.newPage();
+  await other.goto(`${BASE}/privacy`);
+  tours = SLOW_MS;
+  await other.evaluate(() => {
+    void fetch("/api/tours").catch(() => {});
+  });
+  await wait(300);
+  await signOut(page, "desktop");
+  if (restart) await restartWorker(context, page);
+  await page.locator('a[href="/register"]:visible').first().click();
+  await signUp(page, BEN);
+  await wait(SLOW_MS + 2000);
+  check(
+    `two tabs${how}: the first account's slow answer isn't stored`,
+    !(await stored(page)).includes("ANNAMARK"),
+  );
+  if (restart) await restartWorker(context, page);
+  tours = 0;
+  await askTours(page);
+  await wait(500);
+  down = true;
+  const kept = await askTours(other);
+  check(
+    `two tabs${how}: offline, both have the second account's tours`,
+    kept.includes("BENMARK") && !kept.includes("ANNAMARK"),
+  );
+  await context.close();
+}
+
+// Two tabs: one can't check who is signed in, and works as the last user.
+{
+  const { context, page } = await start("desktop");
+  me = "fail";
+  await page.evaluate(() => caches.delete("auth-me"));
+  await page.reload();
+  await toMyTours(page);
+  await page.getByText("ANNAMARK tour").waitFor();
+  // The second account arrives in the other tab, which does get an answer.
+  session = BEN;
+  me = "once";
+  const other = await context.newPage();
+  await other.goto(BASE);
+  await other.getByText(BEN.name, { exact: true }).waitFor();
+  await page.getByText(ANNA.name, { exact: true }).waitFor({ state: "hidden" });
+  await wait(1000);
+  check(
+    "two tabs, check fails: the first tab lets go of the first account",
+    !(await showedWithin(page, "ANNAMARK", 3000)),
+  );
+  if (!page.url().endsWith("/tours")) await toMyTours(page);
+  await wait(2000);
+  const shown = await text(page);
+  check(
+    "two tabs, check fails: My tours there is the second account's",
+    shown.includes("BENMARK tour") && !shown.includes("ANNAMARK"),
+  );
+  await context.close();
+}
+
+// Another session while the check is slow, or gets no answer for a while.
+for (const answers of [6000, "drop"]) {
+  const how = answers === "drop" ? "no answer" : "slow answer";
+  const { context, page } = await start("desktop");
+  await page.reload();
+  await page.getByText(ANNA.name, { exact: true }).waitFor();
+  await page.waitForFunction(async () => {
+    const cache = await caches.open("auth-me");
+    return (await cache.keys()).length > 0;
+  });
+  session = BEN;
+  me = answers;
+  await page.reload();
+  await page.getByText(ANNA.name, { exact: true }).waitFor();
+  check(`${how}: opens as the last user`, true);
+  me = answers === "drop" ? 0 : answers;
+  const switched = await page
+    .getByText(BEN.name, { exact: true })
+    .waitFor({ timeout: 25_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check(
+    `${how}: becomes the signed-in account by itself`,
+    switched && !(await showedWithin(page, "ANNAMARK", 1000)),
+  );
+  await context.close();
+}
+
+// The page is gone before the server's answer to a deletion.
+for (const [status, how] of [
+  [204, "reload"],
+  [204, "tab closed"],
+  [500, "reload"],
+]) {
+  const { context, page } = await start("desktop");
+  deletion = status;
+  await storeForAccounts(page);
+  await askDeletion(page);
+  await wait(500);
+  let next = page;
+  if (how === "reload") await page.reload();
+  else {
+    next = await context.newPage();
+    await page.close();
+    await next.goto(BASE);
+  }
+  await next.waitForURL(/\/welcome$/);
+  await wait(3500);
+  // The answer has arrived; the next visit acts on it.
+  await next.reload();
+  await wait(1500);
+  const anna = await keptFor(next, ANNA);
+  const what = `deletion ${status === 204 ? "done" : "failed"}, ${how}`;
+  if (status === 204) check(`${what}: nothing of it stays`, anna === "");
+  else
+    check(
+      `${what}: its settings, shared file and find stay`,
+      ["settings", "shared", "find"].every((k) => anna.includes(k)),
+    );
+  check(
+    `${what}: the other account keeps its own`,
+    (await keptFor(next, BEN)) === "settings shared find",
+  );
+  await context.close();
+}
+
+// The account was gone before; only its session was left.
+{
+  const { context, page } = await start("desktop");
+  deletion = 404;
+  await storeForAccounts(page);
+  await askDeletion(page);
+  await wait(3000);
+  check(
+    "account gone before: the page says so, and keeps saying it",
+    await page.getByText("This account no longer exists").isVisible(),
+  );
+  await page.reload();
+  await page.waitForURL(/\/welcome$/);
+  await wait(1500);
+  check(
+    "account gone before: nothing of it stays, and it is signed out",
+    (await keptFor(page, ANNA)) === "" && session === null,
+  );
+  check(
+    "account gone before: the other account keeps its own",
+    (await keptFor(page, BEN)) === "settings shared find",
+  );
+  await context.close();
+}
+
+await browser.close();
+server.closeAllConnections();
+server.close();
+console.log(failed === 0 ? "all passed" : `${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);

@@ -6,11 +6,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
+  deleteAccount,
+  fetchLiveMe,
   fetchMe,
   login,
   logout,
   setUnauthorizedHandler,
 } from "./api.js";
+import { markStoredAnswer } from "./account-epoch.js";
 
 const USER = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -55,6 +58,33 @@ describe("auth api client", () => {
     setUnauthorizedHandler(null);
   });
 
+  it("names the account in its deletion only when the typed email is its own", async () => {
+    fetchMock.mockImplementation(
+      async () => new Response(null, { status: 204 }),
+    );
+    const named = async (email: string, user: typeof USER | null = USER) => {
+      await deleteAccount({ email }, user);
+      return new Headers(lastInit(fetchMock).headers).get("X-Gctp-Account");
+    };
+    expect(await named(USER.email)).toBe(USER.id);
+    expect(await named(` ${USER.email.toUpperCase()} `)).toBe(USER.id);
+    expect(await named("other@example.com")).toBeNull();
+    expect(await named(USER.email, null)).toBeNull();
+  });
+
+  it("takes only a 204 for a deletion", async () => {
+    fetchMock.mockImplementation(
+      async () => new Response(null, { status: 204 }),
+    );
+    await deleteAccount({ email: USER.email }, USER);
+    for (const status of [200, 202]) {
+      fetchMock.mockImplementation(async () => new Response("", { status }));
+      await expect(
+        deleteAccount({ email: USER.email }, USER),
+      ).rejects.toThrow();
+    }
+  });
+
   it("login posts credentials and parses the AuthUser", async () => {
     fetchMock.mockResolvedValue(jsonResponse(USER));
     const user = await login({ email: USER.email, password: "hunter2pass" });
@@ -86,12 +116,28 @@ describe("auth api client", () => {
 
   it("fetchMe returns the user when authenticated", async () => {
     fetchMock.mockResolvedValue(jsonResponse(USER));
-    await expect(fetchMe()).resolves.toEqual(USER);
+    await expect(fetchMe()).resolves.toEqual({ user: USER, stored: false });
+  });
+
+  it("fetchMe tells a stored answer of the service worker apart", async () => {
+    const res = jsonResponse(USER);
+    fetchMock.mockResolvedValue(
+      (await markStoredAnswer.cachedResponseWillBeUsed({
+        cachedResponse: res,
+      }))!,
+    );
+    await expect(fetchMe()).resolves.toEqual({ user: USER, stored: true });
+  });
+
+  it("fetchLiveMe asks at the address that is never stored", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(USER));
+    await expect(fetchLiveMe()).resolves.toEqual(USER);
+    expect(fetchMock.mock.calls[0]![0]).toBe("/api/auth/me/");
   });
 
   it("fetchMe returns null on a 401 (anonymous) instead of throwing", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ message: "no" }, 401));
-    await expect(fetchMe()).resolves.toBeNull();
+    await expect(fetchMe()).resolves.toEqual({ user: null, stored: false });
   });
 
   it("login surfaces a 401 as an ApiError without firing the interceptor", async () => {

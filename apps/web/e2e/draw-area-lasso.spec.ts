@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
 import { deleteTours } from "./saved-tours.js";
+import { store } from "./stored-settings.js";
 
 /**
  * Draw your own area (ADR-0048): in Pick a cluster, drawing a lasso on the map
@@ -61,14 +62,11 @@ test("draw an area, plan it, and keep it across a reload", async ({ page }) => {
   // page opens: it keeps the list it has loaded.
   await deleteTours(page, (name) => name === TOUR_NAME);
   await page.goto("/");
-  await page.evaluate((center) => {
-    localStorage.setItem(
-      "gctp:planner-settings",
-      JSON.stringify({ version: 2, center }),
-    );
-    localStorage.setItem("gctp:ui:active-step", JSON.stringify("caches"));
-    localStorage.removeItem("gctp:drawn-area");
-  }, CENTER);
+  await store(page, {
+    "planner-settings": { version: 2, center: CENTER },
+    "ui:active-step": '"caches"',
+    "drawn-area": null,
+  });
   await page.reload();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
@@ -101,10 +99,8 @@ test("draw an area, plan it, and keep it across a reload", async ({ page }) => {
   // The area stays drawn under its plan.
   await expect.poll(() => drawnRing(page)).toBe(1);
 
-  // Kept on this device: back in Pick a cluster after a reload.
-  await page.evaluate(() =>
-    localStorage.setItem("gctp:ui:active-step", JSON.stringify("clusters")),
-  );
+  // Kept in this browser: back in Pick a cluster after a reload.
+  await store(page, { "ui:active-step": '"clusters"' });
   await page.reload();
   await expect(page.getByRole("region", { name: "Your area" })).toContainText(
     "3 caches",

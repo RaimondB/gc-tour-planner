@@ -66,7 +66,8 @@ export function SharedImportDialog(): JSX.Element | null {
       kind: "review",
       batch: next,
       files: await expandBatch(next.files),
-      auto: skipReviewRef.current,
+      // Shared while signed out: maybe not by this account, so always ask.
+      auto: skipReviewRef.current && !next.sharedSignedOut,
     });
   }, [reset]);
 

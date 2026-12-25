@@ -12,7 +12,7 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
-import { useLocalStorageState } from "../../lib/persistent-state.js";
+import { useAccountState } from "../../lib/persistent-state.js";
 
 export type LocationStatus =
   | "off" // not enabled
@@ -65,7 +65,7 @@ export function LocationProvider({
 }: {
   children: ReactNode;
 }): JSX.Element {
-  const [enabled, setEnabled] = useLocalStorageState<boolean>(
+  const [enabled, setEnabled] = useAccountState<boolean>(
     "location-enabled",
     false,
   );
@@ -73,7 +73,7 @@ export function LocationProvider({
   const [accuracyM, setAccuracyM] = useState<number | null>(null);
   const [status, setStatus] = useState<LocationStatus>("off");
   // Testing mode (device-only, persisted so a reload keeps simulating).
-  const [sim, setSim] = useLocalStorageState<SimState>("location-sim", {
+  const [sim, setSim] = useAccountState<SimState>("location-sim", {
     on: false,
     point: null,
   });
@@ -107,6 +107,14 @@ export function LocationProvider({
     (p: [number, number]) => setSim({ on: true, point: p }),
     [setSim],
   );
+
+  // Off, also because another account is signed in: forget the last fix.
+  useEffect(() => {
+    if (enabled) return;
+    setPosition(null);
+    setAccuracyM(null);
+    setStatus((s) => (s === "watching" || s === "locating" ? "off" : s));
+  }, [enabled]);
 
   // The live watch. Runs only when enabled and the tab is visible; re-created on
   // visibility change so a hidden tab doesn't keep the GPS warm.

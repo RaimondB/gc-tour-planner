@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { SavedTourDetail } from "@gctp/shared/tours";
+import { currentAccount } from "./account-storage.js";
 
 /**
  * Durable offline store for opened saved tours (FR-W3). A `SavedTourDetail`
@@ -33,7 +34,7 @@ function openDb(): Promise<IDBDatabase | null> {
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(STORE)) {
-          // keyPath "id" — a SavedTourDetail is stored under its own tour id.
+          // keyPath "id" — see `StoredTour`.
           db.createObjectStore(STORE, { keyPath: "id" });
         }
       };
@@ -65,39 +66,64 @@ async function withStore<T>(
   });
 }
 
+/** What is stored: the tour under the id of its account and its own. */
+interface StoredTour {
+  id: string;
+  detail: SavedTourDetail;
+}
+const storedId = (account: string, tourId: string) => `${account}/${tourId}`;
+
 /** Mirror a freshly-fetched tour so it renders offline later. Best-effort. */
 export async function cacheTourDetail(detail: SavedTourDetail): Promise<void> {
-  await withStore("readwrite", (s) => s.put(detail));
+  const account = currentAccount();
+  if (account === null) return;
+  const tour: StoredTour = { id: storedId(account, detail.id), detail };
+  await withStore("readwrite", (s) => s.put(tour));
 }
 
 /** Read a cached tour for instant offline render. Null if absent/unavailable. */
 export async function readCachedTourDetail(
   id: string,
 ): Promise<SavedTourDetail | null> {
-  const raw = await withStore<SavedTourDetail>("readonly", (s) => s.get(id));
-  return raw ?? null;
+  const account = currentAccount();
+  if (account === null) return null;
+  const raw = await withStore<StoredTour>("readonly", (s) =>
+    s.get(storedId(account, id)),
+  );
+  return raw?.detail ?? null;
 }
 
-/** Drop one cached tour (e.g. after delete). Best-effort. */
-export async function deleteCachedTour(id: string): Promise<void> {
-  await withStore("readwrite", (s) => s.delete(id));
+async function deleteStored(which: (id: string) => boolean): Promise<void> {
+  const ids = await withStore<IDBValidKey[]>("readonly", (s) => s.getAllKeys());
+  await Promise.all(
+    (ids ?? [])
+      .map(String)
+      .filter(which)
+      .map((id) => withStore("readwrite", (s) => s.delete(id))),
+  );
 }
 
 /**
- * Keep only the tours whose ids are in `keepIds`, evicting the rest — used after
- * a My Tours refresh (deleted tours) and on logout (`keepIds = []`) so a cached
- * tour never outlives the account that owns it.
+ * Keep only the signed-in account's tours whose ids are in `keepIds`, evicting
+ * the rest — used after a My Tours refresh (deleted tours) and when the account
+ * ends (`keepIds = []`), so a cached tour never outlives its account's session.
  */
 export async function pruneCachedTours(
   keepIds: readonly string[],
 ): Promise<void> {
-  const keep = new Set(keepIds);
-  const ids = await withStore<IDBValidKey[]>("readonly", (s) => s.getAllKeys());
-  if (!ids) return;
-  await Promise.all(
-    ids
-      .map((k) => String(k))
-      .filter((id) => !keep.has(id))
-      .map((id) => deleteCachedTour(id)),
+  const account = currentAccount();
+  const keep = new Set(
+    account === null ? [] : keepIds.map((id) => storedId(account, id)),
   );
+  await deleteStored((id) => !keep.has(id));
+}
+
+/** The tours of one account. */
+export async function deleteToursOf(account: string): Promise<void> {
+  await deleteStored((id) => id.startsWith(storedId(account, "")));
+}
+
+/** Tours stored before they carried their account; they come back online. */
+export async function deleteUnlabelledTours(): Promise<void> {
+  await deleteStored((id) => !id.includes("/"));
 }

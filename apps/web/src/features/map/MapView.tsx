@@ -7,6 +7,7 @@ import maplibreWorkerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?worker&ur
 import "maplibre-gl/dist/maplibre-gl.css";
 import { MapContext, isMapStyleLive, type MapApi } from "./MapContext.js";
 import { exposeMapForE2E } from "../../lib/test-helpers.js";
+import { deviceKey, readStored } from "../../lib/account-storage.js";
 import { mapStyleSource } from "../../lib/map-style.js";
 
 // maplibre-gl 6 is ESM-only and derives its worker URL from `import.meta.url` at
@@ -30,7 +31,7 @@ const MAP_DEBUG: boolean = (() => {
     if (typeof window === "undefined") return false;
     if (new URLSearchParams(window.location.search).has("mapdebug"))
       return true;
-    return window.localStorage?.getItem("gctp:mapdebug") === "1";
+    return readStored(deviceKey("mapdebug")) === "1";
   } catch {
     return false;
   }

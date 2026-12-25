@@ -4,14 +4,16 @@
 import { useState, type FormEvent, type JSX } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { DeleteAccountInput } from "@gctp/shared/privacy";
 import {
   ApiError,
   PRIVACY_EXPORT_URL,
   deleteAccount,
   fetchPrivacyStatus,
+  isAccountMissing,
   withdrawConsent,
 } from "../../lib/api.js";
-import { wipeLocalData } from "../../lib/local-data.js";
+import { useAuth } from "../auth/AuthProvider.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 
 export const PRIVACY_STATUS_KEY = ["privacy-status"] as const;
@@ -27,11 +29,16 @@ const CONSENT_LABEL: Record<string, { name: string; deletes: string }> = {
 export function deleteErrorMessage(err: unknown): string {
   if (err instanceof ApiError && err.status === 400)
     return "That email doesn't match this account.";
+  if (isAccountMissing(err))
+    return "This account no longer exists. Reload this page to finish.";
   if (err instanceof ApiError && err.status === 403)
     return "The password is incorrect.";
   if (err instanceof ApiError && err.status === 429)
     return "Too many attempts — wait a minute and try again.";
-  return "Couldn't delete the account — check your connection and try again.";
+  // No answer, or a failure halfway: the account may be gone.
+  if (!(err instanceof ApiError) || err.status >= 500)
+    return "The server didn't confirm that your account was deleted. Reload this page while you're online. If you're signed out, your account was deleted. If you're still signed in, try again.";
+  return "Couldn't delete the account — reload this page and try again.";
 }
 
 const date = (iso: string | null) =>
@@ -43,6 +50,7 @@ const date = (iso: string | null) =>
  */
 export function PrivacySection(): JSX.Element {
   const online = useOnline();
+  const { user, accountDeleted, accountMissing } = useAuth();
   const qc = useQueryClient();
   const status = useQuery({
     queryKey: PRIVACY_STATUS_KEY,
@@ -58,12 +66,15 @@ export function PrivacySection(): JSX.Element {
     onSuccess: () => qc.invalidateQueries({ queryKey: PRIVACY_STATUS_KEY }),
   });
   const remove = useMutation({
-    mutationFn: deleteAccount,
+    mutationFn: (input: DeleteAccountInput) => deleteAccount(input, user),
     onSuccess: async () => {
-      await wipeLocalData();
+      await accountDeleted();
       window.location.assign("/welcome");
     },
-    onError: (err) => setError(deleteErrorMessage(err)),
+    onError: (err) => {
+      setError(deleteErrorMessage(err));
+      if (isAccountMissing(err)) void accountMissing();
+    },
   });
 
   const onDelete = (e: FormEvent) => {

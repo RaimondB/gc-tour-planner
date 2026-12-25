@@ -8,6 +8,7 @@ import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
 import { deleteToursAfterEach } from "./saved-tours.js";
+import { store, stored } from "./stored-settings.js";
 
 /**
  * Import a walk (FR-A1–FR-A5, ADR-0044): from a saved tour on My tours, the
@@ -179,13 +180,10 @@ test("import a walk on a saved tour: consent, visits, walked track", async ({
   page,
 }) => {
   await page.goto("/");
-  await page.evaluate((center) => {
-    localStorage.setItem(
-      "gctp:planner-settings",
-      JSON.stringify({ version: 2, center }),
-    );
-    localStorage.setItem("gctp:ui:active-step", JSON.stringify("caches"));
-  }, CENTER);
+  await store(page, {
+    "planner-settings": { version: 2, center: CENTER },
+    "ui:active-step": '"caches"',
+  });
   await page.reload();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
@@ -267,14 +265,14 @@ test("import a walk on a saved tour: consent, visits, walked track", async ({
     // tapping its footprint (as saved-tour-replan does: opening from My tours,
     // or restoring the opened id on reload, races the dev StrictMode
     // search-change effect that closes a just-opened tour).
-    await page.evaluate((center) => {
-      const st = JSON.parse(localStorage.getItem("gctp:planner-settings")!);
-      st.center = center;
-      st.display = { ...st.display, showSavedTours: true };
-      localStorage.setItem("gctp:planner-settings", JSON.stringify(st));
-      localStorage.removeItem("gctp:opened-tour-id");
-      localStorage.setItem("gctp:ui:active-step", JSON.stringify("clusters"));
-    }, GCSMK01);
+    const st = JSON.parse((await stored(page, "planner-settings"))!);
+    st.center = GCSMK01;
+    st.display = { ...st.display, showSavedTours: true };
+    await store(page, {
+      "planner-settings": st,
+      "opened-tour-id": null,
+      "ui:active-step": '"clusters"',
+    });
     await page.goto("/");
     await expect(page.locator(".maplibregl-canvas")).toBeVisible({
       timeout: 15_000,

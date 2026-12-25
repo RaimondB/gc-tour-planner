@@ -1,16 +1,32 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import type { GeoJsonLineString } from "@gctp/shared/geo";
 import type { OffPathRanges, PlanResult } from "@gctp/shared/tours";
-
-const PREFIX = "gctp:";
+import {
+  accountItems,
+  accountKey,
+  currentAccount,
+  deviceKey,
+  readStored,
+  subscribeCurrentAccount,
+  writeStored,
+  type DeviceItem,
+  type StoredKey,
+} from "./account-storage.js";
 
 /**
- * `useState` that also persists the value to `localStorage`. On mount we
- * read the stored value (if any) and use it as the initial state; on
- * every change we write back. Resilient to:
+ * `useState` that also persists the value to `localStorage`, for the signed-in
+ * account. On mount, and when the account or the name changes, we read the
+ * stored value (if any); on every change we write back. Without an account the
+ * value lasts for this page only. Resilient to:
  *
  *   * `localStorage` being unavailable (private-mode quirks, quota
  *     exceeded) — falls back to in-memory state without crashing.
@@ -24,33 +40,66 @@ const PREFIX = "gctp:";
  * per-origin localStorage cap and the synchronous write on every change
  * matter for big arrays).
  */
-export function useLocalStorageState<T>(
-  key: string,
-  initial: T,
-): [T, (next: T | ((prev: T) => T)) => void] {
-  const fullKey = PREFIX + key;
-  const [v, setV] = useState<T>(() => loadOrDefault(fullKey, initial));
-  // Track the last write to avoid round-tripping the initial value back
-  // through localStorage on the first render (the read already set it).
-  const lastWrittenRef = useRef<string | null>(null);
-  useEffect(() => {
-    try {
-      const json = JSON.stringify(v);
-      if (json !== lastWrittenRef.current) {
-        localStorage.setItem(fullKey, json);
-        lastWrittenRef.current = json;
-      }
-    } catch {
-      // Quota exceeded or storage disabled — best effort; state stays
-      // in-memory for this session.
-    }
-  }, [fullKey, v]);
-  return [v, setV];
+export function useAccountState<T>(name: string, initial: T): StoredState<T> {
+  const key = useAccountKey(name);
+  return useStoredState(key, () => loadOrDefault(key, initial));
 }
 
-function loadOrDefault<T>(fullKey: string, initial: T): T {
+/** Like `useAccountState`, for a preference of the device (`DEVICE_ITEMS`). */
+export function useDeviceState<T>(
+  name: DeviceItem,
+  initial: T,
+): StoredState<T> {
+  const key = deviceKey(name);
+  return useStoredState(key, () => loadOrDefault(key, initial));
+}
+
+type StoredState<T> = [T, (next: T | ((prev: T) => T)) => void];
+
+/** The key of the signed-in account's item; follows a change of account. */
+export function useAccountKey(name: string): StoredKey | null {
+  const account = useSyncExternalStore(
+    subscribeCurrentAccount,
+    currentAccount,
+    () => null,
+  );
+  return accountKey(name, account);
+}
+
+/** State stored under `key`; `load` gives the value whenever `key` changes. */
+export function useStoredState<T>(
+  key: StoredKey | null,
+  load: () => T,
+): StoredState<T> {
+  const [state, setState] = useState(() => ({ key, value: load() }));
+  let current = state;
+  // Another key is other data: what was loaded for the old one stays there.
+  if (state.key !== key) {
+    current = { key, value: load() };
+    setState(current);
+  }
+  const written = useRef<{ key: StoredKey | null; json: string } | null>(null);
+  useEffect(() => {
+    const json = JSON.stringify(current.value);
+    if (written.current?.key === key && written.current.json === json) return;
+    writeStored(key, json);
+    written.current = { key, json };
+  }, [key, current.value]);
+  const setValue = useCallback(
+    (next: T | ((prev: T) => T)) =>
+      setState((s) => {
+        const value =
+          typeof next === "function" ? (next as (prev: T) => T)(s.value) : next;
+        return Object.is(value, s.value) ? s : { key: s.key, value };
+      }),
+    [],
+  );
+  return [current.value, setValue];
+}
+
+function loadOrDefault<T>(key: StoredKey | null, initial: T): T {
   try {
-    const raw = localStorage.getItem(fullKey);
+    const raw = readStored(key);
     if (raw === null) return initial;
     const parsed = JSON.parse(raw);
     // Shallow-merge for object-shape resilience. Arrays / primitives
@@ -103,7 +152,7 @@ export function planSignature(result: PlanResult): string {
 }
 
 /**
- * Evict persisted leg-edit entries (`plan-edits:*`) for every plan except
+ * Evict the account's leg-edit entries (`plan-edits:*`) for every plan except
  * `keepSignature`. Each distinct planned tour writes its own key, and nothing
  * else ever removes them, so without pruning they grow unbounded toward the
  * per-origin localStorage quota over a long session (each `via` pick stores a
@@ -112,18 +161,9 @@ export function planSignature(result: PlanResult): string {
  * drop them all.
  */
 export function prunePlanEditKeys(keepSignature: string | null): void {
-  try {
-    const prefix = `${PREFIX}plan-edits:`;
-    const keep = keepSignature !== null ? `${prefix}${keepSignature}` : null;
-    const stale: string[] = [];
-    for (let i = 0; i < localStorage.length; i += 1) {
-      const k = localStorage.key(i);
-      if (k !== null && k.startsWith(prefix) && k !== keep) stale.push(k);
-    }
-    for (const k of stale) localStorage.removeItem(k);
-  } catch {
-    /* localStorage unavailable (private mode, quota) — nothing to prune */
-  }
+  for (const name of accountItems("plan-edits:"))
+    if (name !== `plan-edits:${keepSignature}`)
+      writeStored(accountKey(name), null);
 }
 
 // ── Per-leg pick (FR-T11) ────────────────────────────────────────────

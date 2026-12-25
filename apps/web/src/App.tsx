@@ -72,7 +72,8 @@ import {
   type LegPicks,
   planSignature,
   prunePlanEditKeys,
-  useLocalStorageState,
+  useAccountState,
+  useDeviceState,
 } from "./lib/persistent-state.js";
 import { narrowRange, type SearchParams } from "./lib/search-params.js";
 import { coverCircle } from "./lib/cover-circle.js";
@@ -311,13 +312,13 @@ export default function App(): JSX.Element {
   // Persisted map viewport — restored on first mount of MapView, refreshed
   // on every `moveend`. Decoupled from `params.center` so panning around to
   // browse parking doesn't churn the search.
-  const [viewport, setViewport] = useLocalStorageState<{
+  const [viewport, setViewport] = useAccountState<{
     center: [number, number];
     zoom: number;
   } | null>("viewport", null);
   // One-time teaching hint for the reticle: shown in the Find step until the
   // user pans for the first time, then never again.
-  const [reticleHintSeen, setReticleHintSeen] = useLocalStorageState<boolean>(
+  const [reticleHintSeen, setReticleHintSeen] = useDeviceState<boolean>(
     "reticle-hint-seen",
     false,
   );
@@ -404,8 +405,8 @@ export default function App(): JSX.Element {
     if (openedDetail)
       setEditingTour({ id: openedDetail.id, name: openedDetail.name });
   }, [openedDetail]);
-  /** The drawn area (lasso, ADR-0048), kept on this device until cleared. */
-  const [drawnArea, setDrawnArea] = useLocalStorageState<Ring | null>(
+  /** The drawn area (lasso, ADR-0048), kept for the account until cleared. */
+  const [drawnArea, setDrawnArea] = useAccountState<Ring | null>(
     "drawn-area",
     null,
   );
@@ -510,14 +511,11 @@ export default function App(): JSX.Element {
   const [mapBottomInset, setMapBottomInset] = useState(0);
 
   // ── Manual plan-edit state (FR-E2..E6) ──────────────────────────────
-  const [editMode, setEditMode] = useLocalStorageState<boolean>(
-    "edit-mode",
-    false,
-  );
+  const [editMode, setEditMode] = useAccountState<boolean>("edit-mode", false);
   // ── Journey step (map-first overhaul) ────────────────────────────────
   // The mandatory flow: Find caches → Pick a cluster → Plan & export.
   // Persisted so a reload doesn't bounce the user back to step 1 mid-edit.
-  const [activeStep, setActiveStep] = useLocalStorageState<JourneyStep>(
+  const [activeStep, setActiveStep] = useAccountState<JourneyStep>(
     "ui:active-step",
     "caches",
   );
@@ -546,7 +544,7 @@ export default function App(): JSX.Element {
   >(null);
   const [viaDrag, setViaDrag] = useState<ViaDragState | null>(null);
   const currentPlanSignature = planResult ? planSignature(planResult) : null;
-  const [legPicks, setLegPicks] = useLocalStorageState<LegPicks>(
+  const [legPicks, setLegPicks] = useAccountState<LegPicks>(
     currentPlanSignature
       ? `plan-edits:${currentPlanSignature}`
       : "plan-edits:none",
@@ -1204,7 +1202,7 @@ export default function App(): JSX.Element {
   // just the base set.
   // Saved tours on the map (ADR-0047): badges follow the map switch and its
   // walked filter (FR-M16); the skipped note in Pick a cluster explains
-  // discovery, so it doesn't. The filter is remembered on this device.
+  // discovery, so it doesn't. The filter is remembered for the account.
   const savedTours = useSavedTourFootprints();
   const foundSource = useFoundSource();
   const [savedToursFilter, setSavedToursFilterState] =
@@ -1269,8 +1267,8 @@ export default function App(): JSX.Element {
   // (FR-I22, ADR-0049). "The area" is the search circle; in Pick a cluster
   // the drawn area or the chosen cluster when there is one.
   const [yourCaches, setYourCaches] = useState<YourCachesSection | null>(null);
-  // Data-age overlay (FR-I22): remembered on this device.
-  // Hexagon map overlay (ADR-0050): one at a time, remembered on this device.
+  // Data-age overlay (FR-I22): remembered for the account.
+  // Hexagon map overlay (ADR-0050): one at a time, remembered for the account.
   const [mapOverlay, setMapOverlayState] = useState<MapOverlay>(readMapOverlay);
   const setMapOverlay = useCallback((v: MapOverlay) => {
     setMapOverlayState(v);

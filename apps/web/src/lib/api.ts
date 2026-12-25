@@ -105,6 +105,12 @@ import {
   WalkingGraphResponse,
 } from "@gctp/shared/tours";
 import { z } from "zod";
+import {
+  accountEpoch,
+  assertSameEpoch,
+  STORED_HEADER,
+  ACCOUNT_HEADER,
+} from "./account-epoch.js";
 
 /**
  * Hand-written typed client. The OpenAPI-generated client lands once the API
@@ -157,7 +163,11 @@ function readCookie(name: string): string | null {
   return null;
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(
+  path: string,
+  init?: RequestInit,
+  onAnswer?: (res: Response) => void,
+): Promise<T> {
   const method = (init?.method ?? "GET").toUpperCase();
   const headers = new Headers(init?.headers);
   // Double-submit CSRF: echo the readable `csrf` cookie on state-changing calls.
@@ -166,6 +176,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const token = readCookie(CSRF_COOKIE);
     if (token) headers.set(CSRF_HEADER, token);
   }
+  const epoch = accountEpoch();
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     headers,
@@ -175,6 +186,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     credentials: "include",
   });
   const text = await res.text();
+  // An answer for an earlier account is neither used nor a sign-out.
+  assertSameEpoch(epoch);
+  onAnswer?.(res);
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith("/auth/")) {
       onUnauthorized?.();
@@ -761,28 +775,41 @@ export async function setPassword(input: SetPasswordInput): Promise<void> {
 /**
  * The current session's user, or `null` when unauthenticated. `/auth/me` answers
  * 401 for an anonymous caller — a normal "logged out" signal here, not an error,
- * so swallow it and let callers treat null as unauthenticated.
+ * so swallow it and let callers treat null as unauthenticated. `stored` when it
+ * is the service worker's stored answer, which is only a hint.
  */
-export async function fetchMe(): Promise<AuthUser | null> {
-  try {
-    const raw = await request<unknown>("/auth/me");
-    return AuthUser.parse(raw);
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 401) return null;
-    throw err;
-  }
+export async function fetchMe(): Promise<{
+  user: AuthUser | null;
+  stored: boolean;
+}> {
+  let stored = false;
+  const user = await askMe("/auth/me", {}, (res) => {
+    stored = res.headers.has(STORED_HEADER);
+  });
+  return { user, stored };
 }
 
 /**
- * Whose session the server itself sees now; `null` when signed out, a rejection
- * when it can't be asked. With the trailing slash the request falls under the
- * service worker's network-only rule for `/api/*`, so the answer is always the
- * server's own.
+ * As `fetchMe`, but always the server's own answer, or a rejection when it can't
+ * be asked. With the trailing slash the request falls under the service worker's
+ * network-only rule for `/api/*`.
  */
+export function fetchLiveMe(signal?: AbortSignal): Promise<AuthUser | null> {
+  return askMe("/auth/me/", { cache: "no-store", signal });
+}
+
+/** Whose session the server itself sees now; `null` when signed out. */
 export async function fetchLiveUserId(): Promise<string | null> {
+  return (await fetchLiveMe())?.id ?? null;
+}
+
+async function askMe(
+  path: string,
+  init: RequestInit,
+  onAnswer?: (res: Response) => void,
+): Promise<AuthUser | null> {
   try {
-    const raw = await request<unknown>("/auth/me/", { cache: "no-store" });
-    return AuthUser.parse(raw).id;
+    return AuthUser.parse(await request<unknown>(path, init, onAnswer));
   } catch (err) {
     if (err instanceof ApiError && err.status === 401) return null;
     throw err;
@@ -953,13 +980,39 @@ export async function withdrawConsent(
 export const PRIVACY_EXPORT_URL = `${BASE}/privacy/export`;
 
 /** Delete the account and everything it owns (FR-P15). Signs out server-side. */
-export async function deleteAccount(input: DeleteAccountInput): Promise<void> {
-  await request<void>("/privacy/delete-account", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
+/**
+ * Delete the signed-in account. `account` tells the service worker which one it
+ * is (`noteDeletedAccount`), and only when the email is that account's own: the
+ * server checks the email, so its 204 is then certainly about that account.
+ */
+export async function deleteAccount(
+  input: DeleteAccountInput,
+  account: AuthUser | null,
+): Promise<void> {
+  const plain = (email: string) => email.trim().toLowerCase();
+  let status = 0;
+  await request<void>(
+    "/privacy/delete-account",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(account && plain(account.email) === plain(input.email)
+          ? { [ACCOUNT_HEADER]: account.id }
+          : {}),
+      },
+      body: JSON.stringify(input),
+    },
+    (res) => (status = res.status),
+  );
+  if (status !== 204) throw new Error(`Deletion not confirmed: ${status}`);
 }
+
+/** The server's answer to a deletion when the account was gone already. */
+export const isAccountMissing = (err: unknown): boolean =>
+  err instanceof ApiError &&
+  err.status === 404 &&
+  err.body.includes("Account not found");
 
 // ── Imported walks (FR-A1–FR-A5, ADR-0044) ────────────────────────────────
 

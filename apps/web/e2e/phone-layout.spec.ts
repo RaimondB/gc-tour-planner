@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
+import { store } from "./stored-settings.js";
 
 /**
  * Phone layout: controls that fit side by side share a row instead of a row
@@ -49,10 +50,10 @@ async function snapTo(page: Page, snap: string): Promise<void> {
 
 test("buttons share rows on a phone, at touch size", async ({ page }) => {
   await page.goto("/");
-  await page.evaluate(() => {
-    localStorage.setItem("gctp:ui:active-step", JSON.stringify("caches"));
-    localStorage.setItem("gctp:ui:sheet-snap", JSON.stringify("peek"));
-  });
+  await store(page, { "ui:active-step": '"caches"' });
+  await page.evaluate(() =>
+    localStorage.setItem("gctp:ui:sheet-snap", JSON.stringify("peek")),
+  );
   await page.reload();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,

@@ -4,6 +4,12 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import {
+  dropAnswersOfOlderEpoch,
+  keepAnswersPerAccount,
+  markStoredAnswer,
+  noteDeletedAccount,
+} from "./src/lib/account-epoch.js";
 import { appIdentity, resolveAppEnv } from "./src/lib/app-identity.js";
 import {
   NAVIGATE_FALLBACK_DENYLIST,
@@ -161,6 +167,10 @@ export default defineConfig({
             options: {
               cacheName: "saved-tours",
               networkTimeoutSeconds: 5,
+              // Account data: stored under the account's id, cleared when the
+              // account changes, and nothing asked for before that is stored
+              // after it (FR-P6).
+              plugins: [dropAnswersOfOlderEpoch, keepAnswersPerAccount],
               cacheableResponse: { statuses: [0, 200] },
               expiration: {
                 maxEntries: 200,
@@ -179,9 +189,18 @@ export default defineConfig({
             options: {
               cacheName: "auth-me",
               networkTimeoutSeconds: 3,
+              plugins: [dropAnswersOfOlderEpoch, markStoredAnswer],
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 1, maxAgeSeconds: 60 * 60 * 24 * 7 },
             },
+          },
+          {
+            // The answer to a deletion counts also when the page is gone.
+            urlPattern: ({ url }) =>
+              url.pathname === "/api/privacy/delete-account",
+            method: "POST",
+            handler: "NetworkOnly",
+            options: { plugins: [noteDeletedAccount] },
           },
           {
             // Every other API call needs the network — planning needs the live

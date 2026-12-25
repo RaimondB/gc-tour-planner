@@ -21,7 +21,7 @@ fast agent checklist in the [`frontend-pwa-offline`](../../.claude/skills/fronte
 - **The ad-hoc walk has one owner above the router** (FR-W6, ADR-0040). `WalkSessionProvider` (inside `LocationProvider`) holds the active walk as one record in IndexedDB (`features/walk/walk-store.ts`), written on every action through a pure reducer (`walk-session.ts`). The server is stateless, so each replan sends the whole record. Finds not yet sent when a walk ends move to records of their own in the same database, one per account and cache (`use-unsent-finds.ts`), and are sent whenever that account is online. The account is confirmed with the server first (`walk-account.ts`) through `GET /auth/me/`, with the slash, which is network-only. Don't add that path to a runtime cache. Pure, unit-tested helpers decide when to replan (`replan-trigger.ts`), guard the deadline offline (`deadline-guard.ts`) and calibrate pace and visit time (`calibration.ts`). `App` only owns whether the start form is open and the map-picked return point; Walk mode swaps the command panel's content and hides the planner overlays.
 - **The opened tour has one owner above the router.** `TourSessionProvider`
   (mounted around the router) owns "which saved tour is open" + its data —
-  persisted id in `localStorage`, full detail mirrored to **IndexedDB**
+  persisted id in `localStorage` for the account, full detail mirrored to **IndexedDB**
   (`lib/tour-cache.ts`), React Query for the fetch. Transitions are explicit
   (`openTour`/`closeTour`), persisted on **intent**. This replaced scattered
   `useState` + racing mount effects + router-history transport that lost tour

@@ -12,6 +12,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { setCurrentAccount } from "../../lib/account-storage.js";
 
 const stageSharedFiles = vi.fn<(files: File[]) => Promise<boolean>>();
 vi.mock("../../lib/shared-files.js", () => ({
@@ -37,6 +38,7 @@ function setVisibility(state: "hidden" | "visible") {
 
 beforeEach(() => {
   localStorage.clear();
+  setCurrentAccount("anna");
   stageSharedFiles.mockReset().mockResolvedValue(true);
   Object.defineProperty(document, "visibilityState", {
     configurable: true,

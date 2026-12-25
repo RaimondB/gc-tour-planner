@@ -5,12 +5,14 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
 } from "@testing-library/react";
+import { setCurrentAccount } from "../../lib/account-storage.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { JSX } from "react";
 
@@ -18,26 +20,19 @@ import type { JSX } from "react";
 const getTour = vi.fn();
 vi.mock("../../lib/api.js", () => ({ getTour: (id: string) => getTour(id) }));
 
-// Connectivity + auth are read for the error copy and the logout-clear.
+// Connectivity is read for the error copy.
 let mockOnline = true;
 vi.mock("../shell/ConnectivityProvider.js", () => ({
   useOnline: () => mockOnline,
-}));
-let mockAuthStatus: "pending" | "authenticated" | "unauthenticated" =
-  "authenticated";
-vi.mock("../auth/AuthProvider.js", () => ({
-  useAuth: () => ({ status: mockAuthStatus }),
 }));
 
 // The durable store is mocked — its real IndexedDB behaviour is verified in the
 // browser. `readCachedTourDetail` is the offline fallback source.
 const cacheTourDetail = vi.fn();
 const readCachedTourDetail = vi.fn();
-const pruneCachedTours = vi.fn();
 vi.mock("../../lib/tour-cache.js", () => ({
   cacheTourDetail: (d: unknown) => cacheTourDetail(d),
   readCachedTourDetail: (id: string) => readCachedTourDetail(id),
-  pruneCachedTours: (ids: unknown) => pruneCachedTours(ids),
 }));
 
 function detail(id: string, hasPreview = false) {
@@ -117,6 +112,7 @@ function renderProvider() {
 
 beforeEach(() => {
   localStorage.clear();
+  setCurrentAccount("anna");
   readCachedTourDetail.mockResolvedValue(null);
 });
 
@@ -124,7 +120,6 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   mockOnline = true;
-  mockAuthStatus = "authenticated";
 });
 
 describe("TourSessionProvider", () => {
@@ -133,7 +128,9 @@ describe("TourSessionProvider", () => {
     renderProvider();
     fireEvent.click(screen.getByText("open"));
 
-    expect(localStorage.getItem("gctp:opened-tour-id")).toBe('"t1"');
+    expect(localStorage.getItem("gctp:account:anna:opened-tour-id")).toBe(
+      '"t1"',
+    );
     await waitFor(() =>
       expect(screen.getByTestId("plan").textContent).toBe("plan"),
     );
@@ -142,7 +139,7 @@ describe("TourSessionProvider", () => {
   });
 
   it("resumes the persisted tour on mount", async () => {
-    localStorage.setItem("gctp:opened-tour-id", '"t1"');
+    localStorage.setItem("gctp:account:anna:opened-tour-id", '"t1"');
     getTour.mockResolvedValue(detail("t1"));
     renderProvider();
     await waitFor(() => expect(getTour).toHaveBeenCalledWith("t1"));
@@ -198,15 +195,19 @@ describe("TourSessionProvider", () => {
     expect(screen.getByTestId("plan").textContent).toBe("none");
   });
 
-  it("logout clears the persisted id and prunes the store", async () => {
-    localStorage.setItem("gctp:opened-tour-id", '"t1"');
+  it("closes the opened tour when the account changes", async () => {
     getTour.mockResolvedValue(detail("t1"));
-    mockAuthStatus = "unauthenticated";
     renderProvider();
+    fireEvent.click(screen.getByText("open"));
     await waitFor(() =>
-      expect(localStorage.getItem("gctp:opened-tour-id")).toBe("null"),
+      expect(screen.getByTestId("plan").textContent).toBe("plan"),
     );
-    expect(pruneCachedTours).toHaveBeenCalledWith([]);
+    act(() => setCurrentAccount("ben"));
+    expect(screen.getByTestId("id").textContent).toBe("");
+    expect(screen.getByTestId("plan").textContent).toBe("none");
+    expect(localStorage.getItem("gctp:account:ben:opened-tour-id")).toBe(
+      "null",
+    );
   });
 
   it("markPreviewCaptured flips hasPreview", async () => {

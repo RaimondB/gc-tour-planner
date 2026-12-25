@@ -4,6 +4,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
 import { deleteToursAfterEach } from "./saved-tours.js";
+import { store } from "./stored-settings.js";
 
 /**
  * Groups of overlapping stops in an opened saved tour (FR-P2.6): a group fades
@@ -208,19 +209,15 @@ for (const [size, hideFound, use] of [
       // Reloads, reopens and two imports: well over the default 30 s on CI.
       test.setTimeout(120_000);
       await page.goto("/");
-      await page.evaluate(
-        ({ center, excludeFound }) => {
-          localStorage.setItem("gctp:ui:sheet-snap", JSON.stringify("peek"));
-          localStorage.setItem(
-            "gctp:planner-settings",
-            JSON.stringify({
-              version: 2,
-              center,
-              profile: { filters: { excludeFound } },
-            }),
-          );
+      await store(page, {
+        "planner-settings": {
+          version: 2,
+          center: MIDDLE,
+          profile: { filters: { excludeFound: hideFound } },
         },
-        { center: MIDDLE, excludeFound: hideFound },
+      });
+      await page.evaluate(() =>
+        localStorage.setItem("gctp:ui:sheet-snap", JSON.stringify("peek")),
       );
       await page.reload();
       await expect(page.locator(".maplibregl-canvas")).toBeVisible({

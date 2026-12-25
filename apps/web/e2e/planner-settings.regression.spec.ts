@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { expect, test, type Page } from "@playwright/test";
+import { store, stored as storedItem } from "./stored-settings.js";
 
 /**
  * Planner settings split (ADR-0046). Regression for the reported accident —
@@ -11,9 +12,7 @@ import { expect, test, type Page } from "@playwright/test";
  */
 
 async function stored(page: Page): Promise<string> {
-  return page.evaluate(
-    () => localStorage.getItem("gctp:planner-settings") ?? "",
-  );
+  return (await storedItem(page, "planner-settings")) ?? "";
 }
 
 async function openStep(
@@ -21,10 +20,7 @@ async function openStep(
   step: "caches" | "clusters" | "tour",
 ): Promise<void> {
   await page.goto("/");
-  await page.evaluate(
-    (s) => localStorage.setItem("gctp:ui:active-step", JSON.stringify(s)),
-    step,
-  );
+  await store(page, { "ui:active-step": `"${step}"` });
   await page.reload();
   await expect(
     page.getByRole("region", { name: "Profile and tour settings" }),
@@ -99,11 +95,9 @@ test("an active landuse filter is always visible in the bar", async ({
   page,
 }) => {
   await openStep(page, "caches");
-  await page.evaluate(() => {
-    const st = JSON.parse(localStorage.getItem("gctp:planner-settings")!);
-    st.profile.filters.contexts = ["water"];
-    localStorage.setItem("gctp:planner-settings", JSON.stringify(st));
-  });
+  const st = JSON.parse(await stored(page));
+  st.profile.filters.contexts = ["water"];
+  await store(page, { "planner-settings": st });
   await page.reload();
   await expect(
     bar(page).getByRole("button", { name: /Filters:/ }),

@@ -3,6 +3,7 @@
 
 import { beforeEach, describe, expect, it } from "vitest";
 import type { SavedTourFootprint } from "@gctp/shared/tours";
+import { setCurrentAccount } from "../../lib/account-storage.js";
 import {
   filterFootprints,
   readSavedToursFilter,
@@ -33,7 +34,10 @@ const tour = (
 });
 
 describe("saved-tours map filter", () => {
-  beforeEach(() => localStorage.clear());
+  beforeEach(() => {
+    localStorage.clear();
+    setCurrentAccount("anna");
+  });
 
   const todo = tour("To do", 0);
   const once = tour("Walked once", 1);
@@ -53,11 +57,13 @@ describe("saved-tours map filter", () => {
     writeSavedToursFilter("done");
     expect(readSavedToursFilter()).toBe("done");
     writeSavedToursFilter("all");
-    expect(localStorage.getItem("gctp:saved-tours-filter")).toBeNull();
+    expect(
+      localStorage.getItem("gctp:account:anna:saved-tours-filter"),
+    ).toBeNull();
   });
 
   it("ignores an unknown stored value", () => {
-    localStorage.setItem("gctp:saved-tours-filter", "bogus");
+    localStorage.setItem("gctp:account:anna:saved-tours-filter", "bogus");
     expect(readSavedToursFilter()).toBe("all");
   });
 });

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { expect, test, type Page } from "@playwright/test";
+import { store } from "./stored-settings.js";
 
 /**
  * Regression (cognitive walkthrough, 2026-12-23): on a phone the bottom sheet's
@@ -24,16 +25,13 @@ const EMPTY_CENTER: [number, number] = [3.0, 54.5];
 
 async function start(page: Page, center?: [number, number]): Promise<void> {
   await page.goto("/");
-  await page.evaluate((c) => {
-    localStorage.setItem("gctp:ui:active-step", JSON.stringify("caches"));
-    localStorage.setItem("gctp:ui:sheet-snap", JSON.stringify("peek"));
-    if (c) {
-      localStorage.setItem(
-        "gctp:planner-settings",
-        JSON.stringify({ version: 2, center: c }),
-      );
-    }
-  }, center ?? null);
+  await store(page, {
+    "ui:active-step": '"caches"',
+    ...(center ? { "planner-settings": { version: 2, center } } : {}),
+  });
+  await page.evaluate(() =>
+    localStorage.setItem("gctp:ui:sheet-snap", JSON.stringify("peek")),
+  );
   await page.reload();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,

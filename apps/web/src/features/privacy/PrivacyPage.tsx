@@ -234,6 +234,21 @@ export function PrivacyPolicy({
           browser removes it.
         </li>
         <li>
+          <strong>Your planner in this browser:</strong> after you sign out,
+          this browser keeps your planner settings — the place you searched, the
+          map view and choices, your chosen profiles, a drawn area and changed
+          routes — under your account&rsquo;s internal id (no name or email).
+          They are there when you sign in again; the app doesn&rsquo;t show them
+          to another account. Files you shared to GCTP but did not import wait
+          for you in the same way, for a day. A file shared while nobody is
+          signed in is offered to whoever signs in next in this browser, within
+          an hour; after that it is deleted. Deleting your account from this
+          browser removes all of this. If the connection drops, or you close the
+          browser, before the deletion is confirmed, your settings, shared files
+          and finds not sent yet can stay in this browser; clearing this
+          site&rsquo;s data removes them.
+        </li>
+        <li>
           <strong>Technical data:</strong> two cookies — your sign-in session
           and a security token — both strictly necessary; sign-in sessions end
           after a period of inactivity. To stop abuse, requests are counted per

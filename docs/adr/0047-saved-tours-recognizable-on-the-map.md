@@ -74,7 +74,7 @@ on/off switch: *All saved tours* (default, as before), *Not walked*,
   walk moves a tour from *Not walked* to *Walked* on the next read.
 - Line, pin and badges follow the filter; the popup line and the skipped note
   (point 3) still cover every saved tour.
-- The filter is remembered per device (`gctp:saved-tours-filter`); show/hide
+- The filter is remembered in the browser for the account (`saved-tours-filter`); show/hide
   stays where it was, in the planner's display toggles. Neither is part of a
   route profile, and neither goes in the URL — the planner map's other
   display toggles aren't either.
