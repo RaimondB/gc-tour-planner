@@ -426,6 +426,40 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(status).toBe(0);
     });
 
+    it.each([
+      ["changed", "postgres"],
+      ["added", "extra"],
+      ["removed", "gone"],
+    ])("mentions a service that main %s since", async (_, name) => {
+      const { stdout, status } = await uat("check claude/x", (w) => {
+        w.compose[OLD] = composeFile();
+        w.compose[OLD].services.postgres = { image: "postgis/postgis:15" };
+        w.compose[OLD].services.gone = { image: "gone" };
+        w.compose.default.services.extra = { image: "extra" };
+      });
+      expect(stdout).toContain(`main changed the service '${name}' since`);
+      expect(stdout).not.toContain("the service 'solver'");
+      expect(stdout).not.toContain("postgis/postgis");
+      expect(status).toBe(0);
+    });
+
+    it("mentions networks or volumes that main changed since", async () => {
+      const { stdout } = await uat("check claude/x", (w) => {
+        w.compose[OLD] = composeFile();
+        w.compose[OLD].volumes = {};
+      });
+      expect(stdout).toContain("main changed networks or volumes since");
+    });
+
+    it("says so when it can't tell what main changed since", async () => {
+      const { stdout } = await uat("check claude/x", (w) => {
+        w.images[oldImage.web].label = undefined;
+      });
+      expect(stdout).toContain(
+        "can't tell whether main changed other services",
+      );
+    });
+
     const FILE = `packages/db/migrations/${FIRST}.sql`;
     const versions = `api=${OLD},jobs=${OLD},web=${OTHER}`;
     it.each([
