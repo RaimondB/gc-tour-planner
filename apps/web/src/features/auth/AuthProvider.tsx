@@ -57,6 +57,15 @@ function writeCachedUser(user: AuthUser | null): void {
   writeStored(LAST_USER_KEY, user && JSON.stringify(user));
 }
 
+const storedLastId = (): string | null => readCachedUser()?.id ?? null;
+
+/** The moment a question to the server was asked. */
+interface Asked {
+  epoch: number;
+  /** The last user in storage at that moment. */
+  last: string | null;
+}
+
 const notMe = (query: { queryKey: readonly unknown[] }): boolean =>
   query.queryKey[0] !== AUTH_ME_QUERY_KEY[0];
 
@@ -88,8 +97,9 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  *
  * Client state belongs to the signed-in account. Every answer about who that
  * is — sign-in, sign-up, sign-out, a refused call, a page load, another tab —
- * goes through `settle`, which resets that state before a different answer
- * becomes visible.
+ * goes through `settle`, and without an answer through `followLastUser`. Both
+ * change the account only with `workAs`, which resets that state before a
+ * different account becomes visible.
  */
 export function AuthProvider({
   children,
@@ -98,102 +108,148 @@ export function AuthProvider({
 }): JSX.Element {
   const qc = useQueryClient();
   const [resetting, setResetting] = useState(false);
-  /** The account last settled on; undefined until the server first answered. */
-  const settled = useRef<string | null | undefined>(undefined);
+  /** The account this tab works as; undefined until it is first known. */
+  const working = useRef<string | null | undefined>(undefined);
+  /** The last user in storage when this tab last looked. */
+  const seenLast = useRef<string | null>(null);
   /** One change at a time: each waits for the one before it. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  const inTurn = useCallback((run: () => Promise<void>): Promise<void> => {
+  const inTurn = useCallback(<T,>(run: () => Promise<T>): Promise<T> => {
     const done = queue.current.then(run);
     queue.current = done.catch(() => {});
     return done;
   }, []);
 
-  const settle = useCallback(
-    (next: AuthUser | null, askedIn?: number): Promise<void> =>
-      inTurn(async () => {
-        // Asked before the latest change: the answer is about the past.
-        if (askedIn !== undefined) assertSameEpoch(askedIn);
-        const before = settled.current;
-        const nextId = next?.id ?? null;
-        const first = before === undefined;
-        const last = readCachedUser()?.id ?? null;
-        if (first) await labelStoredData(last);
-        // The last user counts too: a page load with another account's session.
-        const changed = first
-          ? nextId === null || nextId !== last
-          : nextId !== before;
-        if (changed) {
-          // At once, not at React's next chance: what shows account data is
-          // unmounted before its data goes. Signed out, nothing shows any.
-          flushSync(() => {
-            if (before !== null) setResetting(true);
-            startAccountEpoch();
-            setCurrentAccount(null);
-          });
-          await qc.cancelQueries({ predicate: notMe });
-          await clearAccountCopies();
-          qc.removeQueries({ predicate: notMe });
-          qc.getMutationCache().clear();
-        }
-        await tellServiceWorker(nextId);
-        writeCachedUser(next);
-        settled.current = nextId;
-        setCurrentAccount(nextId);
-        qc.setQueryData(AUTH_ME_QUERY_KEY, next);
-        setResetting(false);
-        // Shared files that nobody came back for.
-        if (nextId === null) void sweepSharedBatches().catch(() => {});
-      }),
-    [qc, inTurn],
+  /**
+   * The only place where the account of this tab changes. Runs in turn.
+   * `updatedAt`: when the server confirmed it.
+   */
+  const workAs = useCallback(
+    async (next: AuthUser | null, updatedAt = Date.now()): Promise<void> => {
+      const before = working.current;
+      const nextId = next?.id ?? null;
+      const first = before === undefined;
+      const last = storedLastId();
+      if (first) await labelStoredData(last);
+      // The last user counts too: a page load with another account's session.
+      const changed = first
+        ? nextId === null || nextId !== last
+        : nextId !== before;
+      if (changed) {
+        // At once, not at React's next chance: what shows account data is
+        // unmounted before its data goes. Signed out, nothing shows any.
+        flushSync(() => {
+          if (before !== null) setResetting(true);
+          startAccountEpoch();
+          setCurrentAccount(null);
+        });
+        await qc.cancelQueries({ predicate: notMe });
+        await clearAccountCopies();
+        qc.removeQueries({ predicate: notMe });
+        qc.getMutationCache().clear();
+      }
+      await tellServiceWorker(nextId);
+      working.current = nextId;
+      setCurrentAccount(nextId);
+      qc.setQueryData(AUTH_ME_QUERY_KEY, next, { updatedAt });
+      setResetting(false);
+      // Shared files that nobody came back for.
+      if (nextId === null) void sweepSharedBatches().catch(() => {});
+    },
+    [qc],
   );
 
-  /** No answer yet and no connection: go on with the last user's own data. */
-  const openAsLastUser = useCallback(
-    () =>
+  /**
+   * The server's answer about who is signed in. False when it can't be used,
+   * because another tab changed the account after `asked`: ask again.
+   */
+  const settle = useCallback(
+    (next: AuthUser | null, asked?: Asked): Promise<boolean> =>
       inTurn(async () => {
-        const last = readCachedUser()?.id ?? null;
-        if (settled.current !== undefined || last === null) return;
-        await labelStoredData(last);
-        await tellServiceWorker(last);
-        setCurrentAccount(last);
+        if (asked) {
+          // Asked before the latest change: the answer is about the past.
+          assertSameEpoch(asked.epoch);
+          const last = storedLastId();
+          if (last !== asked.last && last !== (next?.id ?? null)) return false;
+        }
+        await workAs(next);
+        writeCachedUser(next);
+        seenLast.current = storedLastId();
+        return true;
       }),
-    [inTurn],
+    [inTurn, workAs],
+  );
+
+  /**
+   * Without an answer from the server: go on as the last user. That is also how
+   * a sign-out or sign-in in another tab reaches this one. When nobody changed
+   * the last user, this changes nothing: a failed check signs nobody out.
+   */
+  const followLastUser = useCallback(
+    (): Promise<void> =>
+      inTurn(async () => {
+        const last = readCachedUser();
+        const lastId = last?.id ?? null;
+        if (working.current === undefined ? !last : lastId === seenLast.current)
+          return;
+        // Not confirmed, so out of date from the start.
+        await workAs(last, 1);
+        seenLast.current = lastId;
+      }),
+    [inTurn, workAs],
   );
 
   const meQuery = useQuery({
     queryKey: AUTH_ME_QUERY_KEY,
     queryFn: async () => {
-      const askedIn = accountEpoch();
-      const user = await api.fetchMe().catch(async (err: unknown) => {
-        await openAsLastUser();
-        throw err;
-      });
-      await settle(user, askedIn);
-      return user;
+      for (;;) {
+        const asked = { epoch: accountEpoch(), last: storedLastId() };
+        const user = await api.fetchMe().catch(async (err: unknown) => {
+          await followLastUser();
+          throw err;
+        });
+        if (await settle(user, asked)) return user;
+      }
     },
     // A clean "logged out" (null) is a valid answer, not a failure to retry.
     retry: false,
     staleTime: 5 * 60_000,
   });
 
-  // Another tab signed out or in: ask the server who it is now.
+  // Another tab signed out or in: follow it, and ask the server who it is now.
   useEffect(() => {
+    const follow = async () => {
+      // Not known yet who this tab works as: the check decides.
+      if (working.current !== undefined) await followLastUser();
+      await qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
+    };
     const onStorage = (e: StorageEvent) => {
-      if (e.key === LAST_USER_KEY)
-        void qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
+      // Without a key the whole storage was emptied.
+      if (e.key === LAST_USER_KEY || e.key === null) void follow();
+    };
+    // A page in the back/forward cache gets no storage events.
+    const onPageShow = (e: PageTransitionEvent) => {
+      if (e.persisted) void follow();
     };
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
-  }, [qc]);
+    window.addEventListener("pageshow", onPageShow);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("pageshow", onPageShow);
+    };
+  }, [qc, followLastUser]);
 
   const login = useCallback(
-    async (input: LoginInput) => settle(await api.login(input)),
+    async (input: LoginInput) => {
+      await settle(await api.login(input));
+    },
     [settle],
   );
 
   const register = useCallback(
-    async (input: RegisterInput, turnstileToken?: string) =>
-      settle(await api.register(input, turnstileToken)),
+    async (input: RegisterInput, turnstileToken?: string) => {
+      await settle(await api.register(input, turnstileToken));
+    },
     [settle],
   );
 
@@ -202,26 +258,19 @@ export function AuthProvider({
     await settle(null);
   }, [settle]);
 
-  const sessionEnded = useCallback(
-    () =>
-      settle(null, accountEpoch()).catch(() => {
-        /* the account changed first, so this session was over already */
-      }),
-    [settle],
-  );
+  const sessionEnded = useCallback(async () => {
+    const asked = { epoch: accountEpoch(), last: seenLast.current };
+    // Another tab changed the account first: this was about the session before.
+    const used = await settle(null, asked).catch(() => true);
+    if (!used) await qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
+  }, [qc, settle]);
 
   const value = useMemo<AuthContextValue>(() => {
-    const liveUser = meQuery.data ?? null;
-    // Offline + the probe errored before any answer this session (cold launch):
-    // restore the last principal we saw rather than treating the failure as a
-    // sign-out. Gate ONLY on `isError`, never on `online`: a clean 401 returns
-    // `null` (not an error) so a genuine logout still becomes "unauthenticated",
-    // while an errored probe keeps the cached user. Critically this must NOT
-    // depend on `online` — otherwise the periodic `/api/health` probe flipping
-    // online during a flaky startup would drop the fallback, flip status to
-    // unauthenticated, bounce `/`→`/welcome`, and tear the map down mid-startup.
-    const fallbackUser = meQuery.isError ? readCachedUser() : null;
-    const user = resetting ? null : (liveUser ?? fallbackUser);
+    // Never from `online` or from a failed check: `followLastUser` puts the last
+    // user here when there was no answer yet (cold launch offline), and a
+    // failed check keeps what is here. Only a clean 401 or another tab's
+    // sign-out makes it null (ADR-0029).
+    const user = resetting ? null : (meQuery.data ?? null);
     const status: AuthStatus =
       meQuery.isPending || resetting
         ? "pending"
@@ -241,7 +290,6 @@ export function AuthProvider({
     resetting,
     meQuery.data,
     meQuery.isPending,
-    meQuery.isError,
     login,
     register,
     logout,

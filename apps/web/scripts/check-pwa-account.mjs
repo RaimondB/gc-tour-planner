@@ -83,7 +83,8 @@ const ANNA = account(1, "ANNAMARK");
 const BEN = account(2, "BENMARK");
 
 let session = null;
-/** Per kind of request: how long the answer takes, or "drop" for none. */
+/** Per kind of request: how long the answer takes, "drop" for none,
+ * "fail", or "once" to answer one and fail after that. */
 let tours = 0;
 let me = 0;
 let down = false;
@@ -122,8 +123,10 @@ const server = createServer(async (req, res) => {
     : path.startsWith("/auth/me")
       ? me
       : 0;
-  if (wait === "drop") return req.destroy();
-  if (wait) await new Promise((resolve) => setTimeout(resolve, wait));
+  if (wait === "once") me = "fail";
+  if (wait === "drop") return;
+  if (wait === "fail") return res.destroy();
+  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
   const send = (value, status = 200) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(value));
@@ -418,6 +421,36 @@ for (const restart of [false, true]) {
   check(
     `two tabs${how}: offline, both have the second account's tours`,
     kept.includes("BENMARK") && !kept.includes("ANNAMARK"),
+  );
+  await context.close();
+}
+
+// Two tabs: one can't check who is signed in, and works as the last user.
+{
+  const { context, page } = await start("desktop");
+  me = "fail";
+  await page.evaluate(() => caches.delete("auth-me"));
+  await page.reload();
+  await toMyTours(page);
+  await page.getByText("ANNAMARK tour").waitFor();
+  // The second account arrives in the other tab, which does get an answer.
+  session = BEN;
+  me = "once";
+  const other = await context.newPage();
+  await other.goto(BASE);
+  await other.getByText(BEN.name, { exact: true }).waitFor();
+  await page.getByText(ANNA.name, { exact: true }).waitFor({ state: "hidden" });
+  await wait(1000);
+  check(
+    "two tabs, check fails: the first tab lets go of the first account",
+    !(await showedWithin(page, "ANNAMARK", 3000)),
+  );
+  if (!page.url().endsWith("/tours")) await toMyTours(page);
+  await wait(2000);
+  const shown = await text(page);
+  check(
+    "two tabs, check fails: My tours there is the second account's",
+    shown.includes("BENMARK tour") && !shown.includes("ANNAMARK"),
   );
   await context.close();
 }

@@ -11,8 +11,10 @@ import {
   currentAccount,
   setCurrentAccount,
 } from "../../lib/account-storage.js";
+import { accountEpoch } from "../../lib/account-epoch.js";
 import { wipeLocalData } from "../../lib/local-data.js";
 import {
+  AUTH_ME_QUERY_KEY,
   AuthProvider,
   useAuth,
   type AuthContextValue,
@@ -28,6 +30,7 @@ const user = (n: number) => ({
 });
 const ANNA = user(1);
 const BEN = user(2);
+const LAST_USER = "gctp:auth:last-user";
 const OLD_SETTINGS = "gctp:planner-settings";
 const settingsOf = (u: { id: string }) =>
   `gctp:account:${u.id}:planner-settings`;
@@ -80,6 +83,8 @@ beforeEach(() => {
       return new Response(null, { status: 204 });
     }
     if (url === "/api/auth/login") session = BEN;
+    // An answer takes a moment: React shows the state in between, as in reality.
+    await new Promise((resolve) => setTimeout(resolve, 10));
     if (session === "down") throw new TypeError("Failed to fetch");
     return session
       ? Response.json(session)
@@ -90,6 +95,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe("AuthProvider account changes", () => {
@@ -200,6 +206,125 @@ describe("AuthProvider account changes", () => {
     expect(currentAccount()).toBe(ANNA.id);
     expect(fake.stores.has("saved-tours")).toBe(true);
   });
+
+  describe("when another tab changes the account", () => {
+    /** What another tab leaves behind; `key` null is a cleared storage. */
+    function otherTab(
+      next: typeof ANNA | null,
+      key: string | null = LAST_USER,
+    ) {
+      if (next) localStorage.setItem(LAST_USER, JSON.stringify(next));
+      else if (key) localStorage.removeItem(LAST_USER);
+      else localStorage.clear();
+    }
+    const tellThisTab = (key: string | null = LAST_USER) =>
+      act(async () => {
+        window.dispatchEvent(new StorageEvent("storage", { key }));
+      });
+
+    /** Anna's tab, with her tours in memory. */
+    async function annasTab(check: "answers" | "fails") {
+      localStorage.setItem(LAST_USER, JSON.stringify(ANNA));
+      session = check === "fails" ? "down" : ANNA;
+      const { qc } = open();
+      await shows("authenticated User 1");
+      expect(currentAccount()).toBe(ANNA.id);
+      qc.setQueryData(TOURS, ["Anna's tour"]);
+      return { qc, epoch: accountEpoch() };
+    }
+
+    it.each([
+      ["failed and fails again", "fails", "down", BEN],
+      ["failed and answers now", "fails", BEN, BEN],
+      ["answered and fails now", "answers", "down", BEN],
+      ["answered and answers again", "answers", BEN, BEN],
+      ["failed and fails again, after a sign-out", "fails", "down", null],
+      ["answered and fails now, after a sign-out", "answers", "down", null],
+    ] as const)(
+      "resets like any other change when the check %s",
+      async (_, before, now, next) => {
+        const { qc, epoch } = await annasTab(before);
+        otherTab(next);
+        session = now;
+        await tellThisTab();
+        await shows(next ? "authenticated User 2" : "unauthenticated");
+        expect(currentAccount()).toBe(next?.id ?? null);
+        expect(qc.getQueryData(TOURS)).toBeUndefined();
+        expect(accountEpoch()).toBeGreaterThan(epoch);
+      },
+    );
+
+    it("resets when the other tab emptied the storage", async () => {
+      const { qc } = await annasTab("answers");
+      otherTab(null, null);
+      session = "down";
+      await tellThisTab(null);
+      await shows("unauthenticated");
+      expect(qc.getQueryData(TOURS)).toBeUndefined();
+    });
+
+    it("resets when the page comes back from the back/forward cache", async () => {
+      const { qc } = await annasTab("answers");
+      otherTab(BEN);
+      session = "down";
+      await act(async () => {
+        const event = new Event("pageshow");
+        Object.assign(event, { persisted: true });
+        window.dispatchEvent(event);
+      });
+      await shows("authenticated User 2");
+      expect(qc.getQueryData(TOURS)).toBeUndefined();
+    });
+
+    it("asks again when the account changed during the check", async () => {
+      const { qc } = await annasTab("answers");
+      const answers = [ANNA, BEN];
+      const realFetch = fetch;
+      vi.stubGlobal("fetch", async (url: string) => {
+        if (url !== "/api/auth/me") return realFetch(url);
+        const answer = answers.shift() ?? BEN;
+        // The other tab signs in before this answer arrives.
+        if (answer === ANNA) otherTab(BEN);
+        return Response.json(answer);
+      });
+      await act(() => qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY }));
+      await shows("authenticated User 2");
+      expect(JSON.parse(localStorage.getItem(LAST_USER)!).id).toBe(BEN.id);
+      expect(qc.getQueryData(TOURS)).toBeUndefined();
+    });
+
+    it("a refused call of the earlier session doesn't end the new one", async () => {
+      const { qc } = await annasTab("answers");
+      otherTab(BEN);
+      session = BEN;
+      await act(() => auth.sessionEnded());
+      await shows("authenticated User 2");
+      expect(JSON.parse(localStorage.getItem(LAST_USER)!).id).toBe(BEN.id);
+      expect(qc.getQueryData(TOURS)).toBeUndefined();
+    });
+  });
+
+  it.each(["stored", "not stored, the storage is unavailable"])(
+    "a failed check alone signs nobody out (last user %s)",
+    async (how) => {
+      if (how !== "stored")
+        vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+          throw new DOMException("full", "QuotaExceededError");
+        });
+      session = ANNA;
+      const { qc } = open();
+      await shows("authenticated User 1");
+      qc.setQueryData(TOURS, ["Anna's tour"]);
+      const epoch = accountEpoch();
+      session = "down";
+      for (let i = 0; i < 2; i++)
+        await act(() => qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY }));
+      await shows("authenticated User 1");
+      expect(currentAccount()).toBe(ANNA.id);
+      expect(qc.getQueryData(TOURS)).toBeDefined();
+      expect(accountEpoch()).toBe(epoch);
+    },
+  );
 
   it("leaves nothing in the browser after the account is deleted", async () => {
     session = ANNA;
