@@ -31,7 +31,7 @@ Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, 
 - **A new or changed test is not test setup.** It follows the row of the code it tests. Test setup is what many tests share: the Playwright and Vitest configuration, helpers and shared fixtures (such as `global-setup.ts`, `import-files.ts`, `ux-audit.ts`, `integration-helpers.ts`, `test-helpers.ts`) and the scripts that start the tests. A new fixture for one spec is not.
 - **While building or fixing,** run only the tests for the part that changed.
 - **Before the push,** run the row's checks once, on the final version after taking in `main`. Run them again only when the code changes after that.
-- **The reviewer** repeats these checks only at the review level [High](#how-much-review-a-change-needs): on the branch under review, so before the builder's own run for the push.
+- **The reviewer** doesn't repeat these checks, at any [review level](#how-much-review-a-change-needs). They run only what their own review needs: the UX checks for changed screens, the changed tests when only tests change, and `pnpm verify docs-link` when the rules named at High change.
 - **In the PR,** name the row and the review level next to the summary. A selection always ends as INCOMPLETE; that is fine when every check of the row passed, or the owner allowed the skip.
 
 ### How much review a change needs
@@ -41,11 +41,13 @@ This is the only place that defines the review levels. The builder picks the lev
 | Level | Change | Review |
 |---|---|---|
 | **Low** | docs; a small fix: something that exists now does or shows what it was meant to, such as a typo, a wrong colour or a crash, without a new screen, flow, API or data change | no separate review: the builder goes through [the checklist](#checklist-for-a-low-change) |
-| **Normal** | a new screen, flow or API, or one that is meant to work or look different from before; a changed planner result; a separate tool that is new or meant to work differently; **everything this table doesn't name**, such as a refactor or a background job | one separate review |
-| **High** | everything in the last row of the table above; a change to only tests; the rules for tests, checks, reviews, pushes, merges and permissions, also when only docs, agent or skill files change | a separate review that also repeats the checks of the change's row, and a second round after fixes |
+| **Normal** | a new screen, flow or API, or one that is meant to work or look different from before; a changed planner result; a separate tool that is new or meant to work differently; a change to only tests, unless they check less (see below); **everything this table doesn't name**, such as a refactor or a background job | one separate review |
+| **High** | everything in the last row of the table above; the rules for tests, checks, reviews, pushes, merges and permissions, also when only docs, agent or skill files change | a separate review, and a second round after fixes |
 
 - **The area beats the size.** A one-line fix in the login is High. Docs that only describe such an area stay Low.
-- **Tests that come with a feature or fix** follow its level. Changing or removing an existing test so that it checks less is High.
+- **Tests that come with a feature or fix** follow its level.
+- **A change to only tests is Normal, whatever code they test,** so also for the login. The row of that code decides only which checks to run, not the level. The reviewer runs the changed tests and judges from the diff whether they would catch the fault.
+- **A test that checks less is High,** on its own or as part of a feature or fix. That covers changing, skipping or removing an existing test.
 - **A separate review** is done by someone who didn't build the change. They get the brief and the branch, not the builder's reasoning. They do the user's task in the app, read the diff and try to break the change. For changed screens they also run the [UX checks](#ux-checks-accessibility-touch-targets-screenshots), for their screenshots. For a tool they use the tool; for rules they follow the text.
 - **Blockers and should-fix items** are fixed at every level. At Normal the reviewer looks again only when a fix changes how the app behaves (for a tool: how the tool behaves). At High they always look at the fixes. An item stays open until it is fixed and, where needed, looked at again.
 - **Ready to push** means: at Low, every point of the checklist that applies holds; at Normal and High, the review has no open blockers or should-fix items. At every level the checks from the table above pass too.
