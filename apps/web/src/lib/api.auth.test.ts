@@ -6,11 +6,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
+  fetchLiveMe,
   fetchMe,
   login,
   logout,
   setUnauthorizedHandler,
 } from "./api.js";
+import { markStoredAnswer } from "./account-epoch.js";
 
 const USER = {
   id: "11111111-1111-1111-1111-111111111111",
@@ -86,12 +88,28 @@ describe("auth api client", () => {
 
   it("fetchMe returns the user when authenticated", async () => {
     fetchMock.mockResolvedValue(jsonResponse(USER));
-    await expect(fetchMe()).resolves.toEqual(USER);
+    await expect(fetchMe()).resolves.toEqual({ user: USER, stored: false });
+  });
+
+  it("fetchMe tells a stored answer of the service worker apart", async () => {
+    const res = jsonResponse(USER);
+    fetchMock.mockResolvedValue(
+      (await markStoredAnswer.cachedResponseWillBeUsed({
+        cachedResponse: res,
+      }))!,
+    );
+    await expect(fetchMe()).resolves.toEqual({ user: USER, stored: true });
+  });
+
+  it("fetchLiveMe asks at the address that is never stored", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(USER));
+    await expect(fetchLiveMe()).resolves.toEqual(USER);
+    expect(fetchMock.mock.calls[0]![0]).toBe("/api/auth/me/");
   });
 
   it("fetchMe returns null on a 401 (anonymous) instead of throwing", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ message: "no" }, 401));
-    await expect(fetchMe()).resolves.toBeNull();
+    await expect(fetchMe()).resolves.toEqual({ user: null, stored: false });
   });
 
   it("login surfaces a 401 as an ApiError without firing the interceptor", async () => {

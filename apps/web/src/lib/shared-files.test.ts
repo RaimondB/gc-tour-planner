@@ -102,6 +102,16 @@ describe("shared files", () => {
     expect(await ids(HOUR + 2000)).toEqual(["a"]);
   });
 
+  it("remember that they were shared while nobody was signed in", async () => {
+    await stage("a", 1000, ["x.gpx"], "");
+    await stage("b", 1100, ["y.gpx"]);
+    const flags = async () =>
+      (await sweepSharedBatches(2000)).map((b) => b.sharedSignedOut);
+    expect(await flags()).toEqual([true, false]);
+    // Also after a reload, when they are the account's.
+    expect(await flags()).toEqual([true, false]);
+  });
+
   it("and are removed after the hour", async () => {
     await stage("a", 1000, ["x.gpx"], "");
     setCurrentAccount(null);

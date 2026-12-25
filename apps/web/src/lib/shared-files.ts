@@ -14,6 +14,8 @@ export const SHARED_CACHE = "shared-files";
 const SHARED_AT_HEADER = "X-Gctp-Shared-At";
 /** Id of the account that was signed in at the share; empty for nobody. */
 const ACCOUNT_HEADER = "X-Gctp-Account";
+/** Set when an account took over files shared while nobody was signed in. */
+const SIGNED_OUT_HEADER = "X-Gctp-Shared-Signed-Out";
 /** Abandoned shares are dropped after this long. */
 export const SHARED_BATCH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** One shared while nobody was signed in waits this long for a sign-in. */
@@ -25,6 +27,8 @@ export type ShareProblem = "failed" | "empty";
 export interface SharedBatch {
   id: string;
   sharedAt: number;
+  /** Shared while nobody was signed in: whoever takes it over reviews it. */
+  sharedSignedOut: boolean;
   files: NamedBlob[];
 }
 
@@ -45,6 +49,7 @@ async function readBatches(): Promise<
     {
       sharedAt: number;
       account: string | null;
+      sharedSignedOut: boolean;
       files: { i: number; f: NamedBlob }[];
     }
   >();
@@ -57,6 +62,9 @@ async function readBatches(): Promise<
     const entry = byId.get(id!) ?? {
       sharedAt: Number(res.headers.get(SHARED_AT_HEADER)) || 0,
       account: res.headers.get(ACCOUNT_HEADER),
+      sharedSignedOut:
+        res.headers.get(ACCOUNT_HEADER) === "" ||
+        res.headers.has(SIGNED_OUT_HEADER),
       files: [],
     };
     entry.files.push({
@@ -66,10 +74,9 @@ async function readBatches(): Promise<
     byId.set(id!, entry);
   }
   return [...byId.entries()]
-    .map(([id, { sharedAt, account, files }]) => ({
+    .map(([id, { files, ...batch }]) => ({
       id,
-      sharedAt,
-      account,
+      ...batch,
       files: files.sort((a, b) => a.i - b.i).map(({ f }) => f),
     }))
     .sort((a, b) => a.sharedAt - b.sharedAt);
@@ -83,6 +90,7 @@ async function stage(
   files: readonly NamedBlob[],
   sharedAt: number,
   account: string,
+  sharedSignedOut = false,
 ): Promise<void> {
   const cache = await caches.open(SHARED_CACHE);
   await Promise.all(
@@ -94,6 +102,7 @@ async function stage(
             "Content-Type": f.blob.type || "application/octet-stream",
             [SHARED_AT_HEADER]: String(sharedAt),
             [ACCOUNT_HEADER]: account,
+            ...(sharedSignedOut ? { [SIGNED_OUT_HEADER]: "1" } : {}),
           },
         }),
       ),
@@ -126,6 +135,12 @@ export async function deleteSharedBatch(id: string): Promise<void> {
     if (new URL(req.url).pathname.startsWith(prefix)) await cache.delete(req);
 }
 
+/** All batches of one account. */
+export async function deleteSharedBatchesOf(account: string): Promise<void> {
+  for (const b of await readBatches())
+    if (b.account === account) await deleteSharedBatch(b.id);
+}
+
 /** Batches from a version that didn't record the account: they go to `owner`. */
 export async function labelSharedBatches(owner: string | null): Promise<void> {
   for (const b of await readBatches()) {
@@ -151,7 +166,7 @@ export async function sweepSharedBatches(
     if (now - batch.sharedAt > maxAge) await deleteSharedBatch(batch.id);
     else if (me !== null && (account === me || account === "")) {
       if (account === "")
-        await stage(batch.id, batch.files, batch.sharedAt, me);
+        await stage(batch.id, batch.files, batch.sharedAt, me, true);
       mine.push(batch);
     }
   }

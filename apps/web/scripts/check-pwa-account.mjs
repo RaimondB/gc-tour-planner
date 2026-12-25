@@ -17,8 +17,8 @@ import { chromium } from "@playwright/test";
 
 const dist = process.env.DIST ?? new URL("../dist", import.meta.url).pathname;
 const shots = process.argv[2];
-const PORT = 4311;
-const BASE = `http://localhost:${PORT}`;
+/** On a free port, so that two worktrees can run this at once. */
+let BASE;
 const SLOW_MS = 8000; // over the service worker's 5 s
 
 const at = (dx) => ({ type: "Point", coordinates: [5.45 + dx, 52.24] });
@@ -98,7 +98,7 @@ const types = {
   ".svg": "image/svg+xml",
 };
 const server = createServer(async (req, res) => {
-  const { pathname } = new URL(req.url, BASE);
+  const { pathname } = new URL(req.url, "http://localhost");
   if (!pathname.startsWith("/api/")) {
     let file = join(dist, pathname);
     if (!existsSync(file) || statSync(file).isDirectory())
@@ -118,7 +118,9 @@ const server = createServer(async (req, res) => {
     session = JSON.parse(body).email === ANNA.user.email ? ANNA : BEN;
   // The answer is for whoever is signed in when the request arrives.
   const a = session;
-  const wait = path.startsWith("/tours")
+  // Only the answers the worker stores: with all of them slow, the browser has
+  // no connection left for the sign-out.
+  const wait = /^\/tours(\/[^/]+-[^/]+-[^/]+-[^/]+-[^/]+)?$/.test(path)
     ? tours
     : path.startsWith("/auth/me")
       ? me
@@ -140,7 +142,8 @@ const server = createServer(async (req, res) => {
   if (path === `/tours/${a.summary.id}`) return send(a.detail);
   return send({ message: "not in this check" }, 404);
 });
-await new Promise((resolve) => server.listen(PORT, resolve));
+await new Promise((resolve) => server.listen(0, resolve));
+BASE = `http://localhost:${server.address().port}`;
 
 const browser = await chromium.launch();
 let failed = 0;
@@ -455,7 +458,38 @@ for (const restart of [false, true]) {
   await context.close();
 }
 
+// Another session while the check is slow, or gets no answer for a while.
+for (const answers of [6000, "drop"]) {
+  const how = answers === "drop" ? "no answer" : "slow answer";
+  const { context, page } = await start("desktop");
+  await page.reload();
+  await page.getByText(ANNA.name, { exact: true }).waitFor();
+  await page.waitForFunction(async () => {
+    const cache = await caches.open("auth-me");
+    return (await cache.keys()).length > 0;
+  });
+  session = BEN;
+  me = answers;
+  await page.reload();
+  await page.getByText(ANNA.name, { exact: true }).waitFor();
+  check(`${how}: opens as the last user`, true);
+  me = answers === "drop" ? 0 : answers;
+  const switched = await page
+    .getByText(BEN.name, { exact: true })
+    .waitFor({ timeout: 25_000 })
+    .then(
+      () => true,
+      () => false,
+    );
+  check(
+    `${how}: becomes the signed-in account by itself`,
+    switched && !(await showedWithin(page, "ANNAMARK", 1000)),
+  );
+  await context.close();
+}
+
 await browser.close();
+server.closeAllConnections();
 server.close();
 console.log(failed === 0 ? "all passed" : `${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

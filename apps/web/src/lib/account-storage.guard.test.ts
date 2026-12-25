@@ -15,7 +15,6 @@ import { DEVICE_ITEMS, deviceKey } from "./account-storage.js";
 const STORES: Record<string, Record<string, string>> = {
   "localStorage|sessionStorage": {
     "lib/account-storage.ts": "the module itself",
-    "lib/local-data.ts": "removes everything after an account is deleted",
   },
   indexedDB: {
     "features/walk/walk-store.ts": "the walk and unsent finds carry a user id",

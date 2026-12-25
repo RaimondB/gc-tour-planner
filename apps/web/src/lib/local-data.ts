@@ -6,55 +6,41 @@ import {
   markEpochForServiceWorker,
   markedAccount,
 } from "./account-epoch.js";
-import { labelStoredItems, removeForAllAccounts } from "./account-storage.js";
-import { labelSharedBatches } from "./shared-files.js";
-import { deleteUnlabelledTours, pruneCachedTours } from "./tour-cache.js";
-
-/** IndexedDB databases this app creates (offline saved tours, the active walk). */
-export const LOCAL_DATABASES = ["gctp-tours", "gctp-walk"] as const;
+import {
+  clearWalk,
+  loadUnsentFinds,
+  loadWalk,
+  removeUnsentFind,
+} from "../features/walk/walk-store.js";
+import {
+  labelStoredItems,
+  removeForAllAccounts,
+  removeItemsOf,
+} from "./account-storage.js";
+import { deleteSharedBatchesOf, labelSharedBatches } from "./shared-files.js";
+import {
+  deleteToursOf,
+  deleteUnlabelledTours,
+  pruneCachedTours,
+} from "./tour-cache.js";
 
 /**
- * Remove everything GCTP keeps on this device for the signed-in user (FR-P15:
- * after deleting the account nothing of it should remain here either):
- * offline tour snapshots, the active walk, preferences and the cached user in
- * local/session storage, and runtime HTTP caches. The service worker's
- * precached app shell stays — it holds no personal data.
+ * Remove everything GCTP keeps in this browser for one account (FR-P15: after
+ * it is deleted nothing of it should remain here either): settings, offline
+ * tours, shared files, its walk and unsent finds. Its session's copies are
+ * already gone (`clearAccountCopies`). What belongs to another account stays,
+ * and so does a walk without an account.
  */
-export async function wipeLocalData(): Promise<void> {
-  try {
-    localStorage.clear();
-    sessionStorage.clear();
-  } catch {
-    /* storage unavailable (private mode) — nothing stored then */
-  }
-  if (typeof indexedDB !== "undefined") {
-    const listed =
-      typeof indexedDB.databases === "function"
-        ? await indexedDB.databases().catch(() => [])
-        : [];
-    const names = new Set<string>([
-      ...LOCAL_DATABASES,
-      ...listed.map((d) => d.name ?? "").filter((n) => n.startsWith("gctp")),
-    ]);
-    await Promise.all(
-      [...names].map(
-        (name) =>
-          new Promise<void>((resolve) => {
-            const req = indexedDB.deleteDatabase(name);
-            req.onsuccess = req.onerror = req.onblocked = () => resolve();
-          }),
-      ),
-    );
-  }
-  if (typeof caches !== "undefined") {
-    const keys = await caches.keys().catch(() => []);
-    await Promise.all(
-      keys
-        .filter((k) => !k.startsWith("workbox-precache"))
-        .map((k) => caches.delete(k)),
-    );
-  }
-  await clearCacheTimes();
+export async function removeAccountData(account: string): Promise<void> {
+  removeItemsOf(account);
+  await deleteToursOf(account);
+  await deleteSharedBatchesOf(account).catch(() => {
+    /* Cache Storage unavailable: nothing was stored in it either */
+  });
+  // Unsent finds after the walk: an ended walk leaves its own there.
+  if ((await loadWalk())?.userId === account) await clearWalk();
+  for (const cacheId of await loadUnsentFinds(account))
+    await removeUnsentFind(account, cacheId);
 }
 
 /**

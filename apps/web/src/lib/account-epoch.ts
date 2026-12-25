@@ -55,7 +55,11 @@ export async function markedAccount(): Promise<string | null> {
   return mark ? (await mark.text()).split(" ")[0]! : null;
 }
 
+/** On an answer that comes from the service worker's store, not the server. */
+export const STORED_HEADER = "X-Gctp-Stored";
+
 interface PluginArgs {
+  cachedResponse?: Response;
   state?: Record<string, unknown>;
   response?: Response;
   request?: Request;
@@ -127,4 +131,20 @@ export const keepAnswersPerAccount = {
     response,
   }: PluginArgs): Promise<Response | null> =>
     state!.account ? response! : null,
+};
+
+/**
+ * Workbox plugin that marks a stored answer, so that the page doesn't take it
+ * for the server's (`STORED_HEADER`). Also written into the service worker as
+ * text; see above.
+ */
+export const markStoredAnswer = {
+  cachedResponseWillBeUsed: async ({
+    cachedResponse,
+  }: PluginArgs): Promise<Response | null> => {
+    if (!cachedResponse) return null;
+    const headers = new Headers(cachedResponse.headers);
+    headers.set("X-Gctp-Stored", "1");
+    return new Response(cachedResponse.body, { status: 200, headers });
+  },
 };

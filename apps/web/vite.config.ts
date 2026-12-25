@@ -7,6 +7,7 @@ import { VitePWA } from "vite-plugin-pwa";
 import {
   dropAnswersOfOlderEpoch,
   keepAnswersPerAccount,
+  markStoredAnswer,
 } from "./src/lib/account-epoch.js";
 import { appIdentity, resolveAppEnv } from "./src/lib/app-identity.js";
 import {
@@ -187,7 +188,7 @@ export default defineConfig({
             options: {
               cacheName: "auth-me",
               networkTimeoutSeconds: 3,
-              plugins: [dropAnswersOfOlderEpoch],
+              plugins: [dropAnswersOfOlderEpoch, markStoredAnswer],
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 1, maxAgeSeconds: 60 * 60 * 24 * 7 },
             },

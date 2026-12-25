@@ -46,6 +46,7 @@ const WPTS = `<gpx><wpt lat="1" lon="1"><name>PK0001</name><sym>Parking Area</sy
 const BATCH: SharedBatch = {
   id: "b1",
   sharedAt: 1,
+  sharedSignedOut: false,
   files: [
     { name: "123-wpts.gpx", blob: new Blob([WPTS]) },
     { name: "123.gpx", blob: new Blob([CACHES]) },
@@ -116,6 +117,17 @@ describe("SharedImportDialog", () => {
     renderDialog();
     await screen.findByRole("button", { name: "Done" });
     expect(uploadedNames()).toEqual(["123.gpx", "123-wpts.gpx"]);
+  });
+
+  it("always reviews files that were shared while signed out", async () => {
+    localStorage.setItem("gctp:account:anna:share.skipReview", "1");
+    sweep
+      .mockReset()
+      .mockResolvedValueOnce([{ ...BATCH, sharedSignedOut: true }])
+      .mockResolvedValue([]);
+    renderDialog();
+    await screen.findByRole("button", { name: "Import" });
+    expect(uploadGpx).not.toHaveBeenCalled();
   });
 
   it("ticking 'skip next time' doesn't import this batch on the spot", async () => {

@@ -240,8 +240,11 @@ export function PrivacyPolicy({
           routes — under your account&rsquo;s internal id (no name or email).
           They are there when you sign in again; the app doesn&rsquo;t show them
           to another account. Files you shared to GCTP but did not import wait
-          for you in the same way, for a day. Deleting your account from this
-          browser, or clearing this site&rsquo;s data, removes all of it.
+          for you in the same way, for a day. A file shared while nobody is
+          signed in is offered to whoever signs in next in this browser, within
+          an hour; after that it is deleted. Deleting your account from this
+          browser, or clearing this site&rsquo;s data, removes all your data
+          from it.
         </li>
         <li>
           <strong>Technical data:</strong> two cookies — your sign-in session

@@ -27,6 +27,7 @@ The bigger the impact, the more checks. When several rows apply, run the checks 
 
 Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, under two minutes. For a web-only change, add `e2e` to that list.
 
+- **Accounts or the service worker:** also run `pnpm --filter @gctp/web check:pwa-account`, after a build. It checks with the real service worker, on a production build, that stored data belongs to the signed-in account. `pnpm verify` doesn't include it. It needs no dev stack.
 - **A new or changed test is not test setup.** It follows the row of the code it tests. Test setup is what many tests share: the Playwright and Vitest configuration, helpers and shared fixtures (such as `global-setup.ts`, `import-files.ts`, `ux-audit.ts`, `integration-helpers.ts`, `test-helpers.ts`) and the scripts that start the tests. A new fixture for one spec is not.
 - **While building or fixing,** run only the tests for the part that changed.
 - **Before the push,** run the row's checks once, on the final version after taking in `main`. Run them again only when the code changes after that.

@@ -130,7 +130,9 @@ export class FakeServer {
     const json = (body: unknown, status = 200) =>
       route.fulfill({ status, json: body }).catch(() => {});
 
-    if (path === "/auth/logout") {
+    if (path === "/privacy/status")
+      return json({ policyVersion: "test", seenVersion: "test", consents: [] });
+    if (path === "/auth/logout" || path === "/privacy/delete-account") {
       this.session = null;
       return void route.fulfill({ status: 204, body: "" });
     }

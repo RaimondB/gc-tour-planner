@@ -25,6 +25,9 @@ const ACCOUNT_PREFIX = "gctp:account:";
 /** Who was last signed in: the identity itself, removed when it ends. */
 export const LAST_USER_KEY = "gctp:auth:last-user" as StoredKey;
 
+/** Tells other tabs which account was deleted; removed again at once. */
+export const DELETED_KEY = "gctp:auth:deleted" as StoredKey;
+
 let account: string | null = null;
 const listeners = new Set<() => void>();
 
@@ -100,6 +103,13 @@ export function removeForAllAccounts(name: string, value?: unknown): void {
     if (value === undefined || readStored(key) === JSON.stringify(value))
       writeStored(key, null);
   }
+}
+
+/** Remove all items of one account. The device's own items stay. */
+export function removeItemsOf(id: string): void {
+  const start = `${ACCOUNT_PREFIX}${id}:`;
+  for (const k of storedKeys())
+    if (k.startsWith(start)) writeStored(k as StoredKey, null);
 }
 
 /**

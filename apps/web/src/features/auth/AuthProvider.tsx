@@ -22,6 +22,7 @@ import {
   startAccountEpoch,
 } from "../../lib/account-epoch.js";
 import {
+  DELETED_KEY,
   LAST_USER_KEY,
   readStored,
   setCurrentAccount,
@@ -30,6 +31,7 @@ import {
 import {
   clearAccountCopies,
   labelStoredData,
+  removeAccountData,
   tellServiceWorker,
 } from "../../lib/local-data.js";
 import { sweepSharedBatches } from "../../lib/shared-files.js";
@@ -66,6 +68,9 @@ interface Asked {
   last: string | null;
 }
 
+/** A check without an answer after this long counts as failed. */
+const CHECK_TIMEOUT_MS = 15_000;
+
 const notMe = (query: { queryKey: readonly unknown[] }): boolean =>
   query.queryKey[0] !== AUTH_ME_QUERY_KEY[0];
 
@@ -86,6 +91,8 @@ export interface AuthContextValue {
   logout: () => Promise<void>;
   /** The server refused a call: the session is over. */
   sessionEnded: () => Promise<void>;
+  /** The account was deleted: nothing of it stays in this browser. */
+  accountDeleted: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -184,36 +191,61 @@ export function AuthProvider({
    * Without an answer from the server: go on as the last user. That is also how
    * a sign-out or sign-in in another tab reaches this one. When nobody changed
    * the last user, this changes nothing: a failed check signs nobody out.
+   * `stored` is the service worker's stored answer, for a page that opens.
    */
   const followLastUser = useCallback(
-    (): Promise<void> =>
+    (stored: AuthUser | null = null): Promise<void> =>
       inTurn(async () => {
-        const last = readCachedUser();
-        const lastId = last?.id ?? null;
-        if (working.current === undefined ? !last : lastId === seenLast.current)
-          return;
+        const opening = working.current === undefined;
+        const last = readCachedUser() ?? (opening ? stored : null);
+        if (opening ? !last : storedLastId() === seenLast.current) return;
         // Not confirmed, so out of date from the start.
         await workAs(last, 1);
-        seenLast.current = lastId;
+        seenLast.current = storedLastId();
       }),
     [inTurn, workAs],
   );
 
+  /** How many checks in a row got no answer from the server. */
+  const failed = useRef(0);
   const meQuery = useQuery({
     queryKey: AUTH_ME_QUERY_KEY,
     queryFn: async () => {
-      for (;;) {
-        const asked = { epoch: accountEpoch(), last: storedLastId() };
-        const user = await api.fetchMe().catch(async (err: unknown) => {
-          await followLastUser();
-          throw err;
-        });
-        if (await settle(user, asked)) return user;
+      const now = (): Asked => ({
+        epoch: accountEpoch(),
+        last: storedLastId(),
+      });
+      try {
+        for (;;) {
+          let asked = now();
+          let user: AuthUser | null;
+          const first = working.current === undefined && (await api.fetchMe());
+          if (first && !first.stored) user = first.user;
+          else {
+            // A stored answer opens the page, and only the server confirms it.
+            if (first) await followLastUser(first.user);
+            asked = now();
+            user = await api.fetchLiveMe(AbortSignal.timeout(CHECK_TIMEOUT_MS));
+          }
+          if (!(await settle(user, asked))) continue;
+          failed.current = 0;
+          return user;
+        }
+      } catch (err) {
+        failed.current += 1;
+        await followLastUser();
+        throw err;
       }
     },
     // A clean "logged out" (null) is a valid answer, not a failure to retry.
     retry: false,
     staleTime: 5 * 60_000,
+    // Without an answer this tab goes on as the last user, so it keeps asking:
+    // less and less often, and only while the page is visible.
+    refetchInterval: ({ state }) =>
+      state.status === "error" && state.data
+        ? Math.min(5_000 * 2 ** (failed.current - 1), 60_000)
+        : false,
   });
 
   // Another tab signed out or in: follow it, and ask the server who it is now.
@@ -224,6 +256,11 @@ export function AuthProvider({
       await qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
     };
     const onStorage = (e: StorageEvent) => {
+      if (e.key === DELETED_KEY && e.newValue) {
+        const id = e.newValue;
+        // After this tab let go of it, which may still store something.
+        void followLastUser().then(() => inTurn(() => removeAccountData(id)));
+      }
       // Without a key the whole storage was emptied.
       if (e.key === LAST_USER_KEY || e.key === null) void follow();
     };
@@ -237,7 +274,7 @@ export function AuthProvider({
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, [qc, followLastUser]);
+  }, [qc, followLastUser, inTurn]);
 
   const login = useCallback(
     async (input: LoginInput) => {
@@ -265,6 +302,15 @@ export function AuthProvider({
     if (!used) await qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
   }, [qc, settle]);
 
+  const accountDeleted = useCallback(async () => {
+    const id = working.current;
+    await settle(null);
+    if (!id) return;
+    await inTurn(() => removeAccountData(id));
+    writeStored(DELETED_KEY, id);
+    writeStored(DELETED_KEY, null);
+  }, [settle, inTurn]);
+
   const value = useMemo<AuthContextValue>(() => {
     // Never from `online` or from a failed check: `followLastUser` puts the last
     // user here when there was no answer yet (cold launch offline), and a
@@ -285,6 +331,7 @@ export function AuthProvider({
       register,
       logout,
       sessionEnded,
+      accountDeleted,
     };
   }, [
     resetting,
@@ -294,6 +341,7 @@ export function AuthProvider({
     register,
     logout,
     sessionEnded,
+    accountDeleted,
   ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

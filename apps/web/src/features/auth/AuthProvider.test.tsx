@@ -12,7 +12,6 @@ import {
   setCurrentAccount,
 } from "../../lib/account-storage.js";
 import { accountEpoch } from "../../lib/account-epoch.js";
-import { wipeLocalData } from "../../lib/local-data.js";
 import {
   AUTH_ME_QUERY_KEY,
   AuthProvider,
@@ -21,6 +20,20 @@ import {
 } from "./AuthProvider.js";
 
 /** Client state belongs to the signed-in account (FR-P6). */
+
+// jsdom has no IndexedDB; e2e covers the real store.
+let walk: { userId: string } | null = null;
+const finds = new Map<string, number[]>();
+vi.mock("../walk/walk-store.js", () => ({
+  loadWalk: async () => walk,
+  clearWalk: async () => void (walk = null),
+  loadUnsentFinds: async (id: string) => [...(finds.get(id) ?? [])],
+  removeUnsentFind: async (id: string, cacheId: number) =>
+    void finds.set(
+      id,
+      finds.get(id)!.filter((c) => c !== cacheId),
+    ),
+}));
 
 const user = (n: number) => ({
   id: `${n}${n}${n}${n}${n}${n}${n}${n}-1111-4111-8111-111111111111`,
@@ -251,6 +264,15 @@ describe("AuthProvider account changes", () => {
         expect(currentAccount()).toBe(next?.id ?? null);
         expect(qc.getQueryData(TOURS)).toBeUndefined();
         expect(accountEpoch()).toBeGreaterThan(epoch);
+
+        // The check works again: still the new account, and nothing else.
+        const settled = accountEpoch();
+        session = next;
+        await act(() => qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY }));
+        await shows(next ? "authenticated User 2" : "unauthenticated");
+        expect(currentAccount()).toBe(next?.id ?? null);
+        expect(qc.getQueryData(TOURS)).toBeUndefined();
+        expect(accountEpoch()).toBe(settled);
       },
     );
 
@@ -281,7 +303,7 @@ describe("AuthProvider account changes", () => {
       const answers = [ANNA, BEN];
       const realFetch = fetch;
       vi.stubGlobal("fetch", async (url: string) => {
-        if (url !== "/api/auth/me") return realFetch(url);
+        if (!url.startsWith("/api/auth/me")) return realFetch(url);
         const answer = answers.shift() ?? BEN;
         // The other tab signs in before this answer arrives.
         if (answer === ANNA) otherTab(BEN);
@@ -326,15 +348,122 @@ describe("AuthProvider account changes", () => {
     },
   );
 
-  it("leaves nothing in the browser after the account is deleted", async () => {
-    session = ANNA;
-    open();
-    await shows("authenticated User 1");
-    localStorage.setItem(settingsOf(ANNA), "{}");
-    // The next call is refused while the browser is being wiped.
-    const ended = act(() => auth.sessionEnded());
-    await wipeLocalData();
-    await ended;
-    expect(localStorage.length).toBe(0);
+  describe("a stored answer of the service worker", () => {
+    /** `/auth/me` gives Anna's stored answer; the live check gives `live`. */
+    function storedAnna(live: () => Promise<Response>) {
+      localStorage.setItem(LAST_USER, JSON.stringify(ANNA));
+      const asked: string[] = [];
+      vi.stubGlobal("fetch", async (url: string) => {
+        asked.push(url);
+        if (url === "/api/auth/me/") return live();
+        return Response.json(ANNA, { headers: { "X-Gctp-Stored": "1" } });
+      });
+      return asked;
+    }
+
+    it("opens the last user, and switches when the server answers", async () => {
+      let answer = (_: Response) => {};
+      storedAnna(() => new Promise((resolve) => (answer = resolve)));
+      const { qc } = open();
+      await shows("authenticated User 1");
+      qc.setQueryData(TOURS, ["Anna's tour"]);
+      await act(async () => answer(Response.json(BEN)));
+      await shows("authenticated User 2");
+      expect(currentAccount()).toBe(BEN.id);
+      expect(qc.getQueryData(TOURS)).toBeUndefined();
+    });
+
+    it("keeps asking without an answer, less and less often", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        let up = false;
+        const asked = storedAnna(async () => {
+          if (!up) throw new TypeError("Failed to fetch");
+          return Response.json(BEN);
+        });
+        open();
+        await shows("authenticated User 1");
+        await act(() => vi.advanceTimersByTimeAsync(10 * 60_000));
+        await shows("authenticated User 1");
+        expect(asked.length).toBeGreaterThan(3);
+        expect(asked.length).toBeLessThan(18);
+        up = true;
+        await act(() => vi.advanceTimersByTimeAsync(61_000));
+        await shows("authenticated User 2");
+        const before = asked.length;
+        await act(() => vi.advanceTimersByTimeAsync(4 * 60_000));
+        expect(asked.length).toBe(before);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  });
+
+  describe("when an account is deleted", () => {
+    async function bensTab() {
+      session = BEN;
+      open();
+      await shows("authenticated User 2");
+      localStorage.setItem(settingsOf(ANNA), "Anna's");
+      localStorage.setItem(settingsOf(BEN), "Ben's");
+      localStorage.setItem("gctp:reticle-hint-seen", "true");
+      for (const u of [ANNA, BEN])
+        await (
+          await caches.open("shared-files")
+        ).put(
+          `/_shared/${u.id}/0/a.gpx`,
+          new Response("x", {
+            headers: {
+              "X-Gctp-Account": u.id,
+              "X-Gctp-Shared-At": String(Date.now()),
+            },
+          }),
+        );
+      walk = { userId: BEN.id };
+      finds.set(ANNA.id, [1]).set(BEN.id, [2, 3]);
+    }
+    async function onlyBensIsGone() {
+      await shows("unauthenticated");
+      await waitFor(() => expect(finds.get(BEN.id)).toEqual([]));
+      expect(finds.get(ANNA.id)).toEqual([1]);
+      expect(walk).toBeNull();
+      expect(Object.keys(localStorage).sort()).toEqual([
+        settingsOf(ANNA),
+        "gctp:reticle-hint-seen",
+      ]);
+      expect([...fake.stores.get("shared-files")!.keys()]).toEqual([
+        `https://app.test/_shared/${ANNA.id}/0/a.gpx`,
+      ]);
+    }
+
+    it("removes that account's data and keeps the other's", async () => {
+      await bensTab();
+      session = null;
+      await act(() => auth.accountDeleted());
+      await onlyBensIsGone();
+    });
+
+    it("keeps a walk of another account", async () => {
+      await bensTab();
+      walk = { userId: ANNA.id };
+      await act(() => auth.accountDeleted());
+      expect(walk).toEqual({ userId: ANNA.id });
+    });
+
+    it("another open tab doesn't leave it behind either", async () => {
+      await bensTab();
+      session = "down";
+      localStorage.removeItem(LAST_USER);
+      await act(async () => {
+        window.dispatchEvent(new StorageEvent("storage", { key: LAST_USER }));
+        window.dispatchEvent(
+          new StorageEvent("storage", {
+            key: "gctp:auth:deleted",
+            newValue: BEN.id,
+          }),
+        );
+      });
+      await onlyBensIsGone();
+    });
   });
 });

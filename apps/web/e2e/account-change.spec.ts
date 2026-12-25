@@ -405,13 +405,8 @@ test("the same person keeps the settings, and offline the session and tours", as
   );
 });
 
-test("a find that still has to be sent waits for its own account", async ({
-  page,
-}) => {
-  test.setTimeout(90_000);
-  await useAs(page, ANNA);
-  await signOut(page);
-  await expect(page).toHaveURL(/\/welcome$/);
+/** A find of an ended walk that the server doesn't have yet. */
+async function storeUnsentFind(page: Page, a: FakeAccount): Promise<void> {
   await page.evaluate(
     ([user, cacheId]) =>
       new Promise<void>((resolve, reject) => {
@@ -427,8 +422,18 @@ test("a find that still has to be sent waits for its own account", async ({
           };
         };
       }),
-    [ANNA.id, ANNA.cacheId] as const,
+    [a.id, a.cacheId] as const,
   );
+}
+
+test("a find that still has to be sent waits for its own account", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await useAs(page, ANNA);
+  await signOut(page);
+  await expect(page).toHaveURL(/\/welcome$/);
+  await storeUnsentFind(page, ANNA);
 
   await page.getByRole("link", { name: "Sign in" }).first().click();
   await signIn(page, BEN);
@@ -438,6 +443,48 @@ test("a find that still has to be sent waits for its own account", async ({
   await page.getByRole("link", { name: /Back to planner/ }).click();
   await signOut(page);
   await expect(page).toHaveURL(/\/welcome$/);
+  await page.getByRole("link", { name: "Sign in" }).first().click();
+  await signIn(page, ANNA);
+  await expect
+    .poll(() => server.finds, { timeout: 15_000 })
+    .toEqual([{ account: ANNA.id, cacheId: ANNA.cacheId }]);
+});
+
+test("deleting an account removes only its own data, also with a second tab open", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await useAs(page, ANNA);
+  await signOut(page);
+  await expect(page).toHaveURL(/\/welcome$/);
+  await storeUnsentFind(page, ANNA);
+
+  await page.getByRole("link", { name: "Sign in" }).first().click();
+  await signIn(page, BEN);
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  const other = await context.newPage();
+  await server.install(other);
+  await other.goto("/");
+  await expect(other.locator(".maplibregl-canvas")).toBeVisible({
+    timeout: 15_000,
+  });
+  const bens = async () =>
+    Object.keys(await allStored(page)).filter((k) => k.includes(BEN.id));
+  await expect.poll(async () => (await bens()).length).toBeGreaterThan(3);
+
+  await page.getByRole("link", { name: "Account" }).first().click();
+  await page.getByRole("button", { name: /Delete my account/ }).click();
+  await page.getByLabel(/Type your account email/).fill(BEN.email);
+  await page.locator(".privacy-section__delete button[type='submit']").click();
+  await expect(page).toHaveURL(/\/welcome$/, { timeout: 15_000 });
+  await expect(other).toHaveURL(/\/(login|welcome)$/, { timeout: 5_000 });
+  await other.waitForTimeout(1500);
+  expect(await bens()).toEqual([]);
+  expect(await allStored(page)).toHaveProperty([
+    keyOf(ANNA, "planner-settings"),
+  ]);
+
   await page.getByRole("link", { name: "Sign in" }).first().click();
   await signIn(page, ANNA);
   await expect

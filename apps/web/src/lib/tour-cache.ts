@@ -118,6 +118,11 @@ export async function pruneCachedTours(
   await deleteStored((id) => !keep.has(id));
 }
 
+/** The tours of one account. */
+export async function deleteToursOf(account: string): Promise<void> {
+  await deleteStored((id) => id.startsWith(storedId(account, "")));
+}
+
 /** Tours stored before they carried their account; they come back online. */
 export async function deleteUnlabelledTours(): Promise<void> {
   await deleteStored((id) => !id.includes("/"));

@@ -11,7 +11,7 @@ import {
   fetchPrivacyStatus,
   withdrawConsent,
 } from "../../lib/api.js";
-import { wipeLocalData } from "../../lib/local-data.js";
+import { useAuth } from "../auth/AuthProvider.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 
 export const PRIVACY_STATUS_KEY = ["privacy-status"] as const;
@@ -43,6 +43,7 @@ const date = (iso: string | null) =>
  */
 export function PrivacySection(): JSX.Element {
   const online = useOnline();
+  const { accountDeleted } = useAuth();
   const qc = useQueryClient();
   const status = useQuery({
     queryKey: PRIVACY_STATUS_KEY,
@@ -60,7 +61,7 @@ export function PrivacySection(): JSX.Element {
   const remove = useMutation({
     mutationFn: deleteAccount,
     onSuccess: async () => {
-      await wipeLocalData();
+      await accountDeleted();
       window.location.assign("/welcome");
     },
     onError: (err) => setError(deleteErrorMessage(err)),

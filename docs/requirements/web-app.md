@@ -55,7 +55,8 @@ See [design/frontend.md](../design/frontend.md) and
   pannable map is shown. A tour never opened online does not render offline. The
   session probe `GET /auth/me` is cached **network-first** so an offline launch
   keeps the last-known user and reaches the cached tours, instead of bouncing to
-  a login that can't complete offline. [ADR-0028]
+  a login that can't complete offline. The stored answer only opens the app: the
+  server is asked again until it answers. [ADR-0028]
 - **FR-W4 (map snapshot).** On save, the client captures a WebP snapshot of the
   tour's map (basemap + route overlay) and uploads it (`PUT /tours/:id/preview`,
   owner-scoped, ≤512 KB). It serves two purposes: the **thumbnail** in the My
