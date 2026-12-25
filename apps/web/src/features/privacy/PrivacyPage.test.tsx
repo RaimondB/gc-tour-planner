@@ -72,6 +72,16 @@ describe("privacy policy page (FR-P13)", () => {
     );
   });
 
+  it("says what the browser keeps after signing out, and until when", () => {
+    render(<PrivacyPolicy facts={facts} browser={browser} />);
+    expect(
+      screen.getByText(/^Your planner in this browser:/).parentElement
+        ?.textContent,
+    ).toMatch(
+      /internal id \(no name or email\).*removed when a different account signs in/,
+    );
+  });
+
   it("says plainly when the operator's details are missing", () => {
     render(
       <PrivacyPolicy

@@ -5,6 +5,7 @@
 
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { ACCOUNT_CACHES } from "./local-data.js";
 import {
   NAVIGATE_FALLBACK_DENYLIST,
   SHARE_TARGET,
@@ -84,5 +85,21 @@ describe("saved-tour reads in the service worker", () => {
       /handler: "NetworkFirst",\s*options: \{\s*cacheName: "saved-tours",\s*networkTimeoutSeconds: \d+,/,
     );
     expect(VITE).not.toMatch(/StaleWhileRevalidate/);
+  });
+
+  it("and the session check only store answers of the current account", () => {
+    for (const name of ACCOUNT_CACHES)
+      expect(VITE).toMatch(
+        new RegExp(
+          `cacheName: "${name}",\\s*networkTimeoutSeconds: \\d+,(\\s*//.*)*\\s*plugins: \\[dropAnswersOfOlderEpoch\\]`,
+        ),
+      );
+  });
+
+  it("never answers the live session check (`/auth/me/`) from a cache", () => {
+    // Sending unsent finds relies on the server's own answer (FR-W6).
+    expect(VITE).toContain('url.pathname === "/api/auth/me"');
+    const tours = /\/\^(.+)\$\/\.test\(/.exec(VITE)![1]!;
+    expect(new RegExp(`^${tours}$`).test("/api/auth/me/")).toBe(false);
   });
 });

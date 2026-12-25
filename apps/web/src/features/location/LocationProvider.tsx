@@ -12,6 +12,7 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
+import { subscribeAccountEpoch } from "../../lib/account-epoch.js";
 import { useLocalStorageState } from "../../lib/persistent-state.js";
 
 export type LocationStatus =
@@ -105,6 +106,12 @@ export function LocationProvider({
   );
   const setSimulatedPosition = useCallback(
     (p: [number, number]) => setSim({ on: true, point: p }),
+    [setSim],
+  );
+
+  // A point set by hand belongs to the account that set it.
+  useEffect(
+    () => subscribeAccountEpoch(() => setSim({ on: false, point: null })),
     [setSim],
   );
 

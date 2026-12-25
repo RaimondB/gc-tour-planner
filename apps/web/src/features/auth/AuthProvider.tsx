@@ -7,12 +7,27 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
+  useState,
   type JSX,
   type ReactNode,
 } from "react";
+import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthUser, LoginInput, RegisterInput } from "@gctp/shared/auth";
 import * as api from "../../lib/api.js";
+import {
+  accountEpoch,
+  assertSameEpoch,
+  startAccountEpoch,
+} from "../../lib/account-epoch.js";
+import {
+  clearAccountCopies,
+  clearAccountSettings,
+  hasAccountSettings,
+  setSettingsOwner,
+  settingsOwner,
+} from "../../lib/local-data.js";
 
 /** React Query key for the `GET /auth/me` session probe. */
 export const AUTH_ME_QUERY_KEY = ["auth", "me"] as const;
@@ -44,17 +59,26 @@ function writeCachedUser(user: AuthUser | null): void {
   }
 }
 
+const notMe = (query: { queryKey: readonly unknown[] }): boolean =>
+  query.queryKey[0] !== AUTH_ME_QUERY_KEY[0];
+
 export type AuthStatus = "pending" | "authenticated" | "unauthenticated";
 
 export interface AuthContextValue {
   /** The signed-in principal, or null when anonymous. */
   user: AuthUser | null;
-  /** "pending" only while the initial `/auth/me` probe is in flight. */
+  /**
+   * "pending" while the initial `/auth/me` probe is in flight, and while the
+   * previous account's state is being reset: nothing with account data is
+   * mounted then.
+   */
   status: AuthStatus;
   isAuthenticated: boolean;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput, turnstileToken?: string) => Promise<void>;
   logout: () => Promise<void>;
+  /** The server refused a call: the session is over. */
+  sessionEnded: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -63,6 +87,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
  * Auth context backed by `GET /auth/me` (auth design §12). The session cookie is
  * the source of truth; this query just mirrors it into React so routes and the
  * header can react to sign-in / sign-out without a page reload.
+ *
+ * Client state belongs to the signed-in account. Every answer about who that
+ * is — sign-in, sign-up, sign-out, a refused call, a page load, another tab —
+ * goes through `settle`, which resets that state before a different answer
+ * becomes visible.
  */
 export function AuthProvider({
   children,
@@ -70,45 +99,110 @@ export function AuthProvider({
   children: ReactNode;
 }): JSX.Element {
   const qc = useQueryClient();
+  const [resetting, setResetting] = useState(false);
+  /** The account last settled on; undefined until the server first answered. */
+  const settled = useRef<string | null | undefined>(undefined);
+  /** One change at a time: each waits for the one before it. */
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  /** Settings from a version that didn't record whose they are. */
+  const [unknownSettings] = useState(
+    () =>
+      settingsOwner() === null &&
+      readCachedUser() === null &&
+      hasAccountSettings(),
+  );
+
+  const settle = useCallback(
+    (next: AuthUser | null, askedIn?: number): Promise<void> => {
+      const run = async (): Promise<void> => {
+        // Asked before the latest change: the answer is about the past.
+        if (askedIn !== undefined) assertSameEpoch(askedIn);
+        const owner = settingsOwner() ?? readCachedUser()?.id ?? null;
+        // Now, not after the reset: deleting the account may wipe it meanwhile.
+        if (owner !== null) setSettingsOwner(owner);
+        const before = settled.current;
+        const nextId = next?.id ?? null;
+        const first = before === undefined;
+        // The owner counts too: a page load with another account's session.
+        const changed = first
+          ? nextId === null || nextId !== owner
+          : nextId !== before;
+        if (changed) {
+          // At once, not at React's next chance: what shows account data is
+          // unmounted before its data goes. Signed out, nothing shows any.
+          flushSync(() => {
+            if (before !== null) setResetting(true);
+            startAccountEpoch();
+          });
+          await qc.cancelQueries({ predicate: notMe });
+          await clearAccountCopies();
+          // Settings outlive a sign-out, but not a different account. `before`:
+          // this tab may have stored some after another tab changed the owner.
+          const theirs = owner === null ? unknownSettings : owner !== nextId;
+          if (nextId !== null && (theirs || before))
+            await clearAccountSettings();
+          qc.removeQueries({ predicate: notMe });
+          qc.getMutationCache().clear();
+        }
+        if (nextId !== null) setSettingsOwner(nextId);
+        writeCachedUser(next);
+        settled.current = nextId;
+        qc.setQueryData(AUTH_ME_QUERY_KEY, next);
+        setResetting(false);
+      };
+      const done = queue.current.then(run);
+      queue.current = done.catch(() => {});
+      return done;
+    },
+    [qc, unknownSettings],
+  );
+
   const meQuery = useQuery({
     queryKey: AUTH_ME_QUERY_KEY,
-    queryFn: () => api.fetchMe(),
+    queryFn: async () => {
+      const askedIn = accountEpoch();
+      const user = await api.fetchMe();
+      await settle(user, askedIn);
+      return user;
+    },
     // A clean "logged out" (null) is a valid answer, not a failure to retry.
     retry: false,
     staleTime: 5 * 60_000,
   });
 
-  // Mirror the live answer to localStorage: persist a real principal, and clear
-  // it on a clean logout (`null`). An *errored* probe leaves the cache intact so
-  // the offline fallback below can still recover the session.
+  // Another tab signed out or in: ask the server who it is now.
   useEffect(() => {
-    if (meQuery.data) writeCachedUser(meQuery.data);
-    else if (meQuery.data === null) writeCachedUser(null);
-  }, [meQuery.data]);
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === CACHED_USER_KEY)
+        void qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
+    };
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, [qc]);
 
   const login = useCallback(
-    async (input: LoginInput) => {
-      const user = await api.login(input);
-      qc.setQueryData(AUTH_ME_QUERY_KEY, user);
-    },
-    [qc],
+    async (input: LoginInput) => settle(await api.login(input)),
+    [settle],
   );
 
   const register = useCallback(
-    async (input: RegisterInput, turnstileToken?: string) => {
-      const user = await api.register(input, turnstileToken);
-      qc.setQueryData(AUTH_ME_QUERY_KEY, user);
-    },
-    [qc],
+    async (input: RegisterInput, turnstileToken?: string) =>
+      settle(await api.register(input, turnstileToken)),
+    [settle],
   );
 
   const logout = useCallback(async () => {
     await api.logout();
-    qc.setQueryData(AUTH_ME_QUERY_KEY, null);
-    // Evict every owner-scoped cache entry so the next user never sees the
-    // previous one's caches/tours flash before their own load.
-    await qc.invalidateQueries();
-  }, [qc]);
+    await settle(null);
+  }, [settle]);
+
+  const sessionEnded = useCallback(
+    () =>
+      settle(null, accountEpoch()).catch(() => {
+        /* the account changed first, so this session was over already */
+      }),
+    [settle],
+  );
 
   const value = useMemo<AuthContextValue>(() => {
     const liveUser = meQuery.data ?? null;
@@ -121,12 +215,13 @@ export function AuthProvider({
     // online during a flaky startup would drop the fallback, flip status to
     // unauthenticated, bounce `/`→`/welcome`, and tear the map down mid-startup.
     const fallbackUser = meQuery.isError ? readCachedUser() : null;
-    const user = liveUser ?? fallbackUser;
-    const status: AuthStatus = meQuery.isPending
-      ? "pending"
-      : user
-        ? "authenticated"
-        : "unauthenticated";
+    const user = resetting ? null : (liveUser ?? fallbackUser);
+    const status: AuthStatus =
+      meQuery.isPending || resetting
+        ? "pending"
+        : user
+          ? "authenticated"
+          : "unauthenticated";
     return {
       user,
       status,
@@ -134,14 +229,17 @@ export function AuthProvider({
       login,
       register,
       logout,
+      sessionEnded,
     };
   }, [
+    resetting,
     meQuery.data,
     meQuery.isPending,
     meQuery.isError,
     login,
     register,
     logout,
+    sessionEnded,
   ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

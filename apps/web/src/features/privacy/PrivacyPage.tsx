@@ -234,6 +234,15 @@ export function PrivacyPolicy({
           browser removes it.
         </li>
         <li>
+          <strong>Your planner in this browser:</strong> after you sign out,
+          this browser keeps your account&rsquo;s internal id (no name or email)
+          and your planner settings — the place you searched, the map view, your
+          chosen profiles, a drawn area and changed routes — and files you
+          shared to GCTP but did not import yet. They are there when you sign in
+          again, and are removed when a different account signs in or when you
+          delete your account from this browser.
+        </li>
+        <li>
           <strong>Technical data:</strong> two cookies — your sign-in session
           and a security token — both strictly necessary; sign-in sessions end
           after a period of inactivity. To stop abuse, requests are counted per

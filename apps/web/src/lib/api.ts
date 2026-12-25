@@ -105,6 +105,7 @@ import {
   WalkingGraphResponse,
 } from "@gctp/shared/tours";
 import { z } from "zod";
+import { accountEpoch, assertSameEpoch } from "./account-epoch.js";
 
 /**
  * Hand-written typed client. The OpenAPI-generated client lands once the API
@@ -166,6 +167,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const token = readCookie(CSRF_COOKIE);
     if (token) headers.set(CSRF_HEADER, token);
   }
+  const epoch = accountEpoch();
   const res = await fetch(`${BASE}${path}`, {
     ...init,
     headers,
@@ -175,6 +177,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     credentials: "include",
   });
   const text = await res.text();
+  // An answer for an earlier account is neither used nor a sign-out.
+  assertSameEpoch(epoch);
   if (!res.ok) {
     if (res.status === 401 && !path.startsWith("/auth/")) {
       onUnauthorized?.();

@@ -63,6 +63,9 @@ Each rule below is a real incident that cost UAT round-trips.
   `pnpm --filter @gctp/web check:pwa [waitMs] [single|twice|waiting-on-load|hard-refresh|first-visit]`
   (real SW in Chromium, stub API: saved-tours fresh online + cached offline,
   update → Reload reloads), or preview + DevTools → Network → Offline.
+- **Offline copies belong to the account (FR-P6).** A runtime cache with account
+  data needs the `dropAnswersOfOlderEpoch` plugin and a place in
+  `ACCOUNT_CACHES`; check with `pnpm --filter @gctp/web check:pwa-account`.
 - **API reads the user changes are `NetworkFirst`, never `StaleWhileRevalidate`.**
   SWR answers with the *previous* response: after a deploy a list without a new
   field ("walked 0×"), after a sync/delete a list one step behind. After deploy, a stale SW persists

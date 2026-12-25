@@ -9,6 +9,7 @@
     "dev": "vite",
     "preview": "vite preview",
     "check:pwa": "node scripts/check-pwa-sw.mjs",
+    "check:pwa-account": "node scripts/check-pwa-account.mjs",
     "lint": "eslint src",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run --passWithNoTests",

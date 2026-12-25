@@ -16,14 +16,10 @@ import type { CacheSummaryDTO } from "@gctp/shared/caches";
 import type { PlanResult, SavedTourDetail } from "@gctp/shared/tours";
 import { getTour } from "../../lib/api.js";
 import { useLocalStorageState } from "../../lib/persistent-state.js";
-import {
-  cacheTourDetail,
-  pruneCachedTours,
-  readCachedTourDetail,
-} from "../../lib/tour-cache.js";
+import { subscribeAccountEpoch } from "../../lib/account-epoch.js";
+import { cacheTourDetail, readCachedTourDetail } from "../../lib/tour-cache.js";
 import { tourCachesToSummaries } from "./saved-tour-view.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
-import { useAuth } from "../auth/AuthProvider.js";
 
 /**
  * Single source of truth for "the currently-open saved tour" (FR-W3). Replaces
@@ -68,7 +64,6 @@ export function TourSessionProvider({
 }): JSX.Element {
   const qc = useQueryClient();
   const online = useOnline();
-  const { status } = useAuth();
   const [openTourId, setOpenTourId] = useLocalStorageState<string | null>(
     "opened-tour-id",
     null,
@@ -116,14 +111,16 @@ export function TourSessionProvider({
     detailQuery.data ??
     (idbDetail && idbDetail.id === openTourId ? idbDetail : null);
 
-  // Evict the offline library on sign-out so a cached tour never outlives the
-  // account that owns it. (Anonymous → also clears; harmless.)
-  useEffect(() => {
-    if (status === "unauthenticated") {
-      setOpenTourId(null);
-      void pruneCachedTours([]);
-    }
-  }, [status, setOpenTourId]);
+  // The opened tour belongs to the account; its offline copies are cleared
+  // with the rest (`clearAccountCopies`).
+  useEffect(
+    () =>
+      subscribeAccountEpoch(() => {
+        setOpenTourId(null);
+        setIdbDetail(null);
+      }),
+    [setOpenTourId],
+  );
 
   const openTour = useCallback(
     (id: string) => setOpenTourId(id),
