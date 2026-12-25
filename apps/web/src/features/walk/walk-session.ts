@@ -16,6 +16,8 @@ export type Outcome = "found" | "dnf" | "skipped";
 
 export interface WalkSession {
   id: string;
+  /** The account that started it. Missing in walks stored by older versions. */
+  userId?: string;
   startedAt: string;
   profileId: string | null;
   profileName: string;

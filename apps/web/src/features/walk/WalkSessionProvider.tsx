@@ -15,14 +15,22 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import type { RouteProfileSettings } from "@gctp/shared/route-profiles";
 import type { WalkReplanInput, WalkReplanResult } from "@gctp/shared/walks";
-import { ApiError, markCacheFound, replanWalk } from "../../lib/api.js";
+import { ApiError, replanWalk } from "../../lib/api.js";
 import { useAuth } from "../auth/AuthProvider.js";
 import { useLocation } from "../location/LocationProvider.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import { calibrate } from "./calibration.js";
 import { deadlineGuard, type GuardState } from "./deadline-guard.js";
 import { autoReplanReason } from "./replan-trigger.js";
-import { clearWalk, loadWalk, saveWalk } from "./walk-store.js";
+import { useUnsentFinds } from "./use-unsent-finds.js";
+import { isWalkOf, sendFind } from "./walk-account.js";
+import {
+  claimWalk,
+  clearWalk,
+  loadUnownedWalk,
+  loadWalk,
+  saveWalk,
+} from "./walk-store.js";
 import {
   effectiveDeadline,
   idsWith,
@@ -41,7 +49,8 @@ import {
  * The active ad-hoc walk (FR-T18, ADR-0040), mounted above the router so it
  * survives navigation (ADR-0029). The session lives in IndexedDB and is
  * written on every intent; the server holds nothing, so each replan sends the
- * whole walk. Found marks made offline are queued and sent once back online.
+ * whole walk. Found marks made offline are queued and sent once back online,
+ * also when the walk has ended by then (`useUnsentFinds`).
  */
 
 /** Within this of a planned stop counts as "at" it (same as follow mode). */
@@ -119,13 +128,26 @@ export function WalkSessionProvider({
     };
   }, []);
 
+  const userId = user?.id ?? null;
+  const sendUnsentFinds = useUnsentFinds(userId, online);
+
   /** Apply + persist on intent (before any network call). */
-  const commit = useCallback((next: WalkSession | null) => {
-    sessionRef.current = next;
-    setSession(next);
-    if (next) void saveWalk(next);
-    else void clearWalk();
-  }, []);
+  const commit = useCallback(
+    (next: WalkSession | null) => {
+      const prev = sessionRef.current;
+      sessionRef.current = next;
+      setSession(next);
+      if (prev && prev.id !== next?.id) {
+        void clearWalk(
+          prev.userId
+            ? { userId: prev.userId, cacheIds: prev.pendingFinds }
+            : undefined,
+        ).then(sendUnsentFinds);
+      }
+      if (next) void saveWalk(next);
+    },
+    [sendUnsentFinds],
+  );
   const dispatch = useCallback(
     (action: WalkAction) => {
       const cur = sessionRef.current;
@@ -139,9 +161,29 @@ export function WalkSessionProvider({
   // A walk never outlives the account that started it.
   const hadUser = useRef(false);
   useEffect(() => {
-    if (user) hadUser.current = true;
-    else if (hadUser.current && hydrated) commit(null);
-  }, [user, hydrated, commit]);
+    if (userId) hadUser.current = true;
+    if (!hydrated) return;
+    const owner = sessionRef.current?.userId;
+    // Without a user from the start, the sign-in may still be loading.
+    if (userId ? owner && owner !== userId : hadUser.current) commit(null);
+  }, [userId, hydrated, commit]);
+
+  // A walk from before walks knew their account: only for its certain owner.
+  useEffect(() => {
+    if (!hydrated || !userId || !online) return;
+    let live = true;
+    void (async () => {
+      const walk = await loadUnownedWalk();
+      if (!walk || !(await isWalkOf(userId, walk))) return;
+      if (!live || sessionRef.current) return;
+      const owned = { ...walk, userId };
+      void claimWalk(owned);
+      commit(owned);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [hydrated, userId, online, commit]);
 
   /**
    * `fresh` drops the current route from the request, so the server plans
@@ -189,6 +231,7 @@ export function WalkSessionProvider({
       planPositionRef.current = null;
       commit({
         id: crypto.randomUUID(),
+        ...(userId ? { userId } : {}),
         startedAt: new Date().toISOString(),
         profileId: opts.profileId,
         profileName: opts.profileName,
@@ -213,7 +256,7 @@ export function WalkSessionProvider({
       if (!location.enabled) location.enable();
       void replan();
     },
-    [commit, location, replan],
+    [commit, location, replan, userId],
   );
 
   const end = useCallback(() => {
@@ -334,23 +377,28 @@ export function WalkSessionProvider({
   useEffect(() => {
     const pending = session?.pendingFinds ?? [];
     if (!online || pending.length === 0) return;
+    // Only for the account that logged them (ended above for any other).
+    if (!userId || session?.userId !== userId) return;
     let live = true;
-    void Promise.allSettled(pending.map((id) => markCacheFound(id))).then(
-      (results) => {
-        if (!live) return;
-        const sent = pending.filter(
-          (_, i) => results[i]!.status === "fulfilled",
-        );
-        if (sent.length > 0) {
-          dispatch({ type: "findsFlushed", cacheIds: sent });
-          void queryClient.invalidateQueries({ queryKey: ["caches"] });
-        }
-      },
-    );
+    void Promise.all(pending.map((id) => sendFind(userId, id))).then((done) => {
+      if (!live) return;
+      const sent = pending.filter((_, i) => done[i]);
+      if (sent.length > 0) {
+        dispatch({ type: "findsFlushed", cacheIds: sent });
+        void queryClient.invalidateQueries({ queryKey: ["caches"] });
+      }
+    });
     return () => {
       live = false;
     };
-  }, [online, session?.pendingFinds, dispatch, queryClient]);
+  }, [
+    online,
+    userId,
+    session?.userId,
+    session?.pendingFinds,
+    dispatch,
+    queryClient,
+  ]);
 
   const guard = useMemo(
     () =>

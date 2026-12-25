@@ -227,6 +227,13 @@ export function PrivacyPolicy({
           logged.
         </li>
         <li>
+          <strong>Finds not sent yet:</strong> a cache you mark as found during
+          an ad-hoc walk without a connection waits in this browser, with your
+          account id and the cache&rsquo;s id, until it can be sent from your
+          account — also after you sign out. Deleting your account from this
+          browser removes it.
+        </li>
+        <li>
           <strong>Technical data:</strong> two cookies — your sign-in session
           and a security token — both strictly necessary; sign-in sessions end
           after a period of inactivity. To stop abuse, requests are counted per
