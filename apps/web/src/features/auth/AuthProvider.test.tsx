@@ -547,14 +547,16 @@ describe("AuthProvider account changes", () => {
       },
     );
 
-    it("was gone already: its session ends, and the next visit removes its data", async () => {
+    it("was gone already: the message can be read, and the next visit ends its session and removes its data", async () => {
       await bensTab();
       await act(() => auth.accountMissing());
-      expect(session).toBeNull();
-      expect(finds.get(BEN.id)).toEqual([2, 3]);
+      // Without its session the page would go to the sign-in page at once.
+      expect(session).toBe(BEN);
+      await shows("authenticated User 2");
       cleanup();
       open();
       await onlyBensIsGone();
+      expect(session).toBeNull();
     });
 
     it.each([

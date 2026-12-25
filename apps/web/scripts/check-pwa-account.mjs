@@ -604,8 +604,11 @@ for (const [status, how] of [
   deletion = 404;
   await storeForAccounts(page);
   await askDeletion(page);
-  await page.getByText("This account no longer exists").waitFor();
-  await wait(1000);
+  await wait(3000);
+  check(
+    "account gone before: the page says so, and keeps saying it",
+    await page.getByText("This account no longer exists").isVisible(),
+  );
   await page.reload();
   await page.waitForURL(/\/welcome$/);
   await wait(1500);

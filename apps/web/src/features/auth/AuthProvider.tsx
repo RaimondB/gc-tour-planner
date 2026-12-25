@@ -103,8 +103,8 @@ export interface AuthContextValue {
   /** The account was deleted: nothing of it stays in this browser. */
   accountDeleted: () => Promise<void>;
   /**
-   * The server doesn't know the account of this session any more. Ends the
-   * session; the next visit removes what is left of the account.
+   * The server doesn't know the account of this session any more. The next
+   * visit ends the session and removes what is left of the account.
    */
   accountMissing: () => Promise<void>;
 }
@@ -226,6 +226,8 @@ export function AuthProvider({
     [inTurn, workAs],
   );
 
+  /** Accounts that `removeDeleted` found; a session of one has to end. */
+  const gone = useRef(new Set<string>());
   /**
    * Accounts that the server deleted while no page was there for the answer:
    * nothing of them stays in this browser, and it doesn't open as one of them.
@@ -240,6 +242,7 @@ export function AuthProvider({
           }
           await removeAccountData(id);
           tellTabsDeleted(id);
+          gone.current.add(id);
           await removeDeletedNote(id);
         }
       }).catch(() => {
@@ -269,6 +272,11 @@ export function AuthProvider({
             if (first) await followLastUser(first.user);
             asked = now();
             user = await api.fetchLiveMe(AbortSignal.timeout(CHECK_TIMEOUT_MS));
+          }
+          if (user && gone.current.has(user.id)) {
+            // A session that outlived its account.
+            await api.logout();
+            user = null;
           }
           if (!(await settle(user, asked))) continue;
           failed.current = 0;
@@ -369,7 +377,6 @@ export function AuthProvider({
       // when the session is this account's now, it was so then.
       if (!id || (await api.fetchLiveUserId()) !== id) return;
       await addDeletedNote(id);
-      await api.logout();
     } catch {
       // Not certain, or not possible now: a next try gets the same answer.
     }
