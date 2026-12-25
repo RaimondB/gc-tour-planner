@@ -253,6 +253,26 @@ function answer(command, args, stdio) {
   }
 }
 
+/**
+ * `--as docker …`: one call as a real program, for the test with real signals.
+ * The script passes only a few variables on, so everything is found from HOME.
+ */
+if (process.argv[2] === "--as") {
+  const file = (name) => join(process.env.HOME, name);
+  world = JSON.parse(readFileSync(file("state.json"), "utf8"));
+  const [command, ...args] = process.argv.slice(3);
+  if (args.join(" ").includes(world.holdAt)) {
+    writeFileSync(file("held"), "");
+    const shared = new Int32Array(new SharedArrayBuffer(4));
+    while (!existsSync(file("go"))) Atomics.wait(shared, 0, 0, 20);
+  }
+  const { code, output, error } = answer(command, args, [0, 1]);
+  writeFileSync(file("state.json"), JSON.stringify(world));
+  writeSync(1, output ?? "");
+  writeSync(2, error ?? "");
+  process.exit(code);
+}
+
 childProcess.spawn = (command, args, { stdio, env }) => {
   const leaked = Object.keys(env).filter((n) => /POSTGRES|COMPOSE|GIT/.test(n));
   if (leaked.length > 0) throw new Error(`leaked ${leaked}`);

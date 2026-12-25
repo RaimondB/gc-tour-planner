@@ -7,9 +7,10 @@
 // real scripts/uat.mjs with the stand-ins of uat-stand-in.mjs; the same on real
 // containers is in integration/uat-script.integration.spec.ts.
 
-import { fork, spawnSync, type ChildProcess } from "node:child_process";
+import { fork, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
   cpSync,
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -22,7 +23,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 const repo = fileURLToPath(new URL("../../..", import.meta.url));
 
@@ -1139,6 +1140,131 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       state.containers.api[0].image = byHand;
       const { stderr } = await runIn(root, MIGRATE, state);
       expect(stderr).toContain(`UAT runs api=${OTHER}`);
+    });
+  });
+
+  // The tests above call the script's handler. Here the script and the programs
+  // it starts are real processes, and get the signal as from a terminal.
+  describe.concurrent("a real signal", () => {
+    /** One run, held at a call: `act` does something then, and lets it go on. */
+    async function real(
+      holdAt: string,
+      line: string,
+      change: (w: World) => void,
+      act: (run: {
+        script: ChildProcess;
+        signal: (name: NodeJS.Signals) => void;
+        seen: (text: string) => Promise<void>;
+        goOn: () => void;
+      }) => Promise<void> | void,
+    ) {
+      const { root } = mainFolder();
+      const home = `${root}-home`;
+      mkdirSync(home);
+      for (const name of ["docker", "git", "tar", "flock"]) {
+        writeFileSync(
+          join(home, name),
+          `#!/bin/sh\nexec "${process.execPath}" "${join(repo, "apps/api/test/uat-stand-in.mjs")}" --as ${name} "$@"\n`,
+          { mode: 0o755 },
+        );
+      }
+      const state = { ...world(), holdAt };
+      change(state);
+      state.gitDir = state.commonDir = join(root, ".git");
+      state.envFile = join(root, "infra/.env");
+      const stateFile = join(home, "state.json");
+      writeFileSync(stateFile, JSON.stringify(state));
+      const script = spawn(
+        process.execPath,
+        ["scripts/uat.mjs", ...line.split(" ")],
+        {
+          cwd: root,
+          detached: true, // its own process group, as in a terminal
+          stdio: ["ignore", "pipe", "pipe"],
+          env: {
+            PATH: `${home}:${process.env.PATH}`,
+            HOME: home,
+            TMPDIR: top,
+            UAT_RETRY_MS: "0",
+          },
+        },
+      );
+      let output = "";
+      for (const stream of [script.stdout, script.stderr]) {
+        stream.on("data", (data) => (output += data));
+      }
+      let status: unknown;
+      const closed = new Promise<void>((done) =>
+        script.on("close", (code, by) => {
+          status = by ?? code;
+          done();
+        }),
+      );
+      const goOn = () => writeFileSync(join(home, "go"), "");
+      // A sign, or the end of the script; never a fixed time.
+      const until = (sign: () => boolean) =>
+        vi.waitFor(() => expect(status !== undefined || sign()).toBe(true), {
+          timeout: 45_000,
+        });
+      try {
+        await until(() => existsSync(join(home, "held")));
+        await act({
+          script,
+          signal: (name) => process.kill(-script.pid!, name),
+          seen: (text) => until(() => output.includes(text)),
+          goOn,
+        });
+        await closed;
+      } finally {
+        goOn(); // never leave a held program
+      }
+      const after = JSON.parse(readFileSync(stateFile, "utf8")) as World;
+      return { status, output, state: after };
+    }
+
+    const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+    it.each(signals)("%s during the switch lets it finish", async (name) => {
+      const { status, output, state } = await real(
+        "--force-recreate api",
+        BACK,
+        kept,
+        async ({ signal, seen, goOn }) => {
+          signal(name);
+          await seen("interrupt received");
+          goOn();
+        },
+      );
+      expect(output).toContain("the interrupt came too late");
+      expect(status).toBe(0);
+      expect(images(state)).toEqual(all(newImage));
+    });
+
+    it("finishes when nobody reads its output any more", async () => {
+      const { status, state } = await real(
+        "--force-recreate api",
+        BACK,
+        kept,
+        ({ script, goOn }) => {
+          script.stdout!.destroy();
+          script.stderr!.destroy();
+          goOn();
+        },
+      );
+      expect(status).toBe(0);
+      expect(images(state)).toEqual(all(newImage));
+    });
+
+    it.each(signals)("%s during the build changes nothing", async (name) => {
+      const { status, output, state } = await real(
+        " build ",
+        DEPLOY,
+        () => {},
+        ({ signal }) => signal(name),
+      );
+      expect(output).toContain("interrupted, UAT not changed");
+      expect(status).toBe(1);
+      expect(images(state)).toEqual(all(oldImage));
+      expect(state.recreated).toEqual([]);
     });
   });
 

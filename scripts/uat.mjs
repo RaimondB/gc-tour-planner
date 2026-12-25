@@ -70,6 +70,9 @@ let interrupted = false;
 let stoppable; // the program that an interrupt may end
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) {
   process.on(signal, () => {
+    if (!interrupted) {
+      say("! interrupt received: this stops before UAT changes, or finishes");
+    }
     interrupted = true;
     stoppable?.();
   });
