@@ -851,6 +851,43 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(state.recreated).toEqual([]);
     });
 
+    // An earlier build of the commit already runs in two of the services.
+    const partly = (w: World) => {
+      w.commits.push(NEW);
+      for (const service of ["api", "jobs"] as const) {
+        w.images[oldImage[service]].label = NEW;
+        w.images[oldImage[service]].names.push(`gctp-${service}:${NEW}`);
+      }
+    };
+    const OVER = DEPLOY.replace(OLD, `api=${NEW},jobs=${NEW},web=${OLD}`);
+
+    it("puts exactly the old images back, not others of the same commit", async () => {
+      const { state, stderr } = await uat(OVER, (w) => {
+        partly(w);
+        w.next = { web: { broken: true } };
+      });
+      expect(stderr).toContain("runs the old version again, checked");
+      expect(images(state)).toEqual(all(oldImage));
+    });
+
+    it("goes back to the build that ran, not to one that failed", async () => {
+      const { root, state } = await uat(DEPLOY, undefined, {});
+      const next = { ...newImage, migrate: image("f", 9) };
+      expect(images(state)).toEqual(all(next));
+      const goBack = `back ${OLD} --replaces ${NEW}`;
+      expect((await runIn(root, goBack, state)).status).toBe(0);
+      state.nextImages = {
+        ...perService((_, i) => image("7", i)),
+        migrate: image("7", 9),
+      };
+      state.next = { api: { broken: true } };
+      expect((await runIn(root, DEPLOY, state)).status).toBe(1);
+      expect(images(state)).toEqual(all(oldImage));
+      const { status, state: after } = await runIn(root, BACK, state);
+      expect(status).toBe(0);
+      expect(images(after)).toEqual(all(newImage));
+    });
+
     it("says what runs when the old version doesn't start either", async () => {
       const { stderr, status } = await uat(DEPLOY, (w) => {
         w.next = { api: { broken: true } };
