@@ -58,6 +58,23 @@ describe("auth api client", () => {
     setUnauthorizedHandler(null);
   });
 
+  it.each([
+    ["60", 60],
+    [null, undefined],
+    ["Wed, 21 Oct 2026 07:28:00 GMT", undefined],
+  ])("carries Retry-After %s of a failed request", async (sent, expected) => {
+    fetchMock.mockResolvedValue(
+      new Response("", {
+        status: 429,
+        headers: sent ? { "Retry-After": sent } : {},
+      }),
+    );
+    await expect(login("a@example.com", "x")).rejects.toMatchObject({
+      status: 429,
+      retryAfterS: expected,
+    });
+  });
+
   it("names the account in its deletion only when the typed email is its own", async () => {
     fetchMock.mockImplementation(
       async () => new Response(null, { status: 204 }),

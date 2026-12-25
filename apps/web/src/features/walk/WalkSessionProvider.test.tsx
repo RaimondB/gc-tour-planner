@@ -20,13 +20,23 @@ const markCacheFound = vi.fn();
 const fetchLiveUserId = vi.fn();
 const listCachesByIds = vi.fn();
 class ApiError extends Error {
-  constructor(readonly status: number) {
+  constructor(
+    readonly status: number,
+    readonly retryAfterS?: number,
+  ) {
     super(String(status));
   }
 }
 vi.mock("../../lib/api.js", () => ({
   ApiError,
-  replanWalk: (input: WalkReplanInput) => replanWalk(input),
+  // Ends on abort, as a fetch does.
+  replanWalk: (input: WalkReplanInput, signal?: AbortSignal) =>
+    Promise.race([
+      replanWalk(input, signal),
+      new Promise((_, reject) =>
+        signal?.addEventListener("abort", () => reject(signal.reason)),
+      ),
+    ]),
   markCacheFound: (id: number) => markCacheFound(id),
   fetchLiveUserId: () => fetchLiveUserId(),
   listCachesByIds: (ids: readonly number[]) => listCachesByIds(ids),
@@ -135,6 +145,7 @@ function Harness(): JSX.Element {
       <span data-testid="finds">{w.session?.pendingFinds.join(",")}</span>
       <span data-testid="pending">{String(w.session?.pendingStart)}</span>
       <span data-testid="track">{w.session?.track.length ?? -1}</span>
+      <span data-testid="error">{w.error}</span>
       <button
         onClick={() =>
           w.start({
@@ -168,6 +179,11 @@ function Harness(): JSX.Element {
       <button onClick={() => w.log(7, "found")}>found</button>
       <button onClick={() => w.end()}>end</button>
       <button onClick={() => w.replanNow()}>replan</button>
+      <button onClick={() => w.startNow()}>start-now</button>
+      <button onClick={() => w.lockNext(null)}>unlock</button>
+      <button onClick={() => void w.previewLock(8).then(() => w.lockNext(8))}>
+        go-here-next
+      </button>
     </div>
   );
 }
@@ -246,7 +262,10 @@ beforeEach(() => {
   markCacheFound.mockReset().mockResolvedValue({ created: true });
   saveWalk.mockClear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("WalkSessionProvider (FR-T18)", () => {
   it("starts a walk: persisted at once, then planned from here", async () => {
@@ -590,5 +609,573 @@ describe("a walk stored before walks knew their account", () => {
     await act(async () => {});
     expect(screen.getByTestId("active").textContent).toBe("no");
     expect(markCacheFound).not.toHaveBeenCalled();
+  });
+});
+
+const flush = () => act(async () => {});
+const click = (name: string) =>
+  act(async () => fireEvent.click(screen.getByRole("button", { name })));
+const signalOf = (call: number) =>
+  replanWalk.mock.calls[call]![1] as AbortSignal;
+
+/** The next replan waits until the test answers it. */
+function pendingReplan() {
+  let resolve!: (plan: unknown) => void;
+  let reject!: (err: unknown) => void;
+  replanWalk.mockImplementationOnce(
+    () =>
+      new Promise((res, rej) => {
+        resolve = res;
+        reject = rej;
+      }),
+  );
+  return {
+    answer: (plan: unknown) => resolve(plan),
+    fail: () => act(async () => reject(new ApiError(500))),
+  };
+}
+
+function fakeClock(): void {
+  vi.useFakeTimers({
+    toFake: [
+      "Date",
+      "setInterval",
+      "clearInterval",
+      "setTimeout",
+      "clearTimeout",
+    ],
+  });
+}
+
+/** A walk with its first plan; the clock moves only when a test says so. */
+async function planned(plan = PLAN): Promise<View> {
+  fakeClock();
+  replanWalk.mockResolvedValue(plan);
+  const view = renderProvider();
+  await flush();
+  await click("start");
+  expect(screen.getByTestId("stops").textContent).toBe(
+    String(plan.order.length),
+  );
+  expect(replanWalk).toHaveBeenCalledTimes(1);
+  return view;
+}
+
+describe("one replan at a time (FR-T18)", () => {
+  it("a Found right as a plan appears is sent once", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    renderProvider();
+    await flush();
+    fireEvent.click(screen.getByText("start"));
+    // The tap lands after the plan is drawn, before React runs the effects of
+    // that drawing. Not through act(): that would run them first.
+    await new Promise<void>((tapped) => {
+      new MutationObserver((_, observer) => {
+        if (screen.getByTestId("stops").textContent !== "1") return;
+        observer.disconnect();
+        vi.setSystemTime(Date.now() + 5);
+        screen.getByText("found").click();
+        tapped();
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    });
+    await flush();
+    expect(
+      replanWalk.mock.calls.map(([i]) => (i as WalkReplanInput).visitedIds),
+    ).toEqual([[], [7]]);
+    expect(signalOf(1).aborted).toBe(false);
+  });
+
+  it("a Found during a replan replaces it", async () => {
+    await planned();
+    const old = pendingReplan();
+    await click("replan");
+    pendingReplan();
+    // The old answer comes in just before the tap, and changes nothing.
+    await act(async () => {
+      old.answer({ ...PLAN, order: [] });
+      fireEvent.click(screen.getByRole("button", { name: "found" }));
+    });
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+    expect(signalOf(1).aborted).toBe(true);
+    expect(
+      (replanWalk.mock.calls[2]![0] as WalkReplanInput).visitedIds,
+    ).toEqual([7]);
+    expect(screen.getByTestId("stops").textContent).toBe("1");
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+  });
+
+  it("an automatic replan that falls due during another follows when that one fails", async () => {
+    await planned();
+    const manual = pendingReplan();
+    await click("replan");
+    await act(async () => vi.advanceTimersByTime(4 * 60_000));
+    expect(replanWalk).toHaveBeenCalledTimes(2);
+    await manual.fail();
+    expect(replanWalk).toHaveBeenCalledTimes(2);
+    await pass(21);
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps replanning by itself after a replaced replan", async () => {
+    await planned();
+    pendingReplan();
+    await click("replan");
+    await click("found");
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTime(4 * 60_000));
+    expect(replanWalk.mock.calls.length).toBeGreaterThan(3);
+  });
+
+  it("a walk started after ending one mid-replan gets its plan", async () => {
+    await planned();
+    pendingReplan();
+    await click("replan");
+    await click("end");
+    expect(signalOf(1).aborted).toBe(true);
+    await click("start");
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("stops").textContent).toBe("1");
+  });
+
+  it("a replan lost with the connection is made up for once online", async () => {
+    const view = await planned();
+    const lost = pendingReplan();
+    vi.advanceTimersByTime(1_000);
+    await click("found");
+    await become(view, { online: false });
+    await lost.fail();
+    expect(replanWalk).toHaveBeenCalledTimes(2);
+    await become(view, { online: true });
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+    expect(
+      (replanWalk.mock.calls[2]![0] as WalkReplanInput).visitedIds,
+    ).toEqual([7]);
+  });
+
+  it("signing out ends a running replan, and its failure leaves no message", async () => {
+    const view = await planned();
+    const old = pendingReplan();
+    await click("replan");
+    await become(view, { user: null });
+    expect(screen.getByTestId("active").textContent).toBe("no");
+    await old.fail();
+    expect(screen.getByTestId("error").textContent).toBe("");
+    expect(signalOf(1).aborted).toBe(true);
+  });
+});
+
+/** How long the server takes to say no, and the steps the clock moves in. */
+const STEP_MS = 250;
+
+/** Let the clock run; everything that falls due happens on the way. */
+async function pass(seconds: number): Promise<void> {
+  for (let t = 0; t < seconds * 1000; t += STEP_MS)
+    await act(async () => vi.advanceTimersByTime(STEP_MS));
+}
+
+describe("a failed replan waits before it is tried again (FR-T18)", () => {
+  /** When each replan was sent, in seconds since `mark`. */
+  let sentAt: number[];
+  let mark: number;
+  const failWith = (error: unknown) =>
+    replanWalk.mockImplementation(
+      () =>
+        new Promise((_, reject) => {
+          sentAt.push((Date.now() - mark) / 1000);
+          setTimeout(() => reject(error), STEP_MS);
+        }),
+    );
+  const recover = () =>
+    replanWalk.mockImplementation(async () => {
+      sentAt.push((Date.now() - mark) / 1000);
+      return PLAN;
+    });
+  const seconds = () => sentAt.map(Math.floor);
+  const lastInput = () => replanWalk.mock.calls.at(-1)![0] as WalkReplanInput;
+  const text = (id: string) => screen.getByTestId(id).textContent;
+
+  /** A new walk whose first plan fails with `error`. */
+  async function unplanned(error: unknown): Promise<View> {
+    fakeClock();
+    mark = Date.now();
+    failWith(error);
+    const view = renderProvider();
+    await flush();
+    await click("start");
+    await pass(1);
+    return view;
+  }
+
+  /** A planned walk; the replan after Found fails with `error`. */
+  async function foundFails(error: unknown): Promise<View> {
+    const view = await planned();
+    vi.advanceTimersByTime(1_000);
+    mark = Date.now();
+    failWith(error);
+    await click("found");
+    await pass(1);
+    return view;
+  }
+
+  const LIMITED = "Replanning too often — try again in a minute.";
+  const FAILED = "Couldn't replan — the last route still applies.";
+
+  beforeEach(() => {
+    sentAt = [];
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  describe.each([
+    ["the first plan of a walk", unplanned],
+    ["the replan after a Found", foundFails],
+  ])("%s", (_, begin) => {
+    it.each([
+      ["server error", new ApiError(500), [0, 20, 60, 120, 181]],
+      [
+        "no connection",
+        new TypeError("Failed to fetch"),
+        [0, 20, 60, 120, 181],
+      ],
+      ["bad request", new ApiError(400), [0, 20, 60, 120, 181]],
+      ["signed out", new ApiError(401), [0, 20, 60, 120, 181]],
+      ["forbidden", new ApiError(403), [0, 20, 60, 120, 181]],
+      ["rate limit", new ApiError(429), [0, 60, 120, 180]],
+      ["rate limit for 90 s", new ApiError(429, 90), [0, 90, 180]],
+      ["rate limit for a day", new ApiError(429, 86_400), [0, 180]],
+      ["rate limit for 5 s", new ApiError(429, 5), [0, 60, 120, 180]],
+    ])("keeps failing, %s: few requests in 200 s", async (_, error, times) => {
+      await begin(error);
+      await pass(199);
+      expect(sentAt).toHaveLength(times.length);
+      expect(seconds()).toEqual(times);
+    });
+
+    it("is made up for without a tap once the server recovers", async () => {
+      await begin(new ApiError(500));
+      recover();
+      await pass(60);
+      expect(seconds()).toEqual([0, 20]);
+      expect(text("stops")).toBe("1");
+      expect(text("error")).toBe("");
+    });
+  });
+
+  it("starts from the shortest wait again after a success", async () => {
+    await foundFails(new ApiError(500));
+    await pass(30);
+    expect(seconds()).toEqual([0, 20]);
+    recover();
+    await click("replan");
+    mark = Date.now();
+    sentAt = [];
+    failWith(new ApiError(500));
+    await pass(3 * 60 + 30);
+    // Due when the plan is 3 minutes old; tried again after 20 s, not longer.
+    expect(seconds()).toEqual([180, 200]);
+  });
+
+  it("a replan that a tap replaces is not a failure", async () => {
+    await planned();
+    pendingReplan();
+    await click("replan");
+    vi.advanceTimersByTime(1_000);
+    mark = Date.now();
+    failWith(new ApiError(500));
+    await click("found");
+    expect(text("error")).toBe("");
+    await pass(30);
+    // The shortest wait: this was the first failure.
+    expect(seconds()).toEqual([0, 20]);
+  });
+
+  it("the clock set back during a wait: retried soon, not when it catches up", async () => {
+    await unplanned(new ApiError(500));
+    vi.setSystemTime(Date.now() - 3_600_000);
+    // Noticed at the next tick (15 s); then the wait of 20 s.
+    await pass(36);
+    expect(sentAt).toHaveLength(2);
+  });
+
+  it("the clock set back during a rate limit: a tap is sent within a minute", async () => {
+    await planned();
+    mark = Date.now();
+    failWith(new ApiError(429, 60));
+    await click("replan");
+    await pass(1);
+    recover();
+    vi.setSystemTime(Date.now() - 3_600_000);
+    await click("found");
+    await pass(50);
+    expect(sentAt).toHaveLength(1);
+    await pass(11);
+    expect(sentAt).toHaveLength(2);
+  });
+
+  it("a rate limit is not the next account's", async () => {
+    const view = await unplanned(new ApiError(429, 60));
+    recover();
+    await become(view, { user: null });
+    await become(view, { user: "u2" });
+    await click("start");
+    expect(seconds()).toEqual([0, 1]);
+    expect(text("error")).toBe("");
+  });
+
+  /** A planned walk; `tap` leaves nothing to replan for but itself, and fails. */
+  async function tapFails(tap: string, error: unknown): Promise<View> {
+    const view = await planned();
+    mark = Date.now();
+    failWith(error);
+    await click(tap);
+    await pass(1);
+    return view;
+  }
+
+  it.each([
+    ["replan", []],
+    ["unlock", [7]],
+    ["start-now", [7]],
+  ])("a failed tap on %s is retried as it was", async (tap, previousOrder) => {
+    await tapFails(tap, new ApiError(500));
+    await pass(20);
+    expect(seconds()).toEqual([0, 20]);
+    recover();
+    await pass(120);
+    expect(seconds()).toEqual([0, 20, 60]);
+    expect(lastInput().previousOrder).toEqual(previousOrder);
+    expect(text("error")).toBe("");
+  });
+
+  it("a newer tap replaces the retry of a failed one", async () => {
+    await tapFails("replan", new ApiError(500));
+    recover();
+    await pass(4);
+    await click("found");
+    await pass(120);
+    expect(seconds()).toEqual([0, 5]);
+    expect(lastInput().visitedIds).toEqual([7]);
+  });
+
+  it.each([
+    [500, [0, 5]],
+    [429, [0, 60]],
+  ])(
+    "a failed tap (%s) and a drop: sent once, back online",
+    async (status, times) => {
+      const view = await tapFails("replan", new ApiError(status));
+      recover();
+      await become(view, { online: false });
+      await pass(4);
+      await become(view, { online: true });
+      await pass(120);
+      expect(seconds()).toEqual(times);
+    },
+  );
+
+  it("a failed tap is not retried while hidden", async () => {
+    await tapFails("replan", new ApiError(500));
+    recover();
+    const visible = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    await pass(100);
+    expect(seconds()).toEqual([0]);
+    visible.mockReturnValue("visible");
+    await pass(60);
+    expect(sentAt).toHaveLength(2);
+  });
+
+  it("a failed tap ends with its walk", async () => {
+    const view = await tapFails("replan", new ApiError(500));
+    recover();
+    // Signed out; the next account goes on with a walk of its own.
+    const { userId: _, ...other } = stored as { userId: string };
+    await become(view, { user: null });
+    expect(text("active")).toBe("no");
+    unowned = other;
+    await become(view, { user: "u1" });
+    await flush();
+    expect(text("active")).toBe("yes");
+    await pass(100);
+    expect(seconds()).toEqual([0]);
+  });
+
+  it("a tap during the wait replans right away", async () => {
+    await unplanned(new ApiError(500));
+    await click("replan");
+    await pass(1);
+    expect(seconds()).toEqual([0, 1]);
+    recover();
+    await click("found");
+    expect(seconds()).toEqual([0, 1, 2]);
+    expect(lastInput().visitedIds).toEqual([7]);
+    await pass(120);
+    expect(seconds()).toEqual([0, 1, 2]);
+  });
+
+  it("taps during a rate limit are recorded, and sent as one request after it", async () => {
+    await planned({ ...PLAN, order: [STOP, { ...STOP, cacheId: 9 }] });
+    mark = Date.now();
+    failWith(new ApiError(429, 60));
+    await click("replan");
+    await pass(10);
+    recover();
+    await click("found");
+    expect(text("log")).toBe("found");
+    expect(text("error")).toBe(LIMITED);
+    await click("replan");
+    await click("found");
+    await pass(49);
+    expect(seconds()).toEqual([0]);
+    expect(text("error")).toBe(LIMITED);
+    await pass(30);
+    expect(seconds()).toEqual([0, 60]);
+    expect(lastInput().visitedIds).toEqual([7]);
+    // The Replan among the taps still plans from scratch.
+    expect(lastInput().previousOrder).toEqual([]);
+    expect(text("error")).toBe("");
+  });
+
+  it("a tap that leaves nothing else to replan for is sent after a rate limit too", async () => {
+    await planned();
+    mark = Date.now();
+    failWith(new ApiError(429, 60));
+    await click("replan");
+    await pass(1);
+    recover();
+    await click("start-now");
+    await pass(80);
+    expect(seconds()).toEqual([0, 60]);
+  });
+
+  it("Go here next during a rate limit is sent once, after it", async () => {
+    await planned();
+    mark = Date.now();
+    failWith(new ApiError(429, 60));
+    await click("replan");
+    await pass(5);
+    recover();
+    replanWalk.mockImplementation(async () => {
+      sentAt.push((Date.now() - mark) / 1000);
+      return { ...PLAN, order: [{ ...STOP, cacheId: 8 }, STOP] };
+    });
+    await click("go-here-next");
+    await pass(80);
+    expect(seconds()).toEqual([0, 60]);
+    expect(lastInput().lockedNextId).toBe(8);
+  });
+
+  it("a rate limit met by the check of Go here next holds the replan back", async () => {
+    await planned();
+    mark = Date.now();
+    failWith(new ApiError(429, 60));
+    await click("go-here-next");
+    await pass(50);
+    expect(seconds()).toEqual([0]);
+    expect(text("error")).toBe(LIMITED);
+  });
+
+  it("back online: replans once, right away", async () => {
+    const view = await foundFails(new ApiError(500));
+    await pass(30);
+    expect(seconds()).toEqual([0, 20]);
+    await become(view, { online: false });
+    await pass(4);
+    recover();
+    await become(view, { online: true });
+    await pass(100);
+    expect(seconds()).toEqual([0, 20, 35]);
+  });
+
+  it("back online: a request from before the drop that fails late doesn't start a wait", async () => {
+    const view = await planned();
+    const lost = pendingReplan();
+    vi.advanceTimersByTime(1_000);
+    await click("found");
+    await become(view, { online: false });
+    await become(view, { online: true });
+    expect(replanWalk).toHaveBeenCalledTimes(2);
+    await lost.fail();
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+  });
+
+  it("back online during a rate limit: still waits for its end", async () => {
+    const view = await foundFails(new ApiError(429, 60));
+    recover();
+    await become(view, { online: false });
+    await pass(4);
+    await become(view, { online: true });
+    await pass(50);
+    expect(seconds()).toEqual([0]);
+    await pass(20);
+    expect(seconds()).toEqual([0, 60]);
+  });
+
+  it("ending the walk stops the retries and leaves no timer behind", async () => {
+    await unplanned(new ApiError(500));
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    await click("end");
+    expect(vi.getTimerCount()).toBe(0);
+    await pass(120);
+    expect(seconds()).toEqual([0]);
+  });
+
+  it("closing the app leaves no timer behind", async () => {
+    const view = await unplanned(new ApiError(500));
+    view.unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("a new walk doesn't wait for the failures of the one before", async () => {
+    await unplanned(new ApiError(500));
+    await pass(30);
+    await click("end");
+    await click("start");
+    await pass(29);
+    // At once, and then after the shortest wait.
+    expect(seconds()).toEqual([0, 20, 31, 51]);
+  });
+
+  it("a new walk during a rate limit gets its plan after it, by itself", async () => {
+    await unplanned(new ApiError(429, 60));
+    await click("end");
+    expect(text("error")).toBe("");
+    recover();
+    await click("start");
+    expect(text("active")).toBe("yes");
+    expect(text("error")).toBe(LIMITED);
+    await pass(58);
+    expect(seconds()).toEqual([0]);
+    await pass(30);
+    expect(seconds()).toEqual([0, 60]);
+    expect(text("stops")).toBe("1");
+  });
+
+  it("nothing is retried while hidden; one check once visible again", async () => {
+    await unplanned(new ApiError(500));
+    const visible = vi
+      .spyOn(document, "visibilityState", "get")
+      .mockReturnValue("hidden");
+    await pass(120);
+    expect(seconds()).toEqual([0]);
+    recover();
+    visible.mockReturnValue("visible");
+    await pass(15);
+    expect(sentAt).toHaveLength(2);
+    await pass(60);
+    expect(sentAt).toHaveLength(2);
+  });
+
+  it("says the last route still applies while it waits", async () => {
+    await foundFails(new ApiError(500));
+    expect(text("error")).toBe(FAILED);
+    await pass(10);
+    expect(text("error")).toBe(FAILED);
   });
 });

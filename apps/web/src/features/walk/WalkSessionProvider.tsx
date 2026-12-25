@@ -21,7 +21,14 @@ import { useLocation } from "../location/LocationProvider.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import { calibrate } from "./calibration.js";
 import { deadlineGuard, type GuardState } from "./deadline-guard.js";
-import { autoReplanReason } from "./replan-trigger.js";
+import {
+  autoReplanReason,
+  rateLimitWaitMs,
+  retryWaitMs,
+  startWait,
+  waitLeft,
+  type Wait,
+} from "./replan-trigger.js";
 import { useUnsentFinds } from "./use-unsent-finds.js";
 import { isWalkOf, sendFind } from "./walk-account.js";
 import {
@@ -60,6 +67,7 @@ const ARRIVE_MAX_ACCURACY_M = 50;
 /** Further than this from the cache you were at, without logging it: you left. */
 const LEAVE_M = 60;
 const TICK_MS = 15_000;
+const TOO_OFTEN = "Replanning too often — try again in a minute.";
 
 export interface StartWalkOptions {
   profileId: string | null;
@@ -109,6 +117,15 @@ export function WalkSessionProvider({
   const sessionRef = useRef<WalkSession | null>(null);
   const planPositionRef = useRef<LngLat | null>(null);
   const inFlight = useRef<AbortController | null>(null);
+  /** Replans that failed in a row, and the wait of automatic ones after that. */
+  const failures = useRef(0);
+  const retryWait = useRef<Wait | null>(null);
+  /** The server takes no replans from this user now: no walk's, no tap's. */
+  const limitWait = useRef<Wait | null>(null);
+  /** A failed or postponed replan, to send once when the wait is over. */
+  const held = useRef<{ fresh: boolean } | null>(null);
+  /** Counts the times the connection came back. */
+  const connection = useRef(0);
   const positionRef = useRef<LngLat | null>(null);
   positionRef.current = location.position;
 
@@ -158,6 +175,19 @@ export function WalkSessionProvider({
     [commit],
   );
 
+  const end = useCallback(() => {
+    inFlight.current?.abort();
+    held.current = null;
+    planPositionRef.current = null;
+    setError(null);
+    commit(null);
+  }, [commit]);
+
+  // The server counts replans per account.
+  useEffect(() => {
+    limitWait.current = null;
+  }, [userId]);
+
   // A walk never outlives the account that started it.
   const hadUser = useRef(false);
   useEffect(() => {
@@ -165,8 +195,8 @@ export function WalkSessionProvider({
     if (!hydrated) return;
     const owner = sessionRef.current?.userId;
     // Without a user from the start, the sign-in may still be loading.
-    if (userId ? owner && owner !== userId : hadUser.current) commit(null);
-  }, [userId, hydrated, commit]);
+    if (userId ? owner && owner !== userId : hadUser.current) end();
+  }, [userId, hydrated, end]);
 
   // A walk from before walks knew their account: only for its certain owner.
   useEffect(() => {
@@ -185,6 +215,18 @@ export function WalkSessionProvider({
     };
   }, [hydrated, userId, online, commit]);
 
+  const retryAtOnce = useCallback(() => {
+    failures.current = 0;
+    retryWait.current = null;
+  }, []);
+
+  /** Notes a 429; false for any other error. */
+  const noteLimit = useCallback((err: unknown): boolean => {
+    if (!(err instanceof ApiError) || err.status !== 429) return false;
+    limitWait.current = startWait(rateLimitWaitMs(err.retryAfterS));
+    return true;
+  }, []);
+
   /**
    * `fresh` drops the current route from the request, so the server plans
    * from scratch instead of keeping it (manual Replan, or walked off the route).
@@ -194,6 +236,16 @@ export function WalkSessionProvider({
       const s = sessionRef.current;
       const position = s ? planOrigin(s, positionRef.current) : null;
       if (!s || !position || !online) return;
+      const hold = () => {
+        held.current = { fresh: fresh || !!held.current?.fresh };
+      };
+      if (waitLeft(limitWait.current) > 0) {
+        hold();
+        setError(TOO_OFTEN);
+        return;
+      }
+      held.current = null;
+      const sentOn = connection.current;
       inFlight.current?.abort();
       const ac = new AbortController();
       inFlight.current = ac;
@@ -208,13 +260,16 @@ export function WalkSessionProvider({
         planPositionRef.current = position;
         dispatch({ type: "planned", plan: res, at: new Date().toISOString() });
         setError(null);
+        retryAtOnce();
       } catch (err) {
         if (ac.signal.aborted) return;
-        setError(
-          err instanceof ApiError && err.status === 429
-            ? "Replanning too often — try again in a minute."
-            : "Couldn't replan — the last route still applies.",
-        );
+        hold();
+        if (noteLimit(err)) return setError(TOO_OFTEN);
+        setError("Couldn't replan — the last route still applies.");
+        // Lost with a connection that is back by now: says nothing about this one.
+        if (sentOn !== connection.current) return;
+        failures.current += 1;
+        retryWait.current = startWait(retryWaitMs(failures.current));
       } finally {
         if (inFlight.current === ac) {
           inFlight.current = null;
@@ -222,7 +277,7 @@ export function WalkSessionProvider({
         }
       }
     },
-    [online, location.accuracyM, dispatch],
+    [online, location.accuracyM, dispatch, noteLimit, retryAtOnce],
   );
 
   const start = useCallback(
@@ -254,17 +309,11 @@ export function WalkSessionProvider({
         track: [],
       });
       if (!location.enabled) location.enable();
+      retryAtOnce();
       void replan();
     },
-    [commit, location, replan, userId],
+    [commit, location, replan, retryAtOnce, userId],
   );
-
-  const end = useCallback(() => {
-    inFlight.current?.abort();
-    planPositionRef.current = null;
-    setError(null);
-    commit(null);
-  }, [commit]);
 
   const log = useCallback(
     (cacheId: number, outcome: Outcome) => {
@@ -288,6 +337,7 @@ export function WalkSessionProvider({
       const s = sessionRef.current;
       const position = s ? planOrigin(s, positionRef.current) : null;
       if (!s || !position || !online) return null;
+      if (waitLeft(limitWait.current) > 0) return null;
       try {
         return await replanWalk(
           replanInput(
@@ -296,11 +346,12 @@ export function WalkSessionProvider({
             location.accuracyM,
           ),
         );
-      } catch {
+      } catch (err) {
+        noteLimit(err);
         return null;
       }
     },
-    [online, location.accuracyM],
+    [online, location.accuracyM, noteLimit],
   );
 
   const startNow = useCallback(() => {
@@ -359,10 +410,27 @@ export function WalkSessionProvider({
     const t = setInterval(() => setNow(new Date()), TICK_MS);
     return () => clearInterval(t);
   }, [session]);
+  // Back online: what failed before says nothing about this connection.
+  useEffect(() => {
+    if (!online) return;
+    connection.current += 1;
+    retryAtOnce();
+  }, [online, retryAtOnce]);
+  const walking = session !== null;
   useEffect(() => {
     const s = sessionRef.current;
     if (!s || !online || replanning || document.visibilityState === "hidden")
       return;
+    // A tap can start a replan before this runs, and `replanning` is then still
+    // false here. It runs again when that replan ends.
+    if (inFlight.current) return;
+    const waitMs = waitLeft(limitWait.current) || waitLeft(retryWait.current);
+    if (waitMs > 0) {
+      // Look again right when the wait ends, not at the next tick or GPS fix.
+      const t = setTimeout(() => setNow(new Date()), waitMs);
+      return () => clearTimeout(t);
+    }
+    if (held.current) return void replan(held.current.fresh);
     const reason = autoReplanReason(
       s,
       now,
@@ -371,7 +439,15 @@ export function WalkSessionProvider({
       planPositionRef.current,
     );
     if (reason) void replan(reason === "off-plan");
-  }, [now, online, replanning, location.position, location.accuracyM, replan]);
+  }, [
+    now,
+    walking,
+    online,
+    replanning,
+    location.position,
+    location.accuracyM,
+    replan,
+  ]);
 
   // Send Found marks queued while offline.
   useEffect(() => {
