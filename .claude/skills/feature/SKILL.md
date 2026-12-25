@@ -1,6 +1,6 @@
 ---
 name: feature
-description: The steps for a gc-tour-planner feature or fix, from an approved brief through build, independent UX review and the owner's acceptance to a merged PR, with the points where you must stop and ask. Use when asked to build, change or fix something users see, or to take such work to a PR.
+description: The steps for a gc-tour-planner feature or fix, from an approved brief through build, independent UX review and PR to the merge the owner accepts, with the points where you must stop and ask. Use when asked to build, change or fix something users see, or to take such work to a PR.
 ---
 
 # From brief to merge
@@ -8,8 +8,9 @@ description: The steps for a gc-tour-planner feature or fix, from an approved br
 Quality over speed: when they conflict, make the scope smaller. One feature per
 branch and worktree, and at most two features being built at the same time.
 Parallel sessions don't edit the same files at the same time; plan around the overlap.
-**Stop** means: ask the owner and wait. There are two stops: the brief and the
-acceptance.
+**Stop** means: ask the owner and wait. Every feature has two stops: the brief and
+the acceptance, which is the request to merge. Steps 4 to 6 name the problems that
+add one.
 
 Always ask first, whatever was approved and also halfway through the build: a new
 dependency, a migration, an ADR change, a release, deleting data, a change to what
@@ -50,31 +51,34 @@ Run the `ux-reviewer` agent with **only** the brief, the branch and the worktree
 
 Fix every blocker and should-fix item, then have those reviewed again. Minor items: fix them or list them. After two rounds without agreement → **stop** and show the owner both views.
 
-## 5. Accept → stop
+## 5. PR
 
-Give the owner:
+When the review has no open blockers or should-fix items and the checks pass, push and open the PR without asking. Never push work that hasn't been reviewed; the one exception is a CI fix, below.
+
+- With `pnpm dev` running, [the checks the change needs](../../../docs/sdlc/testing.md#which-checks-a-change-needs) pass on the commit you push. Paste the `pnpm verify` summary in the PR and name the row. A check of that row that was skipped is not a pass: run it before you push, or **stop** and tell the owner why you can't. If they allow the skip, say so in the PR.
+- Tidy the commits; follow the [PR template](../../../.github/PULL_REQUEST_TEMPLATE.md). Push the `claude/` branch once.
+- Check the PR title and description before you create or edit the PR. A push check doesn't see them, so run its text mode on them if this machine has one (the `pre-push` hook names the script); otherwise reread them for the next point.
+- The repo is public: no deployment details, private repositories, or real tour, cache or place names in code, commits, branch names, PR text or screenshots. If a local push check blocks the push, reword; never use `--no-verify`.
+- Fix CI errors without asking. Such a fix may be pushed without a new review, unless it changes what the change does or what a test checks. Those go back to the review (step 3) first, and so do conflicts you solved in a rebase.
+
+## 6. Accept and merge → stop
+
+Once the PR is open, give the owner in one message:
 
 - screenshots of the changed screens, phone and desktop
 - what changed, in a few lines
-- known limits, open minor findings, and any check that failed or was skipped
-- up to five things to try on UAT
+- known limits, open minor findings, any needed check that was skipped with their OK, and any test that failed and then passed
+- up to five things to try, and the offer to put the branch on UAT for that
 
-Ask before changing what runs on UAT. UAT holds one feature at a time: say which branch and commit it runs now and which it would get, and how you checked that (for example the checkout's branch and commit, and when the containers were built).
+**UAT** is their choice; don't wait for an answer. If they want it, it comes before the merge, and changing what runs there needs its own yes. UAT holds one feature at a time: say which branch and commit it runs now and which it would get, and how you checked that (for example the checkout's branch and commit, and when the containers were built).
 
-Say in the request that a yes covers the push and the PR; the merge gets its own request on green CI (step 7). Ask again only if a check fails or the code changes after the acceptance; a rebase without conflicts doesn't count as a change.
+On green CI, from an up-to-date checkout of `main`, run `pnpm land:check <pr>` and the `pnpm land` line it prints, unchanged. The owner's yes to that command is the acceptance and covers this merge, so don't ask for it separately. After a new commit, also a rebase, ask again and say what changed.
 
-## 6. PR
+- **The owner refuses:** stop and ask what they want changed or tried first.
+- **The command refuses:** solve the reason it gives and run it again. If it says the mark may still be set, stop and tell the owner.
+- Never merge another way or set `owner-approval` yourself ([merge policy](../../../docs/sdlc/branching-and-prs.md#merge-policy)).
 
-After acceptance:
-
-- With `pnpm dev` running, [the checks the change needs](../../../docs/sdlc/testing.md#which-checks-a-change-needs) pass on the commit you push. Paste the `pnpm verify` summary in the PR and name the row. A check of that row that was skipped is not a pass: tell the owner which one and why. Push once.
-- Tidy the commits; follow the [PR template](../../../.github/PULL_REQUEST_TEMPLATE.md).
-- Check the PR title and description before you create or edit the PR. A push check doesn't see them, so run its text mode on them if this machine has one (the `pre-push` hook names the script); otherwise reread them for the next point.
-- The repo is public: no deployment details, private repositories, or real tour, cache or place names in code, commits, branch names, PR text or screenshots. If a local push check blocks the push, reword; never use `--no-verify`.
-
-## 7. Merge
-
-On green CI, from an up-to-date checkout of `main`, run `pnpm land:check <pr>` and then the `pnpm land` line it prints, unchanged. The permission request for that line is the owner's approval of the merge, so have the summary of the change in front of them. If it is refused, stop. Never merge another way or set `owner-approval` yourself ([merge policy](../../../docs/sdlc/branching-and-prs.md#merge-policy)). Then:
+After the merge:
 
 - Give the owner what this change adds to the next production upgrade: migrations, new or changed settings, jobs to run by hand. Say "nothing" if there is nothing.
 - `pnpm dev:slot drop`, and remove the worktree and branch you created.

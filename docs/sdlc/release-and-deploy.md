@@ -86,26 +86,27 @@ isolated on its own Docker network behind a **dedicated Cloudflare Tunnel** with
 | Tier     | Where                                          | Source                                              | Validated by                                      |
 | -------- | ---------------------------------------------- | --------------------------------------------------- | ------------------------------------------------- |
 | **dev**  | `gctp-dev` compose project (shared host, shifted ports) | the working tree under `pnpm dev`           | the author/agent — fast inner loop                |
-| **UAT**  | the `gctp` compose stack (shared host)         | the **feature branch under test** (checked out)     | the owner — acceptance **before** the PR          |
+| **UAT**  | the `gctp` compose stack (shared host)         | the **feature branch under test** (checked out)     | the owner — tries it **before** the merge         |
 | **prod** | a **separate host**                            | **`main`** (only ever merged code)                  | the PR is the final gate; prod is the live result |
 
 The path for any change:
 
 1. **dev** — the author/agent iterates and self-validates (`pnpm dev`; unit / integration / e2e per [testing.md](testing.md)).
-2. **UAT** — when it's ready for the owner to try, deploy the **feature branch** to UAT for acceptance. On the UAT host:
+2. **PR** — after an independent review, push the branch and open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links).
+3. **UAT** — when the owner wants to try the change before the merge, deploy the **feature branch** to UAT, after the owner's OK. On the UAT host:
    - `git fetch && git checkout <branch> && git pull --ff-only`
    - `cd infra && docker compose up --build -d` — recreates the stack + the `cloudflared` connector (migrations run via the one-shot `migrate` service, below). A single service is enough for a web-only change: `docker compose up --build -d web`.
    - `docker compose logs -f api web cloudflared` for the first minute.
    - Check that the deploy took: each rebuilt container's `CreatedAt` is from this run, a string new in this change is in the served bundle (`docker compose exec web grep -l '<string>' /usr/share/nginx/html/assets/*.js`), and `/api/health` answers through `web`. A compose run can exit 0 and still leave an old container running.
    - UAT runs one branch at a time. Say which branch or commit it runs whenever that changes, so no one tests against code they don't expect.
-3. **PR** — open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links). On green, land it with `pnpm land`, which the owner approves ([merge policy](branching-and-prs.md#merge-policy)).
-4. **prod** — prod tracks `main` on a separate host; promote **manually** after the merge. On the prod host:
+4. **Merge** — on green CI, land it with `pnpm land`. The owner's yes to that command is the acceptance ([merge policy](branching-and-prs.md#merge-policy)).
+5. **prod** — prod tracks `main` on a separate host; promote **manually** after the merge. On the prod host:
    - `git checkout main && git pull --ff-only` — prod must sit exactly on `main`; if `--ff-only` refuses, the checkout drifted (don't force — investigate).
    - `cd infra && docker compose up --build -d`, then tail logs to confirm health + tunnel registration.
 
 The public hostname route and the Access policy are dashboard state in Cloudflare Zero Trust, not in the repo; `CLOUDFLARE_TUNNEL_TOKEN` is the only related env knob.
 
-> **This replaces the earlier "UAT tracks `main`" model.** UAT is now the owner's pre-PR acceptance tier and *does* run in-flight feature branches; **prod** is the always-`main` tier. Keep prod's checkout exactly on `main`; UAT's checkout floats with whatever branch is under test (reset it to `main` or the next branch as needed).
+> **This replaces the earlier "UAT tracks `main`" model.** UAT is where the owner tries a change before the merge and *does* run in-flight feature branches; **prod** is the always-`main` tier. Keep prod's checkout exactly on `main`; UAT's checkout floats with whatever branch is under test (reset it to `main` or the next branch as needed).
 
 DB migrations apply automatically on every `docker compose up --build`: the one-shot `migrate` service ([Dockerfile.migrate](../../infra/Dockerfile.migrate)) runs `node-pg-migrate up` against the live Postgres and exits 0; `api`, `jobs`, and `osm2pgsql-import` all `depends_on: migrate: service_completed_successfully`, so they wait until the schema is at the latest revision. No host-side migrate command is needed. To re-run migrations explicitly (e.g. after editing a SQL file without bumping any image): `docker compose up -d --force-recreate migrate`.
 
