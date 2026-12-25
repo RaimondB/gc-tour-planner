@@ -1,0 +1,1000 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// `pnpm uat` changes what the owner approved and nothing else. So everything
+// that differs from the approved line must stop it before the first change, and
+// whatever fails later, UAT ends on the new version or on the old one. Runs the
+// real scripts/uat.mjs with the stand-ins of uat-stand-in.mjs; the same on real
+// containers is in integration/uat-script.integration.spec.ts.
+
+import { fork, spawnSync, type ChildProcess } from "node:child_process";
+import {
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const repo = fileURLToPath(new URL("../../..", import.meta.url));
+
+const OLD = "a".repeat(40);
+const MAIN = "b".repeat(40);
+const NEW = "c".repeat(40);
+const OTHER = "d".repeat(40);
+const SECRET = "the-secret-value";
+const FIRST = "1000000000001_first";
+const SECOND = "1000000000002_second";
+const THIRD = "1000000000003_third";
+const SERVICES = ["api", "jobs", "web"] as const;
+
+const image = (letters: string, n: number) =>
+  `sha256:${letters}${n}`.padEnd(71, "0");
+const perService = <T>(value: (service: string, i: number) => T) =>
+  Object.fromEntries(SERVICES.map((s, i) => [s, value(s, i)])) as Record<
+    (typeof SERVICES)[number],
+    T
+  >;
+const oldImage = perService((_, i) => image("0", i));
+const newImage = perService((_, i) => image("e", i));
+
+const composeFile = () => ({
+  name: "gctp",
+  networks: { default: null } as object,
+  volumes: { pgdata: {} } as object,
+  services: {
+    postgres: { image: "postgis/postgis:16-3.4" } as Record<string, unknown>,
+    osrm: { volumes: ["./osrm/bootstrap.sh:/srv/bootstrap.sh:ro"] },
+    solver: { build: { context: "/repo/infra/solver" } },
+    migrate: {
+      environment: { DATABASE_URL: "${DATABASE_URL}" },
+      volumes: [{ type: "bind", source: "/repo/packages/db/migrations" }],
+    },
+    api: {
+      environment: {
+        DATABASE_URL: "${DATABASE_URL}",
+        LOG_LEVEL: "${LOG_LEVEL:-info}",
+      } as Record<string, string>,
+      volumes: ["uploads:/srv/uploads"],
+    },
+    jobs: {},
+    web: { build: { args: { VITE_API_URL: "${VITE_API_URL}" } } },
+  } as Record<string, any>, // eslint-disable-line @typescript-eslint/no-explicit-any
+});
+
+const world = () => ({
+  gitDir: "",
+  commonDir: "",
+  envFile: "",
+  branch: "main",
+  head: MAIN,
+  changed: "",
+  github: {
+    "refs/heads/main": MAIN,
+    "refs/heads/claude/x": NEW,
+  } as Record<string, string>,
+  commits: [OLD, MAIN, OTHER],
+  behind: 0,
+  diffs: {} as Record<string, string[]>,
+  compose: { default: composeFile() } as Record<
+    string,
+    ReturnType<typeof composeFile>
+  >,
+  migrations: { [OLD]: [FIRST], [MAIN]: [FIRST], [NEW]: [FIRST] } as Record<
+    string,
+    string[]
+  >,
+  applied: [FIRST],
+  migrationError: "",
+  migrationsBeforeError: 0,
+  migrating: "",
+  databaseSize: 1000,
+  dump: undefined as string | undefined,
+  images: Object.fromEntries(
+    SERVICES.map((service) => [
+      oldImage[service],
+      {
+        names: [`gctp-${service}:latest`],
+        label: OLD as string | undefined,
+        commit: OLD,
+        broken: false,
+        sick: false,
+      },
+    ]),
+  ),
+  /** What the build makes, and what is wrong with it. */
+  nextImages: { ...newImage, migrate: image("f", 9) },
+  next: {} as Record<string, object>,
+  containers: {
+    ...perService((service) => [
+      {
+        id: `${service}-0`,
+        image: oldImage[service],
+        running: true,
+        restarts: 0,
+        started: "0",
+      },
+    ]),
+    postgres: [
+      { id: "pg", image: "pg", running: true, restarts: 0, started: "0" },
+    ],
+  },
+  recreated: [] as string[],
+  /** Lock files that another process holds; "ours" is taking the UAT lock. */
+  locked: [] as string[],
+});
+type World = ReturnType<typeof world>;
+interface Result {
+  status: number | string;
+  stdout: string;
+  stderr: string;
+  calls: string[];
+  state: World;
+  journal: boolean;
+}
+interface Options {
+  env?: Record<string, string | undefined>;
+  at?: number;
+  event?: string;
+  changes?: { after: string; merge: object }[];
+}
+
+const DEPLOY = `deploy claude/x ${NEW} --replaces ${OLD}`;
+const MIGRATE = `${DEPLOY} --migration ${SECOND}`;
+const BACK = `back ${NEW} --replaces ${OLD}`;
+
+describe("pnpm uat", { timeout: 60_000 }, () => {
+  let top: string;
+  let child: ChildProcess;
+  let count = 0;
+  const waiting = new Map<number, (message: object) => void>();
+
+  beforeAll(() => {
+    top = mkdtempSync(join(tmpdir(), "gctp-uat-spec-"));
+    child = fork(join(repo, "apps/api/test/uat-stand-in.mjs"), {
+      env: {
+        ...process.env,
+        TMPDIR: top, // what a killed run leaves goes with the rest
+        // They would win over infra/.env if they reached compose.
+        POSTGRES_USER: "wrong",
+        COMPOSE_FILE: "wrong",
+      },
+    });
+    child.on("message", (message: { id: number }) =>
+      waiting.get(message.id)?.(message),
+    );
+    child.on("exit", () => {
+      for (const done of waiting.values()) done({ error: "stand-in ended" });
+    });
+  });
+  afterAll(() => {
+    child.kill("SIGKILL");
+    rmSync(top, { recursive: true, force: true });
+  });
+
+  /** A main folder of its own, so that nothing carries over between tests. */
+  function mainFolder(env: Options["env"] = {}) {
+    const root = mkdtempSync(join(top, "root-"));
+    mkdirSync(join(root, "scripts"));
+    mkdirSync(join(root, "infra"));
+    mkdirSync(join(root, ".git/gctp-uat"), { recursive: true });
+    mkdirSync(join(root, ".git/gctp-dev-slots"));
+    writeFileSync(join(root, ".git/gctp-uat/lock"), "");
+    writeFileSync(join(root, ".git/gctp-dev-slots/test.lock"), "");
+    cpSync(join(repo, "scripts/uat.mjs"), join(root, "scripts/uat.mjs"));
+    const backups = `${root}-backups`;
+    mkdirSync(backups);
+    const settings = {
+      DATABASE_URL: `postgresql://gctp:${SECRET}@postgres:5432/gctp`,
+      VITE_API_URL: "/api",
+      UAT_BACKUP_DIR: backups,
+      ...env,
+    };
+    writeFileSync(
+      join(root, "infra/.env"),
+      Object.entries(settings)
+        .filter(([, value]) => value !== undefined)
+        .map(([name, value]) => `${name}=${value}\n`)
+        .join(""),
+    );
+    writeFileSync(join(root, "infra/.env.example"), "VITE_API_URL=/api\n");
+    return { root, backups };
+  }
+
+  async function runIn(
+    root: string,
+    line: string,
+    state: World,
+    options: Options = {},
+  ) {
+    const id = ++count;
+    const common = join(root, ".git");
+    state.commonDir = common;
+    state.gitDir ||= common;
+    state.envFile = join(root, "infra/.env");
+    const answer = new Promise<{ result?: Result; error?: string }>((done) =>
+      waiting.set(id, done),
+    );
+    const { at, event, changes } = options;
+    child.send({ id, root, state, args: line.split(" "), at, event, changes });
+    const { result, error } = await answer;
+    waiting.delete(id);
+    if (!result) throw new Error(error);
+    expect(result.stdout + result.stderr).not.toContain(SECRET);
+    expect(result.stderr).not.toContain("uat.mjs:"); // a stack: not expected
+    return result;
+  }
+
+  async function uat(
+    line: string,
+    change: (w: World) => void = () => {},
+    options: Options = {},
+  ) {
+    const state = world();
+    change(state);
+    const { root, backups } = mainFolder(options.env);
+    const result = await runIn(root, line, state, options);
+    return { ...result, root, backups };
+  }
+
+  const images = ({ containers }: World) =>
+    SERVICES.map((s) =>
+      containers[s].map((c) => (c.running ? c.image : "stopped")),
+    );
+  const all = (version: Record<string, string>) =>
+    SERVICES.map((s) => [version[s]]);
+  /** Nothing that runs was touched, nor the names that a compose run uses. */
+  function expectUntouched({ state, journal }: Result) {
+    expect(state.recreated).toEqual([]);
+    expect(journal).toBe(false);
+    for (const service of SERVICES) {
+      expect(state.images[oldImage[service]].names).toContain(
+        `gctp-${service}:latest`,
+      );
+    }
+  }
+  const withMigration = (w: World) => (w.migrations[NEW] = [FIRST, SECOND]);
+  /** NEW was on UAT before, and its images were kept. */
+  const kept = (w: World) => {
+    w.commits.push(NEW);
+    for (const service of SERVICES) {
+      w.images[newImage[service]] = {
+        ...w.images[oldImage[service]],
+        names: [`gctp-${service}:${NEW}`],
+        label: NEW,
+        commit: NEW,
+      };
+    }
+  };
+
+  describe("arguments", () => {
+    it.each([
+      "",
+      "check",
+      "check claude/x more",
+      "check -x",
+      "check a..b",
+      "check $(id)",
+      "status",
+      "deploy claude/x",
+      `deploy claude/x ${NEW}`,
+      `deploy claude/x ${NEW.slice(1)} --replaces ${OLD}`,
+      `deploy claude/x ${NEW} --replaces ${OLD.slice(1)}`,
+      `deploy claude/x ${NEW} --replaces unknown`,
+      `deploy claude/x ${NEW} --replaces api=${OLD}`,
+      `deploy claude/x ${NEW} --migration ${SECOND} --replaces ${OLD}`,
+      `${DEPLOY} --migration`,
+      `${DEPLOY} --migration ../x`,
+      `${DEPLOY} --force`,
+      `${DEPLOY} --force ${SECOND}`,
+      `back ${NEW}`,
+      `back claude/x --replaces ${OLD}`,
+      `${BACK} --migration ${SECOND}`,
+    ])("refuses %j without a call", async (line) => {
+      const { status, stderr, calls } = await uat(line);
+      expect(stderr).toContain("usage: pnpm uat check <branch>");
+      expect(status).toBe(2);
+      expect(calls).toEqual([]);
+    });
+  });
+
+  describe("check", () => {
+    it("prints the exact line, and changes nothing", async () => {
+      const result = await uat("check claude/x", withMigration);
+      expect(result.stdout).toContain(`\npnpm uat ${MIGRATE}\n`);
+      expect(result.stdout).toContain("going back later doesn't undo");
+      expect(result.status).toBe(0);
+      expectUntouched(result);
+      expect(
+        result.calls.filter((call) =>
+          / (tag|build|up|run|pg_dump|rm|stop) /.test(call),
+        ),
+      ).toEqual([]);
+      expect(readdirSync(result.backups)).toEqual([]);
+    });
+
+    it("prints a line that deploy accepts", async () => {
+      const { stdout } = await uat("check claude/x", withMigration);
+      const line = /^pnpm uat (deploy .*)$/m.exec(stdout)![1];
+      expect((await uat(line, withMigration)).status).toBe(0);
+    });
+
+    it("says so when UAT already runs the branch", async () => {
+      const { stdout, status } = await uat(
+        "check claude/x",
+        (w) => (w.github["refs/heads/claude/x"] = OLD),
+      );
+      expect(stdout).toContain("already runs the last commit of claude/x");
+      expect(status).toBe(0);
+    });
+
+    it("gives all reasons at once", async () => {
+      const { stderr, status } = await uat("check claude/x", (w) => {
+        w.behind = 2;
+        w.applied.push(THIRD);
+        w.containers.web[0].running = false;
+      });
+      expect(stderr).toContain("2 commit(s) behind main");
+      expect(stderr).toContain(THIRD);
+      expect(stderr).toContain("UAT's web is not running");
+      expect(status).toBe(1);
+    });
+
+    it("warns while heavy tests run", async () => {
+      const { stdout, status } = await uat(
+        "check claude/x",
+        (w) => (w.locked = ["test.lock"]),
+      );
+      expect(stdout).toContain("heavy tests are running");
+      expect(status).toBe(0);
+    });
+
+    it.each([
+      ["has no label", undefined],
+      ["has a label that isn't a commit", "latest"],
+      ["has a commit that git doesn't know", "9".repeat(40)],
+    ])("never guesses the version when web %s", async (_, label) => {
+      const change = (w: World) => (w.images[oldImage.web].label = label);
+      const { stdout } = await uat("check claude/x", change);
+      const version = `api=${OLD},jobs=${OLD},web=image:${oldImage.web.slice(7, 19)}`;
+      expect(stdout).toContain(`--replaces ${version}`);
+      expect(stdout).toContain("can't return to them later");
+      const line = DEPLOY.replace(OLD, version);
+      const { state, status } = await uat(line, change);
+      expect(images(state)).toEqual(all(newImage));
+      expect(status).toBe(0);
+    });
+
+    it("names the version per service when they differ", async () => {
+      const { stdout } = await uat(
+        "check claude/x",
+        (w) => (w.images[oldImage.web].label = OTHER),
+      );
+      expect(stdout).toContain(
+        `--replaces api=${OLD},jobs=${OLD},web=${OTHER}`,
+      );
+    });
+
+    it("resolves a short label, but not one that fits two commits", async () => {
+      const short = (w: World) =>
+        SERVICES.forEach(
+          (s) => (w.images[oldImage[s]].label = OLD.slice(0, 7)),
+        );
+      expect((await uat("check claude/x", short)).stdout).toContain(DEPLOY);
+      const { stdout } = await uat("check claude/x", (w) => {
+        short(w);
+        w.commits.push(OLD.slice(0, 39) + "b");
+      });
+      expect(stdout).toContain("--replaces api=image:");
+    });
+
+    it.each([
+      ["a new optional setting", "NEW_ONE:-", "NEW_ONE is not in infra/.env"],
+      ["a setting that was missing before", "GONE", "lacks GONE, as before"],
+    ])("mentions %s", async (_, text, message) => {
+      const { stdout, status } = await uat("check claude/x", (w) => {
+        if (text === "GONE") {
+          w.compose.default.services.api.environment.X = "${GONE}";
+          return;
+        }
+        w.compose[NEW] = composeFile();
+        w.compose[NEW].services.api.environment.X = `\${${text}}`;
+      });
+      expect(stdout).toContain(message);
+      expect(status).toBe(0);
+    });
+
+    it("mentions what main changed in other services since", async () => {
+      const { stdout, status } = await uat(
+        "check claude/x",
+        (w) => (w.diffs[`${OLD}..${MAIN}`] = ["infra/solver/pom.xml"]),
+      );
+      expect(stdout).toContain("main changed infra/solver/pom.xml since");
+      expect(status).toBe(0);
+    });
+  });
+
+  // For both commands: check gives the reason, deploy refuses with it.
+  const branchCompose =
+    (change: (file: ReturnType<typeof composeFile>) => void) => (w: World) => {
+      w.compose[NEW] = composeFile();
+      change(w.compose[NEW]);
+    };
+  const unfit: [string, (w: World) => void, string, Options["env"]?][] = [
+    [
+      "run from a worktree",
+      (w) => (w.gitDir = "/elsewhere"),
+      "not from a worktree",
+    ],
+    ["run on a branch", (w) => (w.branch = "claude/x"), "is on 'claude/x'"],
+    [
+      "run with a changed script",
+      (w) => (w.changed = " M"),
+      "another version of this command",
+    ],
+    ["run on an old main", (w) => (w.head = OLD), "not on the latest main"],
+    [
+      "given a branch that GitHub lacks",
+      (w) => delete w.github["refs/heads/claude/x"],
+      "GitHub has no branch 'claude/x'",
+    ],
+    [
+      "given a branch behind main",
+      (w) => (w.behind = 1),
+      "1 commit(s) behind main",
+    ],
+    [
+      "used without infra/.env's postgres",
+      (w) => (w.containers.postgres = []),
+      "postgres is not running",
+    ],
+    [
+      "used while web is down",
+      (w) => (w.containers.web[0].running = false),
+      "UAT's web is not running",
+    ],
+    [
+      "used while web is gone",
+      (w) => (w.containers.web = []),
+      "UAT's web is not running",
+    ],
+    [
+      "used while there are two webs",
+      (w) => w.containers.web.push({ ...w.containers.web[0], id: "web-9" }),
+      "2 containers for web",
+    ],
+    [
+      "used while a migration runs",
+      (w) => (w.migrating = "id"),
+      "a migration still runs",
+    ],
+    [
+      "given a branch that changes postgres",
+      branchCompose((c) => (c.services.postgres.image = "postgis/postgis:17")),
+      "changes the service 'postgres'",
+    ],
+    [
+      "given a branch that adds a service",
+      branchCompose((c) => (c.services.extra = { image: "x" })),
+      "changes the service 'extra'",
+    ],
+    [
+      "given a branch that drops a service",
+      branchCompose((c) => delete c.services.osrm),
+      "changes the service 'osrm'",
+    ],
+    [
+      "given a branch that changes the networks",
+      branchCompose((c) => (c.networks = { default: { internal: true } })),
+      "changes networks or volumes",
+    ],
+    [
+      "given a branch that changes the volumes",
+      branchCompose((c) => (c.volumes = {})),
+      "changes networks or volumes",
+    ],
+    [
+      "given a branch that changes the solver",
+      (w) => (w.diffs[`${MAIN}..${NEW}`] = ["infra/solver/src/A.java"]),
+      "changes infra/solver/src/A.java",
+    ],
+    [
+      "given a branch that changes a file of osrm",
+      (w) => (w.diffs[`${MAIN}..${NEW}`] = ["infra/osrm/bootstrap.sh"]),
+      "changes infra/osrm/bootstrap.sh",
+    ],
+    [
+      "given a branch where api mounts the repo",
+      branchCompose((c) => c.services.api.volumes.push("./x:/x")),
+      "'api' mounts a folder",
+    ],
+    [
+      "given a branch with a new required setting",
+      branchCompose((c) => (c.services.api.environment.X = "${NEW_ONE:?}")),
+      "needs the setting NEW_ONE",
+    ],
+    [
+      "given a branch without UAT's last migration",
+      (w) => w.applied.push(SECOND),
+      `has the migration ${SECOND}, which the branch lacks`,
+    ],
+    [
+      "given a migration older than UAT's last",
+      (w) => {
+        w.migrations[NEW] = [FIRST, SECOND, THIRD];
+        w.applied = [FIRST, THIRD];
+      },
+      `${SECOND} is older`,
+    ],
+    [
+      "used without a backup folder",
+      withMigration,
+      "set UAT_BACKUP_DIR",
+      { UAT_BACKUP_DIR: undefined },
+    ],
+    [
+      "used with a missing backup folder",
+      withMigration,
+      "not an existing folder",
+      { UAT_BACKUP_DIR: "/nowhere" },
+    ],
+    [
+      "used with a relative backup folder",
+      withMigration,
+      "not an existing folder",
+      { UAT_BACKUP_DIR: "scripts" },
+    ],
+    [
+      "used with too little space for the backup",
+      (w) => {
+        withMigration(w);
+        w.databaseSize = 1e18;
+      },
+      "the backup needs",
+    ],
+    [
+      "used with another database server",
+      withMigration,
+      "not UAT's own postgres",
+      { DATABASE_URL: `postgresql://gctp:${SECRET}@elsewhere/gctp` },
+    ],
+  ];
+  it.each(unfit)("refuses when %s", async (_, change, reason, env) => {
+    const checked = await uat("check claude/x", change, { env });
+    expect(checked.stderr).toContain(reason);
+    expect(checked.stdout).not.toContain("pnpm uat deploy");
+    expect(checked.status).toBe(1);
+    const pending = world();
+    change(pending);
+    const names = pending.migrations[NEW].filter(
+      (m) => !pending.applied.includes(m),
+    );
+    const line = [DEPLOY, ...names.map((m) => `--migration ${m}`)].join(" ");
+    const deployed = await uat(line, change, { env });
+    expect(deployed.stderr).toContain(reason);
+    expect(deployed.status).toBe(1);
+    expectUntouched(deployed);
+    expect(deployed.calls.join()).not.toMatch(/ build | up |pg_dump/);
+  });
+
+  it("refuses a backup folder inside the repo, also through a link", async () => {
+    const { root } = mainFolder();
+    const link = join(top, "link");
+    symlinkSync(join(root, "infra"), link);
+    writeFileSync(
+      join(root, "infra/.env"),
+      `DATABASE_URL=postgresql://postgres/x\nVITE_API_URL=/api\nUAT_BACKUP_DIR=${link}\n`,
+    );
+    const state = world();
+    withMigration(state);
+    const { stderr } = await runIn(root, MIGRATE, state);
+    expect(stderr).toContain("must be outside the repo");
+  });
+
+  describe("deploy", () => {
+    it.each([
+      [
+        "another commit",
+        (w: World) => (
+          (w.github["refs/heads/claude/x"] = OTHER),
+          (w.migrations[OTHER] = [FIRST])
+        ),
+        DEPLOY,
+        `last commit is ${OTHER}`,
+      ],
+      [
+        "another running version",
+        () => {},
+        DEPLOY.replace(OLD, OTHER),
+        `UAT runs ${OLD}`,
+      ],
+      [
+        "a migration it doesn't name",
+        withMigration,
+        DEPLOY,
+        `in this order: ${SECOND}`,
+      ],
+      [
+        "a migration that isn't there",
+        () => {},
+        MIGRATE,
+        "no migration that UAT's database lacks",
+      ],
+      [
+        "migrations in another order",
+        (w: World) => (w.migrations[NEW] = [FIRST, SECOND, THIRD]),
+        `${DEPLOY} --migration ${THIRD} --migration ${SECOND}`,
+        `in this order: ${SECOND}, ${THIRD}`,
+      ],
+    ])("refuses %s", async (_, change, line, reason) => {
+      const result = await uat(line, change);
+      expect(result.stderr).toContain(reason);
+      expect(result.status).toBe(1);
+      expectUntouched(result);
+    });
+
+    it("replaces the three services, checked and labelled", async () => {
+      const { state, status, stdout, stderr, journal } = await uat(DEPLOY);
+      expect(stderr).toBe("");
+      expect(status).toBe(0);
+      expect(images(state)).toEqual(all(newImage));
+      expect(state.recreated).toEqual(["api", "web", "jobs"]);
+      for (const service of SERVICES) {
+        expect(state.images[newImage[service]]).toMatchObject({
+          label: NEW,
+          names: [`gctp-${service}:${NEW}`, `gctp-${service}:latest`],
+        });
+        expect(state.images[oldImage[service]].names).toEqual([
+          `gctp-${service}:${OLD}`,
+        ]);
+      }
+      expect(stdout).toContain(`pnpm uat back ${OLD} --replaces ${NEW}`);
+      expect(journal).toBe(false);
+    });
+
+    it("backs up, migrates and only then switches", async () => {
+      const { state, status, calls, backups } = await uat(
+        MIGRATE,
+        withMigration,
+      );
+      expect(status).toBe(0);
+      expect(state.applied).toEqual([FIRST, SECOND]);
+      const order = [
+        " build ",
+        "pg_dump",
+        "pg_restore",
+        " run --rm --no-deps",
+        " up ",
+      ];
+      const found = order.map((part) =>
+        calls.findIndex((c) => c.includes(part)),
+      );
+      expect(found).toEqual([...found].sort((a, b) => a - b));
+      const [file, ...more] = readdirSync(backups);
+      expect(more).toEqual([]);
+      expect(file).toMatch(/^uat-\d{8}T\d{9}Z-before-c{40}\.dump$/);
+      expect(statSync(join(backups, file)).mode & 0o777).toBe(0o600);
+    });
+
+    it("changes nothing when UAT already runs the commit", async () => {
+      const { state, stdout, status } = await uat(
+        `deploy claude/x ${OLD} --replaces ${OTHER}`,
+      );
+      expect(stdout).toContain(`already runs ${OLD}. Nothing changed`);
+      expect(state.recreated).toEqual([]);
+      expect(status).toBe(0);
+    });
+
+    it("refuses while another change runs", async () => {
+      const result = await uat(DEPLOY, (w) => (w.locked = ["ours"]));
+      expect(result.stderr).toContain("another UAT change is running");
+      expectUntouched(result);
+    });
+
+    it.each([
+      [
+        "another version",
+        {
+          containers: {
+            ...world().containers,
+            web: [{ ...world().containers.web[0], image: oldImage.api }],
+          },
+        },
+      ],
+      ["another migration", { applied: [FIRST, SECOND] }],
+    ])("stops when UAT gets %s during the build", async (_, merge) => {
+      const result = await uat(DEPLOY, undefined, {
+        changes: [{ after: " build ", merge }],
+      });
+      expect(result.stderr).toContain("UAT changed in the meantime");
+      expectUntouched(result);
+    });
+
+    it.each(["", "a comple"])("stops when the dump is %j", async (dump) => {
+      const result = await uat(MIGRATE, (w) => {
+        withMigration(w);
+        w.dump = dump;
+      });
+      expect(result.stderr).toMatch(/backup is empty|can't be read back/);
+      expect(result.state.applied).toEqual([FIRST]);
+      expect(readdirSync(result.backups)).toEqual([]);
+      expectUntouched(result);
+    });
+
+    it.each([
+      ["api", { broken: true }, "api doesn't stay up"],
+      ["jobs", { broken: true }, "jobs doesn't stay up"],
+      ["api", { sick: true }, "the api doesn't answer through web"],
+      ["web", { stale: true }, "another version of the website"],
+      ["web", { lostScript: true }, "doesn't serve the website's script"],
+    ])(
+      "puts the old version back when %s is %j",
+      async (service, fault, reason) => {
+        const { state, stderr, status, journal } = await uat(MIGRATE, (w) => {
+          withMigration(w);
+          w.next = { [service]: fault };
+        });
+        expect(stderr).toContain(reason);
+        expect(stderr).toContain(`runs the old version again, checked: ${OLD}`);
+        expect(stderr).toContain(`keeps the new migration(s): ${SECOND}`);
+        expect(status).toBe(1);
+        expect(images(state)).toEqual(all(oldImage));
+        expect(state.images[oldImage.web].names).toContain("gctp-web:latest");
+        expect(journal).toBe(false);
+      },
+    );
+
+    it("doesn't guess when the database can't be read after a migration", async () => {
+      const { state, stderr } = await uat(MIGRATE, withMigration, {
+        changes: [
+          {
+            after: " run --rm --no-deps",
+            merge: { containers: { ...world().containers, postgres: [] } },
+          },
+        ],
+      });
+      expect(stderr).toContain(`UNKNOWN whether the database has ${SECOND}`);
+      expect(state.recreated).toEqual([]);
+    });
+
+    it("says what runs when the old version doesn't start either", async () => {
+      const { stderr, status } = await uat(DEPLOY, (w) => {
+        w.next = { api: { broken: true } };
+        w.images[oldImage.api].broken = true;
+      });
+      expect(stderr).toContain("UAT IS BROKEN");
+      expect(stderr).toContain(`api: ${OLD}, NOT running`);
+      expect(stderr).toContain(`web: ${OLD}, running`);
+      expect(status).toBe(1);
+    });
+
+    it.each([
+      [0, "none of the new migrations", [FIRST]],
+      [1, `DOES HAVE ${SECOND}`, [FIRST, SECOND]],
+    ])(
+      "leaves the containers when a migration fails after %i",
+      async (n, text, applied) => {
+        const { state, stderr, status } = await uat(
+          `${MIGRATE} --migration ${THIRD}`,
+          (w) => {
+            w.migrations[NEW] = [FIRST, SECOND, THIRD];
+            w.migrationsBeforeError = n;
+            w.migrationError = `can't connect to postgresql://gctp:${SECRET}@postgres`;
+          },
+        );
+        expect(stderr).toContain(text);
+        expect(stderr).toContain("<setting>");
+        expect(state.applied).toEqual(applied);
+        expect(state.recreated).toEqual([]);
+        expect(status).toBe(1);
+      },
+    );
+  });
+
+  describe("back", () => {
+    it("switches to the kept images, and leaves the database alone", async () => {
+      const { state, status, stdout, calls } = await uat(BACK, (w) => {
+        kept(w);
+        w.applied.push(SECOND);
+      });
+      expect(status).toBe(0);
+      expect(images(state)).toEqual(all(newImage));
+      expect(state.applied).toEqual([FIRST, SECOND]);
+      expect(stdout).toContain(`doesn't know:\n  - ${SECOND}`);
+      expect(calls.join()).not.toMatch(/ build |pg_dump| migrate$|ls-remote/);
+    });
+
+    it.each([
+      [
+        "an image is gone",
+        (w: World) => void delete w.images[newImage.web],
+        "no kept image of web",
+      ],
+      [
+        "an image has another label",
+        (w: World) => void (w.images[newImage.api].label = OTHER),
+        "no kept image of api",
+      ],
+      [
+        "two images say the commit",
+        (w: World) =>
+          void (w.images[image("9", 9)] = {
+            ...w.images[newImage.api],
+            names: ["gctp-api:other"],
+          }),
+        `2 images of api say ${NEW}`,
+      ],
+      [
+        "UAT runs another version",
+        (w: World) =>
+          SERVICES.forEach((s) => (w.images[oldImage[s]].label = OTHER)),
+        `UAT runs ${OTHER}`,
+      ],
+      [
+        "run from a worktree",
+        (w: World) => void (w.gitDir = "/elsewhere"),
+        "not from a worktree",
+      ],
+    ])("refuses when %s", async (_, change, reason) => {
+      const result = await uat(BACK, (w) => {
+        kept(w);
+        change(w);
+      });
+      expect(result.stderr).toContain(reason);
+      expect(result.status).toBe(1);
+      expectUntouched(result);
+    });
+
+    it("changes nothing when UAT already runs that version", async () => {
+      const { state, stdout } = await uat(`back ${OLD} --replaces ${NEW}`);
+      expect(stdout).toContain("Nothing changed");
+      expect(state.recreated).toEqual([]);
+    });
+
+    it("puts the current version back when the older one fails", async () => {
+      const { state, stderr } = await uat(BACK, (w) => {
+        kept(w);
+        w.images[newImage.api].broken = true;
+      });
+      expect(stderr).toContain(`old version again, checked: ${OLD}`);
+      expect(images(state)).toEqual(all(oldImage));
+    });
+  });
+
+  // Every call of a whole run, one by one.
+  describe.each([
+    ["deploy", MIGRATE, withMigration],
+    ["back", BACK, kept],
+  ])("at every point of a %s", (_, line, change) => {
+    const eachCall = async (
+      events: string[],
+      test: (
+        result: Result & { root: string },
+        call: string,
+      ) => Promise<void> | void,
+    ) => {
+      const { calls } = await uat(line, change);
+      expect(calls.length).toBeGreaterThan(50);
+      for (const event of events) {
+        for (let at = 1; at <= calls.length; at++) {
+          const call = `${event} at ${at}: ${calls[at - 1]}`;
+          const result = await uat(line, change, { at, event });
+          try {
+            await test(result, call);
+          } catch (error) {
+            throw new Error(`${call}\n${result.stdout}${result.stderr}`, {
+              cause: error,
+            });
+          }
+        }
+      }
+    };
+    const expectWhole = ({ state, status }: Result) => {
+      expect(images(state)).toEqual(all(status === 0 ? newImage : oldImage));
+      if (status === 0) expect(state.applied).toEqual(state.migrations[NEW]);
+    };
+    /** The same line finishes it: nothing halfway, no migration twice. */
+    const expectFinished = async (result: Result & { root: string }) => {
+      const again = await runIn(result.root, line, result.state);
+      expect(again.stderr).toBe("");
+      expect(again.status).toBe(0);
+      expectWhole(again);
+      expect(again.journal).toBe(false);
+    };
+
+    it("ends on one whole version when a call fails", async () => {
+      await eachCall(["fail", "fail-after"], async (result) => {
+        expectWhole(result);
+        if (result.status === 0) return;
+        expect(result.status).toBe(1);
+        const migrated = result.state.applied.includes(SECOND);
+        if (migrated) expect(result.stderr).toContain(SECOND);
+        expect(result.journal && !migrated).toBe(false);
+      });
+    });
+
+    it("stops before the first change, or finishes, on an interrupt", async () => {
+      await eachCall(["interrupt"], (result) => {
+        expectWhole(result);
+        if (result.status !== 0) {
+          expect(result.stderr).toContain("interrupted");
+          expect(result.state.applied).toEqual([FIRST]);
+          expectUntouched(result);
+        }
+      });
+    });
+
+    it("works when the same line runs again after a kill", async () => {
+      await eachCall(
+        ["kill-before", "kill-during", "kill-after"],
+        async (result) => {
+          if (result.status === "killed") await expectFinished(result);
+        },
+      );
+    });
+  });
+
+  describe("after a kill halfway", () => {
+    const halfway = async () => {
+      const { calls } = await uat(MIGRATE, withMigration);
+      const at = calls.findIndex((call) => call.endsWith(" web")) + 1;
+      return uat(MIGRATE, withMigration, { at, event: "kill-before" });
+    };
+
+    it("asks for the same line first", async () => {
+      const { root, state } = await halfway();
+      expect(images(state)[0]).toEqual([newImage.api]);
+      for (const line of ["check claude/x", `back ${OLD} --replaces ${NEW}`]) {
+        const { stderr, status } = await runIn(root, line, state);
+        expect(stderr).toContain(
+          `Finish it first, with:\n\npnpm uat ${MIGRATE}`,
+        );
+        expect(status).toBe(1);
+      }
+    });
+
+    it("finishes also when the branch got a new commit meanwhile", async () => {
+      const { root, state } = await halfway();
+      state.github["refs/heads/claude/x"] = OTHER;
+      const { status } = await runIn(root, MIGRATE, state);
+      expect(status).toBe(0);
+    });
+
+    it("looks at UAT again when someone solved it by hand", async () => {
+      const { root, state } = await halfway();
+      const byHand = image("7", 7);
+      state.images[byHand] = { ...state.images[oldImage.api], label: OTHER };
+      state.containers.api[0].image = byHand;
+      const { stderr } = await runIn(root, MIGRATE, state);
+      expect(stderr).toContain(`UAT runs api=${OTHER}`);
+    });
+  });
+
+  // The other tests start the script itself.
+  it("gets its arguments through pnpm unchanged", () => {
+    const dir = mkdtempSync(join(top, "pnpm-"));
+    mkdirSync(join(dir, "scripts"));
+    const script = readFileSync(join(repo, "scripts/uat.mjs"), "utf8");
+    const start = "  const start = command(args);\n";
+    expect(script).toContain(start);
+    writeFileSync(
+      join(dir, "scripts/uat.mjs"),
+      script.replace(start, "  console.log(JSON.stringify(args)); return 0;\n"),
+    );
+    cpSync(join(repo, "package.json"), join(dir, "package.json"));
+    const args = ["deploy", "$(id)", "a b", "'\"\\", "--replaces"];
+    const { stdout } = spawnSync("pnpm", ["--silent", "uat", ...args], {
+      cwd: dir,
+      encoding: "utf8",
+    });
+    expect(JSON.parse(stdout)).toEqual(args);
+  });
+});

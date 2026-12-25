@@ -74,9 +74,9 @@ Once the PR is open, give the owner in one message:
 - known limits, open minor findings, any needed check that was skipped with their OK, and any test that failed and then passed
 - up to five things to try, and the offer to put the branch on UAT for that
 
-**UAT** is their choice; don't wait for an answer. If they want it, it comes before the merge, and changing what runs there needs its own yes. UAT holds one feature at a time: say which branch and commit it runs now and which it would get, and how you checked that (for example the checkout's branch and commit, and when the containers were built).
+**UAT** is their choice; don't wait for an answer. If they want it, it comes before the merge, and changing what runs there needs its own yes. UAT holds one feature at a time. From the main folder, on an up-to-date `main`, run `pnpm uat check <branch>`. Give the owner what it says is good to know, what to try and that UAT is offline for a short while. Then run the `pnpm uat deploy` line it prints, unchanged: their Allow on that request is the yes, for the versions and migrations in the line. If it refuses, solve the reason and ask again with the new line. Report the result, and the `pnpm uat back` line. That line, and restoring a backup, each need their own yes. Details: [`pnpm uat`](../../../docs/sdlc/release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat).
 
-On green CI, from an up-to-date checkout of `main`, run `pnpm land:check <pr>` and the `pnpm land` line it prints, unchanged. The owner's yes to that command is the acceptance and covers this merge, so don't ask for it separately. After a new commit, also a rebase, ask again and say what changed.
+On green CI, from an up-to-date checkout of `main`, run `pnpm land:check <pr>` and the `pnpm land` line it prints, unchanged. The owner's Allow on that command is the acceptance and covers this merge. The message just before it holds what changed, the screenshots and the known limits; don't ask with a separate card or for a typed yes. After a new commit, also a rebase, ask again and say what changed.
 
 - **The owner refuses:** stop and ask what they want changed or tried first.
 - **The command refuses:** solve the reason it gives and run it again. If it says the mark may still be set, stop and tell the owner.
