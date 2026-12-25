@@ -3,22 +3,22 @@
 ## Branches
 
 - `main` — always deployable and **branch-protected**: changes land only via a pull request with green CI; no direct pushes or force-pushes. **prod tracks `main`** (see Development workflow).
-- Feature branches: `<area>/<short-slug>`, e.g. `planner/marginal-trim`, `infra/deploy-uat`.
+- Feature branches: `<area>/<short-slug>`, e.g. `planner/marginal-trim`, `infra/deploy-uat`. Claude sessions use `claude/<short-slug>`.
 - No long-lived release branches — prod is cut from `main`.
 
-## Development workflow (dev → UAT → PR → main → prod)
+## Development workflow (dev → PR → UAT → main → prod)
 
 The path for any change, from idea to running in prod:
 
-1. **Branch** off `main` (`<area>/<slug>`). `main` is protected — you can't push to it directly.
+1. **Branch** off `main` ([names](#branches)). `main` is protected — you can't push to it directly.
 2. **Build and self-validate on dev.** Iterate with `pnpm dev` — the isolated `gctp-dev` compose project on shifted ports (see [release-and-deploy.md](release-and-deploy.md)); run unit / integration / e2e ([testing.md](testing.md)).
-3. **Independent review.** Someone who didn't build it does the user's task in the running app and reviews the diff; blockers and should-fix items are fixed before UAT. Claude sessions use the [`ux-reviewer`](../../.claude/agents/ux-reviewer.md) agent; the whole path from brief to merge is in the [`feature`](../../.claude/skills/feature/SKILL.md) skill.
-4. **Deploy the branch to UAT for owner acceptance.** UAT runs the in-flight feature branch (check it out + `docker compose up --build -d`); the owner validates the real, container-shape app **before** the PR.
-5. **Push + open a PR** into `main` — only after [the checks the change needs](testing.md#which-checks-a-change-needs) pass locally; paste the `pnpm verify` summary in the PR. Batch commits; every push to an open PR re-runs CI (including e2e when it touches component interfaces or deployment), so no push-fix-push loops. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
-6. **Merge** once CI is green, with `pnpm land`, which the owner approves (see [Merge policy](#merge-policy)).
+3. **Independent review.** Someone who didn't build it does the user's task in the running app and reviews the diff; blockers and should-fix items are fixed and reviewed again before the push. Claude sessions use the [`ux-reviewer`](../../.claude/agents/ux-reviewer.md) agent; the whole path from brief to merge is in the [`feature`](../../.claude/skills/feature/SKILL.md) skill.
+4. **Push + open a PR** into `main` — only after the review has no open blockers or should-fix items and [the checks the change needs](testing.md#which-checks-a-change-needs) pass locally; paste the `pnpm verify` summary in the PR. This needs no approval from the owner. Work that hasn't been reviewed is never pushed. The exception is a fix for a CI error, unless it changes what the change does or what a test checks. Conflicts solved in a rebase are reviewed first too. Batch commits; every push to an open PR re-runs CI (including e2e when it touches component interfaces or deployment), so no push-fix-push loops. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
+5. **UAT, when the owner wants to try the change** before the merge; offer it once the PR is open. UAT runs the in-flight feature branch (check it out + `docker compose up --build -d`), the real, container-shape app. Changing what runs there needs the owner's OK.
+6. **Accept + merge** once CI is green, with `pnpm land`. The owner's yes to that command is the acceptance (see [Merge policy](#merge-policy)).
 7. **Promote to prod.** prod tracks `main` on a **separate host**; after the merge, pull `main` + redeploy there — manual (see [release-and-deploy.md](release-and-deploy.md)).
 
-The tiers: **dev** is the author/agent inner loop, **UAT** is the owner's pre-PR acceptance tier (it *does* run feature branches), and **prod** is the always-`main` live tier. Keep prod's checkout exactly on `main`.
+The tiers: **dev** is the author/agent inner loop, **UAT** is where the owner tries a change before the merge (it *does* run feature branches), and **prod** is the always-`main` live tier. Keep prod's checkout exactly on `main`.
 
 ## Commit messages
 
@@ -59,12 +59,12 @@ Keep PRs small enough to review in one sitting (~400 lines diff is a rough north
 Land a PR with two commands ([scripts/land.mjs](../../scripts/land.mjs)):
 
 1. `pnpm land:check <pr>` only reads. It says why the PR can't land yet, or prints the exact command for step 2.
-2. `pnpm land <pr> <full commit> '<PR title>'` sets `owner-approval` on that commit and merges it. **The owner approves this command; that is the approval of the merge.** In a Claude session it is the permission request for the command, so show the owner the change first.
+2. `pnpm land <pr> <full commit> '<PR title>'` sets `owner-approval` on that commit and merges it. **The owner's yes to this command is the acceptance of the change and covers this merge;** don't ask for it separately. In a Claude session it is the permission request for the command, so first give the owner a summary, screenshots, known limits, things to try and the offer of UAT. After a new commit, ask again and say what changed.
 
 - **Run both from an up-to-date checkout of `main`,** not from the PR's branch: a branch that changes the script would land itself by its own rules.
 - `pnpm land` changes nothing unless the PR is open, not a draft, goes to `main`, and has exactly that last commit and title; the branch is up to date with `main`; every review conversation is resolved; and every check that ran on the commit is finished and green, so also `e2e` and `docs-links`.
 - It looks at the PR again just before it sets the mark. A gap of about a second stays, in which someone could change the title or the base branch; the command then reports that the PR isn't merged as approved. The commit can't change unnoticed: GitHub merges only the one given.
-- **When the merge doesn't happen, it takes the mark back** (`owner-approval` becomes `failure`), also after Ctrl-C. Solve the reason it gives and run the command again. If it says the mark may still be there, tell the owner: that commit could be merged without a new approval.
+- **When the merge doesn't happen, it takes the mark back** (`owner-approval` becomes `failure`), also after Ctrl-C. Solve the reason it gives and run the command again. If it says the mark may still be there, stop and tell the owner: that commit could be merged without a new approval.
 - **After a forced kill** (`SIGKILL`, a crash) or when it doesn't know the result, look at the PR. If it is still open, run the same line again.
 - When the PR was already merged as given, it says so and changes nothing.
 - Don't set `owner-approval` by hand and don't merge with `gh pr merge` or the button on GitHub.
@@ -83,7 +83,7 @@ Then:
 Parallel sessions each work on their own branch in their own worktree (with its own dev slot, see [release-and-deploy.md](release-and-deploy.md#parallel-worktrees-dev-slots)). Branch protection requires a branch to be up to date with `main`, so merges land **one at a time, in an agreed order**:
 
 1. Land the first PR on green CI.
-2. Rebase the next branch on the new `main`, run [its checks](testing.md#which-checks-a-change-needs) again, and push with `git push --force-with-lease`.
+2. Rebase the next branch on the new `main` (conflicts you solved go back to the review), run [its checks](testing.md#which-checks-a-change-needs) again, and push with `git push --force-with-lease`.
 3. Wait for its CI, then land it; repeat. The rebased commit needs its own `owner-approval`, so ask the owner only when the PR is next.
 
 After a merge, delete the remote branch, then `pnpm dev:slot drop` and `git worktree remove` the worktree, then delete the local branch, which git refuses while a worktree has it checked out.

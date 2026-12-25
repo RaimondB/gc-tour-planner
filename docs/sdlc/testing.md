@@ -7,7 +7,7 @@ Three layers. Each catches what the others miss; don't substitute.
 `pnpm verify` ([scripts/verify.sh](../../scripts/verify.sh)) runs every local check: `format`, `lint`, `typecheck`, `build`, `unit`, `integration`, `e2e`, `licence` and `docs-link`. Start this worktree's `pnpm dev` first, for e2e. It keeps going after a failure, so one run shows everything, and ends with a summary to paste in the PR.
 
 - **Only some checks:** `pnpm verify lint unit`. Which checks a change needs: [below](#which-checks-a-change-needs). The summary lists the others as skipped and stays INCOMPLETE, with the line "every selected check passed" when they did.
-- **A skipped check is not a pass.** The summary says PASS only when all nine ran and passed. A check is skipped when you didn't select it, or when something it needs is missing: Docker for `integration`, this worktree's running dev stack for `e2e`, [lychee](https://lychee.cli.rs) for `docs-link`. Say in the PR why a skipped check that the change needs is acceptable.
+- **A skipped check is not a pass.** The summary says PASS only when all nine ran and passed. A check is skipped when you didn't select it, or when something it needs is missing: Docker for `integration`, this worktree's running dev stack for `e2e`, [lychee](https://lychee.cli.rs) for `docs-link`. When the change needs a check that was skipped, run it before the push, or stop and tell the owner why you can't. If the owner allows the skip, say so in the PR and again at the acceptance.
 - **Exit code:** 0 all passed, 1 something failed, 2 incomplete (nothing failed, but a check was skipped or files changed during the run), 64 wrong arguments, 130 interrupted. Use Ctrl-C: a signal to only the pnpm process takes effect when the running check ends.
 - **`licence` covers little:** `pnpm licenses:check` inspects only the root package, not the dependencies. Check the licence of a new or upgraded dependency by hand ([LICENSING.md](../LICENSING.md#2-hard-compatibility-rules)).
 - **Fresh results:** `lint`, `typecheck`, `build` and `unit` ignore the turbo cache, which can replay an old pass when a file outside the package changed.
@@ -31,7 +31,7 @@ Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, 
 - **While building or fixing,** run only the tests for the part that changed.
 - **Before the push,** run the row's checks once, on the final version after taking in `main`. Run them again only when the code changes after that.
 - **The reviewer** uses the app, reads the diff and tries to break it. For a change to the screens that includes the [UX checks](#ux-checks-accessibility-touch-targets-screenshots), for their screenshots. Only for the last row does the reviewer run everything: on the branch under review, so before the builder's own run for the push.
-- **In the PR,** name the row next to the summary. A selection always ends as INCOMPLETE; that is fine when every check of the row passed.
+- **In the PR,** name the row next to the summary. A selection always ends as INCOMPLETE; that is fine when every check of the row passed, or the owner allowed the skip.
 
 ## Unit tests — pure functions
 
