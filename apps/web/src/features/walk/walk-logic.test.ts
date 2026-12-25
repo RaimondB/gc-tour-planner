@@ -7,7 +7,12 @@ import type { WalkReplanResult } from "@gctp/shared/walks";
 import { calibrate, paceFactor } from "./calibration.js";
 import { walkToPlanResult } from "./walk-to-tour.js";
 import { deadlineGuard } from "./deadline-guard.js";
-import { autoReplanReason, distanceToPath } from "./replan-trigger.js";
+import {
+  autoReplanReason,
+  distanceToPath,
+  rateLimitWaitMs,
+  retryWaitMs,
+} from "./replan-trigger.js";
 import {
   effectiveDeadline,
   nextStopId,
@@ -287,6 +292,20 @@ describe("autoReplanReason", () => {
     expect(
       distanceToPath([HOME[0] + 0.001, HOME[1] + 0.0045], [HOME, north(1000)]),
     ).toBeCloseTo(68, -1);
+  });
+});
+
+describe("waits after a failed replan", () => {
+  it("grows from 20 s with each failure in a row, up to a minute", () => {
+    expect([1, 2, 3, 4, 5000].map(retryWaitMs)).toEqual([
+      20_000, 40_000, 60_000, 60_000, 60_000,
+    ]);
+  });
+
+  it("after a 429: a minute, or longer when the server asks, up to three", () => {
+    expect(
+      [undefined, 5, 60, 90, 86_400].map((s) => rateLimitWaitMs(s)),
+    ).toEqual([60_000, 60_000, 60_000, 90_000, 180_000]);
   });
 });
 
