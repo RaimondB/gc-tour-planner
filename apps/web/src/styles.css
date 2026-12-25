@@ -4346,9 +4346,10 @@ button.danger:hover:not(:disabled) {
 /* A longer text than the privacy notice, so a column of its own width. */
 .google-linked-notice {
   position: fixed;
-  left: 50%;
-  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
-  transform: translateX(-50%);
+  /* Placed by the visible size: on very narrow phones the page is wider than
+     the screen, and 50% or bottom: 0 would then be partly off screen. */
+  left: max(1rem, calc((100vw - 34rem) / 2));
+  bottom: calc(100% - 100dvh + 1rem + env(safe-area-inset-bottom, 0px));
   z-index: 1000;
   display: flex;
   flex-direction: column;
@@ -4363,6 +4364,11 @@ button.danger:hover:not(:disabled) {
   color: #f8fafc;
   border-radius: 6px;
   box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+/* Focused by script after closing it: the whole page needs no focus ring. */
+main[tabindex="-1"],
+h1[tabindex="-1"] {
+  outline: none;
 }
 .google-linked-notice p {
   margin: 0;

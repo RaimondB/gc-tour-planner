@@ -240,9 +240,10 @@ for (const device of DEVICES)
 
       // The message after the first Google sign-in to an existing account.
       await page.goto("/?google_linked=1");
-      await expect(
-        page.getByRole("status").filter({ hasText: "now linked to Google" }),
-      ).toBeInViewport({ ratio: 1, timeout: 15_000 });
+      await expect(page.locator(".google-linked-notice")).toBeInViewport({
+        ratio: 1,
+        timeout: 15_000,
+      });
       await auditScreen(page, "google-linked");
 
       await page.route("**/api/tours", (r) => r.fulfill({ json: [] }));

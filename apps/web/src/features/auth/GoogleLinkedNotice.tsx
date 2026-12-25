@@ -1,10 +1,21 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useState, type JSX, type ReactNode } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type JSX,
+  type ReactNode,
+} from "react";
 import { Link } from "@tanstack/react-router";
 import { GOOGLE_LINKED_PARAM } from "@gctp/shared/auth";
 import { useAuth } from "./AuthProvider.js";
+
+/** Screen readers announce a live region's changes, not what it starts with. */
+const ANNOUNCE_AFTER_MS = 500;
 
 // Read when the app loads: the router's first redirect drops the query. Kept
 // outside the component until the message is closed, so that a remount of the
@@ -21,6 +32,16 @@ function addressWithoutMarker(): string | null {
   return url.pathname + url.search + url.hash;
 }
 
+/** Continue at the page's main part, or its title on a page without one. */
+function focusPage(): void {
+  const target =
+    document.querySelector<HTMLElement>("main") ??
+    document.querySelector<HTMLElement>("h1");
+  if (!target) return;
+  if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
+  target.focus({ preventScroll: true });
+}
+
 /**
  * Message after the first Google sign-in to an account that existed already
  * (FR-P5b). One notice at a time: `children`, the other notices, show once this
@@ -33,11 +54,19 @@ export function GoogleLinkedNotice({
 }): JSX.Element {
   const { isAuthenticated } = useAuth();
   const [open, setOpen] = useState(linked);
+  const [filled, setFilled] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  const showing = open && isAuthenticated;
 
-  const close = () => {
+  const close = useCallback(() => {
+    // Leave the focus alone when the user is already busy elsewhere.
+    const at = document.activeElement;
+    const moveFocus =
+      !at || at === document.body || box.current?.contains(at) === true;
     linked = false;
     setOpen(false);
-  };
+    if (moveFocus) focusPage();
+  }, []);
 
   useEffect(() => {
     const clean = addressWithoutMarker();
@@ -47,22 +76,48 @@ export function GoogleLinkedNotice({
 
   // Not for whoever signs in next on this page.
   useEffect(() => {
-    if (!isAuthenticated) close();
+    if (isAuthenticated) return;
+    linked = false;
+    setOpen(false);
   }, [isAuthenticated]);
 
-  if (!open || !isAuthenticated) return <>{children}</>;
+  useEffect(() => {
+    if (!showing) return;
+    const timer = window.setTimeout(() => setFilled(true), ANNOUNCE_AFTER_MS);
+    return () => window.clearTimeout(timer);
+  }, [showing]);
+
+  // Layout effect: Escape works from the moment the message is there.
+  useLayoutEffect(() => {
+    if (!showing || !filled) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape" || e.defaultPrevented) return;
+      // An open dialog takes Escape first.
+      if (document.querySelector('[aria-modal="true"]')) return;
+      close();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showing, filled, close]);
+
+  if (!showing) return <>{children}</>;
   return (
-    <div className="google-linked-notice" role="status">
-      <p>
-        Your account is now linked to Google. For safety we removed the earlier
-        password, signed out other devices and disconnected paired devices. You
-        can set a new password under <Link to="/account">Account</Link>. If you
-        didn&rsquo;t set that password yourself, check your tours and delete
-        what you don&rsquo;t know.
-      </p>
-      <button type="button" onClick={close}>
-        Close
-      </button>
+    <div role="status">
+      {filled && (
+        <div ref={box} className="google-linked-notice">
+          <p>
+            Your account is now linked to Google. For safety we removed the
+            earlier password, signed out other devices and disconnected paired
+            devices. You can set a new password under{" "}
+            <Link to="/account">Account</Link>. If you didn&rsquo;t set that
+            password yourself, check your tours and their share links, and
+            delete what you don&rsquo;t know.
+          </p>
+          <button type="button" onClick={close}>
+            Close
+          </button>
+        </div>
+      )}
     </div>
   );
 }

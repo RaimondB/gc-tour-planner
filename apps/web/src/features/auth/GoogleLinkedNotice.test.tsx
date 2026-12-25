@@ -35,6 +35,8 @@ async function openAt(address: string) {
 }
 
 const message = () => screen.queryByText(/Your account is now linked/);
+/** The message comes a moment after the page, so that it is announced. */
+const shown = () => screen.findByText(/Your account is now linked/);
 const address = () =>
   window.location.pathname + window.location.search + window.location.hash;
 
@@ -46,8 +48,8 @@ describe("GoogleLinkedNotice", () => {
 
   it("shows the message and cleans only the marker from the address", async () => {
     await openAt("/tours?walked=no&google_linked=1#top");
-    expect(message()?.textContent).toBe(
-      "Your account is now linked to Google. For safety we removed the earlier password, signed out other devices and disconnected paired devices. You can set a new password under Account. If you didn’t set that password yourself, check your tours and delete what you don’t know.",
+    expect((await shown()).textContent).toBe(
+      "Your account is now linked to Google. For safety we removed the earlier password, signed out other devices and disconnected paired devices. You can set a new password under Account. If you didn’t set that password yourself, check your tours and their share links, and delete what you don’t know.",
     );
     expect(
       screen.getByRole("link", { name: "Account" }).getAttribute("href"),
@@ -57,10 +59,69 @@ describe("GoogleLinkedNotice", () => {
 
   it("holds other notices back until it is closed", async () => {
     await openAt("/?google_linked=1");
+    await shown();
     expect(screen.queryByText("Other notice")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(message()).toBeNull();
     expect(screen.getByText("Other notice")).toBeTruthy();
+  });
+
+  it("is added to a live region that was there first", async () => {
+    await openAt("/?google_linked=1");
+    const region = screen.getByRole("status");
+    expect(region.textContent).toBe("");
+    expect(region.contains(await shown())).toBe(true);
+  });
+
+  it("closes on Escape, but not while a dialog is open", async () => {
+    await openAt("/?google_linked=1");
+    await shown();
+    const dialog = document.body.appendChild(document.createElement("div"));
+    dialog.setAttribute("aria-modal", "true");
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(message()).not.toBeNull();
+    dialog.remove();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(message()).toBeNull();
+  });
+
+  it("closes on Escape from the moment it is there", async () => {
+    let pressed = false;
+    const observer = new MutationObserver(() => {
+      if (pressed || !message()) return;
+      pressed = true;
+      fireEvent.keyDown(document.body, { key: "Escape" });
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    try {
+      await openAt("/?google_linked=1");
+      await waitFor(() => expect(pressed).toBe(true));
+      await waitFor(() => expect(message()).toBeNull());
+    } finally {
+      observer.disconnect();
+    }
+  });
+
+  it("moves the focus to the page, unless the user is busy there", async () => {
+    const main = document.body.appendChild(document.createElement("main"));
+    const field = main.appendChild(document.createElement("input"));
+    try {
+      await openAt("/?google_linked=1");
+      await shown();
+      field.focus();
+      fireEvent.keyDown(field, { key: "Escape" });
+      expect(document.activeElement).toBe(field);
+
+      cleanup();
+      await openAt("/?google_linked=1");
+      await shown();
+      const close = screen.getByRole("button", { name: "Close" });
+      close.focus();
+      fireEvent.click(close);
+      expect(document.activeElement).toBe(main);
+    } finally {
+      main.remove();
+    }
   });
 
   it("stays away without the marker, so also after a reload", async () => {
