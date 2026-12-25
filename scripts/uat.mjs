@@ -531,20 +531,35 @@ const appliedMigrations = async () =>
 
 const time = (name) => Number(name.split("_")[0]);
 
+/**
+ * The migrations of a commit, chosen and sorted as node-pg-migrate does: every
+ * file that doesn't start with a dot, .sql or not.
+ */
 async function branchMigrations(commit) {
-  const files = await git(
+  const answer = await git(
     `the migrations of ${commit} can't be read`,
     ...["ls-tree", "--name-only", commit, `${MIGRATIONS}/`],
   );
-  return words(files)
-    .map((file) => file.slice(MIGRATIONS.length + 1).replace(/\.\w+$/, ""))
-    .sort((a, b) => time(a) - time(b) || (a < b ? -1 : 1));
+  const files = answer
+    .split("\n")
+    .map((file) => file.slice(MIGRATIONS.length + 1))
+    .filter((file) => file && !file.startsWith("."));
+  return {
+    names: files
+      .filter((file) => file.endsWith(".sql"))
+      .map((file) => file.slice(0, -".sql".length))
+      .sort((a, b) => time(a) - time(b) || a.localeCompare(b)),
+    others: files.filter((file) => !file.endsWith(".sql")),
+  };
 }
 
 async function migrationProblems(commit) {
   const problems = [];
   const applied = await appliedMigrations();
-  const files = await branchMigrations(commit);
+  const { names: files, others } = await branchMigrations(commit);
+  for (const file of others) {
+    problems.push(`${MIGRATIONS}/${file} is not an .sql file`);
+  }
   const pending = files.filter((name) => !applied.includes(name));
   for (const name of applied.filter((name) => !files.includes(name))) {
     problems.push(
@@ -554,7 +569,7 @@ async function migrationProblems(commit) {
   }
   const newest = Math.max(...applied.map(time));
   for (const name of pending) {
-    if (!/^\d+_[\w-]+$/.test(name)) {
+    if (!/^\d{13}_[\w-]+$/.test(name)) {
       problems.push(`the migration name ${JSON.stringify(name)} is not valid`);
     } else if (time(name) < newest) {
       problems.push(
@@ -1205,8 +1220,8 @@ async function back(commit, replaces) {
   if (problems.length > 0) stop(`UAT not changed:${lines(problems)}`);
   const next = await keptImages(commit);
   const applied = await appliedMigrations();
-  const files = await branchMigrations(commit);
-  const newer = applied.filter((name) => !files.includes(name));
+  const { names } = await branchMigrations(commit);
+  const newer = applied.filter((name) => !names.includes(name));
   if (newer.length > 0) {
     say(
       `! The database stays as it is, with migrations that this version ` +
