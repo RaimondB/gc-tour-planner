@@ -13,6 +13,7 @@ import type { Database } from "@gctp/db";
 import { Privacy } from "@gctp/shared";
 import type { Transaction } from "kysely";
 import { PasswordService } from "../auth/password.service.js";
+import { ResetNoticeService } from "../auth/reset-notice.service.js";
 import { SessionService } from "../auth/session.service.js";
 import { UsersRepository } from "../auth/users.repository.js";
 import { GpxStorageService } from "../gpx/gpx-storage.service.js";
@@ -90,6 +91,7 @@ export class PrivacyService {
     private readonly users: UsersRepository,
     private readonly passwords: PasswordService,
     private readonly sessions: SessionService,
+    private readonly resetNotices: ResetNoticeService,
     private readonly gpxFiles: GpxStorageService,
     @Inject(PRIVACY_CONFIG) private readonly cfg: PrivacyConfig,
   ) {}
@@ -238,6 +240,7 @@ export class PrivacyService {
     for (const id of uploads) await this.gpxFiles.delete(id);
     await this.runHooks(this.purges.accountDeletionHooks(), userId);
     const sessions = await this.sessions.destroyAllForUser(userId);
+    await this.resetNotices.forget(userId);
     this.log.log(
       `account deleted (${uploads.length} upload files, ${sessions} sessions)`,
     );

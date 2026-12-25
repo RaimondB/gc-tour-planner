@@ -12,6 +12,8 @@ export interface UserRow {
   email: string;
   displayName: string;
   passwordHash: string | null;
+  /** Google has confirmed the address (FR-P5b). */
+  emailConfirmed: boolean;
   isAdmin: boolean;
   /** Public GC account GUID for Lab2Gpx completion (FR-I19); null when unset. */
   gcUserGuid: string | null;
@@ -48,6 +50,7 @@ export class UsersRepository {
         "email",
         "display_name",
         "password_hash",
+        "email_confirmed",
         "is_admin",
         "gc_user_guid",
         "found_source",
@@ -65,6 +68,7 @@ export class UsersRepository {
         "email",
         "display_name",
         "password_hash",
+        "email_confirmed",
         "is_admin",
         "gc_user_guid",
         "found_source",
@@ -82,6 +86,8 @@ export class UsersRepository {
     email: string;
     displayName: string;
     passwordHash: string | null;
+    /** True only when Google confirmed the address (FR-P5b). */
+    emailConfirmed?: boolean;
   }): Promise<UserRow | null> {
     try {
       const row = await this.db
@@ -90,6 +96,7 @@ export class UsersRepository {
           email: input.email,
           display_name: input.displayName,
           password_hash: input.passwordHash,
+          email_confirmed: input.emailConfirmed ?? false,
           // A new account is shown the current policy at sign-up (FR-P13).
           privacy_version_seen: Privacy.PRIVACY_VERSION,
         })
@@ -98,6 +105,7 @@ export class UsersRepository {
           "email",
           "display_name",
           "password_hash",
+          "email_confirmed",
           "is_admin",
           "gc_user_guid",
           "found_source",
@@ -111,16 +119,51 @@ export class UsersRepository {
   }
 
   /**
-   * Set (or replace) a user's password hash. Used by the authenticated
-   * set/change-password flow — including letting an OAuth-only account
-   * (`password_hash IS NULL`) gain its first password.
+   * Set (or replace) a user's password hash, only while the account is as it was
+   * read: the same hash (null counts too: an OAuth-only account gains its first
+   * password) and the same `emailConfirmed`, so that a first Google sign-in in
+   * between wins. False when it changed.
    */
-  async setPasswordHash(id: string, passwordHash: string): Promise<void> {
-    await this.db
+  async replacePasswordHash(
+    read: Pick<UserRow, "id" | "passwordHash" | "emailConfirmed">,
+    passwordHash: string,
+  ): Promise<boolean> {
+    const res = await this.db
       .updateTable("users")
       .set({ password_hash: passwordHash })
+      .where("id", "=", read.id)
+      .where("password_hash", "is not distinct from", read.passwordHash)
+      .where("email_confirmed", "=", read.emailConfirmed)
+      .executeTakeFirst();
+    return Number(res.numUpdatedRows) === 1;
+  }
+
+  /**
+   * Remove the password of an account whose address isn't confirmed yet
+   * (FR-P5b). False when there is no such account (any more).
+   */
+  async removeUnconfirmedPassword(id: string): Promise<boolean> {
+    const res = await this.db
+      .updateTable("users")
+      .set({ password_hash: null })
       .where("id", "=", id)
-      .execute();
+      .where("email_confirmed", "=", false)
+      .executeTakeFirst();
+    return Number(res.numUpdatedRows) === 1;
+  }
+
+  /**
+   * Record that Google confirmed the address, only while the account has no
+   * password (FR-P5b). False when one was set in the meantime.
+   */
+  async confirmEmail(id: string): Promise<boolean> {
+    const res = await this.db
+      .updateTable("users")
+      .set({ email_confirmed: true })
+      .where("id", "=", id)
+      .where("password_hash", "is", null)
+      .executeTakeFirst();
+    return Number(res.numUpdatedRows) === 1;
   }
 
   /**
@@ -152,6 +195,7 @@ export class UsersRepository {
     email: string;
     display_name: string;
     password_hash: string | null;
+    email_confirmed: boolean;
     is_admin: boolean;
     gc_user_guid: string | null;
     found_source: "gctp" | "official";
@@ -161,6 +205,7 @@ export class UsersRepository {
       email: row.email,
       displayName: row.display_name,
       passwordHash: row.password_hash,
+      emailConfirmed: row.email_confirmed,
       isAdmin: row.is_admin,
       gcUserGuid: row.gc_user_guid,
       foundSource: row.found_source,

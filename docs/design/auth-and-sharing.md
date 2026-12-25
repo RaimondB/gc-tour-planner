@@ -44,9 +44,34 @@ Authorization-code flow, shipped in M6-α.
 
 - Redirect URIs are configured per environment generically — no real hostnames in the repo (CLAUDE.md hard rule). The web origin and callback path come from env (`OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET`, `OAUTH_GOOGLE_REDIRECT_URI`).
 - A signed `state` parameter protects the round-trip.
-- **Account linking by verified email:** if the Google profile's verified email matches an existing `users.email`, the sign-in links to that account; otherwise it creates an OAuth-only user (`password_hash IS NULL` — already supported by the schema).
+- **Account linking by verified email:** if the Google profile's verified email matches an existing `users.email`, the sign-in links to that account; otherwise it creates an OAuth-only user (`password_hash IS NULL` — already supported by the schema). The first such sign-in to an account whose address wasn't confirmed resets its earlier sign-in methods (§6a).
 - **No Google access/refresh tokens are persisted** (NFR-10, and the "no third-party creds in DB" hard rule). We keep project identity only.
 - Library: prefer the lightweight `openid-client` + `jose` route over full `passport` to minimise surface; `passport-google-oauth20` (MIT) is the fallback. License-vet whichever lands and record it in [../LICENSING.md](../LICENSING.md). **M6-α shipped with neither** — the flow is implemented directly with `jose` (sign/verify the `state`; verify Google's `id_token` against its JWKS) + native `fetch` for the token exchange, the most minimal GPLv3-compatible surface. No access/refresh tokens are stored.
+
+### 6a. The first Google sign-in (FR-P5b)
+
+`users.email_confirmed` says whether Google has confirmed the address. New Google accounts start with `TRUE`, password registrations with `FALSE`; migration `1790700000000` set it for the accounts without a password. `AuthService.oauthLogin` signs in to a confirmed account as is. For an unconfirmed one it first does, in this order, because other requests may run at the same moment:
+
+1. remove the password (only while the address is unconfirmed; if another sign-in just confirmed it, go straight to the session),
+2. `SessionService.destroyAllForUser`,
+3. the resets in `AccountResetRegistry`: the devices module, which imports auth and so can't be imported by it, registers `DevicesRepository.disconnectAll` there (approved pairings are deleted, then tokens revoked),
+4. remember in Valkey that the user is to be told (`ResetNoticeService`, `reset-notice:<user id>`, 30 days),
+5. set `email_confirmed` only `WHERE password_hash IS NULL`. No row: a password was set in the meantime, so back to 1, at most three rounds, then `401`,
+6. create the new session.
+
+Caches, tours, walks and the share links of tours are kept; the message asks the user to check the tours and links.
+
+A failure on the way gives no session and leaves the address unconfirmed, so the next Google sign-in starts again at 1. An account that a registration creates between the lookup and the insert takes the same steps.
+
+Requests that started earlier don't undo it:
+
+- **Login and registration** read the user again after creating their session. If the password hash changed, the session is deleted; the answer is the usual `401 Invalid credentials` or `409 Email already registered`.
+- **`POST /auth/password`** checks after hashing that its session still exists, and writes only while the stored hash (null counts too) and `email_confirmed` are what it read. Otherwise `409`.
+- **`POST /devices/approve`** locks the user's row, checks that its session still exists, then writes. `disconnectAll` takes the same lock after the sessions have ended, so an approval is either dropped by it or refused with `401`.
+
+The callback then redirects to `OAUTH_POST_LOGIN_REDIRECT` and, when step 4's entry exists, adds `google_linked=1` to its query (`postLoginUrl`). The entry is deleted only after the session was created, so when that fails the next Google sign-in still tells. Deleting the account deletes the entry too. `GoogleLinkedNotice`, on the root route, reads the marker when the app loads, removes it from the address, and shows signed-in users what was reset, in a live region that is filled after the page has loaded, so that screen readers announce it. *Close* and Escape close it and move the focus to the page's main part. One Escape closes one thing: a dialog, menu or drawing mode that is open goes first, the message last. It holds the privacy notice back until then. A redirect that never arrives, or a reload before reading, loses the message.
+
+Tests: `apps/api/test/integration/google-sign-in.integration.spec.ts` (over HTTP, real Postgres and Valkey), `apps/web/e2e/google-linked-notice.spec.ts`.
 
 ## 7. Guard swap + public-endpoint inventory
 
@@ -58,7 +83,7 @@ This table is a **normative security contract**: adding a `@Public()` route requ
 | --- | --- | --- |
 | `POST /auth/register` | Can't be logged in to sign up | Rate-limited per **real client IP** + email (FR-P9); **Turnstile captcha when configured** (§7c); generic errors; password rules (FR-P5) |
 | `POST /auth/login` | Establishes the session | Rate-limited; argon2 verify; generic "invalid credentials" |
-| `GET /auth/google`, `GET /auth/google/callback` | OAuth entry + provider return | Signed `state`; link only by verified email; no Google tokens stored |
+| `GET /auth/google`, `GET /auth/google/callback` | OAuth entry + provider return | Signed `state`; link only by verified email; the first sign-in to an existing account resets its earlier sign-in methods (§6a); no Google tokens stored |
 | `GET /shared/:slug` | Anonymous read-only shared tour (FR-P3) | Snapshot only; no owner identity / other tours; read-only; revocable |
 | `/health` | Liveness probe | No data |
 | `GET /privacy/policy` | The privacy policy is read before signing up (FR-P13, [privacy.md](privacy.md)) | Deployment facts + retention values only; no user data |
@@ -150,9 +175,9 @@ It exposes **no** owner id/email/display name, **no** other tours, **no** score 
 | `POST /auth/register` | public | — | Self-service (FR-P5); Turnstile token in body when configured (§7c) |
 | `POST /auth/login` | public | — | Sets session + `csrf` cookies |
 | `POST /auth/logout` | session | yes | Clears cookies (+ deletes Valkey session) |
-| `POST /auth/password` | session | yes | Set/change own password (FR-P5a). Current password required + verified only when one already exists; OAuth-only accounts set their first without it. Per-email rate-limited. |
+| `POST /auth/password` | session | yes | Set/change own password (FR-P5a). Current password required + verified only when one already exists; OAuth-only accounts set their first without it. Per-email rate-limited. `409` when the account's sign-in changed meanwhile (§6a). |
 | `GET /auth/me` | session | — | Backs the web auth context |
-| `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth (FR-P4.3) |
+| `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth (FR-P4.3). Returns to the app, with `google_linked=1` after a reset (§6a) |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
 | `GET /tours` | session | — | Owner-scoped summaries (FR-P2) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |

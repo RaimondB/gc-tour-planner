@@ -22,7 +22,7 @@ Concrete design for [FR-P13–FR-P16](../requirements/persistence-sharing.md); t
 
 1. The typed email must match (case-insensitive, trimmed) → else `400`.
 2. Accounts with a password must give it → else `403` (not `401`, which the web client treats as an expired session and signs out).
-3. Collect the user's GPX upload ids, `DELETE FROM users` (every user table cascades) and journal the id in `account_deletions` in the same transaction, delete the upload files on disk, delete every Valkey session of the user (`SessionService.destroyAllForUser`, a `SCAN sess:*`), clear the auth cookies.
+3. Collect the user's GPX upload ids, `DELETE FROM users` (every user table cascades) and journal the id in `account_deletions` in the same transaction, delete the upload files on disk, delete every Valkey session of the user (`SessionService.destroyAllForUser`, a `SCAN sess:*`) and the entry for a message still to be shown ([FR-P5b](auth-and-sharing.md#6a-the-first-google-sign-in-fr-p5b)), clear the auth cookies.
 
 The web client then wipes what it keeps on the device (`lib/local-data.ts`: local/session storage, the `gctp-*` IndexedDB databases, runtime HTTP caches — the precached app shell stays) and goes to `/welcome`.
 
@@ -35,6 +35,7 @@ The retention values on the policy page are read from the same settings that enf
 | Web request + error logs | nginx writes them to `/var/log/gctp` (volume `web-logs`, never backed up) instead of stdout; request lines carry only **shortened** addresses (`$gctp_peer`, `$gctp_client`: IPv4 a.b.c.0, IPv6 first three groups; the rest of `X-Forwarded-For` dropped), and of the request headers only the referer, user agent and a device app's `X-GCTP-Client` (app version and device model, FR-D1.6). `infra/web/90-gctp-log-retention.sh` (run by the nginx image's entrypoint) rotates them daily and deletes files last written `LOG_RETENTION_DAYS` ago. The error log can't shorten addresses and follows the same schedule. | compose passes `${PRIVACY_LOG_RETENTION_DAYS:-30}` to both the api (published) and the web container (enforced); `retention-consistency.spec.ts` fails CI if that wiring, the log paths, the shortened log format or the logged headers change |
 | Application logs | contain no IP addresses, emails or request contents (only errors and timings) | — |
 | Sessions, rate-limit counters | Valkey TTLs (hours / minutes) | — |
+| Message about the first Google sign-in still to be shown (FR-P5b) | Valkey TTL, 30 days; normally deleted at once by the same sign-in | — |
 | Backups | operator's jobs prune with `PRIVACY_BACKUP_RETENTION_DAYS`; every copy, including snapshot windows on the backup storage | the operator's tooling checks what the api publishes (`GET /privacy/policy`) against its pruning |
 | Deleted accounts in backups | `account_deletions` journal (id + time, pruned after the backup retention); the restore procedure deletes every journaled account again | integration test: deletion journals the id, old entries are pruned |
 

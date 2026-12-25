@@ -15,6 +15,8 @@ import { Reflector } from "@nestjs/core";
 import { Devices, Gpx, Tours } from "@gctp/shared";
 import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AccountResetRegistry } from "../../src/auth/account-reset.registry.js";
+import type { SessionService } from "../../src/auth/session.service.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import type { CourseRequest } from "../../src/devices/course-geometry.js";
 import type { CourseService } from "../../src/devices/course-service.client.js";
@@ -149,7 +151,12 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     tourId = saved.id;
 
     repo = new DevicesRepository(pg.db);
-    pairing = new DevicePairingService(repo);
+    // No request sessions here: google-sign-in.integration.spec covers those.
+    pairing = new DevicePairingService(
+      repo,
+      {} as SessionService,
+      new AccountResetRegistry(),
+    );
     guard = new DeviceAuthGuard(repo, new Reflector());
   }, 120_000);
 
@@ -159,7 +166,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
 
   async function pairDevice(userId: string, name: string): Promise<string> {
     const p = await pairing.start({ model: "006-B4536-00" });
-    await pairing.approve(userId, { userCode: p.userCode, name });
+    await pairing.approve(userId, { userCode: p.userCode, name }, undefined);
     const t = await pairing.poll({ deviceCode: p.deviceCode });
     if (t.status !== "ok") throw new Error(`pairing failed: ${t.status}`);
     return t.token;
@@ -174,10 +181,14 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     });
 
     // Typed loosely by a person: lower case, no dash.
-    await pairing.approve(ownerId, {
-      userCode: p.userCode.toLowerCase().replace("-", ""),
-      name: "Fenix 8",
-    });
+    await pairing.approve(
+      ownerId,
+      {
+        userCode: p.userCode.toLowerCase().replace("-", ""),
+        name: "Fenix 8",
+      },
+      undefined,
+    );
     const t = await pairing.poll({ deviceCode: p.deviceCode });
     expect(t.status).toBe("ok");
     // Spent: the same device code never yields a second token.
@@ -209,14 +220,22 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
 
   it("refuses unknown, already approved and expired codes", async () => {
     await expect(
-      pairing.approve(ownerId, { userCode: "BBBB-BBBB", name: "x" }),
+      pairing.approve(ownerId, { userCode: "BBBB-BBBB", name: "x" }, undefined),
     ).rejects.toBeInstanceOf(NotFoundException);
 
     const p = await pairing.start({});
-    await pairing.approve(ownerId, { userCode: p.userCode, name: "first" });
+    await pairing.approve(
+      ownerId,
+      { userCode: p.userCode, name: "first" },
+      undefined,
+    );
     // Someone else can't take over an approved code.
     await expect(
-      pairing.approve(otherId, { userCode: p.userCode, name: "second" }),
+      pairing.approve(
+        otherId,
+        { userCode: p.userCode, name: "second" },
+        undefined,
+      ),
     ).rejects.toBeInstanceOf(NotFoundException);
 
     const late = await pairing.start({});
@@ -225,6 +244,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
       pairing.approve(
         ownerId,
         { userCode: late.userCode, name: "late" },
+        undefined,
         afterExpiry,
       ),
     ).rejects.toBeInstanceOf(NotFoundException);

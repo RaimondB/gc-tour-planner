@@ -7,8 +7,12 @@ import {
   HttpStatus,
   Injectable,
   NotFoundException,
+  type OnModuleInit,
+  UnauthorizedException,
 } from "@nestjs/common";
 import { Devices } from "@gctp/shared";
+import { AccountResetRegistry } from "../auth/account-reset.registry.js";
+import { SessionService } from "../auth/session.service.js";
 import { DevicesRepository } from "./devices.repository.js";
 
 /** A pairing lives this long before the device must start over. */
@@ -48,8 +52,19 @@ export function newUserCode(): string {
  * poll gets a per-device bearer token (shown once, stored hashed).
  */
 @Injectable()
-export class DevicePairingService {
-  constructor(private readonly repo: DevicesRepository) {}
+export class DevicePairingService implements OnModuleInit {
+  constructor(
+    private readonly repo: DevicesRepository,
+    private readonly sessions: SessionService,
+    private readonly resets: AccountResetRegistry,
+  ) {}
+
+  /** The first Google sign-in to an account disconnects its devices (FR-P5b). */
+  onModuleInit(): void {
+    this.resets.register((userId) =>
+      this.repo.disconnectAll(userId, new Date()),
+    );
+  }
 
   async start(
     input: Devices.PairRequest,
@@ -106,19 +121,25 @@ export class DevicePairingService {
     return done ? { status: "ok", token } : { status: "expired" };
   }
 
+  /** `sessionId` is the request's session; the dev bypass has none. */
   async approve(
     userId: string,
     input: Devices.ApproveDeviceInput,
+    sessionId: string | undefined,
     now = new Date(),
   ): Promise<void> {
     const parsed = Devices.ApproveDeviceInput.parse(input);
-    const ok = await this.repo.approvePairing(
+    const result = await this.repo.approvePairing(
       parsed.userCode,
       userId,
       parsed.name,
       now,
+      async () => !sessionId || this.sessions.exists(sessionId),
     );
-    if (!ok) throw new NotFoundException("Unknown or expired code");
+    if (result === "signed-out")
+      throw new UnauthorizedException("Session expired");
+    if (result === "unknown-code")
+      throw new NotFoundException("Unknown or expired code");
   }
 
   async list(userId: string, now = new Date()): Promise<Devices.DeviceList> {

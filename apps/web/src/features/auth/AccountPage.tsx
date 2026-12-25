@@ -149,7 +149,7 @@ export function AccountPage(): JSX.Element {
             onChange={(e) => setCurrentPassword(e.target.value)}
           />
           <small className="auth-field__hint">
-            Only needed if you've already set a password before.
+            Leave empty if this account has no password.
           </small>
         </label>
 

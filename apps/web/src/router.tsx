@@ -12,6 +12,7 @@ import {
 import App from "./App.js";
 import type { AuthContextValue } from "./features/auth/AuthProvider.js";
 import { AccountPage } from "./features/auth/AccountPage.js";
+import { GoogleLinkedNotice } from "./features/auth/GoogleLinkedNotice.js";
 import { LoginPage } from "./features/auth/LoginPage.js";
 import { RegisterPage } from "./features/auth/RegisterPage.js";
 import { LandingPage } from "./features/landing/LandingPage.js";
@@ -29,7 +30,9 @@ export interface RouterContext {
 const rootRoute = createRootRouteWithContext<RouterContext>()({
   component: () => (
     <>
-      <PrivacyNotice />
+      <GoogleLinkedNotice>
+        <PrivacyNotice />
+      </GoogleLinkedNotice>
       <Outlet />
     </>
   ),

@@ -25,6 +25,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { ActivitiesRepository } from "../../src/activities/activities.repository.js";
 import { ActivitiesService } from "../../src/activities/activities.service.js";
 import { PasswordService } from "../../src/auth/password.service.js";
+import type { ResetNoticeService } from "../../src/auth/reset-notice.service.js";
 import type { SessionService } from "../../src/auth/session.service.js";
 import { UsersRepository } from "../../src/auth/users.repository.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
@@ -249,6 +250,7 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       users,
       new PasswordService(),
       { destroyAllForUser: async () => 0 } as unknown as SessionService,
+      { forget: async () => undefined } as unknown as ResetNoticeService,
       { delete: async () => undefined } as unknown as GpxStorageService,
       {
         controller: null,

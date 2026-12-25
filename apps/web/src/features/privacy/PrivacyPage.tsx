@@ -123,9 +123,9 @@ export function PrivacyPolicy({
       <h2>What is stored, and why</h2>
       <ul>
         <li>
-          <strong>Your account:</strong> email address, display name, and either
-          your password — stored only as a one-way hash — or your Google account
-          id if you sign in with Google; optionally your Geocaching account
+          <strong>Your account:</strong> email address, display name, whether
+          Google has confirmed that address, and your password if you set one,
+          stored only as a one-way hash; optionally your Geocaching account
           GUID, used only to look up your Adventure Lab progress
           {labs ? (
             <> (it is sent to {labs} for that — see below)</>
@@ -240,8 +240,14 @@ export function PrivacyPolicy({
           IP address for a few minutes. The web server logs each request with a{" "}
           <em>shortened</em> IP address (its last part removed), the page
           requested and, from a watch app, the app version and watch model;
-          these logs are deleted after {days(facts.logRetentionDays)}. The
-          application's own logs record errors and timings — not your IP
+          these logs are deleted after {days(facts.logRetentionDays)}.{" "}
+          {facts.services.googleSignIn && (
+            <>
+              If a first Google sign-in is interrupted, we remember for at most
+              30 days that we still have to show you a message about it.{" "}
+            </>
+          )}
+          The application's own logs record errors and timings — not your IP
           address, email or what you upload. The hosting and network provider
           named below may keep its own connection logs under its own terms.{" "}
           <em>Why:</em> security and keeping the service running.
@@ -291,7 +297,8 @@ export function PrivacyPolicy({
           <li>
             <strong>Sign in with Google:</strong> only if you choose it. Google
             then knows you signed in to this site; this site receives your email
-            address, name and Google account id.
+            address, name and Google account id. It uses the address and name
+            for your account, and doesn&rsquo;t store the Google account id.
           </li>
         )}
         {browser.turnstile && (

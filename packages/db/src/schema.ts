@@ -20,6 +20,8 @@ export interface UsersTable {
   email: string;
   display_name: string;
   password_hash: string | null;
+  /** Google has confirmed the address (FR-P5b, migration 1790700000000). */
+  email_confirmed: Generated<boolean>;
   is_admin: Generated<boolean>;
   /**
    * Public Geocaching account GUID (migration 1785000000000), passed to Lab2Gpx
