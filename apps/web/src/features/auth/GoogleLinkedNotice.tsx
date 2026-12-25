@@ -17,6 +17,15 @@ import { useAuth } from "./AuthProvider.js";
 /** Screen readers announce a live region's changes, not what it starts with. */
 const ANNOUNCE_AFTER_MS = 500;
 
+/** What can be open on top: dialogs, menus, the admin tools, drawing an area. */
+const OPEN_ON_TOP = [
+  '[aria-modal="true"]',
+  '[role="menu"]',
+  '[aria-haspopup][aria-expanded="true"]',
+  "#tools-drawer",
+  '.map-draw-area-btn[aria-pressed="true"]',
+].join(", ");
+
 // Read when the app loads: the router's first redirect drops the query. Kept
 // outside the component until the message is closed, so that a remount of the
 // root route doesn't lose it; a reload does (the address is clean by then).
@@ -87,17 +96,17 @@ export function GoogleLinkedNotice({
     return () => window.clearTimeout(timer);
   }, [showing]);
 
-  // Layout effect: Escape works from the moment the message is there.
+  // One Escape closes one thing, and this message last. Capture on window: it
+  // looks before anything else has handled the key and closed itself. Layout
+  // effect: Escape works from the moment the message is there.
   useLayoutEffect(() => {
     if (!showing || !filled) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || e.defaultPrevented) return;
-      // An open dialog takes Escape first.
-      if (document.querySelector('[aria-modal="true"]')) return;
-      close();
+      if (e.key !== "Escape" || e.repeat) return;
+      if (!document.querySelector(OPEN_ON_TOP)) close();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
   }, [showing, filled, close]);
 
   if (!showing) return <>{children}</>;

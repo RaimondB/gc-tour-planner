@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 
 /**
  * The message after the first Google sign-in to an existing account (FR-P5b).
@@ -85,3 +85,60 @@ for (const device of [
       await expect(page).toHaveURL(/\/account$/);
     });
   });
+
+/** Everything else in the app that closes on Escape. */
+const OPENERS: {
+  name: string;
+  open: (page: Page) => Promise<void>;
+  thing: (page: Page) => Locator;
+}[] = [
+  {
+    name: "the profile panel",
+    open: (page) => page.getByRole("button", { name: "Edit profile" }).click(),
+    thing: (page) => page.locator(".slide-in__panel"),
+  },
+  {
+    name: "the map overlay menu",
+    open: (page) => page.getByRole("button", { name: "Map overlay" }).click(),
+    thing: (page) => page.getByRole("menu", { name: "Map overlay" }),
+  },
+  {
+    name: "the saved tours menu",
+    open: (page) => page.getByRole("button", { name: "Saved tours" }).click(),
+    thing: (page) => page.getByRole("menu", { name: "Saved tours" }),
+  },
+  {
+    name: "the admin tools",
+    open: (page) => page.getByRole("button", { name: "Admin" }).click(),
+    thing: (page) => page.getByRole("dialog", { name: "Admin tools" }),
+  },
+  {
+    name: "drawing an area",
+    open: async (page) => {
+      await page.getByRole("button", { name: "Pick a cluster" }).click();
+      await page.locator(".map-draw-area-btn").click();
+    },
+    thing: (page) => page.locator('.map-draw-area-btn[aria-pressed="true"]'),
+  },
+];
+
+test.describe("one Escape closes one thing", () => {
+  // High enough for the message not to cover the map's buttons.
+  test.use({ viewport: { width: 1280, height: 1100 } });
+
+  for (const { name, open, thing } of OPENERS)
+    test(`first ${name}, then the message`, async ({ page }) => {
+      await page.goto("/?google_linked=1");
+      const notice = page.locator(".google-linked-notice");
+      await expect(notice).toBeVisible({ timeout: 15_000 });
+      await open(page);
+      await expect(thing(page)).toBeVisible();
+
+      await page.keyboard.press("Escape");
+      await expect(thing(page)).toHaveCount(0);
+      await expect(notice).toBeVisible();
+
+      await page.keyboard.press("Escape");
+      await expect(notice).toHaveCount(0);
+    });
+});

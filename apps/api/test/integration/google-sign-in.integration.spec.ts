@@ -32,6 +32,7 @@ import {
   type GoogleProfile,
 } from "../../src/auth/google-oauth.service.js";
 import { PasswordService } from "../../src/auth/password.service.js";
+import { ResetNoticeService } from "../../src/auth/reset-notice.service.js";
 import { SessionService } from "../../src/auth/session.service.js";
 import { UsersRepository } from "../../src/auth/users.repository.js";
 import { ValkeyModule } from "../../src/auth/valkey.module.js";
@@ -510,6 +511,16 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
     expect(second.headers.location).toBe("/?from=google&google_linked=1");
     const third = await google(email).expect(302);
     expect(third.headers.location).toBe("/?from=google");
+  });
+
+  it("forgets the message of a deleted account", async () => {
+    const notices = app.get(ResetNoticeService);
+    const [deleted, other] = ["deleted-account", "other-account"];
+    await notices.remember(deleted);
+    await notices.remember(other);
+    await notices.forget(deleted);
+    expect(await notices.take(deleted)).toBe(false);
+    expect(await notices.take(other)).toBe(true);
   });
 
   it("refuses the sign-in when the password keeps coming back, at most three rounds", async () => {

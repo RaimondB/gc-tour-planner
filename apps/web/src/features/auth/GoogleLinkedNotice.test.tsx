@@ -78,9 +78,14 @@ describe("GoogleLinkedNotice", () => {
     await shown();
     const dialog = document.body.appendChild(document.createElement("div"));
     dialog.setAttribute("aria-modal", "true");
+    // Closes itself, like the app's own dialogs.
+    document.addEventListener("keydown", () => dialog.remove(), { once: true });
     fireEvent.keyDown(document.body, { key: "Escape" });
+    expect(dialog.isConnected).toBe(false);
     expect(message()).not.toBeNull();
-    dialog.remove();
+    // Still the same press while the key is held down.
+    fireEvent.keyDown(document.body, { key: "Escape", repeat: true });
+    expect(message()).not.toBeNull();
     fireEvent.keyDown(document.body, { key: "Escape" });
     expect(message()).toBeNull();
   });
@@ -138,6 +143,20 @@ describe("GoogleLinkedNotice", () => {
     expect(address()).toBe("/welcome");
     auth.isAuthenticated = true;
     rerender();
-    await waitFor(() => expect(message()).toBeNull());
+    // The empty live region would be there at once, the message later.
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByText("Other notice")).toBeTruthy();
+  });
+
+  it("is gone after signing out, also for whoever signs in next", async () => {
+    const { rerender } = await openAt("/?google_linked=1");
+    await shown();
+    auth.isAuthenticated = false;
+    rerender();
+    expect(message()).toBeNull();
+    auth.isAuthenticated = true;
+    rerender();
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(message()).toBeNull();
   });
 });
