@@ -95,6 +95,12 @@ Playwright traps seen here:
   `await expect.poll(() => page.evaluate(async () => …)).toBe(true)`.
 - Two controls with the same name (a map button and a panel button) fail
   strict mode: scope the locator to its region (`page.locator(".command-panel")`).
+- A spec that saves a tour calls `deleteToursAfterEach` (`e2e/saved-tours.ts`).
+  A clean-up on the last line doesn't run after a failure, and the leftover tour
+  takes its caches out of cluster discovery: other specs then fail.
+- A test that only needs caches imports them with `importBeforeOpening`; the
+  panel costs seconds. Fails only on a busy machine? Pin the run and a few busy
+  processes to the same cores (`taskset`), and time the steps before raising a limit.
 
 ## Checklist before opening the PR
 

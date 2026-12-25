@@ -4,7 +4,12 @@
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
-import { importFiles } from "./import-files.js";
+import { importBeforeOpening } from "./import-files.js";
+import {
+  apiOutsidePage,
+  deleteTours,
+  deleteToursAfterEach,
+} from "./saved-tours.js";
 
 /**
  * Saved tours recognizable on the map (ADR-0047). Reported on UAT: a dense
@@ -23,69 +28,25 @@ const NOT_IN_TOUR = "GCSMK03";
 const TOUR_NAME = "E2E saved tours on map";
 const CENTER: [number, number] = [5.1214, 52.0907];
 
-interface ApiInit {
-  method?: string;
-  body?: unknown;
-}
+const isOurs = (name: string) => name === TOUR_NAME;
 
-/** Call the API from the page, with the session cookie + double-submit CSRF. */
-async function api<T>(
-  page: Page,
-  path: string,
-  init: ApiInit = {},
-): Promise<T> {
-  return page.evaluate(
-    async ({ path, init }) => {
-      const csrf = document.cookie
-        .split("; ")
-        .find((c) => c.startsWith("csrf="))
-        ?.slice(5);
-      const res = await fetch(`/api${path}`, {
-        method: init.method ?? "GET",
-        credentials: "include",
-        headers: {
-          ...(init.body !== undefined
-            ? { "Content-Type": "application/json" }
-            : {}),
-          ...(csrf ? { "X-CSRF-Token": decodeURIComponent(csrf) } : {}),
-        },
-        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      });
-      if (!res.ok)
-        throw new Error(`${path} → ${res.status} ${await res.text()}`);
-      return res.status === 204 ? null : res.json();
-    },
-    { path, init },
-  ) as Promise<T>;
-}
+deleteToursAfterEach(isOurs);
 
-async function deleteFixtureTours(page: Page): Promise<void> {
-  const tours = await api<{ id: string; name: string }[]>(page, "/tours");
-  for (const t of tours.filter((t) => t.name === TOUR_NAME))
-    await api(page, `/tours/${t.id}`, { method: "DELETE" });
-}
-
-/** Upload the fixture and save a tour over two of its three caches. */
-async function saveFixtureTour(page: Page): Promise<Map<string, number>> {
-  await importFiles(page, FIXTURE);
-  const list = await api<{ caches: { id: number; code: string }[] }>(
+/** Import the fixture and save a tour over two of its three caches. */
+async function saveFixtureTour(page: Page): Promise<void> {
+  await importBeforeOpening(page, FIXTURE);
+  const list = await apiOutsidePage<{ caches: { id: number; code: string }[] }>(
     page,
     `/caches?lng=${CENTER[0]}&lat=${CENTER[1]}&radiusM=2000`,
   );
   const ids = new Map(list.caches.map((c) => [c.code, c.id] as const));
-  await deleteFixtureTours(page);
-  const plan = await api<unknown>(page, "/tours/plan", {
-    method: "POST",
-    body: {
-      cacheIds: IN_TOUR.map((c) => ids.get(c)!),
-      timePerCacheMinutes: 3,
-    },
+  expect([...IN_TOUR, NOT_IN_TOUR].every((c) => ids.has(c))).toBe(true);
+  await deleteTours(page, isOurs);
+  const plan = await apiOutsidePage(page, "/tours/plan", "POST", {
+    cacheIds: IN_TOUR.map((c) => ids.get(c)!),
+    timePerCacheMinutes: 3,
   });
-  await api(page, "/tours", {
-    method: "POST",
-    body: { name: TOUR_NAME, plan },
-  });
-  return ids;
+  await apiOutsidePage(page, "/tours", "POST", { name: TOUR_NAME, plan });
 }
 
 /** The `inSavedTour` flag of each fixture cache on the map. */
@@ -114,20 +75,17 @@ async function footprintNames(page: Page): Promise<string[]> {
 test("saved tours: badge, popup line, skipped note and the map control", async ({
   page,
 }) => {
-  await page.goto("/");
-  await page.evaluate((center) => {
+  // Some 35 steps on a software-rendered map: over 30 s on a busy machine.
+  test.setTimeout(60_000);
+  await saveFixtureTour(page);
+  await page.addInitScript((center) => {
     localStorage.setItem(
       "gctp:planner-settings",
       JSON.stringify({ version: 2, center }),
     );
     localStorage.setItem("gctp:ui:active-step", JSON.stringify("caches"));
   }, CENTER);
-  await page.reload();
-  await expect(page.locator(".maplibregl-canvas")).toBeVisible({
-    timeout: 15_000,
-  });
-  const ids = await saveFixtureTour(page);
-  await page.reload();
+  await page.goto("/");
   await page.waitForFunction(
     () => (window as any).__gctp?.map?.getSource("gctp-caches"),
     null,
@@ -206,7 +164,4 @@ test("saved tours: badge, popup line, skipped note and the map control", async (
       timeout: 15_000,
     },
   );
-  expect(ids.size).toBeGreaterThanOrEqual(3);
-
-  await deleteFixtureTours(page);
 });
