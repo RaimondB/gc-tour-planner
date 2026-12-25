@@ -547,6 +547,30 @@ describe("AuthProvider account changes", () => {
       },
     );
 
+    it("was gone already: its session ends, and the next visit removes its data", async () => {
+      await bensTab();
+      await act(() => auth.accountMissing());
+      expect(session).toBeNull();
+      expect(finds.get(BEN.id)).toEqual([2, 3]);
+      cleanup();
+      open();
+      await onlyBensIsGone();
+    });
+
+    it.each([
+      ["another account has the session", ANNA],
+      ["nobody has a session", null],
+      ["there is no answer", "down" as const],
+    ])("does nothing about a missing account when %s", async (_, now) => {
+      await bensTab();
+      session = now;
+      await act(() => auth.accountMissing());
+      expect(session).toBe(now);
+      expect(fake.stores.get("deleted-accounts")?.size ?? 0).toBe(0);
+      expect(finds.get(BEN.id)).toEqual([2, 3]);
+      expect(localStorage.getItem(settingsOf(BEN))).toBe("Ben's");
+    });
+
     it("keeps a walk of another account", async () => {
       await bensTab();
       walk = { userId: ANNA.id };

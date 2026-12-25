@@ -89,7 +89,8 @@ let session = null;
 let tours = 0;
 let me = 0;
 let down = false;
-/** How the server ends a deletion; the session is over at once either way. */
+/** How the server ends a deletion. The session is over at once, except with a
+ * 404: then the account was gone before, and its session was left. */
 let deletion = 204;
 
 const types = {
@@ -119,6 +120,10 @@ const server = createServer(async (req, res) => {
   if (path === "/auth/logout") session = null;
   if (path === "/auth/login" || path === "/auth/register")
     session = JSON.parse(body).email === ANNA.user.email ? ANNA : BEN;
+  if (path === "/privacy/delete-account" && deletion === 404) {
+    res.writeHead(404, { "Content-Type": "application/json" });
+    return res.end(JSON.stringify({ message: "Account not found" }));
+  }
   if (path === "/privacy/delete-account") {
     session = null;
     await new Promise((resolve) => setTimeout(resolve, 2500));
@@ -322,6 +327,12 @@ const keptFor = (page, a) =>
     if (JSON.stringify(finds).includes(id)) kept.push("find");
     return kept.join(" ");
   }, a.user.id);
+async function askDeletion(page) {
+  await page.goto(`${BASE}/account`);
+  await page.getByRole("button", { name: /Delete my account/ }).click();
+  await page.getByLabel(/Type your account email/).fill(ANNA.user.email);
+  await page.locator(".privacy-section__delete button[type='submit']").click();
+}
 async function signOut(page, size) {
   if (size === "phone") {
     await page.getByRole("button", { name: "Menu" }).click();
@@ -558,10 +569,7 @@ for (const [status, how] of [
   const { context, page } = await start("desktop");
   deletion = status;
   await storeForAccounts(page);
-  await page.goto(`${BASE}/account`);
-  await page.getByRole("button", { name: /Delete my account/ }).click();
-  await page.getByLabel(/Type your account email/).fill(ANNA.user.email);
-  await page.locator(".privacy-section__delete button[type='submit']").click();
+  await askDeletion(page);
   await wait(500);
   let next = page;
   if (how === "reload") await page.reload();
@@ -586,6 +594,28 @@ for (const [status, how] of [
   check(
     `${what}: the other account keeps its own`,
     (await keptFor(next, BEN)) === "settings shared find",
+  );
+  await context.close();
+}
+
+// The account was gone before; only its session was left.
+{
+  const { context, page } = await start("desktop");
+  deletion = 404;
+  await storeForAccounts(page);
+  await askDeletion(page);
+  await page.getByText("This account no longer exists").waitFor();
+  await wait(1000);
+  await page.reload();
+  await page.waitForURL(/\/welcome$/);
+  await wait(1500);
+  check(
+    "account gone before: nothing of it stays, and it is signed out",
+    (await keptFor(page, ANNA)) === "" && session === null,
+  );
+  check(
+    "account gone before: the other account keeps its own",
+    (await keptFor(page, BEN)) === "settings shared find",
   );
   await context.close();
 }

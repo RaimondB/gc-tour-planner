@@ -989,18 +989,30 @@ export async function deleteAccount(
   input: DeleteAccountInput,
   account: AuthUser | null,
 ): Promise<void> {
-  const same = (email: string) => email.trim().toLowerCase();
-  await request<void>("/privacy/delete-account", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(account && same(account.email) === same(input.email)
-        ? { [ACCOUNT_HEADER]: account.id }
-        : {}),
+  const plain = (email: string) => email.trim().toLowerCase();
+  let status = 0;
+  await request<void>(
+    "/privacy/delete-account",
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(account && plain(account.email) === plain(input.email)
+          ? { [ACCOUNT_HEADER]: account.id }
+          : {}),
+      },
+      body: JSON.stringify(input),
     },
-    body: JSON.stringify(input),
-  });
+    (res) => (status = res.status),
+  );
+  if (status !== 204) throw new Error(`Deletion not confirmed: ${status}`);
 }
+
+/** The server's answer to a deletion when the account was gone already. */
+export const isAccountMissing = (err: unknown): boolean =>
+  err instanceof ApiError &&
+  err.status === 404 &&
+  err.body.includes("Account not found");
 
 // ── Imported walks (FR-A1–FR-A5, ADR-0044) ────────────────────────────────
 

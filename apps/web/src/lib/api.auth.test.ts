@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
+  deleteAccount,
   fetchLiveMe,
   fetchMe,
   login,
@@ -55,6 +56,33 @@ describe("auth api client", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     setUnauthorizedHandler(null);
+  });
+
+  it("names the account in its deletion only when the typed email is its own", async () => {
+    fetchMock.mockImplementation(
+      async () => new Response(null, { status: 204 }),
+    );
+    const named = async (email: string, user: typeof USER | null = USER) => {
+      await deleteAccount({ email }, user);
+      return new Headers(lastInit(fetchMock).headers).get("X-Gctp-Account");
+    };
+    expect(await named(USER.email)).toBe(USER.id);
+    expect(await named(` ${USER.email.toUpperCase()} `)).toBe(USER.id);
+    expect(await named("other@example.com")).toBeNull();
+    expect(await named(USER.email, null)).toBeNull();
+  });
+
+  it("takes only a 204 for a deletion", async () => {
+    fetchMock.mockImplementation(
+      async () => new Response(null, { status: 204 }),
+    );
+    await deleteAccount({ email: USER.email }, USER);
+    for (const status of [200, 202]) {
+      fetchMock.mockImplementation(async () => new Response("", { status }));
+      await expect(
+        deleteAccount({ email: USER.email }, USER),
+      ).rejects.toThrow();
+    }
   });
 
   it("login posts credentials and parses the AuthUser", async () => {

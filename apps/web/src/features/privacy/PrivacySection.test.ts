@@ -5,8 +5,8 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "../../lib/api.js";
 import { deleteErrorMessage } from "./PrivacySection.js";
 
-const refused = (status: number) =>
-  deleteErrorMessage(new ApiError(status, "/privacy/delete-account", ""));
+const refused = (status: number, body = "") =>
+  deleteErrorMessage(new ApiError(status, "/privacy/delete-account", body));
 
 describe("the message when deleting the account didn't succeed (FR-P15)", () => {
   it("says it isn't certain when no answer came, and what to do", () => {
@@ -17,7 +17,9 @@ describe("the message when deleting the account didn't succeed (FR-P15)", () => 
       refused(500),
       refused(504),
     ])
-      expect(message).toMatch(/isn't certain.*Reload.*still sign in/);
+      expect(message).toBe(
+        "The server didn't confirm that your account was deleted. Reload this page while you're online. If you're signed out, your account was deleted. If you're still signed in, try again.",
+      );
   });
 
   it("says why when the server refused", () => {
@@ -25,5 +27,8 @@ describe("the message when deleting the account didn't succeed (FR-P15)", () => 
     expect(refused(403)).toMatch(/password is incorrect/);
     expect(refused(429)).toMatch(/Too many attempts/);
     expect(refused(404)).toMatch(/^Couldn't delete the account/);
+    expect(refused(404, '{"message":"Account not found"}')).toMatch(
+      /^This account no longer exists/,
+    );
   });
 });

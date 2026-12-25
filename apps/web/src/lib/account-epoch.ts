@@ -167,6 +167,12 @@ export async function deletedAccounts(): Promise<string[]> {
   );
 }
 
+export async function addDeletedNote(account: string): Promise<void> {
+  await (
+    await caches.open(DELETED_CACHE)
+  ).put(DELETED_PATH + account, new Response());
+}
+
 export async function removeDeletedNote(account: string): Promise<void> {
   await (await caches.open(DELETED_CACHE)).delete(DELETED_PATH + account);
 }

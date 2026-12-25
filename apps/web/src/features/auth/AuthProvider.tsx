@@ -18,6 +18,7 @@ import type { AuthUser, LoginInput, RegisterInput } from "@gctp/shared/auth";
 import * as api from "../../lib/api.js";
 import {
   accountEpoch,
+  addDeletedNote,
   assertSameEpoch,
   deletedAccounts,
   removeDeletedNote,
@@ -101,6 +102,11 @@ export interface AuthContextValue {
   sessionEnded: () => Promise<void>;
   /** The account was deleted: nothing of it stays in this browser. */
   accountDeleted: () => Promise<void>;
+  /**
+   * The server doesn't know the account of this session any more. Ends the
+   * session; the next visit removes what is left of the account.
+   */
+  accountMissing: () => Promise<void>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -355,6 +361,20 @@ export function AuthProvider({
     [inTurn, workAs],
   );
 
+  const accountMissing = useCallback(async () => {
+    const id = working.current;
+    try {
+      // The server answered about the session, which may be of an account this
+      // tab doesn't know of yet. Nobody can sign in to a deleted account, so
+      // when the session is this account's now, it was so then.
+      if (!id || (await api.fetchLiveUserId()) !== id) return;
+      await addDeletedNote(id);
+      await api.logout();
+    } catch {
+      // Not certain, or not possible now: a next try gets the same answer.
+    }
+  }, []);
+
   const value = useMemo<AuthContextValue>(() => {
     // Never from `online` or from a failed check: `followLastUser` puts the last
     // user here when there was no answer yet (cold launch offline), and a
@@ -376,6 +396,7 @@ export function AuthProvider({
       logout,
       sessionEnded,
       accountDeleted,
+      accountMissing,
     };
   }, [
     resetting,
@@ -386,6 +407,7 @@ export function AuthProvider({
     logout,
     sessionEnded,
     accountDeleted,
+    accountMissing,
   ]);
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

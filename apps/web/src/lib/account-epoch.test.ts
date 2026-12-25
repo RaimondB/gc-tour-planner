@@ -115,7 +115,7 @@ describe("the service worker's note of a deleted account", () => {
   };
 
   it("is made only when the server says it is done", async () => {
-    for (const status of [400, 401, 403, 500])
+    for (const status of [200, 202, 400, 401, 403, 404, 500])
       expect(await answered(status, "a-1")).toEqual([]);
     expect(await answered(204)).toEqual([]);
     expect(await answered(204, "a-1")).toEqual(["a-1"]);
