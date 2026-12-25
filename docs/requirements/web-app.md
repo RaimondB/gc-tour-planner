@@ -107,11 +107,15 @@ See [design/frontend.md](../design/frontend.md) and
   - **Replans** happen after each Found / DNF / Skip / Go here next, and automatically every few minutes or when the walker leaves the planned path (debounced; poor GPS fixes are ignored). Pace and time-at-cache are calibrated from the walk itself and sent with each replan.
   - **Resume and privacy.**
     - The whole walk is stored on the device (IndexedDB, written on every action). A reload, a killed PWA or a phone restart resumes it.
-    - Signing out ends it.
+    - Signing out ends it. So does signing in with another account, when the walk was started by someone else.
     - The position is sent only in replan requests ([ADR-0037 amendment](../adr/0037-location-awareness-and-follow-mode.md)).
   - **Offline.**
     - The last route stays, and the deadline guard runs on-device (straight-line × 1.3 at the profile pace, never faster).
     - Replans pause, and **Found is queued** and sent when back online.
+    - That holds after the walk has ended too, by **End walk**, saving or signing out, and when the app was closed in between. The finds wait on the device and are sent only for the account that logged them, the next time it is signed in and online (on reconnecting or opening the app).
+    - A find the server didn't take is tried again the next time. Only a cache the account no longer has is dropped without a message.
+    - Before sending or dropping a find, the app confirms with the server that the account that logged it is signed in. Until then the find waits.
+    - A walk stored by a version from before walks knew their account is hidden until the server confirms, online, that the signed-in account owns its caches. Then it goes on, with its finds.
   - **End.** **Save as tour & end** saves the caches actually visited along the walked GPS track as a normal saved tour; **End walk** discards it.
   - **Testing mode (admins).** Admin tools → *Simulate my location*.
     - While it's on, the position comes from map taps instead of GPS, so a walk can be tried from a desk: tap next to a stop to "arrive", tap elsewhere to go off-plan.

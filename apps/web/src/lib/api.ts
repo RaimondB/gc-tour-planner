@@ -773,6 +773,22 @@ export async function fetchMe(): Promise<AuthUser | null> {
   }
 }
 
+/**
+ * Whose session the server itself sees now; `null` when signed out, a rejection
+ * when it can't be asked. With the trailing slash the request falls under the
+ * service worker's network-only rule for `/api/*`, so the answer is always the
+ * server's own.
+ */
+export async function fetchLiveUserId(): Promise<string | null> {
+  try {
+    const raw = await request<unknown>("/auth/me/", { cache: "no-store" });
+    return AuthUser.parse(raw).id;
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) return null;
+    throw err;
+  }
+}
+
 /** Enqueue an Adventure Lab sync for an area (FR-I19); returns the job id to poll. */
 export async function syncAdventureLabs(
   input: AdventureLabSyncRequest,

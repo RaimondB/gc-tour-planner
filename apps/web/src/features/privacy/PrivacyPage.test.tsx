@@ -65,6 +65,13 @@ describe("privacy policy page (FR-P13)", () => {
     expect(screen.queryByText(/Page statistics/)).toBeNull();
   });
 
+  it("says that unsent finds stay on the device after signing out", () => {
+    render(<PrivacyPolicy facts={facts} browser={browser} />);
+    expect(screen.getByText(/also after you sign out/).textContent).toMatch(
+      /account id and the cache/,
+    );
+  });
+
   it("says plainly when the operator's details are missing", () => {
     render(
       <PrivacyPolicy
