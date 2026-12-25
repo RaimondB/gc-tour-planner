@@ -25,6 +25,8 @@
     "test": "turbo run test",
     "test:e2e": "turbo run test:e2e",
     "verify": "exec scripts/verify.sh",
+    "land": "exec node scripts/land.mjs --pnpm-args <<'PNPM_ARGS'\n",
+    "land:check": "exec node scripts/land.mjs --check --pnpm-args <<'PNPM_ARGS'\n",
     "format": "prettier --write \"**/*.{ts,tsx,js,jsx,json,yml,yaml}\"",
     "format:check": "prettier --check \"**/*.{ts,tsx,js,jsx,json,yml,yaml}\"",
     "licenses:check": "pnpm dlx license-checker --production --summary --failOn 'SSPL-1.0;Server Side Public License;RSAL;Commons-Clause;BUSL-1.1;CC-BY-NC-4.0;CC-BY-NC-3.0'",

@@ -15,7 +15,7 @@ The path for any change, from idea to running in prod:
 3. **Independent review.** Someone who didn't build it does the user's task in the running app and reviews the diff; blockers and should-fix items are fixed before UAT. Claude sessions use the [`ux-reviewer`](../../.claude/agents/ux-reviewer.md) agent; the whole path from brief to merge is in the [`feature`](../../.claude/skills/feature/SKILL.md) skill.
 4. **Deploy the branch to UAT for owner acceptance.** UAT runs the in-flight feature branch (check it out + `docker compose up --build -d`); the owner validates the real, container-shape app **before** the PR.
 5. **Push + open a PR** into `main` — only after [the checks the change needs](testing.md#which-checks-a-change-needs) pass locally; paste the `pnpm verify` summary in the PR. Batch commits; every push to an open PR re-runs CI (including e2e when it touches component interfaces or deployment), so no push-fix-push loops. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
-6. **Merge** once CI is green (branch protection enforces a PR + passing checks — see Merge policy).
+6. **Merge** once CI is green, with `pnpm land`, which the owner approves (see [Merge policy](#merge-policy)).
 7. **Promote to prod.** prod tracks `main` on a **separate host**; after the merge, pull `main` + redeploy there — manual (see [release-and-deploy.md](release-and-deploy.md)).
 
 The tiers: **dev** is the author/agent inner loop, **UAT** is the owner's pre-PR acceptance tier (it *does* run feature branches), and **prod** is the always-`main` live tier. Keep prod's checkout exactly on `main`.
@@ -49,14 +49,29 @@ Keep PRs small enough to review in one sitting (~400 lines diff is a rough north
 `main` is **branch-protected** (configured on GitHub):
 
 - A pull request is required — direct pushes to `main` are blocked.
-- The **`build`** and **`licenses`** CI checks must pass, and the branch must be up to date with `main`, before merge. (`docs-links` also runs, but is **advisory** — see CI gate.)
+- The **`build`** and **`licenses`** CI checks must pass, and the branch must be up to date with `main`, before merge. (`docs-links` also runs, but isn't required — see [CI gate](#ci-gate).)
 - No force-pushes or deletions of `main`.
-- **0 required approvals** while this is a solo project (you can't approve your own PR; raise this once there are collaborators). **Admins may bypass** for an emergency hotfix — everything else goes through a PR.
+- The commit status **`owner-approval`** must be set on the PR's last commit. It is a required check like the two above, so GitHub refuses a merge the owner didn't approve. A new commit doesn't have it.
+- **The protection applies to admins too**, so there is no bypass, also not for a hotfix.
+- **0 required approvals** while this is a solo project: you can't approve your own PR, so `owner-approval` does that job. Raise this once there are collaborators.
 - Conversation resolution is required before merge.
+
+Land a PR with two commands ([scripts/land.mjs](../../scripts/land.mjs)):
+
+1. `pnpm land:check <pr>` only reads. It says why the PR can't land yet, or prints the exact command for step 2.
+2. `pnpm land <pr> <full commit> '<PR title>'` sets `owner-approval` on that commit and merges it. **The owner approves this command; that is the approval of the merge.** In a Claude session it is the permission request for the command, so show the owner the change first.
+
+- **Run both from an up-to-date checkout of `main`,** not from the PR's branch: a branch that changes the script would land itself by its own rules.
+- `pnpm land` changes nothing unless the PR is open, not a draft, goes to `main`, and has exactly that last commit and title; the branch is up to date with `main`; every review conversation is resolved; and every check that ran on the commit is finished and green, so also `e2e` and `docs-links`.
+- It looks at the PR again just before it sets the mark. A gap of about a second stays, in which someone could change the title or the base branch; the command then reports that the PR isn't merged as approved. The commit can't change unnoticed: GitHub merges only the one given.
+- **When the merge doesn't happen, it takes the mark back** (`owner-approval` becomes `failure`), also after Ctrl-C. Solve the reason it gives and run the command again. If it says the mark may still be there, tell the owner: that commit could be merged without a new approval.
+- **After a forced kill** (`SIGKILL`, a crash) or when it doesn't know the result, look at the PR. If it is still open, run the same line again.
+- When the PR was already merged as given, it says so and changes nothing.
+- Don't set `owner-approval` by hand and don't merge with `gh pr merge` or the button on GitHub.
 
 Then:
 
-- **Merge commit, never squash or rebase-merge** (`gh pr merge --merge`). The PR's commits stay in the history as they were tested, and the merge commit groups them: `git log --first-parent main` shows one entry per PR.
+- **Merge commit, never squash or rebase-merge** (`pnpm land` does this). The PR's commits stay in the history as they were tested, and the merge commit groups them: `git log --first-parent main` shows one entry per PR.
 - **Bring the branch up to date with `main` first**, by rebasing it (see [Several PRs in flight](#several-prs-in-flight)), so the graph stays readable. Don't merge `main` into the branch.
 - **Tidy the branch before merging.** Each commit is one logical step with a Conventional Commit message. Fold fixups and WIP commits into the commit they belong to.
 - **Undo a PR** by reverting its merge commit: `git revert -m 1 <merge-commit>`. To bring the change back later, revert that revert first; merging the same branch again doesn't restore it.
@@ -67,25 +82,25 @@ Then:
 
 Parallel sessions each work on their own branch in their own worktree (with its own dev slot, see [release-and-deploy.md](release-and-deploy.md#parallel-worktrees-dev-slots)). Branch protection requires a branch to be up to date with `main`, so merges land **one at a time, in an agreed order**:
 
-1. Merge the first PR on green CI.
+1. Land the first PR on green CI.
 2. Rebase the next branch on the new `main`, run [its checks](testing.md#which-checks-a-change-needs) again, and push with `git push --force-with-lease`.
-3. Wait for its CI, then merge; repeat.
+3. Wait for its CI, then land it; repeat. The rebased commit needs its own `owner-approval`, so ask the owner only when the PR is next.
 
-After a merge, delete the remote branch, then `pnpm dev:slot drop` and `git worktree remove` the worktree, then delete the local branch. `gh pr merge --delete-branch` can't delete a local branch while a worktree has it checked out.
+After a merge, delete the remote branch, then `pnpm dev:slot drop` and `git worktree remove` the worktree, then delete the local branch, which git refuses while a worktree has it checked out.
 
 `gh pr edit` fails on this repository (a deprecated Projects API call); change a PR's body with `gh api -X PATCH repos/<owner>/<repo>/pulls/<n> -F body=@<file>`.
 
 ## CI gate
 
-Two checks **gate** every PR (both required by branch protection):
+Two CI checks **gate** every PR (both required by branch protection, next to [`owner-approval`](#merge-policy)):
 
 - **`build`** — `pnpm format:check`, `pnpm lint`, `pnpm typecheck`, `pnpm build`, `pnpm test`. Note: `format:check` does **not** cover Markdown — that's hand-authored prose; see `docs-links` for the check that does apply to it.
 - **`licenses`** — `pnpm licenses:check`. Every runtime dep must be GPLv3-compatible, but this check inspects only the root package, not the dependencies: check those by hand.
 
-One check is **advisory** (runs on every PR, but deliberately **not** in branch protection's required list, so it never blocks a merge):
+One check is **not required** by GitHub (runs on every PR, but deliberately **not** in branch protection's required list):
 
-- **`docs-links`** — lychee, run **offline**: flags relative links and in-page `#anchor`s between Markdown files that don't resolve to a real path/heading. It goes red on a broken link as a visible signal, but a stale doc link shouldn't block shipping code — fix it in-PR or in follow-up. External URLs are intentionally **not** checked (non-deterministic). This is the integrity check for our heavily cross-linked docs/ADRs now that Prettier no longer touches Markdown.
+- **`docs-links`** — lychee, run **offline**: flags relative links and in-page `#anchor`s between Markdown files that don't resolve to a real path/heading. It goes red on a broken link as a visible signal, and `pnpm land` refuses while it is red: fix the link in the PR. External URLs are intentionally **not** checked (non-deterministic). This is the integrity check for our heavily cross-linked docs/ADRs now that Prettier no longer touches Markdown.
 
-`pnpm test:e2e` (Playwright) runs locally before every push that changes the app, in `pnpm verify`, and in the `e2e` workflow when a PR changes component interfaces or deployment ([ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)); it is path-filtered, so it is not a required check (a PR that skips it would never report). Treat red e2e as blocking anyway. Red CI on a **required** check blocks merge; a red `docs-links` does not.
+`pnpm test:e2e` (Playwright) runs locally before every push that changes the app, in `pnpm verify`, and in the `e2e` workflow when a PR changes component interfaces or deployment ([ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)); it is path-filtered, so it is not a required check (a PR that skips it would never report). `pnpm land` refuses on any red or unfinished check, required or not, so a red e2e blocks the merge.
 
-> To promote `docs-links` from advisory to blocking later, add it to branch protection's required-status-checks list (a GitHub repo setting).
+> To make GitHub require `docs-links` too, add it to branch protection's required-status-checks list (a GitHub repo setting).
