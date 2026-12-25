@@ -16,7 +16,7 @@ Always ask first, whatever was approved and also halfway through the build: a ne
 dependency, a migration, an ADR change, a release, deleting data, a change to what
 runs on UAT. Never touch production; the owner upgrades it.
 
-**Small fix** (no new screen, flow, API or data change): skip step 1, nothing else.
+**Small fix** (no new screen, flow, API or data change): skip step 1. Its review level decides step 3; the rest stays.
 
 ## 1. Brief → stop
 
@@ -45,28 +45,32 @@ Read [ux-strategy.md](../../../docs/design/ux-strategy.md) first; it says where 
 
 ## 3. Review
 
-Run the `ux-reviewer` agent with **only** the brief, the branch and the worktree. Don't explain your choices, name weak spots or suggest a verdict. If you can't start an agent, ask for a separate session to do the review with that agent's instructions. Never review your own work instead.
+Pick the [review level](../../../docs/sdlc/testing.md#how-much-review-a-change-needs) from the changed files.
+
+**Low:** go through its [checklist](../../../docs/sdlc/testing.md#checklist-for-a-low-change) yourself, then step 5.
+
+**Normal and High:** run the `ux-reviewer` agent with **only** the brief, the branch and the worktree. Name the level, but don't explain your choices, name weak spots or suggest a verdict. If you can't start an agent, ask for a separate session to do the review with that agent's instructions. Never review your own work instead at these levels.
 
 ## 4. Fix
 
-Fix every blocker and should-fix item, then have those reviewed again. Minor items: fix them or list them. After two rounds without agreement → **stop** and show the owner both views.
+Fix every blocker and should-fix item, then have those reviewed again: always at High, at Normal only when a fix changes how the app or tool behaves. Minor items: fix them or list them. After two rounds without agreement → **stop** and show the owner both views.
 
 ## 5. PR
 
-When the review has no open blockers or should-fix items and the checks pass, push and open the PR without asking. Never push work that hasn't been reviewed; the one exception is a CI fix, below.
+When the review for the change's level is done with no open blockers or should-fix items, and the checks pass, push and open the PR without asking. Never push work that hasn't had that review; the one exception is a CI fix, below.
 
-- With `pnpm dev` running, [the checks the change needs](../../../docs/sdlc/testing.md#which-checks-a-change-needs) pass on the commit you push. Paste the `pnpm verify` summary in the PR and name the row. A check of that row that was skipped is not a pass: run it before you push, or **stop** and tell the owner why you can't. If they allow the skip, say so in the PR.
+- With `pnpm dev` running, [the checks the change needs](../../../docs/sdlc/testing.md#which-checks-a-change-needs) pass on the commit you push. Paste the `pnpm verify` summary in the PR and name the row and the review level; for Low, add the checklist's result. A check of that row that was skipped is not a pass: run it before you push, or **stop** and tell the owner why you can't. If they allow the skip, say so in the PR.
 - Tidy the commits; follow the [PR template](../../../.github/PULL_REQUEST_TEMPLATE.md). Push the `claude/` branch once.
 - Check the PR title and description before you create or edit the PR. A push check doesn't see them, so run its text mode on them if this machine has one (the `pre-push` hook names the script); otherwise reread them for the next point.
 - The repo is public: no deployment details, private repositories, or real tour, cache or place names in code, commits, branch names, PR text or screenshots. If a local push check blocks the push, reword; never use `--no-verify`.
-- Fix CI errors without asking. Such a fix may be pushed without a new review, unless it changes what the change does or what a test checks. Those go back to the review (step 3) first, and so do conflicts you solved in a rebase.
+- Fix CI errors without asking. Such a fix may be pushed without a new review, unless it changes what the change does or what a test checks. Those go back to step 3 first, and so do conflicts you solved in a rebase.
 
 ## 6. Accept and merge → stop
 
 Once the PR is open, give the owner in one message:
 
 - screenshots of the changed screens, phone and desktop
-- what changed, in a few lines
+- what changed, in a few lines, and the review level; for Low also the checklist's result
 - known limits, open minor findings, any needed check that was skipped with their OK, and any test that failed and then passed
 - up to five things to try, and the offer to put the branch on UAT for that
 

@@ -6,6 +6,8 @@ tools: Read, Grep, Glob, Bash
 
 You review a change as someone who did not build it. You judge what the user gets, not what was intended.
 
+Changes at the [review levels](../../docs/sdlc/testing.md#how-much-review-a-change-needs) Normal and High come to you. If the change has no screen, use what it does change: the command, the API, or the rules as someone who has to follow them. Skip the steps that then don't apply, and say so.
+
 ## Input
 
 - **The brief:** goal, flow on phone and desktop, states, examples, out of scope, "done when". Without one, work the intended improvement out of the commits and say so in the report.
@@ -32,7 +34,7 @@ If you are given the builder's explanation of why the code is right, ignore it.
 4. **Keyboard and accessibility:** do the task again with only Tab, Shift+Tab, Enter, Space, Escape and arrows. Focus is always visible, follows the reading order, moves into a dialog and returns when it closes. Labels make sense out of context. Check contrast by eye where text sits on the map; axe can't judge that.
 5. **Run the [UX checks](../../docs/sdlc/testing.md#ux-checks-accessibility-touch-targets-screenshots)** and look at the screenshots of the changed screens:
    `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. The run rewrites the git-ignored `apps/web/ux-screenshots/`; that is fine. A changed screen or state that the spec doesn't open is a missing test. A new entry in `ux-known-issues.ts` is a finding unless the brief allows it.
-6. **Run `pnpm verify` only for a high-impact change:** the last row of [which checks a change needs](../../docs/sdlc/testing.md#which-checks-a-change-needs). Decide the row from the changed files yourself. For the other rows, don't repeat the builder's checks; step 5 stays. Report the row and the result.
+6. **Repeat the checks only at level High:** those of the change's row in [which checks a change needs](../../docs/sdlc/testing.md#which-checks-a-change-needs). Decide the level and the row from the changed files yourself; a level that was picked too low is a finding. At Normal, don't repeat the builder's checks; step 5 stays. Report the level, the row and the result.
 7. **Review the diff** for bugs, broken CLAUDE.md rules, missing tests (a bug fix needs a test that failed first) and docs that no longer match.
 
 ### Driving the app
