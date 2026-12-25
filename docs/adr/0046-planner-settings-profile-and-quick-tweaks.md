@@ -44,7 +44,7 @@ A step shows only the tweaks it uses (the radius belongs to Find caches; the sta
 
 ### 4. Quick tweaks are remembered
 
-The planner keeps the active profile id and the quick tweaks as **overrides** on top of it (`{ radiusM, distanceBudgetMeters, durationMinutes, startPreference, adventuresInclude }`), persisted on the device like the rest of the planner state (ADR-0029: a provider above the router, saved on change), so they survive reloads and new sessions. The effective settings are the profile with the overrides applied.
+The planner keeps the active profile id and the quick tweaks as **overrides** on top of it (`{ radiusM, distanceBudgetMeters, durationMinutes, startPreference, adventuresInclude }`), persisted in the browser for the account, like the rest of the planner state (ADR-0029: a provider above the router, saved on change), so they survive reloads and new sessions. The effective settings are the profile with the overrides applied.
 
 - **Picking a profile** sets the quick tweaks to that profile's defaults — an explicit choice always wins over remembered tweaks.
 - A tweak that differs from the profile's default is marked, with **Reset to profile** (one tap) for all of them.

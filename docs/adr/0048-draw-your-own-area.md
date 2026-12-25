@@ -45,8 +45,8 @@ cluster, so that raising the distance or time lets more of the area in.
    centroid, and the card says so (*120 caches inside — planning the 50
    nearest its centre. Draw a smaller area to choose.*). No planner change:
    the server's own cap is never reached from the app.
-5. **Kept on this device.** The outline is stored in local storage
-   (`gctp:drawn-area`) until cleared, so it survives a reload and a step
+5. **Kept in this browser, for the account.** The outline is stored in local
+   storage (`drawn-area`, under the account's id) until cleared, so it survives a reload and a step
    change. It is drawn (orange dashed, the cluster accent) in *Pick a cluster*
    and under its plan in *Plan & export*; drawing ends when the step changes.
    It is not sent to the server and not saved with a tour — the planned tour
