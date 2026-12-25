@@ -92,7 +92,7 @@ isolated on its own Docker network behind a **dedicated Cloudflare Tunnel** with
 The path for any change:
 
 1. **dev** — the author/agent iterates and self-validates (`pnpm dev`; unit / integration / e2e per [testing.md](testing.md)).
-2. **PR** — after an independent review, push the branch and open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links).
+2. **PR** — after [the review its level asks for](testing.md#how-much-review-a-change-needs), push the branch and open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links).
 3. **UAT** — when the owner wants to try the change before the merge, deploy the **feature branch** to UAT, after the owner's OK. On the UAT host:
    - `git fetch && git checkout <branch> && git pull --ff-only`
    - `cd infra && docker compose up --build -d` — recreates the stack + the `cloudflared` connector (migrations run via the one-shot `migrate` service, below). A single service is enough for a web-only change: `docker compose up --build -d web`.

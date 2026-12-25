@@ -23,15 +23,43 @@ The bigger the impact, the more checks. When several rows apply, run the checks 
 | Tools that affect neither the app nor how tests or the dev stack start | the quick checks, plus the tool's own integration test if it has one |
 | Web only | the quick checks and `e2e` |
 | API or planner | everything: `pnpm verify` |
-| `packages/shared`, `packages/db`, auth, offline/PWA, dependencies, `infra/`, CI, test setup, build and lint configuration (`packages/config`, `turbo.json`, tsconfig), `pnpm dev` and its scripts | everything, and the reviewer runs everything too |
+| `packages/shared`, `packages/db`, auth (including device pairing), offline/PWA, privacy (which personal data is stored and why, who can see, share or delete it, `/privacy`), protection against misuse (such as request limits, input checks and security headers), dependencies, `infra/`, CI, test setup, build and lint configuration (`packages/config`, `turbo.json`, tsconfig), `pnpm dev` and its scripts, the tools for checks, pushes and merges (such as `scripts/verify.sh` and `scripts/land.mjs`) | everything: `pnpm verify` |
 
 Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, under two minutes. For a web-only change, add `e2e` to that list.
 
 - **A new or changed test is not test setup.** It follows the row of the code it tests. Test setup is what many tests share: the Playwright and Vitest configuration, helpers and shared fixtures (such as `global-setup.ts`, `import-files.ts`, `ux-audit.ts`, `integration-helpers.ts`, `test-helpers.ts`) and the scripts that start the tests. A new fixture for one spec is not.
 - **While building or fixing,** run only the tests for the part that changed.
 - **Before the push,** run the row's checks once, on the final version after taking in `main`. Run them again only when the code changes after that.
-- **The reviewer** uses the app, reads the diff and tries to break it. For a change to the screens that includes the [UX checks](#ux-checks-accessibility-touch-targets-screenshots), for their screenshots. Only for the last row does the reviewer run everything: on the branch under review, so before the builder's own run for the push.
-- **In the PR,** name the row next to the summary. A selection always ends as INCOMPLETE; that is fine when every check of the row passed, or the owner allowed the skip.
+- **The reviewer** repeats these checks only at the review level [High](#how-much-review-a-change-needs): on the branch under review, so before the builder's own run for the push.
+- **In the PR,** name the row and the review level next to the summary. A selection always ends as INCOMPLETE; that is fine when every check of the row passed, or the owner allowed the skip.
+
+### How much review a change needs
+
+This is the only place that defines the review levels. The builder picks the level from the changed files, and again when the change is finished. When several levels fit, or it is unclear which one does, take the highest of them.
+
+| Level | Change | Review |
+|---|---|---|
+| **Low** | docs; a small fix: something that exists now does or shows what it was meant to, such as a typo, a wrong colour or a crash, without a new screen, flow, API or data change | no separate review: the builder goes through [the checklist](#checklist-for-a-low-change) |
+| **Normal** | a new screen, flow or API, or one that is meant to work or look different from before; a changed planner result; a separate tool that is new or meant to work differently; **everything this table doesn't name**, such as a refactor or a background job | one separate review |
+| **High** | everything in the last row of the table above; a change to only tests; the rules for tests, checks, reviews, pushes, merges and permissions, also when only docs, agent or skill files change | a separate review that also repeats the checks of the change's row, and a second round after fixes |
+
+- **The area beats the size.** A one-line fix in the login is High. Docs that only describe such an area stay Low.
+- **Tests that come with a feature or fix** follow its level. Changing or removing an existing test so that it checks less is High.
+- **A separate review** is done by someone who didn't build the change. They get the brief and the branch, not the builder's reasoning. They do the user's task in the app, read the diff and try to break the change. For changed screens they also run the [UX checks](#ux-checks-accessibility-touch-targets-screenshots), for their screenshots. For a tool they use the tool; for rules they follow the text.
+- **Blockers and should-fix items** are fixed at every level. At Normal the reviewer looks again only when a fix changes how the app behaves (for a tool: how the tool behaves). At High they always look at the fixes. An item stays open until it is fixed and, where needed, looked at again.
+- **Ready to push** means: at Low, every point of the checklist that applies holds; at Normal and High, the review has no open blockers or should-fix items. At every level the checks from the table above pass too.
+- **When a problem slips through** at Low or Normal, that kind of change moves up a level: add it to this table.
+
+#### Checklist for a Low change
+
+Go through it on the finished change and put the result in the PR. If a point fails, fix it and check that point again.
+
+1. **Still Low.** The full diff against `main` holds nothing from Normal or High.
+2. **Every promise is checked.** For each thing the commits, docs or PR say the change does, name the test, or say how you tried it.
+3. **It agrees with the rest.** Search for other places that state the same rule or show the same data. None of them contradicts the change.
+4. **Docs: read them as a newcomer.** It is clear who does what and when, exceptions included, and the commands and paths exist.
+5. **Fix of behaviour: the new test fails on the old code,** with the symptom that was reported. A corrected text or colour needs no new test.
+6. **Fix: used in the running app,** on phone and desktop size, also after a reload and when done twice. A fix that touches offline behaviour is High, so offline isn't part of this list. Look at the screenshots of a changed screen; measure the contrast of changed colours.
 
 ## Unit tests — pure functions
 
