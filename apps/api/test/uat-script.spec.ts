@@ -88,10 +88,9 @@ const world = () => ({
     string,
     ReturnType<typeof composeFile>
   >,
-  migrations: { [OLD]: [FIRST], [MAIN]: [FIRST], [NEW]: [FIRST] } as Record<
-    string,
-    string[]
-  >,
+  migrations: Object.fromEntries(
+    [OLD, MAIN, NEW, OTHER].map((commit) => [commit, [FIRST]]),
+  ),
   applied: [FIRST],
   migrationError: "",
   migrationsBeforeError: 0,

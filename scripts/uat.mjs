@@ -553,7 +553,42 @@ async function branchMigrations(commit) {
   };
 }
 
-async function migrationProblems(commit) {
+/** Migrations that UAT ran with another text than the branch has. */
+async function changedMigrations(commit, applied, uat) {
+  const problems = [];
+  const compared = new Set();
+  const versions = new Set(RUNNING.map((service) => uat[service].commit));
+  for (const version of [...versions].filter(Boolean)) {
+    const { names } = await branchMigrations(version);
+    for (const name of names) compared.add(name);
+    const changed = await git(
+      "the migrations can't be compared",
+      ...["diff", "--name-only", version, commit, "--", `${MIGRATIONS}/`],
+    );
+    for (const name of applied) {
+      const file = `${MIGRATIONS}/${name}.sql`;
+      // A file that one of the two lacks is no change: that is told apart.
+      if (names.includes(name) && changed.split("\n").includes(file)) {
+        problems.push(
+          `${file} changed after it ran on UAT: put it back, and make a new ` +
+            `migration for the change`,
+        );
+      }
+    }
+  }
+  const unknown = applied.filter((name) => !compared.has(name));
+  const notes =
+    unknown.length > 0
+      ? [
+          `these migrations of UAT's database can't be compared with what ran: ` +
+            `${unknown.join(", ")}. The versions UAT runs don't have them, or ` +
+            `don't say their commit. Check that the branch didn't change them`,
+        ]
+      : [];
+  return { problems, notes };
+}
+
+async function migrationProblems(commit, uat) {
   const problems = [];
   const applied = await appliedMigrations();
   const { names: files, others } = await branchMigrations(commit);
@@ -561,6 +596,10 @@ async function migrationProblems(commit) {
     problems.push(`${MIGRATIONS}/${file} is not an .sql file`);
   }
   const pending = files.filter((name) => !applied.includes(name));
+  const changed = await changedMigrations(
+    ...[commit, applied.filter((name) => files.includes(name)), uat],
+  );
+  problems.push(...changed.problems);
   for (const name of applied.filter((name) => !files.includes(name))) {
     problems.push(
       `UAT's database has the migration ${name}, which the branch lacks: it ` +
@@ -587,7 +626,7 @@ async function migrationProblems(commit) {
     }
     problems.push(...(await backupProblems()));
   }
-  return { problems, pending };
+  return { problems, pending, notes: changed.notes };
 }
 
 const backupDir = () => settings.get("UAT_BACKUP_DIR") ?? "";
@@ -1070,10 +1109,10 @@ async function examine(branch, uat) {
     problems.push(`the branch is ${behind} commit(s) behind main`);
   }
   const compose = await composeProblems(heads, uat);
-  const migrations = await migrationProblems(commit);
+  const migrations = await migrationProblems(commit, uat);
   return {
     commit,
-    notes: compose.notes,
+    notes: [...compose.notes, ...migrations.notes],
     pending: migrations.pending,
     problems: [...problems, ...compose.problems, ...migrations.problems],
   };
@@ -1117,6 +1156,7 @@ async function check(branch) {
     );
   }
   if (problems.length > 0) {
+    if (notes.length > 0) say(`Good to know:${lines(notes)}\n`);
     stop(`${branch} can't go to UAT yet:${lines(problems)}`);
   }
   const replaces = versionText(uat);
