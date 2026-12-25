@@ -92,11 +92,14 @@ export function accountItems(prefix: string): string[] {
     .map((k) => prefix + k.slice(start.length));
 }
 
-/** Remove one item for every account in this browser. */
-export function removeForAllAccounts(name: string): void {
-  for (const k of storedKeys())
-    if (k.startsWith(ACCOUNT_PREFIX) && k.endsWith(`:${name}`))
-      writeStored(k as StoredKey, null);
+/** Remove one item for every account in this browser, or only where it holds `value`. */
+export function removeForAllAccounts(name: string, value?: unknown): void {
+  for (const k of storedKeys()) {
+    if (!k.startsWith(ACCOUNT_PREFIX) || !k.endsWith(`:${name}`)) continue;
+    const key = k as StoredKey;
+    if (value === undefined || readStored(key) === JSON.stringify(value))
+      writeStored(key, null);
+  }
 }
 
 /**

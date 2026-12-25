@@ -98,6 +98,8 @@ export const ACCOUNT_CACHES = ["auth-me", "saved-tours"] as const;
  */
 export async function clearAccountCopies(): Promise<void> {
   removeForAllAccounts("opened-tour-id");
+  // The step that shows that tour has nothing to show without it.
+  removeForAllAccounts("ui:active-step", "tour");
   // Not awaited: later writes come after this one, so nothing depends on a
   // slow IndexedDB.
   void pruneCachedTours([]);

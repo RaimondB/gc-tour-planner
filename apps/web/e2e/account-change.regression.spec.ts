@@ -395,6 +395,11 @@ test("the same person keeps the settings, and offline the session and tours", as
   await expect
     .poll(() => cachesOnMap(page), { timeout: 15_000 })
     .toContain(ANNA.mark);
+  // The opened tour was closed with the session, and so was its step.
+  await expect(page.getByText("Pick a cluster first.")).toBeHidden();
+  await expect(
+    page.getByRole("button", { name: /Find clusters/ }),
+  ).toBeVisible();
   expect((await allStored(page))[keyOf(ANNA, "planner-settings")]).toContain(
     String(CENTER[0]),
   );

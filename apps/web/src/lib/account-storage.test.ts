@@ -139,6 +139,15 @@ describe("stored items belong to an account", () => {
     expect(Object.keys(localStorage)).toEqual(["gctp:account:ben:viewport"]);
   });
 
+  it("removes one item only where it holds a given value", () => {
+    writeStored(accountKey("ui:active-step", "anna"), '"tour"');
+    writeStored(accountKey("ui:active-step", "ben"), '"clusters"');
+    removeForAllAccounts("ui:active-step", "tour");
+    expect(Object.keys(localStorage)).toEqual([
+      "gctp:account:ben:ui:active-step",
+    ]);
+  });
+
   it("a device preference is the same for everyone", () => {
     const { result } = renderHook(() =>
       useDeviceState("reticle-hint-seen", false),
