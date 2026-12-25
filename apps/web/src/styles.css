@@ -4343,6 +4343,40 @@ button.danger:hover:not(:disabled) {
   flex-shrink: 0;
   padding: 0.3rem 0.8rem;
 }
+/* A longer text than the privacy notice, so a column of its own width. */
+.google-linked-notice {
+  position: fixed;
+  left: 50%;
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  transform: translateX(-50%);
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  align-items: flex-end;
+  box-sizing: border-box;
+  width: min(34rem, calc(100vw - 2rem));
+  max-height: calc(100dvh - 2rem);
+  overflow-y: auto;
+  padding: 0.9rem 1rem;
+  background: #1e293b;
+  color: #f8fafc;
+  border-radius: 6px;
+  box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+}
+.google-linked-notice p {
+  margin: 0;
+  line-height: 1.45;
+}
+.google-linked-notice a {
+  color: #fdba74;
+}
+.google-linked-notice button {
+  flex-shrink: 0;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0.3rem 1rem;
+}
 .auth-card.privacy-section {
   max-width: 40rem;
 }

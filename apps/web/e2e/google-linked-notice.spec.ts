@@ -1,0 +1,62 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { expect, test } from "@playwright/test";
+
+/**
+ * The message after the first Google sign-in to an existing account (FR-P5b).
+ * The API's side, up to the address with the marker, is covered by
+ * google-sign-in.integration.spec; here the app opens at that address.
+ */
+for (const device of [
+  { name: "desktop", use: { viewport: { width: 1280, height: 800 } } },
+  {
+    name: "phone",
+    use: {
+      viewport: { width: 412, height: 915 },
+      hasTouch: true,
+      isMobile: true,
+    },
+  },
+])
+  test.describe(device.name, () => {
+    test.use(device.use);
+
+    test("says what happened, closes, and stays away after a reload", async ({
+      page,
+    }) => {
+      const notice = page
+        .getByRole("status")
+        .filter({ hasText: "Your account is now linked to Google." });
+
+      await page.goto("/?from=google&google_linked=1");
+      await expect(notice).toBeInViewport({ ratio: 1, timeout: 15_000 });
+      await expect(notice).toContainText("disconnected paired devices");
+      await expect(page).toHaveURL(/\/\?from=google$/);
+
+      await notice.getByRole("button", { name: "Close" }).click();
+      await expect(notice).toHaveCount(0);
+
+      await page.reload();
+      await expect(page.locator(".maplibregl-canvas")).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(notice).toHaveCount(0);
+      await expect(page).toHaveURL(/\/\?from=google$/);
+    });
+
+    test("leads to Account, where a new password can be set", async ({
+      page,
+    }) => {
+      await page.goto("/?google_linked=1");
+      await page
+        .getByRole("status")
+        .filter({ hasText: "Your account is now linked to Google." })
+        .getByRole("link", { name: "Account" })
+        .click();
+      await expect(
+        page.getByRole("heading", { name: "Set a password" }),
+      ).toBeVisible();
+      await expect(page).toHaveURL(/\/account$/);
+    });
+  });
