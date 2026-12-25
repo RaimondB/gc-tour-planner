@@ -427,6 +427,68 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(status).toBe(0);
     });
 
+    const FILE = `packages/db/migrations/${FIRST}.sql`;
+    const versions = `api=${OLD},jobs=${OLD},web=${OTHER}`;
+    it.each([
+      ["the version UAT runs", OLD, OLD, OLD],
+      ["one of the versions UAT runs", OTHER, OTHER, versions],
+    ])(
+      "refuses a migration that differs from %s",
+      async (_, from, web, line) => {
+        const change = (w: World) => {
+          w.images[oldImage.web].label = web;
+          w.migrations[OTHER] = [FIRST];
+          w.diffs[`${from}..${NEW}`] = [FILE];
+        };
+        for (const command of ["check claude/x", DEPLOY.replace(OLD, line)]) {
+          const result = await uat(command, change);
+          expect(result.stderr).toContain(
+            `${FILE} changed after it ran on UAT`,
+          );
+          expect(result.status).toBe(1);
+          expectUntouched(result);
+        }
+      },
+    );
+
+    it("accepts a changed migration that UAT doesn't have yet", async () => {
+      const { status } = await uat("check claude/x", (w) => {
+        withMigration(w);
+        w.migrations[OLD] = [FIRST, SECOND];
+        w.diffs[`${OLD}..${NEW}`] = [`packages/db/migrations/${SECOND}.sql`];
+      });
+      expect(status).toBe(0);
+    });
+
+    it.each([
+      [
+        "web's commit isn't known",
+        (w: World) => void (w.images[oldImage.web].label = undefined),
+        FIRST,
+      ],
+      [
+        "it isn't in the version UAT runs",
+        (w: World) => {
+          withMigration(w);
+          w.applied = [FIRST, SECOND];
+        },
+        SECOND,
+      ],
+    ])(
+      "says a migration can't be compared when %s",
+      async (_, change, name) => {
+        const { stdout, status } = await uat("check claude/x", (w) => {
+          // Nothing left to compare with, so also api and jobs.
+          change(w);
+          if (name === FIRST) {
+            for (const s of SERVICES) w.images[oldImage[s]].label = undefined;
+          }
+        });
+        expect(stdout).toContain(`can't be compared with what ran: ${name}`);
+        expect(status).toBe(0);
+      },
+    );
+
     it("mentions what main changed in other services since", async () => {
       const { stdout, status } = await uat(
         "check claude/x",

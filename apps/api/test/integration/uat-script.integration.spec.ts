@@ -417,6 +417,17 @@ describe("pnpm uat on a real stack", { timeout: 600_000 }, () => {
     expect(sql("SELECT id FROM first", "restored")).toBe("7");
   });
 
+  it("refuses a migration that changed after it ran", () => {
+    branch("edited", {
+      "packages/db/migrations/1000000000001_first.sql": `${HEADER}CREATE TABLE first (id bigint);\n`,
+      "packages/db/migrations/1000000000003_second.sql": `${HEADER}CREATE TABLE second (id int);\n`,
+    });
+    const { stderr, status } = uat("pnpm uat check edited");
+    expect(stderr).toContain("1000000000001_first.sql changed after it ran");
+    expect(stderr).not.toContain("1000000000003_second.sql changed");
+    expect(status).toBe(1);
+  });
+
   it("goes back to kept images, and leaves the database alone", () => {
     const [now] = running();
     const { stdout, status } = uat(`pnpm uat back ${web} --replaces ${now}`);
