@@ -123,9 +123,9 @@ export function PrivacyPolicy({
       <h2>What is stored, and why</h2>
       <ul>
         <li>
-          <strong>Your account:</strong> email address, display name, and either
-          your password — stored only as a one-way hash — or your Google account
-          id if you sign in with Google; optionally your Geocaching account
+          <strong>Your account:</strong> email address, display name, whether
+          Google has confirmed that address, and your password if you set one,
+          stored only as a one-way hash; optionally your Geocaching account
           GUID, used only to look up your Adventure Lab progress
           {labs ? (
             <> (it is sent to {labs} for that — see below)</>
@@ -291,7 +291,8 @@ export function PrivacyPolicy({
           <li>
             <strong>Sign in with Google:</strong> only if you choose it. Google
             then knows you signed in to this site; this site receives your email
-            address, name and Google account id.
+            address, name and Google account id. It uses the address and name
+            for your account, and doesn&rsquo;t store the Google account id.
           </li>
         )}
         {browser.turnstile && (
