@@ -227,6 +227,23 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
       .where("email", "=", email)
       .executeTakeFirstOrThrow();
 
+  /** Until `work` is done, or a statement waits for another one's lock. */
+  async function settledOrWaiting(work: Promise<unknown>): Promise<void> {
+    let settled = false;
+    const done = () => void (settled = true);
+    work.then(done, done);
+    for (let i = 0; i < 500 && !settled; i++) {
+      const { rows } = await sql<{ n: number }>`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`.execute(
+        pg.db,
+      );
+      if (rows[0]!.n > 0) return;
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    if (!settled) throw new Error("neither done nor waiting for a lock");
+  }
+
   const sessionCount = async (userId: string) => {
     const valkeyClient = app.get(VALKEY);
     let count = 0;
@@ -474,6 +491,27 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
     expect(await deviceStatus(token)).toBe(401);
   });
 
+  it("still says what was reset when storing the new session fails first", async () => {
+    const email = newEmail();
+    await register(email);
+    vi.spyOn(sessions, "create").mockRejectedValueOnce(
+      new Error("valkey went away"),
+    );
+
+    const failed = await google(email);
+    expect(failed.status).toBe(500);
+    expect(failed.headers["set-cookie"]).toBeUndefined();
+    const ttl = await app
+      .get(VALKEY)
+      .ttl(`reset-notice:${(await user(email)).id}`);
+    expect(ttl / 86_400).toBeCloseTo(30, 1);
+
+    const second = await google(email).expect(302);
+    expect(second.headers.location).toBe("/?from=google&google_linked=1");
+    const third = await google(email).expect(302);
+    expect(third.headers.location).toBe("/?from=google");
+  });
+
   it("refuses the sign-in when the password keeps coming back, at most three rounds", async () => {
     const email = newEmail();
     await register(email);
@@ -551,6 +589,89 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
     expect(late.status).toBe(409);
     expect((await user(email)).password_hash).toBeNull();
     await passwordLogin(email, NEW_PASSWORD).expect(401);
+  });
+
+  it("a password change past its session check doesn't undo a sign-in that finishes before it writes", async () => {
+    const email = newEmail();
+    const before = await register(email);
+    const exists = sessions.exists.bind(sessions);
+    vi.spyOn(sessions, "exists").mockImplementationOnce(async (sid) => {
+      const ok = await exists(sid);
+      expect(ok).toBe(true);
+      await google(email).expect(302);
+      return ok;
+    });
+
+    await post("/auth/password", before, {
+      currentPassword: PASSWORD,
+      newPassword: NEW_PASSWORD,
+    }).expect(409);
+
+    expect((await user(email)).password_hash).toBeNull();
+  });
+
+  it("the same when it read the account just after the password was removed", async () => {
+    const email = newEmail();
+    const before = await register(email);
+    const users = app.get(UsersRepository);
+    const arrived = gate();
+    const removed = gate();
+    const checked = gate();
+    const done = gate();
+
+    const findById = users.findById.bind(users);
+    vi.spyOn(users, "findById").mockImplementationOnce(async (id) => {
+      arrived.open();
+      await removed.opened;
+      const row = await findById(id);
+      expect(row).toMatchObject({ passwordHash: null, emailConfirmed: false });
+      return row;
+    });
+    const exists = sessions.exists.bind(sessions);
+    vi.spyOn(sessions, "exists").mockImplementationOnce(async (sid) => {
+      const ok = await exists(sid);
+      expect(ok).toBe(true); // the sessions are ended just after this
+      checked.open();
+      await done.opened;
+      return ok;
+    });
+    const change = post("/auth/password", before, {
+      newPassword: NEW_PASSWORD,
+    }).then((r) => r);
+    await arrived.opened;
+    const end = sessions.destroyAllForUser.bind(sessions);
+    vi.spyOn(sessions, "destroyAllForUser").mockImplementationOnce(
+      async (id) => {
+        removed.open();
+        await checked.opened;
+        return end(id);
+      },
+    );
+    await google(email).expect(302);
+    done.open();
+
+    expect((await change).status).toBe(409);
+    expect((await user(email)).password_hash).toBeNull();
+  });
+
+  it("of two password changes at the same moment, the later write is refused", async () => {
+    const email = newEmail();
+    const login = await register(email);
+    const exists = sessions.exists.bind(sessions);
+    vi.spyOn(sessions, "exists").mockImplementationOnce(async (sid) => {
+      await post("/auth/password", login, {
+        currentPassword: PASSWORD,
+        newPassword: NEW_PASSWORD,
+      }).expect(204);
+      return exists(sid);
+    });
+
+    await post("/auth/password", login, {
+      currentPassword: PASSWORD,
+      newPassword: "third-passphrase-43",
+    }).expect(409);
+
+    await passwordLogin(email, NEW_PASSWORD).expect(200);
   });
 
   it("a password change that sees the password already removed doesn't survive", async () => {
@@ -670,6 +791,99 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
     await approve(before, waiting.userCode).expect(204);
     expect((await reset).status).toBe(302);
 
+    expect((await poll(waiting.deviceCode)).status).toBe("expired");
+  });
+
+  it("an approval past its session check is dropped, also when the reset is already dropping pairings", async () => {
+    const email = newEmail();
+    const before = await register(email);
+    const waiting = await startPairing();
+    const pairing = app.get(DevicePairingService);
+    const devices = app.get(DevicesRepository);
+    const arrived = gate();
+    const removed = gate();
+    const checked = gate();
+    let dropping: Promise<void> | undefined;
+    const dropStarted = gate();
+
+    // The approval takes the lock only after the password was removed …
+    const approveNow = pairing.approve.bind(pairing);
+    vi.spyOn(pairing, "approve").mockImplementationOnce(async (...args) => {
+      arrived.open();
+      await removed.opened;
+      return approveNow(...args);
+    });
+    // … finds its session, and writes once the reset is at the pairings.
+    const exists = sessions.exists.bind(sessions);
+    vi.spyOn(sessions, "exists").mockImplementationOnce(async (sid) => {
+      const ok = await exists(sid);
+      expect(ok).toBe(true);
+      checked.open();
+      await dropStarted.opened;
+      await settledOrWaiting(dropping!);
+      return ok;
+    });
+    const late = approve(before, waiting.userCode).then((r) => r);
+    await arrived.opened;
+    const end = sessions.destroyAllForUser.bind(sessions);
+    vi.spyOn(sessions, "destroyAllForUser").mockImplementationOnce(
+      async (id) => {
+        removed.open();
+        await checked.opened;
+        return end(id);
+      },
+    );
+    const disconnect = devices.disconnectAll.bind(devices);
+    vi.spyOn(devices, "disconnectAll").mockImplementationOnce((...args) => {
+      dropping = disconnect(...args);
+      dropStarted.open();
+      return dropping;
+    });
+
+    await google(email).expect(302);
+
+    expect((await late).status).toBe(204);
+    expect((await poll(waiting.deviceCode)).status).toBe("expired");
+  });
+
+  it("a device that collects its token between the two steps of disconnecting isn't paired", async () => {
+    const email = newEmail();
+    const before = await register(email);
+    const waiting = await startPairing();
+    await approve(before, waiting.userCode).expect(204);
+    const devices = app.get(DevicesRepository);
+
+    // Runs a poll right after the first of the two statements.
+    let collected: ReturnType<typeof poll> | undefined;
+    const steps = new Set<unknown>();
+    const between = new DevicesRepository(
+      pg.db.withPlugin({
+        transformQuery: ({ node, queryId }) => {
+          if (
+            node.kind === "DeleteQueryNode" ||
+            node.kind === "UpdateQueryNode"
+          )
+            steps.add(queryId);
+          return node;
+        },
+        transformResult: async ({ result, queryId }) => {
+          if (steps.has(queryId) && !collected) {
+            collected = poll(waiting.deviceCode);
+            await settledOrWaiting(collected);
+          }
+          return result;
+        },
+      }),
+    );
+    vi.spyOn(devices, "disconnectAll").mockImplementationOnce((...args) =>
+      between.disconnectAll(...args),
+    );
+
+    await google(email).expect(302);
+
+    const answer = await collected!;
+    if (answer.token) expect(await deviceStatus(answer.token)).toBe(401);
+    else expect(answer.status).toBe("expired");
     expect((await poll(waiting.deviceCode)).status).toBe("expired");
   });
 

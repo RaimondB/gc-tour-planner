@@ -12,6 +12,7 @@ import { AuthService } from "./auth.service.js";
 import type { GoogleProfile } from "./google-oauth.service.js";
 import type { LoginLimiterService } from "./login-limiter.service.js";
 import type { PasswordService } from "./password.service.js";
+import type { ResetNoticeService } from "./reset-notice.service.js";
 import type { SessionService } from "./session.service.js";
 import type { UserRow, UsersRepository } from "./users.repository.js";
 
@@ -33,6 +34,7 @@ describe("AuthService", () => {
     "create" | "destroy" | "destroyAllForUser" | "exists",
     ReturnType<typeof vi.fn>
   >;
+  let notices: Record<"remember" | "take" | "forget", ReturnType<typeof vi.fn>>;
   let resetDevices: ReturnType<typeof vi.fn<(id: string) => Promise<void>>>;
   let limiter: Record<keyof LoginLimiterService, ReturnType<typeof vi.fn>>;
   let service: AuthService;
@@ -54,6 +56,16 @@ describe("AuthService", () => {
       exists: vi.fn().mockResolvedValue(true),
     };
     resetDevices = vi.fn<(id: string) => Promise<void>>();
+    let toTell = false;
+    notices = {
+      remember: vi.fn(async () => void (toTell = true)),
+      take: vi.fn(async () => {
+        const told = toTell;
+        toTell = false;
+        return told;
+      }),
+      forget: vi.fn(),
+    };
     const resets = new AccountResetRegistry();
     resets.register(resetDevices);
     limiter = { hit: vi.fn(), reset: vi.fn() } as never;
@@ -63,6 +75,7 @@ describe("AuthService", () => {
       sessions as unknown as SessionService,
       limiter as unknown as LoginLimiterService,
       resets,
+      notices as unknown as ResetNoticeService,
     );
   });
 
@@ -266,7 +279,7 @@ describe("AuthService", () => {
       users.findByEmail.mockResolvedValue({ ...USER, emailConfirmed: true });
       const result = await service.oauthLogin(verified);
       expect(result.user.id).toBe("u1");
-      expect(result.wasReset).toBe(false);
+      expect(result.tellReset).toBe(false);
       expect(users.create).not.toHaveBeenCalled();
       expect(users.removeUnconfirmedPassword).not.toHaveBeenCalled();
       expect(sessions.destroyAllForUser).not.toHaveBeenCalled();
@@ -277,22 +290,34 @@ describe("AuthService", () => {
       users.findByEmail.mockResolvedValue(USER);
       const result = await service.oauthLogin(verified);
       expect(result.user.id).toBe("u1");
-      expect(result.wasReset).toBe(true);
+      expect(result.tellReset).toBe(true);
       const steps = [
         users.removeUnconfirmedPassword,
         sessions.destroyAllForUser,
         resetDevices,
+        notices.remember,
         users.confirmEmail,
         sessions.create,
+        notices.take,
       ].map((step) => step.mock.invocationCallOrder);
-      expect(steps.map((calls) => calls.length)).toEqual([1, 1, 1, 1, 1]);
+      expect(steps.map((calls) => calls.length)).toEqual([1, 1, 1, 1, 1, 1, 1]);
       expect(steps.flat()).toEqual(steps.flat().toSorted((a, b) => a - b));
+    });
+
+    it("doesn't confirm the address when the message can't be remembered", async () => {
+      users.findByEmail.mockResolvedValue(USER);
+      notices.remember.mockRejectedValue(new Error("valkey went away"));
+      await expect(service.oauthLogin(verified)).rejects.toThrow(
+        "valkey went away",
+      );
+      expect(users.confirmEmail).not.toHaveBeenCalled();
+      expect(sessions.create).not.toHaveBeenCalled();
     });
 
     it("starts the reset again when a password was set meanwhile", async () => {
       users.findByEmail.mockResolvedValue(USER);
       users.confirmEmail.mockResolvedValueOnce(false);
-      expect((await service.oauthLogin(verified)).wasReset).toBe(true);
+      expect((await service.oauthLogin(verified)).tellReset).toBe(true);
       expect(users.removeUnconfirmedPassword).toHaveBeenCalledTimes(2);
       expect(resetDevices).toHaveBeenCalledTimes(2);
     });
@@ -301,7 +326,7 @@ describe("AuthService", () => {
       users.findByEmail.mockResolvedValue(USER);
       users.removeUnconfirmedPassword.mockResolvedValue(false);
       users.findById.mockResolvedValue({ ...USER, emailConfirmed: true });
-      expect((await service.oauthLogin(verified)).wasReset).toBe(false);
+      expect((await service.oauthLogin(verified)).tellReset).toBe(false);
       expect(sessions.destroyAllForUser).not.toHaveBeenCalled();
     });
 
@@ -313,6 +338,7 @@ describe("AuthService", () => {
         UnauthorizedException,
       );
       expect(sessions.create).not.toHaveBeenCalled();
+      expect(notices.forget).toHaveBeenCalledWith("u1");
     });
 
     it("creates an OAuth-only user when none exists", async () => {
@@ -331,7 +357,7 @@ describe("AuthService", () => {
         }),
       );
       expect(result.user.id).toBe("u1");
-      expect(result.wasReset).toBe(false);
+      expect(result.tellReset).toBe(false);
     });
 
     it("refuses an unverified Google email", async () => {

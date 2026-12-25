@@ -55,8 +55,11 @@ Authorization-code flow, shipped in M6-α.
 1. remove the password (only while the address is unconfirmed; if another sign-in just confirmed it, go straight to the session),
 2. `SessionService.destroyAllForUser`,
 3. the resets in `AccountResetRegistry`: the devices module, which imports auth and so can't be imported by it, registers `DevicesRepository.disconnectAll` there (approved pairings are deleted, then tokens revoked),
-4. set `email_confirmed` only `WHERE password_hash IS NULL`. No row: a password was set in the meantime, so back to 1, at most three rounds, then `401`,
-5. create the new session.
+4. remember in Valkey that the user is to be told (`ResetNoticeService`, `reset-notice:<user id>`, 30 days),
+5. set `email_confirmed` only `WHERE password_hash IS NULL`. No row: a password was set in the meantime, so back to 1, at most three rounds, then `401`,
+6. create the new session.
+
+Caches, tours, walks and the share links of tours are kept; the message asks the user to check the tours and links.
 
 A failure on the way gives no session and leaves the address unconfirmed, so the next Google sign-in starts again at 1. An account that a registration creates between the lookup and the insert takes the same steps.
 
@@ -66,7 +69,7 @@ Requests that started earlier don't undo it:
 - **`POST /auth/password`** checks after hashing that its session still exists, and writes only while the stored hash (null counts too) and `email_confirmed` are what it read. Otherwise `409`.
 - **`POST /devices/approve`** locks the user's row, checks that its session still exists, then writes. `disconnectAll` takes the same lock after the sessions have ended, so an approval is either dropped by it or refused with `401`.
 
-The callback then redirects to `OAUTH_POST_LOGIN_REDIRECT` with `google_linked=1` added to its query (`postLoginUrl`). `GoogleLinkedNotice`, on the root route, reads the marker when the app loads, removes it from the address, and shows signed-in users what was reset. It holds the privacy notice back until it is closed.
+The callback then redirects to `OAUTH_POST_LOGIN_REDIRECT` and, when step 4's entry exists, adds `google_linked=1` to its query (`postLoginUrl`). The entry is deleted only after the session was created, so when that fails the next Google sign-in still tells. Deleting the account deletes the entry too. `GoogleLinkedNotice`, on the root route, reads the marker when the app loads, removes it from the address, and shows signed-in users what was reset, in a live region that is filled after the page has loaded, so that screen readers announce it. *Close* and Escape close it and move the focus to the page's main part. It holds the privacy notice back until then. A redirect that never arrives, or a reload before reading, loses the message.
 
 Tests: `apps/api/test/integration/google-sign-in.integration.spec.ts` (over HTTP, real Postgres and Valkey), `apps/web/e2e/google-linked-notice.spec.ts`.
 

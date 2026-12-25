@@ -215,7 +215,7 @@ export class AuthController {
     const established = await this.auth.oauthLogin(profile);
     this.applySession(res, established);
     res.redirect(
-      postLoginUrl(this.cfg.postLoginRedirect, established.wasReset),
+      postLoginUrl(this.cfg.postLoginRedirect, established.tellReset),
     );
   }
 }

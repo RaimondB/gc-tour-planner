@@ -13,6 +13,7 @@ import type { AuthUser } from "./auth.types.js";
 import type { GoogleProfile } from "./google-oauth.service.js";
 import { LoginLimiterService } from "./login-limiter.service.js";
 import { PasswordService } from "./password.service.js";
+import { ResetNoticeService } from "./reset-notice.service.js";
 import { SessionService } from "./session.service.js";
 import { UsersRepository, type UserRow } from "./users.repository.js";
 
@@ -23,9 +24,12 @@ export interface EstablishedSession {
   csrf: string;
 }
 
-/** A Google sign-in, and whether it reset the earlier sign-in methods (FR-P5b). */
+/**
+ * A Google sign-in, and whether the user is still to be told that the earlier
+ * sign-in methods were reset (FR-P5b).
+ */
 export interface GoogleSession extends EstablishedSession {
-  wasReset: boolean;
+  tellReset: boolean;
 }
 
 /** Rounds of the reset before the sign-in is refused (FR-P5b). */
@@ -39,6 +43,7 @@ export class AuthService {
     private readonly sessions: SessionService,
     private readonly limiter: LoginLimiterService,
     private readonly resets: AccountResetRegistry,
+    private readonly notices: ResetNoticeService,
   ) {}
 
   private toAuthUser(row: UserRow): AuthUser {
@@ -202,9 +207,10 @@ export class AuthService {
       (await this.users.findByEmail(profile.email)) ??
       (await this.createFromGoogle(profile));
     if (!row) throw new UnauthorizedException("Could not establish account");
-    const wasReset =
-      !row.emailConfirmed && (await this.resetSignInMethods(row.id));
-    return { ...(await this.establish(this.toAuthUser(row))), wasReset };
+    if (!row.emailConfirmed) await this.resetSignInMethods(row.id);
+    const established = await this.establish(this.toAuthUser(row));
+    // Only now: an earlier attempt may have reset and then failed to sign in.
+    return { ...established, tellReset: await this.notices.take(row.id) };
   }
 
   private async createFromGoogle(
@@ -227,20 +233,22 @@ export class AuthService {
    * account whose address Google confirms for the first time (FR-P5b, ADR-0021
    * §5). The order matters, because other requests may run at the same moment:
    * without the password no new session starts, without a session no device is
-   * approved, and the address counts as confirmed only once all that is done. A
-   * failure on the way leaves it unconfirmed, so the next sign-in starts again.
-   * False when another sign-in had just finished the reset.
+   * approved, and the address counts as confirmed only once all that is done and
+   * the message to the user is remembered. A failure on the way leaves it
+   * unconfirmed, so the next sign-in starts again.
    */
-  private async resetSignInMethods(userId: string): Promise<boolean> {
+  private async resetSignInMethods(userId: string): Promise<void> {
     for (let round = 0; round < MAX_RESET_ROUNDS; round++) {
       if (!(await this.users.removeUnconfirmedPassword(userId))) {
         const now = await this.users.findById(userId);
-        if (now?.emailConfirmed) return false;
+        if (now?.emailConfirmed) return; // another sign-in just finished it
+        await this.notices.forget(userId); // deleted during an earlier round
         throw new UnauthorizedException("Could not establish account");
       }
       await this.sessions.destroyAllForUser(userId);
       await this.resets.run(userId);
-      if (await this.users.confirmEmail(userId)) return true;
+      await this.notices.remember(userId);
+      if (await this.users.confirmEmail(userId)) return;
     }
     throw new UnauthorizedException(
       "Could not finish signing in. Please try again.",
