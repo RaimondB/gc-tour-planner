@@ -5,11 +5,12 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
+import { store } from "./stored-settings.js";
 
 /**
  * Cache-density overlay (ADR-0050, FR-M17): H3 hexagons numbered with the
  * caches a short walk reaches, chosen from the map's overlay menu — one
- * hexagon overlay at a time, remembered on the device. The fixture is eight
+ * hexagon overlay at a time, remembered for the account. The fixture is eight
  * caches within ~300 m.
  *
  * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
@@ -21,16 +22,13 @@ const CENTER: [number, number] = [5.3875, 52.1562];
 
 async function start(page: Page): Promise<void> {
   await page.goto("/");
-  await page.evaluate((center) => {
-    localStorage.setItem(
-      "gctp:planner-settings",
-      JSON.stringify({ version: 2, center }),
-    );
-    localStorage.setItem("gctp:ui:active-step", JSON.stringify("caches"));
-    localStorage.removeItem("gctp:drawn-area");
-    localStorage.removeItem("gctp:map-overlay");
-    localStorage.removeItem("gctp:show-data-age");
-  }, CENTER);
+  await store(page, {
+    "planner-settings": { version: 2, center: CENTER },
+    "ui:active-step": '"caches"',
+    "drawn-area": null,
+    "map-overlay": null,
+    "show-data-age": null,
+  });
   await page.reload();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,

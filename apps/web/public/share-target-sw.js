@@ -12,6 +12,14 @@
 
 const SHARED_CACHE = "shared-files";
 
+/** Who is signed in, from the page's mark (lib/account-epoch.ts); "" = nobody. */
+async function signedInAccount() {
+  const mark = await caches.match("/_account/epoch", {
+    cacheName: "account-epoch",
+  });
+  return mark ? (await mark.text()).split(" ")[0] : "";
+}
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "POST") return;
@@ -35,6 +43,7 @@ async function stageShare(req) {
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     const cache = await caches.open(SHARED_CACHE);
     const sharedAt = String(Date.now());
+    const account = await signedInAccount();
     await Promise.all(
       files.map((f, i) =>
         cache.put(
@@ -43,6 +52,7 @@ async function stageShare(req) {
             headers: {
               "Content-Type": f.type || "application/octet-stream",
               "X-Gctp-Shared-At": sharedAt,
+              "X-Gctp-Account": account,
             },
           }),
         ),

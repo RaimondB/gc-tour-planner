@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
 import { deleteToursAfterEach } from "./saved-tours.js";
+import { store, stored } from "./stored-settings.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(__dirname, "fixtures", "replan-repro.gpx");
@@ -141,31 +142,25 @@ test("tapping a skipped cache after replanning an opened saved tour keeps the re
 
   // A time limit too tight for the whole tour (25 min, no buffer); saved tours
   // drawn as footprints; the map framed on the tour.
-  await page.evaluate(
-    ({ lng, lat }) => {
-      // Planner settings = profile copy + quick tweaks (ADR-0046), written by
-      // the app on its first load: tighten the time (a quick tweak), drop the
-      // buffer (profile), show saved tours (display), frame centre + radius.
-      const raw = localStorage.getItem("gctp:planner-settings");
-      if (!raw) throw new Error("planner settings not stored yet");
-      const st = JSON.parse(raw);
-      st.center = [lng, lat];
-      st.tweaks = { ...st.tweaks, durationMinutes: 25, radiusM: 1500 };
-      st.profile.budget.bufferMinutes = 0;
-      st.display.showSavedTours = true;
-      localStorage.setItem("gctp:planner-settings", JSON.stringify(st));
-      localStorage.setItem(
-        "gctp:viewport",
-        JSON.stringify({ center: [lng, lat], zoom: 15 }),
-      );
-      localStorage.removeItem("gctp:opened-tour-id");
-      // Off the Find step: there the search circle follows the camera, and the
-      // camera move that frames a just-opened tour can race the step switch,
-      // move the search centre and close the tour again (suspected, separate).
-      localStorage.setItem("gctp:ui:active-step", JSON.stringify("clusters"));
-    },
-    { lng, lat },
-  );
+  // Planner settings = profile copy + quick tweaks (ADR-0046), written by the
+  // app on its first load: tighten the time (a quick tweak), drop the buffer
+  // (profile), show saved tours (display), frame centre + radius.
+  const raw = await stored(page, "planner-settings");
+  if (!raw) throw new Error("planner settings not stored yet");
+  const st = JSON.parse(raw);
+  st.center = [lng, lat];
+  st.tweaks = { ...st.tweaks, durationMinutes: 25, radiusM: 1500 };
+  st.profile.budget.bufferMinutes = 0;
+  st.display.showSavedTours = true;
+  await store(page, {
+    "planner-settings": st,
+    viewport: { center: [lng, lat], zoom: 15 },
+    "opened-tour-id": null,
+    // Off the Find step: there the search circle follows the camera, and the
+    // camera move that frames a just-opened tour can race the step switch,
+    // move the search centre and close the tour again (suspected, separate).
+    "ui:active-step": '"clusters"',
+  });
   await page.reload();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
@@ -323,7 +318,5 @@ test("tapping a skipped cache after replanning an opened saved tour keeps the re
   );
   await page.waitForTimeout(1500);
   await expect(stats).toContainText(replannedStats);
-  expect(
-    await page.evaluate(() => localStorage.getItem("gctp:opened-tour-id")),
-  ).toBe("null");
+  expect(await stored(page, "opened-tour-id")).toBe("null");
 });

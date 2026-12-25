@@ -9,7 +9,6 @@
  * by the service worker (`dropAnswersOfOlderEpoch`).
  */
 let epoch = 0;
-const listeners = new Set<() => void>();
 
 export function accountEpoch(): number {
   return epoch;
@@ -17,13 +16,6 @@ export function accountEpoch(): number {
 
 export function startAccountEpoch(): void {
   epoch += 1;
-  for (const listener of listeners) listener();
-}
-
-/** Called at every change of account, before the next one becomes visible. */
-export function subscribeAccountEpoch(listener: () => void): () => void {
-  listeners.add(listener);
-  return () => listeners.delete(listener);
 }
 
 /** The account changed while the request was under way; its answer is dropped. */
@@ -39,17 +31,28 @@ export function assertSameEpoch(since: number): void {
 }
 
 /**
- * Where the service worker reads the current epoch. The page and the worker
- * share no memory; both can reach Cache Storage. The plugin below repeats
- * these two values, because it can't use anything outside its own functions.
+ * Where the service worker reads the current epoch and account: the text
+ * `<account id> <epoch>`, without an id when nobody is signed in. The page and
+ * the worker share no memory; both can reach Cache Storage, also after the
+ * worker was restarted. The plugins below and `public/share-target-sw.js`
+ * repeat these two values, because they can't use anything from here.
  */
 export const EPOCH_CACHE = "account-epoch";
 export const EPOCH_URL = "/_account/epoch";
 
-/** Tell the service worker that a new epoch started. */
-export async function markEpochForServiceWorker(): Promise<void> {
+/** Tell the service worker that a new epoch started, and for which account. */
+export async function markEpochForServiceWorker(
+  account: string | null,
+): Promise<void> {
   const cache = await caches.open(EPOCH_CACHE);
-  await cache.put(EPOCH_URL, new Response(crypto.randomUUID()));
+  const mark = `${account ?? ""} ${crypto.randomUUID()}`;
+  await cache.put(EPOCH_URL, new Response(mark));
+}
+
+/** The account in the service worker's mark; null when there is no mark. */
+export async function markedAccount(): Promise<string | null> {
+  const mark = await caches.match(EPOCH_URL, { cacheName: EPOCH_CACHE });
+  return mark ? (await mark.text()).split(" ")[0]! : null;
 }
 
 interface PluginArgs {
@@ -94,4 +97,34 @@ export const dropAnswersOfOlderEpoch = {
     if ((mark ? await mark.text() : "") !== state!.epoch)
       await (await caches.open(cacheName!)).delete(request!);
   },
+};
+
+/**
+ * Workbox plugin that stores answers per account: the account's id becomes part
+ * of the cache key. It is taken once, when the request starts, so that an
+ * answer is never stored or looked up under a later account. Without an account
+ * nothing is stored, so nothing is served either. The server isn't involved.
+ *
+ * Also written into the service worker as text; see above.
+ */
+export const keepAnswersPerAccount = {
+  handlerWillStart: async ({ state }: PluginArgs): Promise<void> => {
+    const mark = await caches.match("/_account/epoch", {
+      cacheName: "account-epoch",
+    });
+    state!.account = mark ? (await mark.text()).split(" ")[0] : "";
+  },
+  cacheKeyWillBeUsed: async ({
+    state,
+    request,
+  }: PluginArgs): Promise<string> => {
+    const url = new URL(request!.url);
+    url.searchParams.set("account", String(state!.account));
+    return url.href;
+  },
+  cacheWillUpdate: async ({
+    state,
+    response,
+  }: PluginArgs): Promise<Response | null> =>
+    state!.account ? response! : null,
 };

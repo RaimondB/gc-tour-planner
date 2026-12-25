@@ -12,6 +12,7 @@ import {
 } from "./ux-audit.js";
 import { deleteTours, deleteToursAfterEach } from "./saved-tours.js";
 import { KNOWN_ISSUES } from "./ux-known-issues.js";
+import { store } from "./stored-settings.js";
 
 /**
  * Accessibility and touch-target checks, with a screenshot of every screen in
@@ -37,17 +38,11 @@ async function openPlanner(
   center = CENTER,
 ): Promise<void> {
   await page.goto("/");
-  await page.evaluate(
-    ({ step, center }) => {
-      localStorage.clear();
-      localStorage.setItem(
-        "gctp:planner-settings",
-        JSON.stringify({ version: 2, center }),
-      );
-      localStorage.setItem("gctp:ui:active-step", JSON.stringify(step));
-    },
-    { step, center },
-  );
+  await page.evaluate(() => localStorage.clear());
+  await store(page, {
+    "planner-settings": { version: 2, center },
+    "ui:active-step": `"${step}"`,
+  });
   await page.reload();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,

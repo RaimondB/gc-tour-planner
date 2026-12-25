@@ -10,6 +10,7 @@ import {
   deleteTours,
   deleteToursAfterEach,
 } from "./saved-tours.js";
+import { storeBeforeOpening } from "./stored-settings.js";
 
 /**
  * Saved tours recognizable on the map (ADR-0047). Reported on UAT: a dense
@@ -78,19 +79,10 @@ test("saved tours: badge, popup line, skipped note and the map control", async (
   // Some 35 steps on a software-rendered map: over 30 s on a busy machine.
   test.setTimeout(60_000);
   await saveFixtureTour(page);
-  // Settings are kept for the account they belong to.
-  const me = await apiOutsidePage<{ id: string }>(page, "/auth/me");
-  await page.addInitScript(
-    ({ center, owner }) => {
-      localStorage.setItem("gctp:settings-owner", owner);
-      localStorage.setItem(
-        "gctp:planner-settings",
-        JSON.stringify({ version: 2, center }),
-      );
-      localStorage.setItem("gctp:ui:active-step", JSON.stringify("caches"));
-    },
-    { center: CENTER, owner: me.id },
-  );
+  await storeBeforeOpening(page, {
+    "planner-settings": { version: 2, center: CENTER },
+    "ui:active-step": '"caches"',
+  });
   await page.goto("/");
   await page.waitForFunction(
     () => (window as any).__gctp?.map?.getSource("gctp-caches"),

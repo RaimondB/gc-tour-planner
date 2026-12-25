@@ -12,8 +12,8 @@ import {
 
 /**
  * Client state belongs to the signed-in account and is reset when the account
- * changes (FR-P6): queries, the opened tour, the offline copies and, for a
- * different account, the planner's stored settings.
+ * changes (FR-P6): queries, the opened tour and the offline copies. The
+ * planner's stored settings stay, each account with its own.
  *
  * The account's own answers are faked per session (`fake-accounts.ts`). The
  * service worker is off in a dev build (ADR-0029); its part is covered by
@@ -24,11 +24,13 @@ const SLOW_MS = 2500;
 const NEAR = CENTER.map((v) => v + 0.01);
 /** What a planner leaves in this browser that says where someone was. */
 const PLACE_STATE: Record<string, unknown> = {
-  "gctp:drawn-area": [CENTER, NEAR, [CENTER[0], NEAR[1]], CENTER],
-  "gctp:viewport": { center: CENTER, zoom: 13 },
-  "gctp:search": { center: CENTER },
-  "gctp:plan-edits:0badcafe": { 0: { kind: "alt", altIndex: 1 } },
+  "drawn-area": [CENTER, NEAR, [CENTER[0], NEAR[1]], CENTER],
+  viewport: { center: CENTER, zoom: 13 },
+  "ui:active-step": "clusters",
+  "plan-edits:0badcafe": { 0: { kind: "alt", altIndex: 1 } },
 };
+const keyOf = (a: FakeAccount, name: string) => `gctp:account:${a.id}:${name}`;
+const offlineId = (a: FakeAccount) => `${a.id}/${a.tourId}`;
 
 let server: FakeServer;
 
@@ -105,6 +107,16 @@ async function offlineTours(page: Page): Promise<string[]> {
   );
 }
 
+async function storeAll(page: Page, items: Record<string, unknown>) {
+  await page.evaluate((all) => {
+    for (const [k, v] of Object.entries(all))
+      localStorage.setItem(k, JSON.stringify(v));
+  }, items);
+}
+
+const allStored = (page: Page) =>
+  page.evaluate(() => ({ ...localStorage }) as Record<string, string>);
+
 /** Open the planner as `a`, over its cache, with its tour opened. */
 async function useAs(page: Page, a: FakeAccount): Promise<void> {
   server.session = a;
@@ -112,12 +124,9 @@ async function useAs(page: Page, a: FakeAccount): Promise<void> {
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
   });
-  await page.evaluate((center) => {
-    localStorage.setItem(
-      "gctp:planner-settings",
-      JSON.stringify({ version: 2, center }),
-    );
-  }, CENTER);
+  await storeAll(page, {
+    [keyOf(a, "planner-settings")]: { version: 2, center: CENTER },
+  });
   await page.reload();
   await expect
     .poll(() => cachesOnMap(page), { timeout: 15_000 })
@@ -127,7 +136,7 @@ async function useAs(page: Page, a: FakeAccount): Promise<void> {
   await expect(page.getByRole("heading", { name: "Planned loop" })).toBeVisible(
     { timeout: 15_000 },
   );
-  await expect.poll(() => offlineTours(page)).toEqual([a.tourId]);
+  await expect.poll(() => offlineTours(page)).toEqual([offlineId(a)]);
 }
 
 async function signUp(page: Page, a: FakeAccount): Promise<void> {
@@ -178,7 +187,8 @@ test("an expired session stays on the sign-in page, and the next account starts 
   test.setTimeout(90_000);
   await useAs(page, ANNA);
   const paths = await watchPaths(page);
-  server.session = null;
+  // My Tours reads every tour; nothing asks for it before the click.
+  server.endsAt = `/tours/${ANNA.tourId}`;
   await page.getByRole("link", { name: "My tours" }).first().click();
   await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 });
   await page.waitForTimeout(3000);
@@ -214,16 +224,17 @@ test("a session that expires on the map stays on the sign-in page", async ({
   await expect(page.locator(".maplibregl-canvas")).toHaveCount(0);
 });
 
-test("another account that arrives with a page load starts empty", async ({
+test("another account that arrives with a page load starts empty, and the first finds its own settings again", async ({
   page,
 }) => {
-  test.setTimeout(90_000);
+  test.setTimeout(120_000);
   await useAs(page, ANNA);
-  await page.evaluate((state) => {
-    for (const [k, v] of Object.entries(state))
-      localStorage.setItem(k, JSON.stringify(v));
-    localStorage.setItem("gctp:reticle-hint-seen", "true");
-  }, PLACE_STATE);
+  await storeAll(page, {
+    ...Object.fromEntries(
+      Object.entries(PLACE_STATE).map(([k, v]) => [keyOf(ANNA, k), v]),
+    ),
+    "gctp:reticle-hint-seen": true,
+  });
 
   server.session = BEN;
   await page.goto("/?keep=this");
@@ -236,16 +247,76 @@ test("another account that arrives with a page load starts empty", async ({
   await expect(
     page.getByRole("heading", { name: "Planned loop" }),
   ).toBeHidden();
-  const stored = await page.evaluate(() => ({ ...localStorage }));
-  expect(JSON.stringify(stored)).not.toContain(String(CENTER[1]));
-  expect(Object.keys(stored)).not.toContain("gctp:plan-edits:0badcafe");
-  expect(stored["gctp:opened-tour-id"] ?? "null").toBe("null");
+  await expect(page.getByRole("region", { name: "Your area" })).toBeHidden();
+  const stored = await allStored(page);
+  const bens = Object.entries(stored).filter(([k]) => k.includes(BEN.id));
+  expect(bens.length).toBeGreaterThan(3);
+  expect(JSON.stringify(bens)).not.toContain(String(CENTER[1]));
+  expect(bens.map(([k]) => k)).not.toContain(keyOf(BEN, "plan-edits:0badcafe"));
   // A hint seen on this device stays seen.
   expect(stored["gctp:reticle-hint-seen"]).toBe("true");
+  // Offline copies don't outlive the account's session.
+  expect(stored[keyOf(ANNA, "opened-tour-id")]).toBeUndefined();
   await expect.poll(() => offlineTours(page)).toEqual([]);
-
   await expectOwnData(page, BEN);
   await expectNeverSeen(page);
+
+  server.session = ANNA;
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Your area" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect
+    .poll(() => cachesOnMap(page), { timeout: 15_000 })
+    .toContain(ANNA.mark);
+  const again = await allStored(page);
+  for (const name of ["drawn-area", "viewport", "plan-edits:0badcafe"])
+    expect(again[keyOf(ANNA, name)], name).toBeTruthy();
+});
+
+test("settings stored without an account go to the last signed-in user", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const lastUser = {
+    id: ANNA.id,
+    email: ANNA.email,
+    displayName: ANNA.displayName,
+    isAdmin: false,
+  };
+  // A file of the site, so that the app isn't running yet.
+  await page.goto("/icons/icon-source.svg");
+  await storeAll(page, {
+    "gctp:auth:last-user": lastUser,
+    "gctp:planner-settings": { version: 2, center: CENTER },
+    "gctp:drawn-area": PLACE_STATE["drawn-area"],
+    "gctp:ui:active-step": "clusters",
+  });
+
+  server.session = BEN;
+  await page.goto("/");
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.getByRole("region", { name: "Your area" })).toBeHidden();
+
+  server.session = ANNA;
+  await page.goto("/");
+  await expect(page.getByRole("region", { name: "Your area" })).toBeVisible({
+    timeout: 15_000,
+  });
+  // Everything stored has an account now, or is known to be the device's.
+  expect(
+    Object.keys(await allStored(page)).filter(
+      (k) =>
+        !k.startsWith("gctp:account:") &&
+        ![
+          "gctp:auth:last-user",
+          "gctp:reticle-hint-seen",
+          "gctp:ui:sheet-snap",
+        ].includes(k),
+    ),
+  ).toEqual([]);
 });
 
 test("an answer for the previous account that arrives late is dropped", async ({
@@ -269,7 +340,7 @@ test("an answer for the previous account that arrives late is dropped", async ({
   await signUp(page, BEN);
   await expect(page).toHaveURL(/\/$/);
   await page.waitForTimeout(SLOW_MS + 500);
-  expect(await offlineTours(page)).not.toContain(ANNA.tourId);
+  expect(await offlineTours(page)).not.toContain(offlineId(ANNA));
   await expectOwnData(page, BEN);
   await expectNeverSeen(page);
 });
@@ -312,7 +383,7 @@ test("the same person keeps the settings, and offline the session and tours", as
   await expect(page.locator(".app-header__user-name")).toHaveText(
     ANNA.displayName,
   );
-  expect(await offlineTours(page)).toEqual([ANNA.tourId]);
+  expect(await offlineTours(page)).toEqual([offlineId(ANNA)]);
 
   server.offline = false;
   await page.reload();
@@ -324,9 +395,9 @@ test("the same person keeps the settings, and offline the session and tours", as
   await expect
     .poll(() => cachesOnMap(page), { timeout: 15_000 })
     .toContain(ANNA.mark);
-  expect(
-    await page.evaluate(() => localStorage.getItem("gctp:planner-settings")),
-  ).toContain(String(CENTER[0]));
+  expect((await allStored(page))[keyOf(ANNA, "planner-settings")]).toContain(
+    String(CENTER[0]),
+  );
 });
 
 test("a find that still has to be sent waits for its own account", async ({

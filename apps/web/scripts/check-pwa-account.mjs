@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
 // Checks with the real service worker that client state belongs to the
-// signed-in account (FR-P6): what it stored is cleared when the account
-// changes, a late answer isn't stored after that, and the same person still
-// has the session and tours offline.
+// signed-in account (FR-P6): what it stored carries the account's id and is
+// cleared when the account changes, a late answer isn't stored after that, also
+// with two tabs or a restarted worker, and the same person still has the
+// session and tours offline.
 // Run after `pnpm --filter @gctp/web build`:
 // `pnpm --filter @gctp/web check:pwa-account [folder for screenshots]`.
 // Serves dist/ with a stub API to Chromium (skill frontend-pwa-offline: the
@@ -158,6 +159,46 @@ const stored = (page) =>
     }
     return out;
   });
+/** Addresses under which tour answers are stored. */
+const tourKeys = (page) =>
+  page.evaluate(async () =>
+    (await (await caches.open("saved-tours")).keys()).map((r) => r.url),
+  );
+/** What the worker keeps about when it stored what. */
+const times = (page) =>
+  page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const open = indexedDB.open("workbox-expiration");
+        open.onupgradeneeded = () => open.transaction.abort();
+        open.onerror = () => resolve("[]");
+        open.onsuccess = () => {
+          const all = open.result
+            .transaction("cache-entries")
+            .objectStore("cache-entries")
+            .getAll();
+          all.onsuccess = () => {
+            open.result.close();
+            resolve(JSON.stringify(all.result));
+          };
+        };
+      }),
+  );
+/** Stop the service worker; the next request starts it again. */
+async function restartWorker(context, page) {
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("ServiceWorker.enable");
+  await cdp.send("ServiceWorker.stopAllWorkers");
+  await cdp.detach();
+}
+/** The answer to a request for the tours, as text. */
+const askTours = (page) =>
+  page.evaluate(() =>
+    fetch("/api/tours").then(
+      (res) => res.text(),
+      () => "no answer",
+    ),
+  );
 const text = (page) => page.evaluate(() => document.body.innerText);
 /** Did the page show `mark` at any moment in the next `ms`? */
 async function showedWithin(page, mark, ms) {
@@ -231,6 +272,12 @@ async function signOut(page, size) {
     "the session and tours are stored",
     (await stored(page)).includes("ANNAMARK"),
   );
+  const keys = await tourKeys(page);
+  check(
+    "every stored tour answer carries the account's id",
+    keys.length > 0 &&
+      keys.every((k) => k.endsWith(`?account=${ANNA.user.id}`)),
+  );
   down = true;
   await page.reload();
   await page.getByRole("heading", { name: "Planned loop" }).waitFor();
@@ -249,6 +296,21 @@ async function signOut(page, size) {
   );
   check("offline: /auth/me/ has no stored answer", live === "no answer");
   check("offline: /auth/me has one", kept === "answered");
+  await restartWorker(context, page);
+  check(
+    "offline: a restarted worker still has the tours",
+    (await askTours(page)).includes("ANNAMARK"),
+  );
+  await page.evaluate(async () => {
+    await caches.delete("account-epoch");
+    await (
+      await caches.open("saved-tours")
+    ).put("/api/tours", new Response("ANNAMARK, stored without an account"));
+  });
+  check(
+    "offline: without an account nothing is served",
+    (await askTours(page)) === "no answer",
+  );
   await context.close();
 }
 
@@ -269,7 +331,8 @@ for (const [size, answers] of [
   await shoot(page, `${size}-${answers}-2-signed-out`);
   check(
     `${at}: nothing stored after sign-out`,
-    !(await stored(page)).includes("ANNAMARK"),
+    !(await stored(page)).includes("ANNAMARK") &&
+      !(await times(page)).includes(ANNA.user.id),
   );
 
   down = true;
@@ -322,6 +385,39 @@ for (const [size, answers] of [
   check(
     "late answers aren't stored",
     !(await stored(page)).includes("ANNAMARK"),
+  );
+  await context.close();
+}
+
+// Two tabs: one waits for an answer while the account changes in the other.
+for (const restart of [false, true]) {
+  const how = restart ? ", worker restarted" : "";
+  const { context, page } = await start("desktop");
+  const other = await context.newPage();
+  await other.goto(`${BASE}/privacy`);
+  tours = SLOW_MS;
+  await other.evaluate(() => {
+    void fetch("/api/tours").catch(() => {});
+  });
+  await wait(300);
+  await signOut(page, "desktop");
+  if (restart) await restartWorker(context, page);
+  await page.locator('a[href="/register"]:visible').first().click();
+  await signUp(page, BEN);
+  await wait(SLOW_MS + 2000);
+  check(
+    `two tabs${how}: the first account's slow answer isn't stored`,
+    !(await stored(page)).includes("ANNAMARK"),
+  );
+  if (restart) await restartWorker(context, page);
+  tours = 0;
+  await askTours(page);
+  await wait(500);
+  down = true;
+  const kept = await askTours(other);
+  check(
+    `two tabs${how}: offline, both have the second account's tours`,
+    kept.includes("BENMARK") && !kept.includes("ANNAMARK"),
   );
   await context.close();
 }

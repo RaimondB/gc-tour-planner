@@ -63,8 +63,10 @@ Each rule below is a real incident that cost UAT round-trips.
   `pnpm --filter @gctp/web check:pwa [waitMs] [single|twice|waiting-on-load|hard-refresh|first-visit]`
   (real SW in Chromium, stub API: saved-tours fresh online + cached offline,
   update → Reload reloads), or preview + DevTools → Network → Offline.
-- **Offline copies belong to the account (FR-P6).** A runtime cache with account
-  data needs the `dropAnswersOfOlderEpoch` plugin and a place in
+- **Stored data belongs to an account (FR-P6).** Store through
+  `lib/account-storage.ts` (`useAccountState`), never `localStorage` directly;
+  a guard test fails otherwise. A runtime cache with account data needs the
+  `dropAnswersOfOlderEpoch` and `keepAnswersPerAccount` plugins and a place in
   `ACCOUNT_CACHES`; check with `pnpm --filter @gctp/web check:pwa-account`.
 - **API reads the user changes are `NetworkFirst`, never `StaleWhileRevalidate`.**
   SWR answers with the *previous* response: after a deploy a list without a new

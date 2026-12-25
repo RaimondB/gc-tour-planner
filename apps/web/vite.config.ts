@@ -4,7 +4,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
-import { dropAnswersOfOlderEpoch } from "./src/lib/account-epoch.js";
+import {
+  dropAnswersOfOlderEpoch,
+  keepAnswersPerAccount,
+} from "./src/lib/account-epoch.js";
 import { appIdentity, resolveAppEnv } from "./src/lib/app-identity.js";
 import {
   NAVIGATE_FALLBACK_DENYLIST,
@@ -162,9 +165,10 @@ export default defineConfig({
             options: {
               cacheName: "saved-tours",
               networkTimeoutSeconds: 5,
-              // Account data: cleared when the account changes, and nothing
-              // asked for before that is stored after it (FR-P6).
-              plugins: [dropAnswersOfOlderEpoch],
+              // Account data: stored under the account's id, cleared when the
+              // account changes, and nothing asked for before that is stored
+              // after it (FR-P6).
+              plugins: [dropAnswersOfOlderEpoch, keepAnswersPerAccount],
               cacheableResponse: { statuses: [0, 200] },
               expiration: {
                 maxEntries: 200,

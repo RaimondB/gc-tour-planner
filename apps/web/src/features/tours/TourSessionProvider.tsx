@@ -15,8 +15,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CacheSummaryDTO } from "@gctp/shared/caches";
 import type { PlanResult, SavedTourDetail } from "@gctp/shared/tours";
 import { getTour } from "../../lib/api.js";
-import { useLocalStorageState } from "../../lib/persistent-state.js";
-import { subscribeAccountEpoch } from "../../lib/account-epoch.js";
+import { useAccountState } from "../../lib/persistent-state.js";
 import { cacheTourDetail, readCachedTourDetail } from "../../lib/tour-cache.js";
 import { tourCachesToSummaries } from "./saved-tour-view.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
@@ -27,7 +26,7 @@ import { useOnline } from "../shell/ConnectivityProvider.js";
  * and the three racing mount effects that previously lived in `App.tsx`.
  *
  * - **Which tour** is a single persisted pointer (`opened-tour-id` in
- *   localStorage), written on the *intent* to open — so a slow/failed fetch can
+ *   localStorage, for the account), written on the *intent* to open — so a slow/failed fetch can
  *   never leave it pointing at the previous tour (the "wrong tour resumes" bug).
  * - **The data** comes from React Query (`["tour", id]`, the online/dedup cache)
  *   with a durable IndexedDB mirror underneath, so resume / switch renders
@@ -64,7 +63,7 @@ export function TourSessionProvider({
 }): JSX.Element {
   const qc = useQueryClient();
   const online = useOnline();
-  const [openTourId, setOpenTourId] = useLocalStorageState<string | null>(
+  const [openTourId, setOpenTourId] = useAccountState<string | null>(
     "opened-tour-id",
     null,
   );
@@ -110,17 +109,6 @@ export function TourSessionProvider({
   const detail =
     detailQuery.data ??
     (idbDetail && idbDetail.id === openTourId ? idbDetail : null);
-
-  // The opened tour belongs to the account; its offline copies are cleared
-  // with the rest (`clearAccountCopies`).
-  useEffect(
-    () =>
-      subscribeAccountEpoch(() => {
-        setOpenTourId(null);
-        setIdbDetail(null);
-      }),
-    [setOpenTourId],
-  );
 
   const openTour = useCallback(
     (id: string) => setOpenTourId(id),

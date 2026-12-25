@@ -24,7 +24,7 @@ Concrete design for [FR-P13–FR-P16](../requirements/persistence-sharing.md); t
 2. Accounts with a password must give it → else `403` (not `401`, which the web client treats as an expired session and signs out).
 3. Collect the user's GPX upload ids, `DELETE FROM users` (every user table cascades) and journal the id in `account_deletions` in the same transaction, delete the upload files on disk, delete every Valkey session of the user (`SessionService.destroyAllForUser`, a `SCAN sess:*`), clear the auth cookies.
 
-The web client then wipes what it keeps on the device (`lib/local-data.ts`: local/session storage, the `gctp-*` IndexedDB databases, runtime HTTP caches — the precached app shell stays) and goes to `/welcome`. That includes the account id and planner settings that stay after a sign-out (`gctp:settings-owner`, FR-P6).
+The web client then wipes what it keeps on the device (`lib/local-data.ts`: local/session storage, the `gctp-*` IndexedDB databases, runtime HTTP caches — the precached app shell stays) and goes to `/welcome`. That includes the planner settings that stay after a sign-out under the account's id (`gctp:account:<id>:…`, FR-P6).
 
 ## 5. Retention: published = enforced
 

@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import type { JSX } from "react";
+import { setCurrentAccount } from "../../lib/account-storage.js";
 import { LocationProvider, useLocation } from "./LocationProvider.js";
 
 let successCb: PositionCallback | null = null;
@@ -27,6 +28,7 @@ beforeEach(() => {
   successCb = null;
   errorCb = null;
   window.localStorage.clear();
+  setCurrentAccount("anna");
   Object.defineProperty(navigator, "geolocation", {
     configurable: true,
     value: {
@@ -42,10 +44,31 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setCurrentAccount(null);
   vi.clearAllMocks();
 });
 
 describe("LocationProvider", () => {
+  it("is off for another account, and on again for the first", () => {
+    render(
+      <LocationProvider>
+        <Consumer />
+      </LocationProvider>,
+    );
+    act(() => screen.getByText("enable").click());
+    act(() =>
+      successCb?.({
+        coords: { longitude: 5, latitude: 52, accuracy: 12 },
+      } as GeolocationPosition),
+    );
+    act(() => setCurrentAccount("ben"));
+    expect(screen.getByTestId("status").textContent).toBe("off");
+    expect(screen.getByTestId("pos").textContent).toBe("none");
+    expect(clearWatch).toHaveBeenCalled();
+    act(() => setCurrentAccount("anna"));
+    expect(screen.getByTestId("status").textContent).toBe("locating");
+  });
+
   it("watches and surfaces a position fix on enable", () => {
     render(
       <LocationProvider>

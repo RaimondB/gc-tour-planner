@@ -110,6 +110,8 @@ function detail(a: FakeAccount) {
 export class FakeServer {
   /** Whose session the browser has; null when there is none. */
   session: FakeAccount | null = null;
+  /** The session ends when a request for this path arrives. */
+  endsAt: string | null = null;
   /** How long an account's own data takes. */
   delayMs = 0;
   /** No answer at all, like a phone without a connection. */
@@ -137,6 +139,7 @@ export class FakeServer {
       this.session = email === ANNA.email ? ANNA : BEN;
       return json(this.user());
     }
+    if (path === this.endsAt) this.session = this.endsAt = null;
     // Which account the answer is for is decided when the request arrives.
     const a = this.session;
     if (/^\/auth\/me\/?$/.test(path))

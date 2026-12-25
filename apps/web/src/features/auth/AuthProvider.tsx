@@ -22,12 +22,17 @@ import {
   startAccountEpoch,
 } from "../../lib/account-epoch.js";
 import {
+  LAST_USER_KEY,
+  readStored,
+  setCurrentAccount,
+  writeStored,
+} from "../../lib/account-storage.js";
+import {
   clearAccountCopies,
-  clearAccountSettings,
-  hasAccountSettings,
-  setSettingsOwner,
-  settingsOwner,
+  labelStoredData,
+  tellServiceWorker,
 } from "../../lib/local-data.js";
+import { sweepSharedBatches } from "../../lib/shared-files.js";
 
 /** React Query key for the `GET /auth/me` session probe. */
 export const AUTH_ME_QUERY_KEY = ["auth", "me"] as const;
@@ -39,11 +44,9 @@ export const AUTH_ME_QUERY_KEY = ["auth", "me"] as const;
 // their cached tours (FR-W3). Storing the user's own identity on their own
 // device matches the privacy posture already accepted for the saved-tour SW
 // cache (ADR-0028). Cleared on a clean sign-out.
-const CACHED_USER_KEY = "gctp:auth:last-user";
-
 function readCachedUser(): AuthUser | null {
   try {
-    const raw = localStorage.getItem(CACHED_USER_KEY);
+    const raw = readStored(LAST_USER_KEY);
     return raw ? (JSON.parse(raw) as AuthUser) : null;
   } catch {
     return null;
@@ -51,12 +54,7 @@ function readCachedUser(): AuthUser | null {
 }
 
 function writeCachedUser(user: AuthUser | null): void {
-  try {
-    if (user) localStorage.setItem(CACHED_USER_KEY, JSON.stringify(user));
-    else localStorage.removeItem(CACHED_USER_KEY);
-  } catch {
-    /* storage unavailable (private mode, quota) — best effort */
-  }
+  writeStored(LAST_USER_KEY, user && JSON.stringify(user));
 }
 
 const notMe = (query: { queryKey: readonly unknown[] }): boolean =>
@@ -104,28 +102,25 @@ export function AuthProvider({
   const settled = useRef<string | null | undefined>(undefined);
   /** One change at a time: each waits for the one before it. */
   const queue = useRef<Promise<unknown>>(Promise.resolve());
-  /** Settings from a version that didn't record whose they are. */
-  const [unknownSettings] = useState(
-    () =>
-      settingsOwner() === null &&
-      readCachedUser() === null &&
-      hasAccountSettings(),
-  );
+  const inTurn = useCallback((run: () => Promise<void>): Promise<void> => {
+    const done = queue.current.then(run);
+    queue.current = done.catch(() => {});
+    return done;
+  }, []);
 
   const settle = useCallback(
-    (next: AuthUser | null, askedIn?: number): Promise<void> => {
-      const run = async (): Promise<void> => {
+    (next: AuthUser | null, askedIn?: number): Promise<void> =>
+      inTurn(async () => {
         // Asked before the latest change: the answer is about the past.
         if (askedIn !== undefined) assertSameEpoch(askedIn);
-        const owner = settingsOwner() ?? readCachedUser()?.id ?? null;
-        // Now, not after the reset: deleting the account may wipe it meanwhile.
-        if (owner !== null) setSettingsOwner(owner);
         const before = settled.current;
         const nextId = next?.id ?? null;
         const first = before === undefined;
-        // The owner counts too: a page load with another account's session.
+        const last = readCachedUser()?.id ?? null;
+        if (first) await labelStoredData(last);
+        // The last user counts too: a page load with another account's session.
         const changed = first
-          ? nextId === null || nextId !== owner
+          ? nextId === null || nextId !== last
           : nextId !== before;
         if (changed) {
           // At once, not at React's next chance: what shows account data is
@@ -133,35 +128,46 @@ export function AuthProvider({
           flushSync(() => {
             if (before !== null) setResetting(true);
             startAccountEpoch();
+            setCurrentAccount(null);
           });
           await qc.cancelQueries({ predicate: notMe });
           await clearAccountCopies();
-          // Settings outlive a sign-out, but not a different account. `before`:
-          // this tab may have stored some after another tab changed the owner.
-          const theirs = owner === null ? unknownSettings : owner !== nextId;
-          if (nextId !== null && (theirs || before))
-            await clearAccountSettings();
           qc.removeQueries({ predicate: notMe });
           qc.getMutationCache().clear();
         }
-        if (nextId !== null) setSettingsOwner(nextId);
+        await tellServiceWorker(nextId);
         writeCachedUser(next);
         settled.current = nextId;
+        setCurrentAccount(nextId);
         qc.setQueryData(AUTH_ME_QUERY_KEY, next);
         setResetting(false);
-      };
-      const done = queue.current.then(run);
-      queue.current = done.catch(() => {});
-      return done;
-    },
-    [qc, unknownSettings],
+        // Shared files that nobody came back for.
+        if (nextId === null) void sweepSharedBatches().catch(() => {});
+      }),
+    [qc, inTurn],
+  );
+
+  /** No answer yet and no connection: go on with the last user's own data. */
+  const openAsLastUser = useCallback(
+    () =>
+      inTurn(async () => {
+        const last = readCachedUser()?.id ?? null;
+        if (settled.current !== undefined || last === null) return;
+        await labelStoredData(last);
+        await tellServiceWorker(last);
+        setCurrentAccount(last);
+      }),
+    [inTurn],
   );
 
   const meQuery = useQuery({
     queryKey: AUTH_ME_QUERY_KEY,
     queryFn: async () => {
       const askedIn = accountEpoch();
-      const user = await api.fetchMe();
+      const user = await api.fetchMe().catch(async (err: unknown) => {
+        await openAsLastUser();
+        throw err;
+      });
       await settle(user, askedIn);
       return user;
     },
@@ -173,7 +179,7 @@ export function AuthProvider({
   // Another tab signed out or in: ask the server who it is now.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {
-      if (e.key === CACHED_USER_KEY)
+      if (e.key === LAST_USER_KEY)
         void qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
     };
     window.addEventListener("storage", onStorage);

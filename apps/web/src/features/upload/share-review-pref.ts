@@ -2,29 +2,25 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useCallback, useSyncExternalStore } from "react";
+import {
+  accountKey,
+  readStored,
+  writeStored,
+} from "../../lib/account-storage.js";
 
 /**
- * FR-I21 — "Skip this review next time" for shared files. Per device, so it
- * lives in localStorage, not on the account.
+ * FR-I21 — "Skip this review next time" for shared files. Kept in this
+ * browser for the signed-in account.
  */
-const KEY = "gctp.share.skipReview";
+const NAME = "share.skipReview";
 const EVENT = "gctp:share-review-pref";
 
 function read(): boolean {
-  try {
-    return localStorage.getItem(KEY) === "1";
-  } catch {
-    return false;
-  }
+  return readStored(accountKey(NAME)) === "1";
 }
 
 export function setSkipShareReview(skip: boolean): void {
-  try {
-    if (skip) localStorage.setItem(KEY, "1");
-    else localStorage.removeItem(KEY);
-  } catch {
-    // Storage unavailable (private mode): the review just keeps showing.
-  }
+  writeStored(accountKey(NAME), skip ? "1" : null);
   window.dispatchEvent(new Event(EVENT));
 }
 

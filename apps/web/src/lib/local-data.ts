@@ -1,9 +1,14 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { EPOCH_CACHE, markEpochForServiceWorker } from "./account-epoch.js";
-import { SHARED_CACHE } from "./shared-files.js";
-import { pruneCachedTours } from "./tour-cache.js";
+import {
+  EPOCH_CACHE,
+  markEpochForServiceWorker,
+  markedAccount,
+} from "./account-epoch.js";
+import { labelStoredItems, removeForAllAccounts } from "./account-storage.js";
+import { labelSharedBatches } from "./shared-files.js";
+import { deleteUnlabelledTours, pruneCachedTours } from "./tour-cache.js";
 
 /** IndexedDB databases this app creates (offline saved tours, the active walk). */
 export const LOCAL_DATABASES = ["gctp-tours", "gctp-walk"] as const;
@@ -49,98 +54,94 @@ export async function wipeLocalData(): Promise<void> {
         .map((k) => caches.delete(k)),
     );
   }
+  await clearCacheTimes();
+}
+
+/**
+ * The service worker's list of what it stored and when. It names addresses,
+ * and with them ids. Emptied, not deleted: the worker keeps it open.
+ */
+function clearCacheTimes(): Promise<void> {
+  return new Promise((resolve) => {
+    if (typeof indexedDB === "undefined") return resolve();
+    try {
+      const req = indexedDB.open("workbox-expiration");
+      // It doesn't exist: leave the making of it to the worker.
+      req.onupgradeneeded = () => req.transaction?.abort();
+      req.onerror = req.onblocked = () => resolve();
+      req.onsuccess = () => {
+        const db = req.result;
+        const done = () => {
+          db.close();
+          resolve();
+        };
+        if (!db.objectStoreNames.contains("cache-entries")) return done();
+        const tx = db.transaction("cache-entries", "readwrite");
+        tx.objectStore("cache-entries").clear();
+        tx.oncomplete = tx.onerror = tx.onabort = done;
+      };
+    } catch {
+      resolve();
+    }
+  });
 }
 
 /** The service worker's runtime caches with answers for the signed-in account. */
 export const ACCOUNT_CACHES = ["auth-me", "saved-tours"] as const;
 
 /**
- * Drop the offline copies of the account's data. Called at every change of
- * account, before the next one becomes visible. Unsent finds and the walk
- * (`gctp-walk`) stay: they carry their own account (FR-W6).
+ * Remove the account's data that doesn't outlive its session: the offline
+ * tours, the opened tour, the service worker's stored answers and a download
+ * that is waiting. Called when an account ends or changes, before the next one
+ * becomes visible. The settings stay, under the account's id, and so do unsent
+ * finds and the walk (`gctp-walk`, FR-W6).
  */
 export async function clearAccountCopies(): Promise<void> {
-  // Not awaited: the opened tour is reset by now and later writes come after
-  // this one, so nothing depends on a slow IndexedDB.
+  removeForAllAccounts("opened-tour-id");
+  // Not awaited: later writes come after this one, so nothing depends on a
+  // slow IndexedDB.
   void pruneCachedTours([]);
   if (typeof caches === "undefined") return;
   // The mark goes first: an answer still on its way isn't stored after this.
   // Without room for a new mark the old one must go, which is a change too.
-  await markEpochForServiceWorker().catch(() =>
-    caches.delete(EPOCH_CACHE).catch(() => false),
-  );
+  await markEpochForServiceWorker(null).catch(removeMark);
   await Promise.all(
-    ACCOUNT_CACHES.map((name) => caches.delete(name).catch(() => false)),
+    [...ACCOUNT_CACHES, "gpx-downloads"].map((name) =>
+      caches.delete(name).catch(() => false),
+    ),
   );
+  void clearCacheTimes();
 }
 
-/**
- * The account whose settings this browser holds: its id only. It outlives a
- * sign-out, so that the same person finds the planner as they left it.
- */
-const OWNER_KEY = "gctp:settings-owner";
+const removeMark = () => caches.delete(EPOCH_CACHE).catch(() => false);
 
-/** Preferences of this device, not of an account. Everything else is cleared. */
-const DEVICE_KEYS = new Set([
-  "gctp:location-enabled",
-  "gctp:map-overlay",
-  "gctp:mapdebug",
-  "gctp:reticle-hint-seen",
-  "gctp:show-data-age",
-  "gctp:ui:sheet-snap",
-]);
-
-function accountKeys(): string[] {
-  return Object.keys(localStorage).filter(
-    (k) =>
-      k.startsWith("gctp:") &&
-      !DEVICE_KEYS.has(k) &&
-      k !== OWNER_KEY &&
-      !k.startsWith("gctp:auth:"),
-  );
-}
-
-/** The recorded owner; null when there is none. */
-export function settingsOwner(): string | null {
-  try {
-    return localStorage.getItem(OWNER_KEY);
-  } catch {
-    return null;
-  }
-}
-
-export function setSettingsOwner(userId: string): void {
-  try {
-    localStorage.setItem(OWNER_KEY, userId);
-  } catch {
-    /* storage unavailable: no settings are kept either */
-  }
-}
-
-/** Was the planner used in this browser? It stores its settings on opening. */
-export function hasAccountSettings(): boolean {
-  try {
-    return ["gctp:planner-settings", "gctp:search"].some(
-      (k) => localStorage.getItem(k) !== null,
-    );
-  } catch {
-    return false;
-  }
-}
-
-/**
- * Remove the settings of another account: the planner's (search centre,
- * profile, drawn area, route edits) and the files staged for an import or a
- * download.
- */
-export async function clearAccountSettings(): Promise<void> {
-  try {
-    for (const key of accountKeys()) localStorage.removeItem(key);
-  } catch {
-    /* storage unavailable: nothing stored then */
-  }
+/** Let the service worker know the account, before anything asks for it. */
+export async function tellServiceWorker(account: string | null): Promise<void> {
   if (typeof caches === "undefined") return;
-  await Promise.all(
-    [SHARED_CACHE, "gpx-downloads"].map((name) => caches.delete(name)),
-  ).catch(() => {});
+  try {
+    if ((await markedAccount()) !== (account ?? ""))
+      await markEpochForServiceWorker(account);
+  } catch {
+    await removeMark();
+  }
+}
+
+/**
+ * Data from a version that stored it without an account. Settings and files
+ * shared for an import go to `owner`, the last signed-in user, or are removed
+ * when that isn't known. Offline copies are removed: they come back online.
+ */
+export async function labelStoredData(owner: string | null): Promise<void> {
+  labelStoredItems(owner);
+  void deleteUnlabelledTours();
+  if (typeof caches === "undefined") return;
+  try {
+    const cache = await caches.open("saved-tours");
+    for (const req of await cache.keys())
+      if (!new URL(req.url).searchParams.has("account"))
+        await cache.delete(req);
+    await labelSharedBatches(owner);
+  } catch {
+    /* Cache Storage unavailable: nothing was stored in it either */
+  }
 }

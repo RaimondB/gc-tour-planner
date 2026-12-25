@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles } from "./import-files.js";
+import { stored } from "./stored-settings.js";
 
 /**
  * Regression (reported on UAT, 2026-12-12): going from "Pick a cluster" back
@@ -50,11 +51,7 @@ async function cameraSettled(page: Page): Promise<void> {
 }
 
 async function storedCenter(page: Page): Promise<LngLat> {
-  return page.evaluate(
-    () =>
-      JSON.parse(localStorage.getItem("gctp:planner-settings") ?? "{}")
-        .center as [number, number],
-  );
+  return JSON.parse((await stored(page, "planner-settings")) ?? "{}").center;
 }
 
 /** The search-centre dot and the map's centre (waits for the dot's source). */

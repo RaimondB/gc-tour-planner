@@ -91,7 +91,7 @@ describe("saved-tour reads in the service worker", () => {
     for (const name of ACCOUNT_CACHES)
       expect(VITE).toMatch(
         new RegExp(
-          `cacheName: "${name}",\\s*networkTimeoutSeconds: \\d+,(\\s*//.*)*\\s*plugins: \\[dropAnswersOfOlderEpoch\\]`,
+          `cacheName: "${name}",\\s*networkTimeoutSeconds: \\d+,(\\s*//.*)*\\s*plugins: \\[dropAnswersOfOlderEpoch[,\\]]`,
         ),
       );
   });

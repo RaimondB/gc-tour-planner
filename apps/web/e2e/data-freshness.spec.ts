@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { importFiles, openYourCaches } from "./import-files.js";
+import { store } from "./stored-settings.js";
 
 /**
  * "Your caches" + data freshness (ADR-0049, FR-I22): importing lives in its
@@ -20,16 +21,13 @@ const CENTER: [number, number] = [5.1214, 52.0907];
 
 async function start(page: Page): Promise<void> {
   await page.goto("/");
-  await page.evaluate((center) => {
-    localStorage.setItem(
-      "gctp:planner-settings",
-      JSON.stringify({ version: 2, center }),
-    );
-    localStorage.setItem("gctp:ui:active-step", JSON.stringify("caches"));
-    localStorage.removeItem("gctp:drawn-area");
-    localStorage.removeItem("gctp:map-overlay");
-    localStorage.removeItem("gctp:show-data-age");
-  }, CENTER);
+  await store(page, {
+    "planner-settings": { version: 2, center: CENTER },
+    "ui:active-step": '"caches"',
+    "drawn-area": null,
+    "map-overlay": null,
+    "show-data-age": null,
+  });
   await page.reload();
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,

@@ -12,6 +12,7 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { setCurrentAccount } from "../../lib/account-storage.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import type { SharedBatch } from "../../lib/shared-files.js";
@@ -84,6 +85,7 @@ function renderDialog() {
 beforeEach(() => {
   online = true;
   localStorage.clear();
+  setCurrentAccount("anna");
   window.history.replaceState(null, "", "/");
   uploadGpx.mockReset().mockResolvedValue(OK);
   sweep.mockReset().mockResolvedValueOnce([BATCH]).mockResolvedValue([]);
@@ -110,7 +112,7 @@ describe("SharedImportDialog", () => {
   });
 
   it("imports straight away when the review is skipped", async () => {
-    localStorage.setItem("gctp.share.skipReview", "1");
+    localStorage.setItem("gctp:account:anna:share.skipReview", "1");
     renderDialog();
     await screen.findByRole("button", { name: "Done" });
     expect(uploadedNames()).toEqual(["123.gpx", "123-wpts.gpx"]);
@@ -122,7 +124,9 @@ describe("SharedImportDialog", () => {
     await act(async () => {
       fireEvent.click(screen.getByLabelText("Skip this review next time"));
     });
-    expect(localStorage.getItem("gctp.share.skipReview")).toBe("1");
+    expect(localStorage.getItem("gctp:account:anna:share.skipReview")).toBe(
+      "1",
+    );
     expect(uploadGpx).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: "Import" })).toBeTruthy();
   });

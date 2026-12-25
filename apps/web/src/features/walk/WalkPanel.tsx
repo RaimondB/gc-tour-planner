@@ -6,7 +6,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Flag, Lock, Navigation, RefreshCw } from "lucide-react";
 import { listRouteProfiles, saveTour } from "../../lib/api.js";
 import { parkingNavTarget, walkNavTarget } from "../../lib/maps.js";
-import { useLocalStorageState } from "../../lib/persistent-state.js";
+import { useAccountState } from "../../lib/persistent-state.js";
 import { useLocation } from "../location/LocationProvider.js";
 import { ROUTE_PROFILES_KEY } from "../route-profiles/RouteProfilesSection.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
@@ -178,7 +178,7 @@ export function WalkStartForm({
     queryFn: listRouteProfiles,
     staleTime: 5 * 60_000,
   });
-  const [lastProfileId, setLastProfileId] = useLocalStorageState<string | null>(
+  const [lastProfileId, setLastProfileId] = useAccountState<string | null>(
     "walk-profile-id",
     null,
   );

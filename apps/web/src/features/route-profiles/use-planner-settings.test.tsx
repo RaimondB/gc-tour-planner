@@ -8,6 +8,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { DEFAULT_SEARCH } from "../../lib/search-params.js";
+import { setCurrentAccount } from "../../lib/account-storage.js";
 import { DEFAULT_PLAN_SETTINGS } from "../planning/PlannerSidebar.js";
 
 // No server in this test: the profile list stays empty.
@@ -22,7 +23,10 @@ function wrapper({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
 }
 
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  setCurrentAccount("anna");
+});
 afterEach(() => localStorage.clear());
 
 describe("usePlannerSettings storage (ADR-0046)", () => {
@@ -38,26 +42,32 @@ describe("usePlannerSettings storage (ADR-0046)", () => {
       distanceBudgetMeters: 6_000,
       showSavedTours: false,
     };
-    localStorage.setItem("gctp:search", JSON.stringify(search));
-    localStorage.setItem("gctp:plan-settings", JSON.stringify(plan));
-    localStorage.setItem("gctp:route-profile-id", JSON.stringify(null));
+    localStorage.setItem("gctp:account:anna:search", JSON.stringify(search));
+    localStorage.setItem(
+      "gctp:account:anna:plan-settings",
+      JSON.stringify(plan),
+    );
+    localStorage.setItem(
+      "gctp:account:anna:route-profile-id",
+      JSON.stringify(null),
+    );
 
     const { result } = renderHook(() => usePlannerSettings(), { wrapper });
     expect(result.current.params).toEqual(search);
     expect(result.current.planSettings.distanceBudgetMeters).toBe(6_000);
     expect(result.current.planSettings.showSavedTours).toBe(false);
     await waitFor(() =>
-      expect(localStorage.getItem("gctp:planner-settings")).toContain(
-        '"version":2',
-      ),
+      expect(
+        localStorage.getItem("gctp:account:anna:planner-settings"),
+      ).toContain('"version":2'),
     );
   });
 
   it("loads a partial stored state instead of crashing", () => {
-    // Regression: an incomplete `gctp:planner-settings` (older or damaged)
+    // Regression: an incomplete `gctp:account:anna:planner-settings` (older or damaged)
     // crashed the app — "Cannot read properties of undefined (reading 'search')".
     localStorage.setItem(
-      "gctp:planner-settings",
+      "gctp:account:anna:planner-settings",
       JSON.stringify({ version: 2, center: [5.1, 52.1] }),
     );
     const { result } = renderHook(() => usePlannerSettings(), { wrapper });
@@ -72,7 +82,9 @@ describe("usePlannerSettings storage (ADR-0046)", () => {
     );
     act(() => first.result.current.setQuickTweak("adventuresInclude", false));
     await waitFor(() =>
-      expect(localStorage.getItem("gctp:planner-settings")).toContain("12000"),
+      expect(
+        localStorage.getItem("gctp:account:anna:planner-settings"),
+      ).toContain("12000"),
     );
     first.unmount();
 

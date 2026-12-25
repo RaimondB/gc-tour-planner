@@ -78,7 +78,7 @@ describe("privacy policy page (FR-P13)", () => {
       screen.getByText(/^Your planner in this browser:/).parentElement
         ?.textContent,
     ).toMatch(
-      /internal id \(no name or email\).*removed when a different account signs in/,
+      /internal id \(no name or email\).*show them to another account.*Deleting your account from this browser.*removes all of it/,
     );
   });
 

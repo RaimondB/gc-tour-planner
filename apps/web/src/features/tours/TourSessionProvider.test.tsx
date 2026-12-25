@@ -12,9 +12,9 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
+import { setCurrentAccount } from "../../lib/account-storage.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { JSX } from "react";
-import { startAccountEpoch } from "../../lib/account-epoch.js";
 
 // getTour drives the online path; control resolve/reject per test.
 const getTour = vi.fn();
@@ -112,6 +112,7 @@ function renderProvider() {
 
 beforeEach(() => {
   localStorage.clear();
+  setCurrentAccount("anna");
   readCachedTourDetail.mockResolvedValue(null);
 });
 
@@ -127,7 +128,9 @@ describe("TourSessionProvider", () => {
     renderProvider();
     fireEvent.click(screen.getByText("open"));
 
-    expect(localStorage.getItem("gctp:opened-tour-id")).toBe('"t1"');
+    expect(localStorage.getItem("gctp:account:anna:opened-tour-id")).toBe(
+      '"t1"',
+    );
     await waitFor(() =>
       expect(screen.getByTestId("plan").textContent).toBe("plan"),
     );
@@ -136,7 +139,7 @@ describe("TourSessionProvider", () => {
   });
 
   it("resumes the persisted tour on mount", async () => {
-    localStorage.setItem("gctp:opened-tour-id", '"t1"');
+    localStorage.setItem("gctp:account:anna:opened-tour-id", '"t1"');
     getTour.mockResolvedValue(detail("t1"));
     renderProvider();
     await waitFor(() => expect(getTour).toHaveBeenCalledWith("t1"));
@@ -199,10 +202,12 @@ describe("TourSessionProvider", () => {
     await waitFor(() =>
       expect(screen.getByTestId("plan").textContent).toBe("plan"),
     );
-    act(() => startAccountEpoch());
+    act(() => setCurrentAccount("ben"));
     expect(screen.getByTestId("id").textContent).toBe("");
     expect(screen.getByTestId("plan").textContent).toBe("none");
-    expect(localStorage.getItem("gctp:opened-tour-id")).toBe("null");
+    expect(localStorage.getItem("gctp:account:ben:opened-tour-id")).toBe(
+      "null",
+    );
   });
 
   it("markPreviewCaptured flips hasPreview", async () => {

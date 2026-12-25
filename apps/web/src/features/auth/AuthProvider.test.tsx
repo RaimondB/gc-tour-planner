@@ -7,6 +7,10 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeCacheStorage } from "../../lib/fake-cache-storage.js";
+import {
+  currentAccount,
+  setCurrentAccount,
+} from "../../lib/account-storage.js";
 import { wipeLocalData } from "../../lib/local-data.js";
 import {
   AuthProvider,
@@ -24,7 +28,9 @@ const user = (n: number) => ({
 });
 const ANNA = user(1);
 const BEN = user(2);
-const SETTINGS = "gctp:planner-settings";
+const OLD_SETTINGS = "gctp:planner-settings";
+const settingsOf = (u: { id: string }) =>
+  `gctp:account:${u.id}:planner-settings`;
 const TOURS = ["tours"];
 
 /** Who `/auth/me` answers; "down" when there is no connection. */
@@ -60,11 +66,12 @@ const shows = (text: string) =>
 
 async function storeAnswers(): Promise<void> {
   for (const name of ["auth-me", "saved-tours", "other"])
-    await (await caches.open(name)).put("/x", new Response("x"));
+    await (await caches.open(name)).put("/x?account=1", new Response("x"));
 }
 
 beforeEach(() => {
   localStorage.clear();
+  setCurrentAccount(null);
   fake = fakeCacheStorage();
   vi.stubGlobal("caches", fake.storage);
   vi.stubGlobal("fetch", async (url: string) => {
@@ -90,72 +97,86 @@ describe("AuthProvider account changes", () => {
     session = ANNA;
     const { qc } = open();
     await shows("authenticated User 1");
+    expect(currentAccount()).toBe(ANNA.id);
     qc.setQueryData(TOURS, ["a tour"]);
-    localStorage.setItem(SETTINGS, "{}");
+    localStorage.setItem(settingsOf(ANNA), "{}");
+    localStorage.setItem(`gctp:account:${ANNA.id}:opened-tour-id`, '"t"');
     await storeAnswers();
 
     await act(() => auth.logout());
     await shows("unauthenticated");
+    expect(currentAccount()).toBeNull();
     expect(qc.getQueryData(TOURS)).toBeUndefined();
     expect(fake.stores.has("auth-me")).toBe(false);
     expect(fake.stores.has("saved-tours")).toBe(false);
     expect(fake.stores.has("other")).toBe(true);
-    expect(localStorage.getItem(SETTINGS)).toBe("{}");
-    expect(localStorage.getItem("gctp:auth:last-user")).toBeNull();
+    expect(Object.keys(localStorage)).toEqual([settingsOf(ANNA)]);
   });
 
-  it("clears the settings before a different account becomes visible", async () => {
+  it("opens each account with its own settings: one, another, the first", async () => {
     session = ANNA;
     open();
     await shows("authenticated User 1");
-    localStorage.setItem(SETTINGS, "{}");
-    localStorage.setItem("gctp:map-overlay", "density");
+    localStorage.setItem(settingsOf(ANNA), "Anna's");
     await act(() => auth.logout());
 
     await act(() => auth.login({ email: BEN.email, password: "x" }));
     await shows("authenticated User 2");
-    expect(localStorage.getItem(SETTINGS)).toBeNull();
-    expect(localStorage.getItem("gctp:map-overlay")).toBe("density");
+    expect(currentAccount()).toBe(BEN.id);
+    expect(localStorage.getItem(settingsOf(BEN))).toBeNull();
+    await act(() => auth.logout());
+    cleanup();
+
+    session = ANNA;
+    open();
+    await shows("authenticated User 1");
+    expect(currentAccount()).toBe(ANNA.id);
+    expect(localStorage.getItem(settingsOf(ANNA))).toBe("Anna's");
   });
 
-  it("compares accounts on a page load: same stays, different starts empty", async () => {
+  it("compares accounts on a page load: same keeps the copies, different doesn't", async () => {
     session = ANNA;
     open();
     await shows("authenticated User 1");
     cleanup();
-    localStorage.setItem(SETTINGS, "{}");
     await storeAnswers();
 
     open();
     await shows("authenticated User 1");
-    expect(localStorage.getItem(SETTINGS)).toBe("{}");
     expect(fake.stores.has("saved-tours")).toBe(true);
     cleanup();
 
     session = BEN;
     open();
     await shows("authenticated User 2");
-    expect(localStorage.getItem(SETTINGS)).toBeNull();
+    expect(currentAccount()).toBe(BEN.id);
     expect(fake.stores.has("saved-tours")).toBe(false);
   });
 
-  it("knows the account of settings stored before it was recorded", async () => {
+  it.each([
+    ["the last user is signed in", ANNA, "authenticated User 1"],
+    ["the last user's session has expired", null, "unauthenticated"],
+    ["there is no connection", "down" as const, "authenticated User 1"],
+    ["a different account is signed in", BEN, "authenticated User 2"],
+  ])("gives older settings to the last user when %s", async (_, who, text) => {
     localStorage.setItem("gctp:auth:last-user", JSON.stringify(ANNA));
-    localStorage.setItem(SETTINGS, "{}");
-    session = ANNA;
+    localStorage.setItem(OLD_SETTINGS, "old");
+    await (await caches.open("saved-tours")).put("/old", new Response("x"));
+    session = who;
     open();
-    await shows("authenticated User 1");
-    expect(localStorage.getItem(SETTINGS)).toBe("{}");
+    await shows(text);
+    expect(localStorage.getItem(settingsOf(ANNA))).toBe("old");
+    expect(localStorage.getItem(settingsOf(BEN))).toBeNull();
+    expect(localStorage.getItem(OLD_SETTINGS)).toBeNull();
+    expect(fake.stores.get("saved-tours")?.size ?? 0).toBe(0);
   });
 
-  it("doesn't hand settings of an unknown account to whoever signs in", async () => {
-    localStorage.setItem(SETTINGS, "{}");
+  it("removes older settings when no last user is known", async () => {
+    localStorage.setItem(OLD_SETTINGS, "old");
     session = null;
     open();
     await shows("unauthenticated");
-    await act(() => auth.login({ email: BEN.email, password: "x" }));
-    await shows("authenticated User 2");
-    expect(localStorage.getItem(SETTINGS)).toBeNull();
+    expect(localStorage.length).toBe(0);
   });
 
   it("clears left-over stored answers when nobody is signed in", async () => {
@@ -171,10 +192,12 @@ describe("AuthProvider account changes", () => {
     open();
     await shows("authenticated User 1");
     cleanup();
+    setCurrentAccount(null); // a new page
     await storeAnswers();
     session = "down";
     open();
     await shows("authenticated User 1");
+    expect(currentAccount()).toBe(ANNA.id);
     expect(fake.stores.has("saved-tours")).toBe(true);
   });
 
@@ -182,13 +205,11 @@ describe("AuthProvider account changes", () => {
     session = ANNA;
     open();
     await shows("authenticated User 1");
-    localStorage.setItem(SETTINGS, "{}");
-    expect(JSON.stringify({ ...localStorage })).toContain(ANNA.id);
+    localStorage.setItem(settingsOf(ANNA), "{}");
     // The next call is refused while the browser is being wiped.
     const ended = act(() => auth.sessionEnded());
     await wipeLocalData();
     await ended;
-    expect(JSON.stringify({ ...localStorage })).not.toContain(ANNA.id);
-    expect(localStorage.getItem(SETTINGS)).toBeNull();
+    expect(localStorage.length).toBe(0);
   });
 });

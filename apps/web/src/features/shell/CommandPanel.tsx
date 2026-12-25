@@ -10,7 +10,7 @@ import {
   type PointerEvent as ReactPointerEvent,
   type ReactNode,
 } from "react";
-import { useLocalStorageState } from "../../lib/persistent-state.js";
+import { useDeviceState } from "../../lib/persistent-state.js";
 
 type Snap = "closed" | "peek" | "half" | "full";
 const SNAPS: readonly Snap[] = ["closed", "peek", "half", "full"];
@@ -96,7 +96,7 @@ export function CommandPanel({
 }: CommandPanelProps): JSX.Element {
   const isMobile = useIsMobile();
   const vh = useViewportHeight();
-  const [snap, setSnap] = useLocalStorageState<Snap>("ui:sheet-snap", "peek");
+  const [snap, setSnap] = useDeviceState<Snap>("ui:sheet-snap", "peek");
 
   // Reset the sheet to its default (actions) stop on every phase change so each
   // phase starts from a consistent drawer position. The first mount is skipped
