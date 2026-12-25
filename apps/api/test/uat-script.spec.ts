@@ -363,6 +363,14 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(status).toBe(1);
     });
 
+    it("refuses while UAT is being changed", async () => {
+      const { stderr, status } = await uat("check claude/x", (w) =>
+        w.locked.push("gctp-uat/lock"),
+      );
+      expect(stderr).toContain("another UAT change is running");
+      expect(status).toBe(1);
+    });
+
     it("warns while heavy tests run", async () => {
       const { stdout, status } = await uat(
         "check claude/x",
@@ -843,6 +851,89 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expectUntouched(result);
     });
 
+    it("stops on an interrupt just before the first change", async () => {
+      const { calls } = await uat(DEPLOY);
+      const at = calls.findIndex((call) => call.includes(" up "));
+      const result = await uat(DEPLOY, undefined, { at, event: "interrupt" });
+      expect(result.stderr).toContain("interrupted, UAT not changed");
+      expect(result.status).toBe(1);
+      expectUntouched(result);
+    });
+
+    it("stops when a new image has another commit in its label", async () => {
+      const result = await uat(DEPLOY, (w) => {
+        w.next = { web: { label: OTHER } };
+      });
+      expect(result.stderr).toContain("web doesn't say its commit");
+      expectUntouched(result);
+    });
+
+    it("goes back when another image runs than the one it started", async () => {
+      const { stderr, state } = await uat(DEPLOY, undefined, {
+        changes: [
+          {
+            after: "--force-recreate jobs",
+            merge: {
+              containers: {
+                ...world().containers,
+                ...perService((service) => [
+                  {
+                    ...world().containers.api[0],
+                    id: `by-hand-${service}`,
+                    image: (service === "jobs" ? oldImage : newImage)[
+                      service as "jobs"
+                    ],
+                  },
+                ]),
+              },
+            },
+          },
+        ],
+      });
+      expect(stderr).toContain("jobs runs another image");
+      expect(images(state)).toEqual(all(oldImage));
+    });
+
+    // What `changes` puts there after the first good look at the new version.
+    const afterOneLook = (jobs: object) => ({
+      changes: [
+        {
+          after: "/assets/app.js",
+          merge: {
+            containers: {
+              ...world().containers,
+              ...perService((service) => [
+                {
+                  ...world().containers.api[0],
+                  id: `new-${service}`,
+                  image: newImage[service as "jobs"],
+                  ...(service === "jobs" ? jobs : {}),
+                },
+              ]),
+            },
+          },
+        },
+      ],
+    });
+    it("goes back when the new version stops after one good look", async () => {
+      const { stderr, state } = await uat(
+        DEPLOY,
+        undefined,
+        afterOneLook({ running: false }),
+      );
+      expect(stderr).toContain("jobs doesn't stay up");
+      expect(images(state)).toEqual(all(oldImage));
+    });
+
+    it("starts counting its looks again after a restart", async () => {
+      const looks = ({ calls }: Result) =>
+        calls.filter((call) => call.includes("/api/health")).length;
+      expect(looks(await uat(DEPLOY))).toBe(3);
+      const restarted = await uat(DEPLOY, undefined, afterOneLook({}));
+      expect(restarted.status).toBe(0);
+      expect(looks(restarted)).toBe(4);
+    });
+
     it.each(["", "a comple"])("stops when the dump is %j", async (dump) => {
       const result = await uat(MIGRATE, (w) => {
         withMigration(w);
@@ -1016,6 +1107,18 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(result.stderr).toContain(reason);
       expect(result.status).toBe(1);
       expectUntouched(result);
+    });
+
+    it("stops when UAT was changed just before the switch", async () => {
+      const result = await uat(BACK, kept, {
+        changes: [
+          { after: "--entrypoint cat", merge: { applied: [FIRST, SECOND] } },
+        ],
+      });
+      expect(result.stderr).toContain("UAT changed in the meantime");
+      expect(result.status).toBe(1);
+      expect(result.state.recreated).toEqual([]);
+      expect(result.journal).toBe(false);
     });
 
     it("changes nothing when UAT already runs that version", async () => {
@@ -1239,19 +1342,23 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(images(state)).toEqual(all(newImage));
     });
 
-    it("finishes when nobody reads its output any more", async () => {
+    it("still goes back when nobody reads its output any more", async () => {
       const { status, state } = await real(
         "--force-recreate api",
         BACK,
-        kept,
+        (w) => {
+          kept(w);
+          w.images[newImage.web].broken = true;
+        },
         ({ script, goOn }) => {
           script.stdout!.destroy();
           script.stderr!.destroy();
           goOn();
         },
       );
-      expect(status).toBe(0);
-      expect(images(state)).toEqual(all(newImage));
+      expect(state.recreated.length).toBeGreaterThan(3);
+      expect(status).toBe(1);
+      expect(images(state)).toEqual(all(oldImage));
     });
 
     it.each(signals)("%s during the build changes nothing", async (name) => {
