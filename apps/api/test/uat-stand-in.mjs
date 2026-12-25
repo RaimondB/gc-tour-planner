@@ -181,7 +181,9 @@ function docker(args, stdio) {
     return Object.entries(world.images)
       .flatMap(([id, { names, label }]) =>
         label
-          ? names.filter((n) => n.startsWith(`${args.at(-1)}:`)).map(() => id)
+          ? names
+              .filter((n) => n.startsWith(`${args.at(-1)}:`))
+              .map((n) => `${n.split(":")[1]} ${id}`)
           : [],
       )
       .join("\n");

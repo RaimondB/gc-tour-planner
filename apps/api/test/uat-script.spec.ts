@@ -267,7 +267,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
     for (const service of SERVICES) {
       w.images[newImage[service]] = {
         ...w.images[oldImage[service]],
-        names: [`gctp-${service}:${NEW}`],
+        names: [`gctp-${service}:kept`],
         label: NEW,
         commit: NEW,
       };
@@ -736,10 +736,14 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       for (const service of SERVICES) {
         expect(state.images[newImage[service]]).toMatchObject({
           label: NEW,
-          names: [`gctp-${service}:${NEW}`, `gctp-${service}:latest`],
+          names: [
+            `gctp-${service}:build-${NEW}`,
+            `gctp-${service}:${NEW}`,
+            `gctp-${service}:latest`,
+          ],
         });
         expect(state.images[oldImage[service]].names).toEqual([
-          `gctp-${service}:${OLD}`,
+          `gctp-${service}:image-${oldImage[service].slice(7, 19)}`,
         ]);
       }
       expect(stdout).toContain(`pnpm uat back ${OLD} --replaces ${NEW}`);
@@ -871,19 +875,22 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
     });
 
     it("goes back to the build that ran, not to one that failed", async () => {
-      const { root, state } = await uat(DEPLOY, undefined, {});
-      const next = { ...newImage, migrate: image("f", 9) };
-      expect(images(state)).toEqual(all(next));
+      const first = await uat(DEPLOY);
+      const { root } = first;
+      expect(images(first.state)).toEqual(all(newImage));
       const goBack = `back ${OLD} --replaces ${NEW}`;
-      expect((await runIn(root, goBack, state)).status).toBe(0);
+      const second = await runIn(root, goBack, first.state);
+      expect(second.status).toBe(0);
+      const { state } = second;
       state.nextImages = {
         ...perService((_, i) => image("7", i)),
         migrate: image("7", 9),
       };
       state.next = { api: { broken: true } };
-      expect((await runIn(root, DEPLOY, state)).status).toBe(1);
-      expect(images(state)).toEqual(all(oldImage));
-      const { status, state: after } = await runIn(root, BACK, state);
+      const third = await runIn(root, DEPLOY, state);
+      expect(third.stderr).toContain("runs the old version again, checked");
+      expect(images(third.state)).toEqual(all(oldImage));
+      const { status, state: after } = await runIn(root, BACK, third.state);
       expect(status).toBe(0);
       expect(images(after)).toEqual(all(newImage));
     });

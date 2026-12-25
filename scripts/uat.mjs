@@ -794,12 +794,11 @@ async function prepare(version) {
       composes.set(source, await exportCommit(source, "infra", MIGRATIONS));
     }
     const dir = composes.get(source);
-    // The tag also keeps the image when newer ones take its other names.
-    const name = imageName(service, commit ?? `image-${shortImage(image)}`);
-    await docker(`the image of ${service} can't be kept`, "tag", image, name);
+    // Two images can have the same commit, so this starts the image itself, and
+    // not a name.
     const file = join(dir, "..", `${service}.json`);
     const override = {
-      services: { [service]: { image: name, pull_policy: "never" } },
+      services: { [service]: { image, pull_policy: "never" } },
     };
     writeFileSync(file, JSON.stringify(override));
     up[service] = [
@@ -817,6 +816,14 @@ async function prepare(version) {
   return { version, up, page };
 }
 const mainScript = (page) => /src="(\/assets\/[^"]+\.js)"/.exec(page)?.[1];
+
+/** Gives the images that run a name that no newer image takes from them. */
+async function keep(version) {
+  for (const [service, { image }] of Object.entries(version)) {
+    const name = imageName(service, `image-${shortImage(image)}`);
+    await docker(`the image of ${service} can't be kept`, "tag", image, name);
+  }
+}
 
 /** Replaces the three services. Nothing else is recreated: see --no-deps. */
 async function switchTo({ up }) {
@@ -888,12 +895,17 @@ async function verify({ version, page }) {
   return problem;
 }
 
-/** Makes 'latest' the version that runs, for a later compose run by hand. */
-async function nameLatest(version) {
-  for (const [service, { image }] of Object.entries(version)) {
-    const name = imageName(service, "latest");
-    const { ok, error } = await run("docker", ["tag", image, name]);
-    if (!ok) say(`! ${name} still names another version: ${error}`);
+/**
+ * Names the images that were seen running: by their commit, for 'back', and
+ * 'latest', for a later compose run by hand.
+ */
+async function nameVerified(version) {
+  for (const [service, { image, commit }] of Object.entries(version)) {
+    for (const tag of commit ? [commit, "latest"] : ["latest"]) {
+      const name = imageName(service, tag);
+      const { ok, error } = await run("docker", ["tag", image, name]);
+      if (!ok) say(`! ${name} still names another version: ${error}`);
+    }
   }
 }
 
@@ -958,7 +970,7 @@ async function carryOut(job, target, previous, dir) {
   const failure = (await switchTo(target)) ?? (await verify(target));
   const seconds = () => Math.round((Date.now() - start) / 1000);
   if (!failure) {
-    await nameLatest(
+    await nameVerified(
       job.migrateImage
         ? { ...job.new, migrate: { image: job.migrateImage } }
         : job.new,
@@ -1004,8 +1016,9 @@ async function carryOut(job, target, previous, dir) {
 async function build(commit) {
   const dir = await exportCommit(commit, ".");
   const file = join(dir, "..", "build.json");
+  // Not yet the name of a version that ran: see nameVerified.
   const names = Object.fromEntries(
-    OURS.map((service) => [service, imageName(service, commit)]),
+    OURS.map((service) => [service, imageName(service, `build-${commit}`)]),
   );
   const services = Object.fromEntries(
     OURS.map((service) => [
@@ -1048,6 +1061,7 @@ const versionOf = (uat) =>
 /** Finishes the change that a kill stopped. Its line was checked back then. */
 async function finish(job) {
   say("→ finishing the change that was stopped halfway");
+  await keep(job.old);
   const previous = await prepare(job.old);
   const target = await prepare(job.new);
   const commit = job.new.api.commit;
@@ -1204,6 +1218,7 @@ async function deploy(branch, commit, replaces, migrations) {
   const { dir, images } = await build(commit);
   const { migrate: migration, ...next } = images;
   const old = versionOf(uat);
+  await keep(old);
   const previous = await prepare(old);
   const target = await prepare(next);
   if (migrations.length > 0) await backUp(commit);
@@ -1217,23 +1232,28 @@ async function deploy(branch, commit, replaces, migrations) {
   );
 }
 
-/** The kept images of a commit, one per service. */
+/** The kept images of a commit that ran, one per service. */
 async function keptImages(commit) {
   const kept = {};
   const problems = [];
   for (const service of RUNNING) {
-    const ids = words(
-      await docker(
-        "the kept images can't be read",
-        ...["image", "ls", "-q", "--no-trunc", "--filter", `label=${LABEL}`],
-        `${PROJECT}-${service}`,
-      ),
+    const answer = await docker(
+      "the kept images can't be read",
+      ...["image", "ls", "--no-trunc", "--filter", `label=${LABEL}`],
+      ...["--format", "{{.Tag}} {{.ID}}", `${PROJECT}-${service}`],
     );
+    const named = answer
+      .split("\n")
+      .map((line) => line.split(" "))
+      .filter(([tag, image]) => image && !tag.startsWith("build-"));
     const matches = [];
-    for (const image of new Set(ids)) {
+    for (const image of new Set(named.map(([, id]) => id))) {
       if ((await commitOf(image)) === commit) matches.push(image);
     }
-    if (matches.length === 1) kept[service] = { image: matches[0], commit };
+    // Several builds of one commit: the last one that was seen running.
+    const last = named.find(([tag]) => tag === commit)?.[1];
+    const image = matches.length === 1 ? matches[0] : last;
+    if (matches.includes(image)) kept[service] = { image, commit };
     else if (matches.length === 0) {
       problems.push(`there is no kept image of ${service} for ${commit}`);
     } else {
@@ -1269,6 +1289,7 @@ async function back(commit, replaces) {
     );
   }
   const old = versionOf(uat);
+  await keep(old);
   const previous = await prepare(old);
   const target = await prepare(next);
   await requireSame(uat, applied);
