@@ -4,6 +4,7 @@
 import { useState, type FormEvent, type JSX } from "react";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { DeleteAccountInput } from "@gctp/shared/privacy";
 import {
   ApiError,
   PRIVACY_EXPORT_URL,
@@ -31,7 +32,10 @@ export function deleteErrorMessage(err: unknown): string {
     return "The password is incorrect.";
   if (err instanceof ApiError && err.status === 429)
     return "Too many attempts — wait a minute and try again.";
-  return "Couldn't delete the account — check your connection and try again.";
+  // No answer, or a failure halfway: the account may be gone.
+  if (!(err instanceof ApiError) || err.status >= 500)
+    return "It isn't certain that your account was deleted, because the server didn't confirm it. Reload this page and check whether you can still sign in.";
+  return "Couldn't delete the account — reload this page and try again.";
 }
 
 const date = (iso: string | null) =>
@@ -43,7 +47,7 @@ const date = (iso: string | null) =>
  */
 export function PrivacySection(): JSX.Element {
   const online = useOnline();
-  const { accountDeleted } = useAuth();
+  const { user, accountDeleted } = useAuth();
   const qc = useQueryClient();
   const status = useQuery({
     queryKey: PRIVACY_STATUS_KEY,
@@ -59,7 +63,7 @@ export function PrivacySection(): JSX.Element {
     onSuccess: () => qc.invalidateQueries({ queryKey: PRIVACY_STATUS_KEY }),
   });
   const remove = useMutation({
-    mutationFn: deleteAccount,
+    mutationFn: (input: DeleteAccountInput) => deleteAccount(input, user),
     onSuccess: async () => {
       await accountDeleted();
       window.location.assign("/welcome");

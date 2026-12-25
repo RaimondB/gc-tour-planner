@@ -8,6 +8,7 @@ import {
   dropAnswersOfOlderEpoch,
   keepAnswersPerAccount,
   markStoredAnswer,
+  noteDeletedAccount,
 } from "./src/lib/account-epoch.js";
 import { appIdentity, resolveAppEnv } from "./src/lib/app-identity.js";
 import {
@@ -192,6 +193,14 @@ export default defineConfig({
               cacheableResponse: { statuses: [0, 200] },
               expiration: { maxEntries: 1, maxAgeSeconds: 60 * 60 * 24 * 7 },
             },
+          },
+          {
+            // The answer to a deletion counts also when the page is gone.
+            urlPattern: ({ url }) =>
+              url.pathname === "/api/privacy/delete-account",
+            method: "POST",
+            handler: "NetworkOnly",
+            options: { plugins: [noteDeletedAccount] },
           },
           {
             // Every other API call needs the network — planning needs the live

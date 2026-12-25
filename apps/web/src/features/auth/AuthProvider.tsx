@@ -19,6 +19,8 @@ import * as api from "../../lib/api.js";
 import {
   accountEpoch,
   assertSameEpoch,
+  deletedAccounts,
+  removeDeletedNote,
   startAccountEpoch,
 } from "../../lib/account-epoch.js";
 import {
@@ -57,6 +59,12 @@ function readCachedUser(): AuthUser | null {
 
 function writeCachedUser(user: AuthUser | null): void {
   writeStored(LAST_USER_KEY, user && JSON.stringify(user));
+}
+
+/** A `storage` event in the other tabs, which then remove the same. */
+function tellTabsDeleted(id: string): void {
+  writeStored(DELETED_KEY, id);
+  writeStored(DELETED_KEY, null);
 }
 
 const storedLastId = (): string | null => readCachedUser()?.id ?? null;
@@ -212,6 +220,28 @@ export function AuthProvider({
     [inTurn, workAs],
   );
 
+  /**
+   * Accounts that the server deleted while no page was there for the answer:
+   * nothing of them stays in this browser, and it doesn't open as one of them.
+   */
+  const removeDeleted = useCallback(
+    () =>
+      inTurn(async () => {
+        for (const id of await deletedAccounts()) {
+          if (id === storedLastId()) {
+            writeCachedUser(null);
+            await clearAccountCopies();
+          }
+          await removeAccountData(id);
+          tellTabsDeleted(id);
+          await removeDeletedNote(id);
+        }
+      }).catch(() => {
+        /* Cache Storage unavailable: nothing was noted either */
+      }),
+    [inTurn],
+  );
+
   /** How many checks in a row got no answer from the server. */
   const failed = useRef(0);
   const meQuery = useQuery({
@@ -221,6 +251,7 @@ export function AuthProvider({
         epoch: accountEpoch(),
         last: storedLastId(),
       });
+      if (working.current === undefined) await removeDeleted();
       try {
         for (;;) {
           let asked = now();
@@ -319,9 +350,7 @@ export function AuthProvider({
         });
         writeCachedUser(null);
         seenLast.current = null;
-        if (!id) return;
-        writeStored(DELETED_KEY, id);
-        writeStored(DELETED_KEY, null);
+        if (id) tellTabsDeleted(id);
       }),
     [inTurn, workAs],
   );

@@ -6,9 +6,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   AccountChangedError,
+  deletedAccounts,
   dropAnswersOfOlderEpoch as plugin,
   keepAnswersPerAccount as perAccount,
+  markStoredAnswer,
+  noteDeletedAccount,
+  removeDeletedNote,
   startAccountEpoch,
+  STORED_HEADER,
 } from "./account-epoch.js";
 import { listTours, setUnauthorizedHandler } from "./api.js";
 import { fakeCacheStorage } from "./fake-cache-storage.js";
@@ -83,6 +88,41 @@ async function store(answer: string, during: During = {}): Promise<void> {
     cacheName: "saved-tours",
   });
 }
+
+describe("an answer from the service worker's store", () => {
+  it("is marked, and otherwise the same", async () => {
+    const res = await markStoredAnswer.cachedResponseWillBeUsed({
+      cachedResponse: Response.json({ id: "a-1" }),
+    });
+    expect(res!.headers.has(STORED_HEADER)).toBe(true);
+    expect(res!.headers.get("Content-Type")).toBe("application/json");
+    expect(await res!.json()).toEqual({ id: "a-1" });
+    expect(await markStoredAnswer.cachedResponseWillBeUsed({})).toBeNull();
+  });
+});
+
+describe("the service worker's note of a deleted account", () => {
+  const answered = async (status: number, account?: string) => {
+    const response = new Response(null, { status });
+    const request = new Request(URL_, {
+      method: "POST",
+      headers: account ? { "X-Gctp-Account": account } : {},
+    });
+    expect(
+      await noteDeletedAccount.fetchDidSucceed({ request, response }),
+    ).toBe(response);
+    return deletedAccounts();
+  };
+
+  it("is made only when the server says it is done", async () => {
+    for (const status of [400, 401, 403, 500])
+      expect(await answered(status, "a-1")).toEqual([]);
+    expect(await answered(204)).toEqual([]);
+    expect(await answered(204, "a-1")).toEqual(["a-1"]);
+    await removeDeletedNote("a-1");
+    expect(await deletedAccounts()).toEqual([]);
+  });
+});
 
 /** What the service worker finds when there is no answer from the server. */
 async function offline(): Promise<string | undefined> {

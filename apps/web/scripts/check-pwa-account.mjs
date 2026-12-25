@@ -5,7 +5,8 @@
 // signed-in account (FR-P6): what it stored carries the account's id and is
 // cleared when the account changes, a late answer isn't stored after that, also
 // with two tabs or a restarted worker, and the same person still has the
-// session and tours offline.
+// session and tours offline. Also that a deleted account leaves nothing behind
+// when the page is gone before the answer.
 // Run after `pnpm --filter @gctp/web build`:
 // `pnpm --filter @gctp/web check:pwa-account [folder for screenshots]`.
 // Serves dist/ with a stub API to Chromium (skill frontend-pwa-offline: the
@@ -88,6 +89,8 @@ let session = null;
 let tours = 0;
 let me = 0;
 let down = false;
+/** How the server ends a deletion; the session is over at once either way. */
+let deletion = 204;
 
 const types = {
   ".js": "text/javascript",
@@ -116,6 +119,12 @@ const server = createServer(async (req, res) => {
   if (path === "/auth/logout") session = null;
   if (path === "/auth/login" || path === "/auth/register")
     session = JSON.parse(body).email === ANNA.user.email ? ANNA : BEN;
+  if (path === "/privacy/delete-account") {
+    session = null;
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+    return res.writeHead(deletion).end();
+  }
+  if (/^\/caches\/\d+\/finds$/.test(path)) return res.writeHead(503).end();
   // The answer is for whoever is signed in when the request arrives.
   const a = session;
   // Only the answers the worker stores: with all of them slow, the browser has
@@ -261,6 +270,58 @@ async function start(size) {
   await wait(1500);
   return { context, page };
 }
+/** Put a setting, a shared file and an unsent find there, for both accounts. */
+const storeForAccounts = (page) =>
+  page.evaluate(
+    async (ids) => {
+      const shared = await caches.open("shared-files");
+      const db = await new Promise((resolve) => {
+        const open = indexedDB.open("gctp-walk", 1);
+        open.onupgradeneeded = () => open.result.createObjectStore("session");
+        open.onsuccess = () => resolve(open.result);
+      });
+      const store = db
+        .transaction("session", "readwrite")
+        .objectStore("session");
+      for (const id of ids) store.put(true, ["find", id, 5]);
+      db.close();
+      for (const id of ids) {
+        localStorage.setItem(`gctp:account:${id}:planner-settings`, "{}");
+        const headers = {
+          "X-Gctp-Account": id,
+          "X-Gctp-Shared-At": String(Date.now()),
+        };
+        await shared.put(
+          `/_shared/${id}/0/a.gpx`,
+          new Response("", { headers }),
+        );
+      }
+    },
+    [ANNA.user.id, BEN.user.id],
+  );
+/** Which of those are still there for an account. */
+const keptFor = (page, a) =>
+  page.evaluate(async (id) => {
+    const finds = await new Promise((resolve) => {
+      const open = indexedDB.open("gctp-walk", 1);
+      open.onsuccess = () => {
+        const all = open.result
+          .transaction("session")
+          .objectStore("session")
+          .getAllKeys();
+        all.onsuccess = () => {
+          open.result.close();
+          resolve(all.result);
+        };
+      };
+    });
+    const kept = [];
+    if (Object.keys(localStorage).some((k) => k.includes(id)))
+      kept.push("settings");
+    if (await caches.match(`/_shared/${id}/0/a.gpx`)) kept.push("shared");
+    if (JSON.stringify(finds).includes(id)) kept.push("find");
+    return kept.join(" ");
+  }, a.user.id);
 async function signOut(page, size) {
   if (size === "phone") {
     await page.getByRole("button", { name: "Menu" }).click();
@@ -484,6 +545,47 @@ for (const answers of [6000, "drop"]) {
   check(
     `${how}: becomes the signed-in account by itself`,
     switched && !(await showedWithin(page, "ANNAMARK", 1000)),
+  );
+  await context.close();
+}
+
+// The page is gone before the server's answer to a deletion.
+for (const [status, how] of [
+  [204, "reload"],
+  [204, "tab closed"],
+  [500, "reload"],
+]) {
+  const { context, page } = await start("desktop");
+  deletion = status;
+  await storeForAccounts(page);
+  await page.goto(`${BASE}/account`);
+  await page.getByRole("button", { name: /Delete my account/ }).click();
+  await page.getByLabel(/Type your account email/).fill(ANNA.user.email);
+  await page.locator(".privacy-section__delete button[type='submit']").click();
+  await wait(500);
+  let next = page;
+  if (how === "reload") await page.reload();
+  else {
+    next = await context.newPage();
+    await page.close();
+    await next.goto(BASE);
+  }
+  await next.waitForURL(/\/welcome$/);
+  await wait(3500);
+  // The answer has arrived; the next visit acts on it.
+  await next.reload();
+  await wait(1500);
+  const anna = await keptFor(next, ANNA);
+  const what = `deletion ${status === 204 ? "done" : "failed"}, ${how}`;
+  if (status === 204) check(`${what}: nothing of it stays`, anna === "");
+  else
+    check(
+      `${what}: its settings, shared file and find stay`,
+      ["settings", "shared", "find"].every((k) => anna.includes(k)),
+    );
+  check(
+    `${what}: the other account keeps its own`,
+    (await keptFor(next, BEN)) === "settings shared find",
   );
   await context.close();
 }

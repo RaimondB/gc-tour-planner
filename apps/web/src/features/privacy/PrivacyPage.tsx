@@ -243,8 +243,10 @@ export function PrivacyPolicy({
           for you in the same way, for a day. A file shared while nobody is
           signed in is offered to whoever signs in next in this browser, within
           an hour; after that it is deleted. Deleting your account from this
-          browser, or clearing this site&rsquo;s data, removes all your data
-          from it.
+          browser removes all of this. If the connection drops, or you close the
+          browser, before the deletion is confirmed, your settings, shared files
+          and finds not sent yet can stay in this browser; clearing this
+          site&rsquo;s data removes them.
         </li>
         <li>
           <strong>Technical data:</strong> two cookies — your sign-in session

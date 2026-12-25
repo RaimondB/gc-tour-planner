@@ -109,6 +109,7 @@ import {
   accountEpoch,
   assertSameEpoch,
   STORED_HEADER,
+  ACCOUNT_HEADER,
 } from "./account-epoch.js";
 
 /**
@@ -979,10 +980,24 @@ export async function withdrawConsent(
 export const PRIVACY_EXPORT_URL = `${BASE}/privacy/export`;
 
 /** Delete the account and everything it owns (FR-P15). Signs out server-side. */
-export async function deleteAccount(input: DeleteAccountInput): Promise<void> {
+/**
+ * Delete the signed-in account. `account` tells the service worker which one it
+ * is (`noteDeletedAccount`), and only when the email is that account's own: the
+ * server checks the email, so its 204 is then certainly about that account.
+ */
+export async function deleteAccount(
+  input: DeleteAccountInput,
+  account: AuthUser | null,
+): Promise<void> {
+  const same = (email: string) => email.trim().toLowerCase();
   await request<void>("/privacy/delete-account", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(account && same(account.email) === same(input.email)
+        ? { [ACCOUNT_HEADER]: account.id }
+        : {}),
+    },
     body: JSON.stringify(input),
   });
 }

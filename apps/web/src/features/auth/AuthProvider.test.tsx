@@ -4,7 +4,11 @@
 // @vitest-environment jsdom
 
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  focusManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeCacheStorage } from "../../lib/fake-cache-storage.js";
 import {
@@ -402,6 +406,65 @@ describe("AuthProvider account changes", () => {
     });
   });
 
+  describe("a check without an answer", () => {
+    /** The live checks: the first gives nothing, until it is given up. */
+    function firstCheckHangs(): number[] {
+      localStorage.setItem(LAST_USER, JSON.stringify(ANNA));
+      const asked: number[] = [];
+      vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+        if (url !== "/api/auth/me/")
+          return Promise.resolve(
+            Response.json(ANNA, { headers: { "X-Gctp-Stored": "1" } }),
+          );
+        asked.push(Date.now());
+        if (asked.length > 1) return Promise.resolve(Response.json(BEN));
+        return new Promise((_, reject) =>
+          init?.signal?.addEventListener("abort", () =>
+            reject(new DOMException("Timed out", "TimeoutError")),
+          ),
+        );
+      });
+      // The real one doesn't follow the fake clock.
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const given = new AbortController();
+        setTimeout(() => given.abort(), ms);
+        return given.signal;
+      });
+      return asked;
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      focusManager.setFocused(undefined);
+      vi.useRealTimers();
+    });
+
+    it("is given up after 15 s, and asked again", async () => {
+      const asked = firstCheckHangs();
+      open();
+      await shows("authenticated User 1");
+      await act(() => vi.advanceTimersByTimeAsync(14_000));
+      expect(asked).toHaveLength(1);
+      await act(() => vi.advanceTimersByTimeAsync(8_000));
+      expect(asked).toHaveLength(2);
+      await shows("authenticated User 2");
+    });
+
+    it("isn't asked again while the page is hidden", async () => {
+      const asked = firstCheckHangs();
+      open();
+      await shows("authenticated User 1");
+      focusManager.setFocused(false);
+      await act(() => vi.advanceTimersByTimeAsync(5 * 60_000));
+      expect(asked).toHaveLength(1);
+      await act(async () => focusManager.setFocused(true));
+      await act(() => vi.advanceTimersByTimeAsync(61_000));
+      await shows("authenticated User 2");
+    });
+  });
+
   describe("when an account is deleted", () => {
     async function bensTab() {
       session = BEN;
@@ -465,11 +528,68 @@ describe("AuthProvider account changes", () => {
       expect(left[0]).toBe(0);
     });
 
+    it.each(["at once", "at the next visit"])(
+      "tells the other tabs, %s",
+      async (when) => {
+        await bensTab();
+        const told = vi.spyOn(Storage.prototype, "setItem");
+        if (when === "at once") await act(() => auth.accountDeleted());
+        else {
+          cleanup();
+          await noted(BEN.id);
+          session = null;
+          open();
+        }
+        await shows("unauthenticated");
+        expect(told).toHaveBeenCalledWith("gctp:auth:deleted", BEN.id);
+        // Removed again: a next deletion is a change too.
+        expect(localStorage.getItem("gctp:auth:deleted")).toBeNull();
+      },
+    );
+
     it("keeps a walk of another account", async () => {
       await bensTab();
       walk = { userId: ANNA.id };
       await act(() => auth.accountDeleted());
       expect(walk).toEqual({ userId: ANNA.id });
+    });
+
+    const noted = (id: string) =>
+      caches
+        .open("deleted-accounts")
+        .then((c) => c.put(`/_account/deleted/${id}`, new Response()));
+
+    it("removes it at the next visit when the page missed the answer", async () => {
+      await bensTab();
+      cleanup();
+      await noted(BEN.id);
+      session = null;
+      open();
+      await onlyBensIsGone();
+      expect([...fake.stores.get("deleted-accounts")!.keys()]).toEqual([]);
+    });
+
+    it("and leaves the account that is signed in by then alone", async () => {
+      await bensTab();
+      cleanup();
+      await noted(BEN.id);
+      localStorage.setItem(LAST_USER, JSON.stringify(ANNA));
+      session = "down";
+      open();
+      await shows("authenticated User 1");
+      expect(finds.get(BEN.id)).toEqual([]);
+      expect(finds.get(ANNA.id)).toEqual([1]);
+      expect(localStorage.getItem(settingsOf(ANNA))).toBe("Anna's");
+    });
+
+    it("doesn't open as that account again, not even without an answer", async () => {
+      await bensTab();
+      cleanup();
+      await noted(BEN.id);
+      session = "down";
+      open();
+      await shows("unauthenticated");
+      expect(finds.get(BEN.id)).toEqual([]);
     });
 
     it("another open tab doesn't leave it behind either", async () => {

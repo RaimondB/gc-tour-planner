@@ -148,3 +148,50 @@ export const markStoredAnswer = {
     return new Response(cachedResponse.body, { status: 200, headers });
   },
 };
+
+/**
+ * Accounts of which the server confirmed the deletion, one empty entry each:
+ * `/_account/deleted/<account id>`. The page that asked may be gone before the
+ * answer, and afterwards the server's answers don't tell a deleted account from
+ * an ended session.
+ */
+const DELETED_CACHE = "deleted-accounts";
+const DELETED_PATH = "/_account/deleted/";
+
+/** The noted accounts of which this browser may still keep something. */
+export async function deletedAccounts(): Promise<string[]> {
+  if (typeof caches === "undefined") return [];
+  const notes = await (await caches.open(DELETED_CACHE)).keys();
+  return notes.map((req) =>
+    new URL(req.url).pathname.slice(DELETED_PATH.length),
+  );
+}
+
+export async function removeDeletedNote(account: string): Promise<void> {
+  await (await caches.open(DELETED_CACHE)).delete(DELETED_PATH + account);
+}
+
+/** Names the account in the request for its deletion. */
+export const ACCOUNT_HEADER = "X-Gctp-Account";
+
+/**
+ * Workbox plugin that notes a deleted account when the server confirms it, also
+ * when the page is gone by then. Also written into the service worker as text;
+ * see above.
+ */
+export const noteDeletedAccount = {
+  fetchDidSucceed: async ({
+    request,
+    response,
+  }: PluginArgs): Promise<Response> => {
+    const account = request!.headers.get("X-Gctp-Account");
+    if (response!.status === 204 && account)
+      await caches
+        .open("deleted-accounts")
+        .then((notes) =>
+          notes.put(`/_account/deleted/${account}`, new Response()),
+        )
+        .catch(() => {});
+    return response!;
+  },
+};

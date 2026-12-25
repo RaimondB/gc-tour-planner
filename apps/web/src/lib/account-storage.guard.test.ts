@@ -22,7 +22,8 @@ const STORES: Record<string, Record<string, string>> = {
     "lib/tour-cache.ts": "tours are stored under `<account>/<tour>`",
   },
   "(?<![.\\w])caches\\.(open|match|has|delete|keys)\\(": {
-    "lib/account-epoch.ts": "the service worker's mark, with the account",
+    "lib/account-epoch.ts":
+      "the service worker's mark and notes, with the account",
     "lib/local-data.ts": "only removes",
     "lib/shared-files.ts": "each file carries the account",
     "lib/sw-download.ts": "one download, removed within a minute",
@@ -68,6 +69,12 @@ describe("every store is known", () => {
     expect(names).toEqual(["gpx-downloads", "saved-tours", "auth-me"]);
     expect(vite).toMatch(
       /cacheName: "saved-tours",[^}]*plugins: \[dropAnswersOfOlderEpoch, keepAnswersPerAccount\]/,
+    );
+    expect(vite).toMatch(
+      /cacheName: "auth-me",[^}]*plugins: \[dropAnswersOfOlderEpoch, markStoredAnswer\]/,
+    );
+    expect(vite).toMatch(
+      /delete-account",\s*method: "POST",[^}]*plugins: \[noteDeletedAccount\]/,
     );
   });
 });
