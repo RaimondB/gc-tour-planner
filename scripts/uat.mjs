@@ -435,6 +435,12 @@ function settingsIn(compose) {
   return found;
 }
 
+/** The other services that differ: changed, new or gone. */
+const changedServices = ({ others: from }, { others: to }) =>
+  [...new Set([from, to].flatMap(Object.keys))].filter(
+    (name) => !isDeepStrictEqual(from[name], to[name]),
+  );
+
 /** Why the switch would need more than our four services, and what to know. */
 async function composeProblems({ main, commit }, uat) {
   const problems = [];
@@ -443,12 +449,8 @@ async function composeProblems({ main, commit }, uat) {
   const base = commit === main ? branch : await readCompose(main);
   const byHand = "do that by hand first (docs/sdlc/release-and-deploy.md)";
 
-  for (const name of new Set(
-    [branch, base].flatMap(({ others }) => Object.keys(others)),
-  )) {
-    if (!isDeepStrictEqual(branch.others[name], base.others[name])) {
-      problems.push(`the branch changes the service '${name}': ${byHand}`);
-    }
+  for (const name of changedServices(base, branch)) {
+    problems.push(`the branch changes the service '${name}': ${byHand}`);
   }
   if (!isDeepStrictEqual(branch.rest, base.rest)) {
     problems.push(`the branch changes networks or volumes: ${byHand}`);
@@ -486,12 +488,25 @@ async function composeProblems({ main, commit }, uat) {
     for (const [name, required] of settingsIn(compose)) {
       before.set(name, before.get(name) || required);
     }
-    for (const file of await changedFiles(version, main)) {
+    const changed = [
+      ...changedServices(compose, base).map((name) => `the service '${name}'`),
+      ...(isDeepStrictEqual(compose.rest, base.rest)
+        ? []
+        : ["networks or volumes"]),
+      ...(await changedFiles(version, main)),
+    ];
+    for (const what of changed) {
       notes.push(
-        `main changed ${file} since the version UAT runs. That belongs to ` +
-          `another service: check that it was updated by hand`,
+        `main changed ${what} since the version UAT runs. This command leaves ` +
+          `that alone: check that it was updated by hand`,
       );
     }
+  }
+  if (!known) {
+    notes.push(
+      "UAT doesn't say every commit it runs, so this can't tell whether main " +
+        "changed other services since",
+    );
   }
   for (const [name, required] of settingsIn(branch)) {
     if (settings.has(name)) continue;
