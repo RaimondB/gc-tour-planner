@@ -28,11 +28,14 @@ vi.mock("../walk/walk-store.js", () => ({
   loadWalk: async () => walk,
   clearWalk: async () => void (walk = null),
   loadUnsentFinds: async (id: string) => [...(finds.get(id) ?? [])],
-  removeUnsentFind: async (id: string, cacheId: number) =>
-    void finds.set(
+  removeUnsentFind: async (id: string, cacheId: number) => {
+    // Takes a moment, as the real store does.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    finds.set(
       id,
       finds.get(id)!.filter((c) => c !== cacheId),
-    ),
+    );
+  },
 }));
 
 const user = (n: number) => ({
@@ -441,6 +444,25 @@ describe("AuthProvider account changes", () => {
       session = null;
       await act(() => auth.accountDeleted());
       await onlyBensIsGone();
+    });
+
+    it("is signed out only when that account's data is gone", async () => {
+      await bensTab();
+      const left: number[] = [];
+      const watch = new MutationObserver(() => {
+        if (document.body.textContent?.includes("unauthenticated"))
+          left.push(finds.get(BEN.id)!.length);
+      });
+      watch.observe(document.body, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+      // Without `act`, which holds back what the page shows until the end.
+      await auth.accountDeleted();
+      await shows("unauthenticated");
+      watch.disconnect();
+      expect(left[0]).toBe(0);
     });
 
     it("keeps a walk of another account", async () => {

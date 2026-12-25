@@ -129,10 +129,15 @@ export function AuthProvider({
 
   /**
    * The only place where the account of this tab changes. Runs in turn.
-   * `updatedAt`: when the server confirmed it.
+   * `updatedAt`: when the server confirmed it. `alsoReset`: more to remove
+   * before the change is visible.
    */
   const workAs = useCallback(
-    async (next: AuthUser | null, updatedAt = Date.now()): Promise<void> => {
+    async (
+      next: AuthUser | null,
+      updatedAt = Date.now(),
+      alsoReset?: () => Promise<void>,
+    ): Promise<void> => {
       const before = working.current;
       const nextId = next?.id ?? null;
       const first = before === undefined;
@@ -155,6 +160,7 @@ export function AuthProvider({
         qc.removeQueries({ predicate: notMe });
         qc.getMutationCache().clear();
       }
+      await alsoReset?.();
       await tellServiceWorker(nextId);
       working.current = nextId;
       setCurrentAccount(nextId);
@@ -302,14 +308,23 @@ export function AuthProvider({
     if (!used) await qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
   }, [qc, settle]);
 
-  const accountDeleted = useCallback(async () => {
-    const id = working.current;
-    await settle(null);
-    if (!id) return;
-    await inTurn(() => removeAccountData(id));
-    writeStored(DELETED_KEY, id);
-    writeStored(DELETED_KEY, null);
-  }, [settle, inTurn]);
+  const accountDeleted = useCallback(
+    () =>
+      inTurn(async () => {
+        const id = working.current;
+        // Before the page counts as signed out: it goes elsewhere then, and
+        // may be closed.
+        await workAs(null, undefined, async () => {
+          if (id) await removeAccountData(id);
+        });
+        writeCachedUser(null);
+        seenLast.current = null;
+        if (!id) return;
+        writeStored(DELETED_KEY, id);
+        writeStored(DELETED_KEY, null);
+      }),
+    [inTurn, workAs],
+  );
 
   const value = useMemo<AuthContextValue>(() => {
     // Never from `online` or from a failed check: `followLastUser` puts the last

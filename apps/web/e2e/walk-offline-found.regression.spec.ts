@@ -189,9 +189,12 @@ test("deleting the account also deletes finds still to send", async ({
     .getByLabel("Type your account email to confirm")
     .fill("someone@example.org");
   expect(await walkRecords(page)).toBe(1);
+  // The page is loaded afresh after a deletion.
+  const loaded = page.waitForEvent("load");
   await page
     .getByRole("button", { name: "Delete my account permanently" })
     .click();
-  await page.waitForURL(/\/(welcome)?$/);
+  await loaded;
+  await expect(page).toHaveURL(/\/(welcome)?$/);
   expect(await walkRecords(page)).toBe(0);
 });
