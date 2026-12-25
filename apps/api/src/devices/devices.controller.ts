@@ -11,11 +11,13 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Req,
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import { Throttle, ThrottlerGuard } from "@nestjs/throttler";
 import { Devices } from "@gctp/shared";
+import type { Request } from "express";
 import type { AuthUser } from "../auth/auth.types.js";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import { DevicePairingService } from "./device-pairing.service.js";
@@ -47,6 +49,7 @@ export class DevicesController {
   async approve(
     @CurrentUser() user: AuthUser,
     @Body() body: unknown,
+    @Req() req: Request,
   ): Promise<void> {
     const parsed = Devices.ApproveDeviceInput.safeParse(body);
     if (!parsed.success) {
@@ -54,7 +57,7 @@ export class DevicesController {
         parsed.error.issues[0]?.message ?? "Invalid code",
       );
     }
-    await this.pairing.approve(user.id, parsed.data);
+    await this.pairing.approve(user.id, parsed.data, req.sessionId);
   }
 
   @Get()

@@ -29,6 +29,7 @@ import {
 } from "./cookies.js";
 import { CurrentUser } from "./current-user.decorator.js";
 import { GoogleOAuthService } from "./google-oauth.service.js";
+import { postLoginUrl } from "./post-login-redirect.js";
 import { Public } from "./public.decorator.js";
 import { TurnstileService } from "./turnstile.service.js";
 
@@ -137,13 +138,17 @@ export class AuthController {
     status: 401,
     description: "Not authenticated, or current password incorrect.",
   })
+  @ApiResponse({
+    status: 409,
+    description: "The account's sign-in changed meanwhile; nothing was set.",
+  })
   async setPassword(
     @CurrentUser() user: AuthUser,
     @Req() req: Request,
   ): Promise<void> {
     const parsed = Auth.SetPasswordInput.safeParse(req.body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
-    await this.auth.setPassword(user.id, parsed.data);
+    await this.auth.setPassword(user.id, parsed.data, req.sessionId);
   }
 
   @Get("me")
@@ -197,7 +202,8 @@ export class AuthController {
   @ApiOperation({ summary: "Google OAuth return; establishes a session" })
   @ApiResponse({
     status: 302,
-    description: "Redirect to the app after sign-in.",
+    description:
+      "Redirect to the app after sign-in; with `google_linked=1` when earlier sign-in methods were reset.",
   })
   async googleCallback(
     @Req() req: Request,
@@ -208,6 +214,8 @@ export class AuthController {
     const profile = await this.google.exchangeCode(query.code);
     const established = await this.auth.oauthLogin(profile);
     this.applySession(res, established);
-    res.redirect(this.cfg.postLoginRedirect);
+    res.redirect(
+      postLoginUrl(this.cfg.postLoginRedirect, established.tellReset),
+    );
   }
 }

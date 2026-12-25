@@ -60,6 +60,12 @@ export const SetPasswordInput = z.object({
 export type SetPasswordInput = z.infer<typeof SetPasswordInput>;
 
 /**
+ * Query parameter the API adds to the address it returns to after a Google
+ * sign-in that reset the account's earlier sign-in methods (FR-P5b).
+ */
+export const GOOGLE_LINKED_PARAM = "google_linked";
+
+/**
  * The authenticated principal as exposed on the wire (`GET /auth/me`) and as
  * resolved by the API's `@CurrentUser()` decorator. Structurally identical to
  * the API-side `AuthUser` interface — kept here as the single shared contract.

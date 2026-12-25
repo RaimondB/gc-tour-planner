@@ -16,6 +16,8 @@ declare global {
     interface User extends AuthUser {}
     interface Request {
       user?: AuthUser;
+      /** The session that authenticated the request; none with the dev bypass. */
+      sessionId?: string;
     }
   }
 }

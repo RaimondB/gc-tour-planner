@@ -3,7 +3,7 @@
 
 import { Inject, Injectable } from "@nestjs/common";
 import type { Database } from "@gctp/db";
-import { type Kysely, sql } from "kysely";
+import { type Kysely, sql, type Transaction } from "kysely";
 import { KYSELY } from "../database/database.tokens.js";
 
 export interface DeviceTokenRow {
@@ -66,21 +66,65 @@ export class DevicesRepository {
     return Number(res.numInsertedOrUpdatedRows ?? 0n) === 1;
   }
 
-  /** Approve a live, not-yet-approved pairing by its user code. */
+  /**
+   * Approve a live, not-yet-approved pairing by its user code, while the user is
+   * still signed in. Takes turns with {@link disconnectAll}: an approval written
+   * before it is dropped there, one that comes later finds the session ended.
+   */
   async approvePairing(
     userCode: string,
     userId: string,
     deviceName: string,
     now: Date,
-  ): Promise<boolean> {
-    const res = await this.db
-      .updateTable("device_pairings")
-      .set({ approved_by: userId, device_name: deviceName })
-      .where("user_code", "=", userCode)
-      .where("expires_at", ">", now)
-      .where("approved_by", "is", null)
-      .executeTakeFirst();
-    return Number(res.numUpdatedRows) === 1;
+    signedIn: () => Promise<boolean>,
+  ): Promise<"approved" | "unknown-code" | "signed-out"> {
+    return this.db.transaction().execute(async (trx) => {
+      await this.lockUser(trx, userId);
+      if (!(await signedIn())) return "signed-out";
+      const res = await trx
+        .updateTable("device_pairings")
+        .set({ approved_by: userId, device_name: deviceName })
+        .where("user_code", "=", userCode)
+        .where("expires_at", ">", now)
+        .where("approved_by", "is", null)
+        .executeTakeFirst();
+      return Number(res.numUpdatedRows) === 1 ? "approved" : "unknown-code";
+    });
+  }
+
+  /**
+   * Drop the pairings the user approved, then revoke their tokens (FR-P5b). In
+   * that order: a poll that swaps a pairing for a token meanwhile makes the
+   * delete wait, and the revoke then sees the new token. The user's sessions
+   * must have ended before (see {@link approvePairing}).
+   */
+  async disconnectAll(userId: string, now: Date): Promise<void> {
+    await this.db.transaction().execute(async (trx) => {
+      await this.lockUser(trx, userId);
+      await trx
+        .deleteFrom("device_pairings")
+        .where("approved_by", "=", userId)
+        .execute();
+      await trx
+        .updateTable("device_tokens")
+        .set({ revoked_at: now })
+        .where("user_id", "=", userId)
+        .where("revoked_at", "is", null)
+        .execute();
+    });
+  }
+
+  /** NO KEY: a poll that inserts a token for this user must not wait for it. */
+  private async lockUser(
+    trx: Transaction<Database>,
+    userId: string,
+  ): Promise<void> {
+    await trx
+      .selectFrom("users")
+      .select("id")
+      .where("id", "=", userId)
+      .forNoKeyUpdate()
+      .execute();
   }
 
   async findPairing(deviceCodeHash: string): Promise<DevicePairingRow | null> {

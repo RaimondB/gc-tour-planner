@@ -491,3 +491,63 @@ test("deleting an account removes only its own data, also with a second tab open
     .poll(() => server.finds, { timeout: 15_000 })
     .toEqual([{ account: ANNA.id, cacheId: ANNA.cacheId }]);
 });
+
+/** The API returns here with a marker after some Google sign-ins (FR-P5b). */
+test.describe("the message after a Google sign-in", () => {
+  const notice = (page: Page) => page.locator(".google-linked-notice");
+  async function expectBensMessage(page: Page): Promise<void> {
+    await expect(page.getByText(BEN.displayName)).toBeVisible({
+      timeout: 15_000,
+    });
+    await expect(notice(page)).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    // It stays.
+    await page.waitForTimeout(1000);
+    await expect(notice(page)).toBeVisible();
+    await expect(page.getByText(ANNA.displayName)).toHaveCount(0);
+  }
+
+  test("shows when the browser remembers nobody", async ({ page }) => {
+    server.session = BEN;
+    await page.goto("/?google_linked=1");
+    await expectBensMessage(page);
+  });
+
+  test("shows when the browser remembers another account", async ({ page }) => {
+    await useAs(page, ANNA);
+    server.session = BEN;
+    await page.goto("/?google_linked=1");
+    await expectBensMessage(page);
+  });
+
+  test("shows when the page first opens as another account", async ({
+    page,
+  }) => {
+    await useAs(page, ANNA);
+    server.session = BEN;
+    // A slow server: the service worker's stored answer opens the page.
+    let answer = () => {};
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    await page.route("**/api/auth/me", (route) =>
+      route.fulfill({
+        headers: { "X-Gctp-Stored": "1" },
+        json: {
+          id: ANNA.id,
+          email: ANNA.email,
+          displayName: ANNA.displayName,
+          isAdmin: false,
+        },
+      }),
+    );
+    await page.route("**/api/auth/me/", async (route) => {
+      await answered;
+      await route.fallback();
+    });
+    await page.goto("/?google_linked=1");
+    await expect(page.getByText(ANNA.displayName)).toBeVisible({
+      timeout: 15_000,
+    });
+    answer();
+    await expectBensMessage(page);
+  });
+});

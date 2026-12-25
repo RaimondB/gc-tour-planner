@@ -115,6 +115,9 @@ describe("other services in the policy follow the configuration", () => {
     );
     expect(screen.getByText(/Sign in with Google:/)).toBeTruthy();
     expect(
+      screen.getByText(/If a first Google sign-in is interrupted/).textContent,
+    ).toMatch(/for at most\s+30 days that we still have to show you a message/);
+    expect(
       screen.getByText(/Garmin \(Garmin Connect app\):/).parentElement
         ?.textContent,
     ).toMatch(
@@ -148,6 +151,7 @@ describe("other services in the policy follow the configuration", () => {
     expect(screen.getByText(/Garmin \(Garmin Connect app\):/)).toBeTruthy();
     expect(screen.queryByText(/\(it is sent to/)).toBeNull();
     expect(screen.queryByText(/Sign in with Google:/)).toBeNull();
+    expect(screen.queryByText(/first Google sign-in/)).toBeNull();
     expect(screen.getByText(/Sign-up check:/)).toBeTruthy();
     expect(screen.queryByText(/Garmin Connect link/)).toBeNull();
     expect(screen.queryByText(/^Garmin Connect:$/)).toBeNull();

@@ -10,7 +10,7 @@
 
 GCTP already stores personal data, and has no privacy policy, no consent records and no way for a user to remove their account:
 
-- **Account:** email, display name, password hash (argon2id) or the Google account id, the optional Geocaching account GUID, an admin flag.
+- **Account:** email, display name, password hash (argon2id) if the account has a password (the Google account id is not stored), the optional Geocaching account GUID, an admin flag.
 - **What the user uploads and makes:** Pocket Query caches and finds (owner-scoped rows), the uploaded GPX files, saved tours (including start and parking positions), route and landuse profiles, paired devices (name, last use; the token only as a hash).
 - **Operational:** session and CSRF cookies; sessions and rate-limit counters (keyed by IP address) in Valkey with short expiry; web server and edge access logs (IP address, path, time).
 - **Production analytics:** cookieless page analytics when the operator enables it.

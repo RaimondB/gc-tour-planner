@@ -15,6 +15,7 @@ import { Privacy, Tours } from "@gctp/shared";
 import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { PasswordService } from "../../src/auth/password.service.js";
+import type { ResetNoticeService } from "../../src/auth/reset-notice.service.js";
 import type { SessionService } from "../../src/auth/session.service.js";
 import { UsersRepository } from "../../src/auth/users.repository.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
@@ -73,6 +74,7 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
   let registry: ConsentPurgeRegistry;
   let files: FakeFiles;
   let sessions: FakeSessions;
+  const noticesForgottenFor: string[] = [];
   const passwords = new PasswordService();
 
   async function seedUser(
@@ -251,6 +253,9 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       new UsersRepository(pg.db),
       passwords,
       sessions as unknown as SessionService,
+      {
+        forget: async (id: string) => void noticesForgottenFor.push(id),
+      } as unknown as ResetNoticeService,
       files as unknown as GpxStorageService,
       {
         controller: "Example Operator",
@@ -412,6 +417,7 @@ describe("privacy controls (ADR-0045, PostGIS via Testcontainers)", () => {
       .executeTakeFirst();
     expect(journal?.user_id).toBe(me);
     expect(sessions.destroyedFor).toContain(me);
+    expect(noticesForgottenFor).toContain(me);
 
     // The other account is untouched.
     const theirs = await pg.db

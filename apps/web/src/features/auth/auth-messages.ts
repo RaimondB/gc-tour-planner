@@ -36,6 +36,9 @@ export function setPasswordErrorMessage(err: unknown): string {
       return "Enter your current password to change it.";
     }
     if (err.status === 401) return "Your current password is incorrect.";
+    if (err.status === 409) {
+      return "Your account's sign-in changed in the meantime. Reload the page and try again.";
+    }
     if (err.status === 429) {
       return "Too many attempts. Please wait a minute and try again.";
     }

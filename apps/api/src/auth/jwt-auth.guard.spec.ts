@@ -18,6 +18,7 @@ interface FakeReq {
   cookies?: Record<string, string>;
   headers: Record<string, string | string[] | undefined>;
   user?: unknown;
+  sessionId?: string;
 }
 
 function makeContext(req: FakeReq, isPublic: boolean): ExecutionContext {
@@ -90,10 +91,16 @@ describe("JwtAuthGuard", () => {
       displayName: "Dev",
     });
     const guard = makeGuard({ ...baseConfig, devBypass: true }, false);
-    const req: FakeReq = { method: "POST", headers: {} };
+    // A cookie left from a real login is not what authenticated the request.
+    const req: FakeReq = {
+      method: "POST",
+      cookies: { sid: "old" },
+      headers: {},
+    };
     const ctx = makeContext(req, false);
     await expect(guard.canActivate(ctx)).resolves.toBe(true);
     expect(req.user).toMatchObject({ email: "dev@gctp.local" });
+    expect(req.sessionId).toBeUndefined();
     expect(sessions.get).not.toHaveBeenCalled();
   });
 
@@ -134,6 +141,7 @@ describe("JwtAuthGuard", () => {
       displayName: "U",
       isAdmin: false,
     });
+    expect(req.sessionId).toBe("abc");
   });
 
   it("coerces a legacy session with no isAdmin field to isAdmin=false", async () => {

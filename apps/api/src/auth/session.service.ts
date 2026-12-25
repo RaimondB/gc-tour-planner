@@ -94,6 +94,11 @@ export class SessionService {
     return data;
   }
 
+  /** Whether a session still exists; unlike {@link get} it extends nothing. */
+  async exists(sessionId: string): Promise<boolean> {
+    return (await this.valkey.exists(this.key(sessionId))) === 1;
+  }
+
   /** Delete a session (logout / instant revocation, FR-P6). */
   async destroy(sessionId: string): Promise<void> {
     await this.valkey.del(this.key(sessionId));
@@ -101,9 +106,9 @@ export class SessionService {
 
   /**
    * Delete every session of a user ("log out everywhere"; account deletion,
-   * FR-P15). Sessions are keyed by id, so this scans `sess:*` — a handful of
-   * keys per user on a small deployment; fine for a rare, user-initiated act.
-   * Returns how many were deleted.
+   * FR-P15; the first Google sign-in, FR-P5b). Sessions are keyed by id, so
+   * this scans `sess:*` — a handful of keys per user on a small deployment;
+   * fine for a rare, user-initiated act. Returns how many were deleted.
    */
   async destroyAllForUser(userId: string): Promise<number> {
     let cursor = "0";

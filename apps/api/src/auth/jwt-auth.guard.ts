@@ -78,6 +78,7 @@ export class JwtAuthGuard implements CanActivate {
     const session = await this.sessions.get(sessionId);
     if (!session) throw new UnauthorizedException("Session expired");
 
+    req.sessionId = sessionId;
     req.user = {
       id: session.sub,
       email: session.email,
