@@ -48,6 +48,12 @@ afterEach(() => {
   updateRouteProfile.mockReset();
 });
 
+// Not getByRole with a name: in jsdom that is slow on this large form, and on a
+// busy machine two such queries used up most of the test's time limit.
+const button = (name: string) => screen.getByText(name, { selector: "button" });
+const closeButton = () =>
+  screen.getByLabelText("Close", { selector: "button" });
+
 function openEditor() {
   // The list is there from the start: these tests are about the editor.
   const client = new QueryClient({
@@ -59,10 +65,10 @@ function openEditor() {
       <RouteProfilesSection />
     </QueryClientProvider>,
   );
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
-  fireEvent.click(screen.getByRole("button", { name: "More filters" }));
-  return screen.getByRole("checkbox", {
-    name: "Skip caches already in my tours",
+  fireEvent.click(button("Edit"));
+  fireEvent.click(button("More filters"));
+  return screen.getByLabelText("Skip caches already in my tours", {
+    selector: "input[type=checkbox]",
   }) as HTMLInputElement;
 }
 
@@ -74,35 +80,33 @@ describe("RouteProfilesSection editor", () => {
     fireEvent.click(skip);
     expect(skip.checked).toBe(false);
 
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    fireEvent.click(button("Save changes"));
     await waitFor(() => expect(updateRouteProfile).toHaveBeenCalledOnce());
     expect(
       updateRouteProfile.mock.calls[0]![1].settings.filters
         .excludeSavedTourCaches,
     ).toBe(false);
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull(),
-    );
+    await waitFor(() => expect(screen.queryByText("Save changes")).toBeNull());
   });
 
-  it.each(["Cancel", "Close"])(
-    "closes without a question after no change (%s)",
-    (button) => {
-      const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
-      openEditor();
-      fireEvent.click(screen.getByRole("button", { name: button }));
-      expect(confirm).not.toHaveBeenCalled();
-      expect(screen.queryByRole("dialog")).toBeNull();
-      expect(screen.getByRole("button", { name: "Edit" })).toBeTruthy();
-    },
-  );
+  it.each([
+    ["Cancel", () => button("Cancel")],
+    ["Close", closeButton],
+  ])("closes without a question after no change (%s)", (_name, find) => {
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    openEditor();
+    fireEvent.click(find());
+    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(button("Edit")).toBeTruthy();
+  });
 
   it("asks before it discards a change", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     const skip = openEditor();
     fireEvent.click(skip);
 
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(closeButton());
     expect(confirm).toHaveBeenCalledExactlyOnceWith(
       "Discard your changes to this profile?",
     );
@@ -111,7 +115,7 @@ describe("RouteProfilesSection editor", () => {
     expect(skip.checked).toBe(false);
 
     confirm.mockReturnValue(true);
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    fireEvent.click(closeButton());
     expect(confirm).toHaveBeenCalledTimes(2);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(updateRouteProfile).not.toHaveBeenCalled();
