@@ -26,7 +26,8 @@ class ApiError extends Error {
 }
 vi.mock("../../lib/api.js", () => ({
   ApiError,
-  replanWalk: (input: WalkReplanInput) => replanWalk(input),
+  replanWalk: (input: WalkReplanInput, signal?: AbortSignal) =>
+    replanWalk(input, signal),
   markCacheFound: (id: number) => markCacheFound(id),
   fetchLiveUserId: () => fetchLiveUserId(),
   listCachesByIds: (ids: readonly number[]) => listCachesByIds(ids),
@@ -246,7 +247,10 @@ beforeEach(() => {
   markCacheFound.mockReset().mockResolvedValue({ created: true });
   saveWalk.mockClear();
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+});
 
 describe("WalkSessionProvider (FR-T18)", () => {
   it("starts a walk: persisted at once, then planned from here", async () => {
@@ -590,5 +594,130 @@ describe("a walk stored before walks knew their account", () => {
     await act(async () => {});
     expect(screen.getByTestId("active").textContent).toBe("no");
     expect(markCacheFound).not.toHaveBeenCalled();
+  });
+});
+
+describe("one replan at a time (FR-T18)", () => {
+  const flush = () => act(async () => {});
+  const click = (name: string) =>
+    act(async () => fireEvent.click(screen.getByText(name)));
+  const signalOf = (call: number) =>
+    replanWalk.mock.calls[call]![1] as AbortSignal;
+
+  /** The next replan waits until the test answers it. */
+  function pendingReplan() {
+    let resolve!: (plan: unknown) => void;
+    let reject!: (err: unknown) => void;
+    replanWalk.mockImplementationOnce(
+      () =>
+        new Promise((res, rej) => {
+          resolve = res;
+          reject = rej;
+        }),
+    );
+    return {
+      answer: (plan: unknown) => act(async () => resolve(plan)),
+      fail: () => act(async () => reject(new ApiError(500))),
+    };
+  }
+
+  /** A walk with its first plan; the clock moves only when a test says so. */
+  async function planned(): Promise<View> {
+    vi.useFakeTimers({ toFake: ["Date", "setInterval", "clearInterval"] });
+    const view = renderProvider();
+    await flush();
+    await click("start");
+    expect(screen.getByTestId("stops").textContent).toBe("1");
+    expect(replanWalk).toHaveBeenCalledTimes(1);
+    return view;
+  }
+
+  it("a Found right as a plan appears is sent once", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    renderProvider();
+    await flush();
+    fireEvent.click(screen.getByText("start"));
+    // The tap lands after the plan is drawn, before React runs the effects of
+    // that drawing. Not through act(): that would run them first.
+    await new Promise<void>((tapped) => {
+      new MutationObserver((_, observer) => {
+        if (screen.getByTestId("stops").textContent !== "1") return;
+        observer.disconnect();
+        vi.setSystemTime(Date.now() + 5);
+        screen.getByText("found").click();
+        tapped();
+      }).observe(document.body, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+    });
+    await flush();
+    expect(
+      replanWalk.mock.calls.map(([i]) => (i as WalkReplanInput).visitedIds),
+    ).toEqual([[], [7]]);
+    expect(signalOf(1).aborted).toBe(false);
+  });
+
+  it("a Found during a replan replaces it", async () => {
+    await planned();
+    const old = pendingReplan();
+    await click("replan");
+    await click("found");
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+    expect(signalOf(1).aborted).toBe(true);
+    expect(
+      (replanWalk.mock.calls[2]![0] as WalkReplanInput).visitedIds,
+    ).toEqual([7]);
+    // The replaced answer comes in late and changes nothing.
+    await old.answer({ ...PLAN, order: [] });
+    expect(screen.getByTestId("stops").textContent).toBe("1");
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+  });
+
+  it("an automatic replan that falls due during another follows when that one fails", async () => {
+    await planned();
+    const manual = pendingReplan();
+    await click("replan");
+    await act(async () => vi.advanceTimersByTime(4 * 60_000));
+    expect(replanWalk).toHaveBeenCalledTimes(2);
+    await manual.fail();
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+  });
+
+  it("keeps replanning by itself after a replaced replan", async () => {
+    await planned();
+    pendingReplan();
+    await click("replan");
+    await click("found");
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+    await act(async () => vi.advanceTimersByTime(4 * 60_000));
+    expect(replanWalk.mock.calls.length).toBeGreaterThan(3);
+  });
+
+  it("a walk started after ending one mid-replan gets its plan", async () => {
+    await planned();
+    pendingReplan();
+    await click("replan");
+    await click("end");
+    expect(signalOf(1).aborted).toBe(true);
+    await click("start");
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+    expect(screen.getByTestId("stops").textContent).toBe("1");
+  });
+
+  it("a replan lost with the connection is made up for once online", async () => {
+    const view = await planned();
+    const lost = pendingReplan();
+    vi.advanceTimersByTime(1_000);
+    await click("found");
+    await become(view, { online: false });
+    await lost.fail();
+    expect(replanWalk).toHaveBeenCalledTimes(2);
+    await become(view, { online: true });
+    expect(replanWalk).toHaveBeenCalledTimes(3);
+    expect(
+      (replanWalk.mock.calls[2]![0] as WalkReplanInput).visitedIds,
+    ).toEqual([7]);
   });
 });

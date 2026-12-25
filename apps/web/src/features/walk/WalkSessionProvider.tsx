@@ -363,6 +363,9 @@ export function WalkSessionProvider({
     const s = sessionRef.current;
     if (!s || !online || replanning || document.visibilityState === "hidden")
       return;
+    // A tap can start a replan before this runs, and `replanning` is then still
+    // false here. It runs again when that replan ends.
+    if (inFlight.current) return;
     const reason = autoReplanReason(
       s,
       now,
