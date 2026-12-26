@@ -1,0 +1,59 @@
+# Copyright (C) 2026 Raimond Brookman and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# The slow test of `pnpm uat`: a small stack with real containers, images, git and
+# Postgres. On PR pushes only when something it uses changes, because few changes
+# do; `pnpm verify` doesn't run it either (docs/sdlc/testing.md). On every push to
+# main, in case a file is missing in the list.
+
+name: uat-command
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      # the command, and what the test takes from this repo: the test fails when
+      # it reads a file that isn't listed
+      - "scripts/uat.mjs"
+      - "infra/Dockerfile.migrate"
+      - "infra/docker-compose.yml"
+      - "infra/osrm/bootstrap.sh"
+      - "infra/osrm/prep.sh"
+      # the test itself and how it is started
+      - "apps/api/test/uat-command/**"
+      - "apps/api/vitest.uat-command.config.ts"
+      - "apps/api/package.json"
+      - "pnpm-lock.yaml"
+      - "scripts/with-test-lock.sh"
+      - "scripts/lib/dev-slot.sh"
+      - ".github/workflows/uat-command.yml"
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: uat-command-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  uat-command:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9.15.0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile=false
+
+      - run: pnpm --filter @gctp/api test:uat-command

@@ -2,38 +2,51 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // `pnpm uat` with real containers, images, git and Postgres: what the stand-ins
-// in uat-script.spec.ts can't prove. It must not be able to reach a real UAT on
-// the same host:
+// in uat-script.spec.ts can't prove. Run it with `test:uat-command`. It must not
+// be able to reach a real UAT on the same host:
 // - the script has the project name fixed, so this runs a copy with a random
 //   other name, and stops when that name can't be put in;
 // - the script gets a `docker` that refuses every call that isn't about that
 //   project or its images;
 // - the small stack below has its own network and volumes and no ports.
+// interrupt.ts makes the names and removes everything at the end.
 
-import { execFileSync, spawn, spawnSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import {
-  cpSync,
+  execFile,
+  execFileSync,
+  spawn,
+  type StdioOptions,
+} from "node:child_process";
+import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-  DockerComposeEnvironment,
-  type StartedDockerComposeEnvironment,
-} from "testcontainers";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { promisify } from "node:util";
+import { beforeAll, describe, expect, inject, it } from "vitest";
 
-const repo = fileURLToPath(new URL("../../../..", import.meta.url));
-const PROJECT = `uat-script-test-${randomBytes(4).toString("hex")}`;
+/**
+ * A file of this repo. CI runs this test only for the files that the workflow
+ * lists, so a file that the test uses has to be there.
+ */
+function ours(file: string) {
+  const read = (path: string) =>
+    readFileSync(
+      fileURLToPath(new URL(`../../../../${path}`, import.meta.url)),
+      "utf8",
+    );
+  const workflow = ".github/workflows/uat-command.yml";
+  expect(read(workflow), `add ${file} to the paths`).toContain(`- "${file}"\n`);
+  return read(file);
+}
+
+const PROJECT = inject("uatProject");
 const PASSWORD = "not-the-example-password";
 const HEADER =
   "-- SPDX-License-Identifier: GPL-3.0-or-later\n-- Up Migration\n";
@@ -149,11 +162,12 @@ const FILES: Record<string, string> = {
 // on from the version, images and backups the one before it left. A stack per
 // test would cost minutes.
 const SCENARIO = { timeout: 600_000, shuffle: false };
+/** A call that blocks this process: the test's own time limit can't end it. */
+const LIMIT = { timeout: 60_000, killSignal: "SIGKILL" } as const;
 
 describe("pnpm uat on a real stack", SCENARIO, () => {
-  let top: string;
-  let main: string;
-  let stack: StartedDockerComposeEnvironment | undefined;
+  const top = inject("uatFolder");
+  const main = join(top, "main");
   let docker: string;
 
   const git = (...args: string[]) =>
@@ -168,7 +182,7 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
       { cwd: main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     ).trim();
   const real = (...args: string[]) =>
-    execFileSync(docker, args, { encoding: "utf8" }).trim();
+    execFileSync(docker, args, { encoding: "utf8", ...LIMIT }).trim();
   const write = (files: Record<string, string>) => {
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(dirname(join(main, file)), { recursive: true });
@@ -188,32 +202,40 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     return commit;
   }
 
-  const command = () => ({
-    cwd: main,
-    env: {
-      PATH: `${join(top, "bin")}:${process.env.PATH}`,
-      HOME: top, // the guard finds the real docker here
-      TMPDIR: top, // what a killed run leaves goes with the rest
-      UAT_RETRY_MS: "300",
-      // They would win over infra/.env if they reached compose.
-      POSTGRES_USER: "wrong",
-      COMPOSE_PROJECT_NAME: "wrong",
-    },
-  });
-  function uat(line: string) {
+  function start(line: string, stdio: StdioOptions) {
     const [, , ...args] = line.split(" ");
-    const { stdout, stderr, status } = spawnSync(
-      process.execPath,
-      ["scripts/uat.mjs", ...args],
-      { ...command(), encoding: "utf8", timeout: 300_000 },
+    const child = spawn(process.execPath, ["scripts/uat.mjs", ...args], {
+      cwd: main,
+      env: {
+        PATH: `${join(top, "bin")}:${process.env.PATH}`,
+        HOME: top, // the guard finds the real docker here
+        TMPDIR: top, // what a killed run leaves goes with the rest
+        UAT_RETRY_MS: "300",
+        // They would win over infra/.env if they reached compose.
+        POSTGRES_USER: "wrong",
+        COMPOSE_PROJECT_NAME: "wrong",
+      },
+      stdio,
+      timeout: 300_000,
+    });
+    const text = { stdout: "", stderr: "" };
+    child.stdout?.setEncoding("utf8").on("data", (d) => (text.stdout += d));
+    child.stderr?.setEncoding("utf8").on("data", (d) => (text.stderr += d));
+    const closed = new Promise<number | null>((resolve) =>
+      child.on("close", resolve),
     );
-    expect(stdout + stderr).not.toContain("GUARD refused");
-    expect(stdout + stderr).not.toContain(PASSWORD);
-    return { stdout, stderr, status };
+    return { child, closed, text };
+  }
+  async function uat(line: string) {
+    const { closed, text } = start(line, ["ignore", "pipe", "pipe"]);
+    const status = await closed;
+    expect(text.stdout + text.stderr).not.toContain("GUARD refused");
+    expect(text.stdout + text.stderr).not.toContain(PASSWORD);
+    return { ...text, status };
   }
   /** Asks `check` for the line, as a session does. */
-  function deployLine(name: string) {
-    const { stdout, stderr } = uat(`pnpm uat check ${name}`);
+  async function deployLine(name: string) {
+    const { stdout, stderr } = await uat(`pnpm uat check ${name}`);
     const line = stdout
       .split("\n")
       .find((l) => l.startsWith("pnpm uat deploy"));
@@ -274,8 +296,6 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     docker = execFileSync("bash", ["-c", "command -v docker"], {
       encoding: "utf8",
     }).trim();
-    top = mkdtempSync(join(tmpdir(), "gctp-uat-test-"));
-    main = join(top, "main");
     mkdirSync(join(top, "bin"));
     mkdirSync(join(top, "backups"));
     writeFileSync(join(top, "docker"), `#!/bin/sh\nexec "${docker}" "$@"\n`, {
@@ -291,7 +311,7 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     });
     git("symbolic-ref", "HEAD", "refs/heads/main");
 
-    const script = readFileSync(join(repo, "scripts/uat.mjs"), "utf8");
+    const script = ours("scripts/uat.mjs");
     const fixed = 'const PROJECT = "gctp";';
     expect(script.split(fixed)).toHaveLength(2);
     write({
@@ -301,68 +321,56 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
         `POSTGRES_USER=gctp\nPOSTGRES_PASSWORD=${PASSWORD}\nPOSTGRES_DB=gctp\n` +
         `DATABASE_URL=postgresql://gctp:${PASSWORD}@postgres:5432/gctp\n` +
         `UAT_BACKUP_DIR=${join(top, "backups")}\n`,
+      "infra/Dockerfile.migrate": ours("infra/Dockerfile.migrate"),
     });
-    cpSync(
-      join(repo, "infra/Dockerfile.migrate"),
-      join(main, "infra/Dockerfile.migrate"),
-    );
     git("add", ".");
     git("commit", "-qm", "main");
     git("push", "-q", "origin", "main");
 
-    // As UAT was before this command: built by hand, without a commit label.
-    stack = await new DockerComposeEnvironment(
-      join(main, "infra"),
-      "docker-compose.yml",
-    )
-      .withProjectName(PROJECT)
-      .withEnvironmentFile(join(main, "infra/.env"))
-      .withBuild()
-      .up();
+    // As UAT was before this command: built by hand, without a commit label. With
+    // the script's lock, for the clean-up in interrupt.ts to wait for.
+    mkdirSync(join(main, ".git/gctp-uat"));
+    await promisify(execFile)(
+      "flock",
+      [
+        ...[join(main, ".git/gctp-uat/lock"), join(top, "docker")],
+        ...["compose", "-p", PROJECT],
+        ...[
+          "-f",
+          join(main, "infra/docker-compose.yml"),
+          "up",
+          "-d",
+          "--build",
+        ],
+      ],
+      { maxBuffer: 1e8 },
+    );
     first = untouched();
   }, 600_000);
 
-  afterAll(async () => {
-    await stack?.down({ removeVolumes: true });
-    if (docker) {
-      const images = real(
-        ...["image", "ls", "--format", "{{.Repository}}:{{.Tag}}"],
-        ...["--filter", `reference=${PROJECT}-*`],
-      )
-        .split("\n")
-        .filter((name) => name.startsWith(`${PROJECT}-`));
-      if (images.length > 0) real("image", "rm", ...images);
-    }
-    if (top) rmSync(top, { recursive: true, force: true });
-  }, 120_000);
-
-  it("replaces a version without labels, and nothing but our services", () => {
+  it("replaces a version without labels, and nothing but our services", async () => {
     web = branch("web", { "web/index.html": PAGE("two") });
-    const line = deployLine("web");
+    const line = await deployLine("web");
     expect(line).toMatch(
       /--replaces api=image:\w{12},jobs=image:\w{12},web=image:\w{12}$/,
     );
-    const { stdout, stderr, status } = uat(line);
+    const { stdout, stderr, status } = await uat(line);
     expect(stderr).toBe("");
     expect(stdout).toContain(`UAT runs ${web}`);
     expect(status).toBe(0);
     expect(running()).toEqual(same(web));
     expect(untouched()).toEqual(first);
-    expect(uat(`pnpm uat check web`).stdout).toContain("already runs");
+    expect((await uat(`pnpm uat check web`)).stdout).toContain("already runs");
   });
 
-  it("reads this repo's own compose file", () => {
-    const files = ["docker-compose.yml", "osrm/bootstrap.sh", "osrm/prep.sh"];
-    branch(
-      "own",
-      Object.fromEntries(
-        files.map((file) => [
-          `infra/${file}`,
-          readFileSync(join(repo, "infra", file), "utf8"),
-        ]),
-      ),
-    );
-    const { stderr } = uat("pnpm uat check own");
+  it("reads this repo's own compose file", async () => {
+    const files = [
+      "infra/docker-compose.yml",
+      "infra/osrm/bootstrap.sh",
+      "infra/osrm/prep.sh",
+    ];
+    branch("own", Object.fromEntries(files.map((file) => [file, ours(file)])));
+    const { stderr } = await uat("pnpm uat check own");
     expect(stderr).toContain("the branch changes the service 'osrm'");
     expect(stderr).toContain("the branch changes infra/osrm/bootstrap.sh");
     expect(stderr).toContain("the branch needs the setting VITE_API_URL");
@@ -370,10 +378,10 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     expect(stderr).not.toContain("mounts a folder");
   });
 
-  it("puts the old version back when the new one doesn't start", () => {
+  it("puts the old version back when the new one doesn't start", async () => {
     const before = containers();
     branch("broken", { "api.cjs": "process.exit(1)" });
-    const { stderr, status } = uat(deployLine("broken"));
+    const { stderr, status } = await uat(await deployLine("broken"));
     expect(stderr).toContain("api doesn't stay up");
     expect(stderr).toContain(`UAT runs the old version again, checked: ${web}`);
     expect(status).toBe(1);
@@ -382,12 +390,12 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     expect(untouched()).toEqual(first);
   });
 
-  it("keeps running when a migration fails", () => {
+  it("keeps running when a migration fails", async () => {
     const before = containers();
     branch("bad-sql", {
       "packages/db/migrations/1000000000002_half.sql": `${HEADER}CREATE TABLE half (id int);\nSELECT 1 / 0;\n`,
     });
-    const { stderr, status } = uat(deployLine("bad-sql"));
+    const { stderr, status } = await uat(await deployLine("bad-sql"));
     expect(stderr).toContain("division by zero");
     expect(stderr).toContain("none of the new migrations");
     expect(status).toBe(1);
@@ -395,16 +403,16 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     expect(tables()).toBe("first");
   });
 
-  it("backs the database up, then migrates it", () => {
+  it("backs the database up, then migrates it", async () => {
     sql("INSERT INTO first VALUES (7)");
     const commit = branch("second", {
       "packages/db/migrations/1000000000003_second.sql": `${HEADER}CREATE TABLE second (id int);\n`,
     });
-    const line = deployLine("second");
+    const line = await deployLine("second");
     expect(line).toContain(
       `--replaces ${web} --migration 1000000000003_second`,
     );
-    expect(uat(line)).toMatchObject({ status: 0, stderr: "" });
+    expect(await uat(line)).toMatchObject({ status: 0, stderr: "" });
     expect(running()).toEqual(same(commit));
     expect(untouched()).toEqual(first);
     expect(tables()).toBe("first,second");
@@ -421,26 +429,28 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
         ...["exec", "-i", containers().postgres.id],
         ...["pg_restore", "-U", "gctp", "-d", "restored", "-t", "first"],
       ],
-      { input: readFileSync(backup) },
+      { input: readFileSync(backup), ...LIMIT },
     );
     expect(tables("restored")).toBe("first");
     expect(sql("SELECT id FROM first", "restored")).toBe("7");
   });
 
-  it("refuses a migration that changed after it ran", () => {
+  it("refuses a migration that changed after it ran", async () => {
     branch("edited", {
       "packages/db/migrations/1000000000001_first.sql": `${HEADER}CREATE TABLE first (id bigint);\n`,
       "packages/db/migrations/1000000000003_second.sql": `${HEADER}CREATE TABLE second (id int);\n`,
     });
-    const { stderr, status } = uat("pnpm uat check edited");
+    const { stderr, status } = await uat("pnpm uat check edited");
     expect(stderr).toContain("1000000000001_first.sql changed after it ran");
     expect(stderr).not.toContain("1000000000003_second.sql changed");
     expect(status).toBe(1);
   });
 
-  it("goes back to kept images, and leaves the database alone", () => {
+  it("goes back to kept images, and leaves the database alone", async () => {
     const [now] = running();
-    const { stdout, status } = uat(`pnpm uat back ${web} --replaces ${now}`);
+    const { stdout, status } = await uat(
+      `pnpm uat back ${web} --replaces ${now}`,
+    );
     expect(stdout).toContain("1000000000003_second");
     expect(stdout).toContain(`UAT runs ${web}`);
     expect(status).toBe(0);
@@ -449,12 +459,12 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     expect(untouched()).toEqual(first);
   });
 
-  it("names the commits of an edited migration that UAT already ran", () => {
+  it("names the commits of an edited migration that UAT already ran", async () => {
     const file = "packages/db/migrations/1000000000003_second.sql";
     const text = (type: string) =>
       `${HEADER}CREATE TABLE second (id ${type});\n`;
     const commits = [branch("edits", { [file]: text("int") })];
-    const once = uat("pnpm uat check edits");
+    const once = await uat("pnpm uat check edits");
     expect(once.stdout).toContain(`${file} already ran on UAT`);
     expect(once.stdout).toContain("history has only this text");
 
@@ -466,23 +476,23 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     }
     git("push", "-q", "origin", "edits");
     git("checkout", "-q", "main");
-    const { stdout, status } = uat("pnpm uat check edits");
+    const { stdout, status } = await uat("pnpm uat check edits");
     expect(stdout).toContain(
       `was edited: ${commits.map((commit) => commit.slice(0, 12)).join(", ")}`,
     );
     expect(status).toBe(0);
   });
 
-  it("sees an edit in a merge commit, and no edit in a plain merge", () => {
+  it("sees an edit in a merge commit, and no edit in a plain merge", async () => {
     const file = "packages/db/migrations/1000000000003_second.sql";
     const text = (type: string) =>
       `${HEADER}CREATE TABLE second (id ${type});\n`;
     const short = (commit: string) => commit.slice(0, 12);
-    const push = (name: string) => {
+    const push = async (name: string) => {
       git("push", "-q", "origin", name);
       const commit = git("rev-parse", "HEAD");
       git("checkout", "-q", "main");
-      const { stdout, status } = uat(`pnpm uat check ${name}`);
+      const { stdout, status } = await uat(`pnpm uat check ${name}`);
       expect(status).toBe(0);
       git("checkout", "-q", name);
       return { commit, stdout };
@@ -492,7 +502,7 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     branch("plain-merge", { [file]: text("int") });
     git("checkout", "-q", "plain-merge");
     git("merge", "-q", "--no-edit", "origin/side");
-    const plain = push("plain-merge");
+    const plain = await push("plain-merge");
     git("checkout", "-q", "main");
 
     const added = branch("merge-edit", { [file]: text("int") });
@@ -500,10 +510,10 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     git("merge", "-q", "--no-commit", "--no-ff", "origin/side");
     write({ [file]: text("bigint") });
     git("commit", "-qam", "merge with an edit");
-    const edited = push("merge-edit");
+    const edited = await push("merge-edit");
     write({ [file]: text("int") });
     git("commit", "-qam", "put back");
-    const back = push("merge-edit");
+    const back = await push("merge-edit");
     git("checkout", "-q", "main");
 
     expect(plain.stdout).toContain("history has only this text");
@@ -517,29 +527,24 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
 
   /** Kills the script itself, hard, at a chosen moment. */
   async function killWhen(line: string, ready: (out: string) => boolean) {
-    const [, , ...args] = line.split(" ");
-    const child = spawn(process.execPath, ["scripts/uat.mjs", ...args], {
-      ...command(),
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    const closed = new Promise((resolve) => child.on("exit", resolve));
-    let out = "";
-    child.stdout.on("data", (data) => (out += data));
-    await expect.poll(() => ready(out), { timeout: 120_000 }).toBe(true);
+    const { child, closed, text } = start(line, ["ignore", "pipe", "inherit"]);
+    await expect
+      .poll(() => ready(text.stdout), { timeout: 120_000 })
+      .toBe(true);
     child.kill("SIGKILL");
     await closed;
     expect(existsSync(join(main, ".git/gctp-uat/change.json"))).toBe(true);
   }
   /** Runs the line again until the killed run's own programs have ended. */
   async function again(line: string) {
-    let result = uat(line);
+    let result = await uat(line);
     let refused = 0;
     while (
       /another UAT change is running|migration still runs/.test(result.stderr)
     ) {
       refused++;
       await new Promise((resolve) => setTimeout(resolve, 300));
-      result = uat(line);
+      result = await uat(line);
     }
     return { ...result, refused };
   }
@@ -549,7 +554,7 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
       "packages/db/migrations/1000000000003_second.sql": `${HEADER}CREATE TABLE second (id int);\n`,
       "packages/db/migrations/1000000000005_never.sql": `${HEADER}SELECT 1;\n`,
     });
-    const line = deployLine("interrupted");
+    const line = await deployLine("interrupted");
     const before = containers();
     const sessions = (name: string) =>
       sql(
@@ -565,20 +570,13 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
       await expect
         .poll(() => sessions("holder"), { timeout: 30_000 })
         .toBe("1");
-      const [, , ...args] = line.split(" ");
-      const child = spawn(process.execPath, ["scripts/uat.mjs", ...args], {
-        ...command(),
-        stdio: ["ignore", "ignore", "pipe"],
-      });
-      let stderr = "";
-      child.stderr.on("data", (data) => (stderr += data));
-      const closed = new Promise((resolve) => child.on("close", resolve));
+      const { child, closed, text } = start(line, ["ignore", "ignore", "pipe"]);
       await expect
         .poll(() => sessions("gctp-uat-backup"), { timeout: 120_000 })
         .toBe("1");
       child.kill("SIGINT");
       expect(await closed).toBe(1);
-      expect(stderr).toContain("the backup failed: interrupted");
+      expect(text.stderr).toContain("the backup failed: interrupted");
       await expect.poll(() => sessions("gctp-uat-backup")).toBe("0");
       expect(sessions("holder")).toBe("1");
     } finally {
@@ -597,7 +595,7 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
       "packages/db/migrations/1000000000003_second.sql": `${HEADER}CREATE TABLE second (id int);\n`,
       "packages/db/migrations/1000000000004_slow.sql": `${HEADER}SELECT pg_sleep(4);\nCREATE TABLE slow (id int);\n`,
     });
-    const line = deployLine("slow");
+    const line = await deployLine("slow");
     const busy = () =>
       real(
         ...["ps", "-q", "--filter", "label=com.docker.compose.oneoff=True"],
@@ -621,10 +619,13 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     writeFileSync(hold, "");
     await killWhen(line, () => existsSync(`${hold}.held`));
     expect(running()).toEqual([web, now, now]);
-    expect(uat(line).stderr).toContain("another UAT change is running");
+    const { stderr } = await uat(line);
+    expect(stderr).toContain("another UAT change is running");
     rmSync(hold);
     await expect
-      .poll(() => uat("pnpm uat check slow").stderr, { timeout: 60_000 })
+      .poll(async () => (await uat("pnpm uat check slow")).stderr, {
+        timeout: 60_000,
+      })
       .toContain(`Finish it first, with:\n\n${line}`);
     expect(await again(line)).toMatchObject({ status: 0 });
     expect(running()).toEqual(same(web));
