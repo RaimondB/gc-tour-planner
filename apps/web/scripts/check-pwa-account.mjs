@@ -594,8 +594,8 @@ for (const [status, how] of [
       anna === "settings find",
     );
   check(
-    `${what}: the other account keeps its own`,
-    (await keptFor(next, BEN)) === "settings shared find",
+    `${what}: the other account keeps its settings and find`,
+    (await keptFor(next, BEN)) === "settings find",
   );
   await context.close();
 }
@@ -619,8 +619,8 @@ for (const [status, how] of [
     (await keptFor(page, ANNA)) === "" && session === null,
   );
   check(
-    "account gone before: the other account keeps its own",
-    (await keptFor(page, BEN)) === "settings shared find",
+    "account gone before: the other account keeps its settings and find",
+    (await keptFor(page, BEN)) === "settings find",
   );
   await context.close();
 }
@@ -715,6 +715,14 @@ for (const size of ["desktop", "phone"]) {
   await checkShareAgain(page, `${size}, expired session`);
   await fill(page, BEN);
   await checkPlainPlanner(page, `${size}, another account after that`);
+
+  // A file waits for its review, and the app opens on another page.
+  await share(page);
+  await reviewed("the next account's own file");
+  session = null;
+  await page.goto(`${BASE}/tours`);
+  await checkShareAgain(page, `${size}, expired session, at My tours`);
+  await fill(page, BEN);
 
   // A slow server: the stored answer opens the planner, until the server says
   // that the session is over.

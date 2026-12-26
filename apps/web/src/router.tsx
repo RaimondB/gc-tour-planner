@@ -38,28 +38,41 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
   ),
 });
 
-/** The sign-in page for who shared a file (FR-I21): it asks to share it again. */
-export const SIGN_IN_TO_SHARE = {
-  to: "/login",
-  search: { share: "again" },
-} as const;
-
 /**
- * Protected app shell. Anonymous visitors bounce to /welcome before render, or
- * to the sign-in page after a share (`/?share=…`).
+ * Where someone goes when nobody is signed in; every protected page asks here.
+ * `usual` is the page's own choice. After a share (`?share=…`, or a file that
+ * was lost with the session) it is the sign-in page, which asks to share again
+ * (FR-I21).
  */
+export function signedOutPage(
+  auth: AuthContextValue,
+  usual: "/welcome" | "/login",
+  search: object = {},
+) {
+  return auth.shareDropped || "share" in search
+    ? ({ to: "/login", search: { share: "again" } } as const)
+    : ({ to: usual } as const);
+}
+
+/** `beforeLoad` of a protected page: anonymous visitors leave before render. */
+const signedInOnly =
+  (usual: "/welcome" | "/login") =>
+  ({
+    context,
+    location,
+  }: {
+    context: RouterContext;
+    location: { search: object };
+  }): void => {
+    if (!context.auth.isAuthenticated)
+      throw redirect(signedOutPage(context.auth, usual, location.search));
+  };
+
+/** Protected app shell. */
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  beforeLoad: ({ context, location }) => {
-    if (!context.auth.isAuthenticated) {
-      throw redirect(
-        context.auth.shareDropped || "share" in location.search
-          ? SIGN_IN_TO_SHARE
-          : { to: "/welcome" },
-      );
-    }
-  },
+  beforeLoad: signedInOnly("/welcome"),
   component: App,
 });
 
@@ -75,6 +88,7 @@ const loginRoute = createRoute({
   path: "/login",
   validateSearch: (search: Record<string, unknown>): LoginSearch =>
     search.share === "again" ? { share: "again" } : {},
+  onLeave: ({ context }) => context.auth.shareDroppedSeen(),
   component: LoginPage,
 });
 
@@ -96,11 +110,7 @@ const toursRoute = createRoute({
       : {}),
     ...(search.update === 1 || search.update === "1" ? { update: 1 } : {}),
   }),
-  beforeLoad: ({ context }) => {
-    if (!context.auth.isAuthenticated) {
-      throw redirect({ to: "/login" });
-    }
-  },
+  beforeLoad: signedInOnly("/login"),
   component: MyToursPage,
 });
 
@@ -136,11 +146,7 @@ const privacyRoute = createRoute({
 const accountRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/account",
-  beforeLoad: ({ context }) => {
-    if (!context.auth.isAuthenticated) {
-      throw redirect({ to: "/welcome" });
-    }
-  },
+  beforeLoad: signedInOnly("/welcome"),
   component: AccountPage,
 });
 

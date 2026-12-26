@@ -27,20 +27,20 @@ import {
 import {
   DELETED_KEY,
   LAST_USER_KEY,
+  SHARE_DROPPED_KEY,
   readStored,
   setCurrentAccount,
   writeStored,
+  type StoredKey,
 } from "../../lib/account-storage.js";
 import {
   clearAccountCopies,
   labelStoredData,
   removeAccountData,
   tellServiceWorker,
+  timeLimit,
 } from "../../lib/local-data.js";
-import {
-  deleteSharedBatchesOf,
-  sweepSharedBatches,
-} from "../../lib/shared-files.js";
+import { keepSharedBatchesOf } from "../../lib/shared-files.js";
 
 /** React Query key for the `GET /auth/me` session probe. */
 export const AUTH_ME_QUERY_KEY = ["auth", "me"] as const;
@@ -65,10 +65,10 @@ function writeCachedUser(user: AuthUser | null): void {
   writeStored(LAST_USER_KEY, user && JSON.stringify(user));
 }
 
-/** A `storage` event in the other tabs, which then remove the same. */
-function tellTabsDeleted(id: string): void {
-  writeStored(DELETED_KEY, id);
-  writeStored(DELETED_KEY, null);
+/** A `storage` event in the other tabs; nothing stays stored. */
+function tellTabs(key: StoredKey, value: string): void {
+  writeStored(key, value);
+  writeStored(key, null);
 }
 
 const storedLastId = (): string | null => readCachedUser()?.id ?? null;
@@ -103,6 +103,8 @@ export interface AuthContextValue {
    * person signs in and shares it again.
    */
   shareDropped: boolean;
+  /** The person read that, and went on. */
+  shareDroppedSeen: () => void;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput, turnstileToken?: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -152,20 +154,23 @@ export function AuthProvider({
 
   /**
    * The only place where the account of this tab changes. Runs in turn.
-   * `updatedAt`: when the server confirmed it. `alsoReset`: more to remove
-   * before the change is visible.
+   * `updatedAt`: when the server confirmed it. `alsoReset`: more to do before
+   * the change is visible; it hears whether a shared file of the previous
+   * account was still waiting.
    */
   const workAs = useCallback(
     async (
       next: AuthUser | null,
       updatedAt = Date.now(),
-      alsoReset?: () => Promise<void>,
+      alsoReset?: (fileLost: boolean) => Promise<void> | void,
     ): Promise<void> => {
+      const soon = timeLimit();
       const before = working.current;
       const nextId = next?.id ?? null;
       const first = before === undefined;
       const last = storedLastId();
-      if (first) await labelStoredData(last);
+      if (first) await soon(labelStoredData(last));
+      let fileLost = false;
       // The last user counts too: a page load with another account's session.
       const changed = first
         ? nextId === null || nextId !== last
@@ -179,18 +184,18 @@ export function AuthProvider({
           setCurrentAccount(null);
         });
         await qc.cancelQueries({ predicate: notMe });
-        await clearAccountCopies();
+        await soon(clearAccountCopies());
+        fileLost =
+          (await soon(keepSharedBatchesOf(nextId, before ?? last))) ?? false;
         qc.removeQueries({ predicate: notMe });
         qc.getMutationCache().clear();
       }
-      await alsoReset?.();
-      await tellServiceWorker(nextId);
+      await soon(Promise.resolve(alsoReset?.(fileLost)));
+      await soon(tellServiceWorker(nextId));
       working.current = nextId;
       setCurrentAccount(nextId);
       qc.setQueryData(AUTH_ME_QUERY_KEY, next, { updatedAt });
       setResetting(false);
-      // Shared files that nobody came back for.
-      if (nextId === null) void sweepSharedBatches().catch(() => {});
     },
     [qc],
   );
@@ -208,12 +213,14 @@ export function AuthProvider({
           const last = storedLastId();
           if (last !== asked.last && last !== (next?.id ?? null)) return false;
         }
-        const ended = working.current ?? storedLastId();
-        await workAs(next, undefined, async () => {
+        await workAs(next, undefined, (fileLost) => {
           if (next) setShareDropped(false);
           // `asked`: the server says it, so this isn't a sign-out.
-          else if (asked && ended && (await deleteSharedBatchesOf(ended)))
+          else if (asked && fileLost) {
             setShareDropped(true);
+            // Before they hear below that the last user is gone.
+            tellTabs(SHARE_DROPPED_KEY, "1");
+          }
         });
         writeCachedUser(next);
         seenLast.current = storedLastId();
@@ -250,18 +257,20 @@ export function AuthProvider({
   const removeDeleted = useCallback(
     () =>
       inTurn(async () => {
-        for (const id of await deletedAccounts()) {
-          if (id === storedLastId()) {
-            writeCachedUser(null);
-            await clearAccountCopies();
+        const remove = async () => {
+          for (const id of await deletedAccounts()) {
+            if (id === storedLastId()) {
+              writeCachedUser(null);
+              await clearAccountCopies();
+            }
+            await removeAccountData(id);
+            tellTabs(DELETED_KEY, id);
+            gone.current.add(id);
+            await removeDeletedNote(id);
           }
-          await removeAccountData(id);
-          tellTabsDeleted(id);
-          gone.current.add(id);
-          await removeDeletedNote(id);
-        }
-      }).catch(() => {
-        /* Cache Storage unavailable: nothing was noted either */
+        };
+        // Cache Storage unavailable: nothing was noted either.
+        await timeLimit()(remove());
       }),
     [inTurn],
   );
@@ -325,8 +334,11 @@ export function AuthProvider({
       if (e.key === DELETED_KEY && e.newValue) {
         const id = e.newValue;
         // After this tab let go of it, which may still store something.
-        void followLastUser().then(() => inTurn(() => removeAccountData(id)));
+        void followLastUser().then(() =>
+          inTurn(() => timeLimit()(removeAccountData(id))),
+        );
       }
+      if (e.key === SHARE_DROPPED_KEY && e.newValue) setShareDropped(true);
       // Without a key the whole storage was emptied.
       if (e.key === LAST_USER_KEY || e.key === null) void follow();
     };
@@ -379,7 +391,7 @@ export function AuthProvider({
         });
         writeCachedUser(null);
         seenLast.current = null;
-        if (id) tellTabsDeleted(id);
+        if (id) tellTabs(DELETED_KEY, id);
       }),
     [inTurn, workAs],
   );
@@ -414,6 +426,7 @@ export function AuthProvider({
       status,
       isAuthenticated: status === "authenticated",
       shareDropped,
+      shareDroppedSeen: () => setShareDropped(false),
       login,
       register,
       logout,

@@ -105,6 +105,26 @@ describe("share-target-sw.js", () => {
     }
   });
 
+  it("removes the file when the account ends while it is being stored", async () => {
+    await tellServiceWorker("anna");
+    const cache = await fake.storage.open(SHARED_CACHE);
+    const opened = vi.spyOn(fake.storage, "open");
+    opened.mockImplementation(async (name) => {
+      if (name !== SHARED_CACHE) return cache;
+      return {
+        ...cache,
+        put: async (key: string, res: Response) => {
+          await cache.put(key, res);
+          opened.mockRestore();
+          await tellServiceWorker(null);
+        },
+      } as Cache;
+    });
+    const res = await dispatch(share([new File(["<gpx/>"], "a.gpx")]));
+    expect(res?.headers.get("location")).toBe(`${ORIGIN}/?share=failed`);
+    expect(fake.stores.get(SHARED_CACHE)?.size).toBe(0);
+  });
+
   it("redirects with share=empty when no files arrived", async () => {
     await tellServiceWorker("anna");
     const res = await dispatch(share([]));

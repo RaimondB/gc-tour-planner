@@ -48,7 +48,7 @@ export function LoginPage(): JSX.Element {
         <p className="auth-card__subtitle">gc-tour-planner</p>
 
         {share && (
-          <p className="auth-notice" role="status">
+          <p className="auth-notice" role="status" id="share-again">
             Sign in, then share the file again.
           </p>
         )}
@@ -65,6 +65,7 @@ export function LoginPage(): JSX.Element {
             type="email"
             name="email"
             autoComplete="email"
+            aria-describedby={share && "share-again"}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required

@@ -78,7 +78,7 @@ describe("privacy policy page (FR-P13)", () => {
       screen.getByText(/^Your planner in this browser:/).parentElement
         ?.textContent,
     ).toMatch(
-      /internal id \(no name or email\).*show them to another account.*sooner when your session has expired.*shared while nobody is signed in is not kept.*Deleting your account from this browser.*removes all of this.*before the deletion is confirmed.*can stay in this browser.*clearing this site’s data removes them/,
+      /internal id \(no name or email\).*show them to another account.*only while you are signed in: they are deleted when you sign out or your session has expired.*shared while nobody is signed in is not kept.*Deleting your account from this browser.*removes all of this.*before the deletion is confirmed.*can stay in this browser.*clearing this site’s data removes them/,
     );
   });
 

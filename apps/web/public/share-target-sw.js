@@ -48,10 +48,14 @@ async function stageShare(req) {
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
     const cache = await caches.open(SHARED_CACHE);
     const sharedAt = String(Date.now());
+    const keys = files.map(
+      (f, i) =>
+        `/_shared/${id}/${i}/${encodeURIComponent(f.name || `file-${i}`)}`,
+    );
     await Promise.all(
       files.map((f, i) =>
         cache.put(
-          `/_shared/${id}/${i}/${encodeURIComponent(f.name || `file-${i}`)}`,
+          keys[i],
           new Response(f, {
             headers: {
               "Content-Type": f.type || "application/octet-stream",
@@ -62,6 +66,11 @@ async function stageShare(req) {
         ),
       ),
     );
+    // The account may have ended meanwhile, after the page removed its files.
+    if ((await signedInAccount()) !== account) {
+      await Promise.all(keys.map((key) => cache.delete(key)));
+      return backToApp("failed");
+    }
     return backToApp(id);
   } catch {
     return backToApp("failed");

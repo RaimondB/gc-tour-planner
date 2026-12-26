@@ -34,13 +34,27 @@ import {
 export async function removeAccountData(account: string): Promise<void> {
   removeItemsOf(account);
   await deleteToursOf(account);
-  await deleteSharedBatchesOf(account).catch(() => {
-    /* Cache Storage unavailable: nothing was stored in it either */
-  });
   // Unsent finds after the walk: an ended walk leaves its own there.
   if ((await loadWalk())?.userId === account) await clearWalk();
   for (const cacheId of await loadUnsentFinds(account))
     await removeUnsentFind(account, cacheId);
+  await deleteSharedBatchesOf(account).catch(() => {
+    /* Cache Storage unavailable: nothing was stored in it either */
+  });
+}
+
+/**
+ * For cleaning up before a page opens: the returned function waits for a step,
+ * but all steps together no longer than `ms`, and a step that fails counts as
+ * done. A browser whose storage refuses or never answers still opens the page.
+ */
+export function timeLimit(
+  ms = 3000,
+): <T>(step: Promise<T>) => Promise<T | undefined> {
+  const end = new Promise<undefined>((resolve) =>
+    setTimeout(() => resolve(undefined), ms),
+  );
+  return (step) => Promise.race([step.catch(() => undefined), end]);
 }
 
 /**

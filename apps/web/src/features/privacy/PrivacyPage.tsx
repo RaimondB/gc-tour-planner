@@ -240,12 +240,13 @@ export function PrivacyPolicy({
           routes — under your account&rsquo;s internal id (no name or email).
           They are there when you sign in again; the app doesn&rsquo;t show them
           to another account. Files you shared to GCTP but did not import wait
-          for you in the same way, for a day, and are deleted sooner when your
-          session has expired. A file shared while nobody is signed in is not
-          kept. Deleting your account from this browser removes all of this. If
-          the connection drops, or you close the browser, before the deletion is
-          confirmed, your settings, shared files and finds not sent yet can stay
-          in this browser; clearing this site&rsquo;s data removes them.
+          for a day at most, and only while you are signed in: they are deleted
+          when you sign out or your session has expired. A file shared while
+          nobody is signed in is not kept. Deleting your account from this
+          browser removes all of this. If the connection drops, or you close the
+          browser, before the deletion is confirmed, your settings, shared files
+          and finds not sent yet can stay in this browser; clearing this
+          site&rsquo;s data removes them.
         </li>
         <li>
           <strong>Technical data:</strong> two cookies — your sign-in session

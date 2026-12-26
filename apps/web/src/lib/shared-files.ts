@@ -131,11 +131,25 @@ export async function deleteSharedBatch(id: string): Promise<void> {
     if (new URL(req.url).pathname.startsWith(prefix)) await cache.delete(req);
 }
 
-/** All batches of one account. True when there was one. */
-export async function deleteSharedBatchesOf(account: string): Promise<boolean> {
-  const own = (await readBatches()).filter((b) => b.account === account);
-  for (const b of own) await deleteSharedBatch(b.id);
-  return own.length > 0;
+/** All batches of one account. */
+export async function deleteSharedBatchesOf(account: string): Promise<void> {
+  for (const b of await readBatches())
+    if (b.account === account) await deleteSharedBatch(b.id);
+}
+
+/**
+ * Files wait only while their account is signed in: remove all others. True
+ * when one of `ended`, the account before, was among them.
+ */
+export async function keepSharedBatchesOf(
+  account: string | null,
+  ended: string | null,
+): Promise<boolean> {
+  const others = (await readBatches()).filter(
+    (b) => account === null || b.account !== account,
+  );
+  for (const b of others) await deleteSharedBatch(b.id);
+  return ended !== null && others.some((b) => b.account === ended);
 }
 
 /** Batches from a version that didn't record the account: they go to `owner`. */

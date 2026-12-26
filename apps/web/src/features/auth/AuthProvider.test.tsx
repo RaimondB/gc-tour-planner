@@ -481,33 +481,55 @@ describe("AuthProvider account changes", () => {
         (url) => new URL(url).pathname.split("/")[2],
       );
 
-    it("goes when the server says that the session is over, and only that account's", async () => {
+    it("goes when the server says that the session is over, and other tabs hear it first", async () => {
       session = ANNA;
       open();
       await shows("authenticated User 1");
       await share(ANNA);
-      await share(BEN);
       session = null;
+      const told = vi.spyOn(Storage.prototype, "setItem");
+      const removed = vi.spyOn(Storage.prototype, "removeItem");
       await act(() => auth.sessionEnded());
       await shows("unauthenticated");
-      expect(waiting()).toEqual([BEN.id]);
+      expect(waiting()).toEqual([]);
       expect(auth.shareDropped).toBe(true);
+      const note = told.mock.calls.findIndex(
+        ([key]) => key === "gctp:auth:share-dropped",
+      );
+      const ended = removed.mock.calls.findIndex(([key]) => key === LAST_USER);
+      expect(told.mock.invocationCallOrder[note]).toBeLessThan(
+        removed.mock.invocationCallOrder[ended]!,
+      );
+      expect(localStorage.getItem("gctp:auth:share-dropped")).toBeNull();
 
       await act(() => auth.login({ email: BEN.email, password: "x" }));
       await shows("authenticated User 2");
       expect(auth.shareDropped).toBe(false);
-      expect(waiting()).toEqual([BEN.id]);
     });
 
-    it("stays for its account after a sign-out", async () => {
+    it("goes at a sign-out, which needs no message", async () => {
       session = ANNA;
       open();
       await shows("authenticated User 1");
       await share(ANNA);
       await act(() => auth.logout());
       await shows("unauthenticated");
-      expect(waiting()).toEqual([ANNA.id]);
+      expect(waiting()).toEqual([]);
       expect(auth.shareDropped).toBe(false);
+    });
+
+    it("goes when another account arrives, and stays for its own at a page load", async () => {
+      localStorage.setItem(LAST_USER, JSON.stringify(ANNA));
+      await share(ANNA);
+      session = ANNA;
+      open();
+      await shows("authenticated User 1");
+      expect(waiting()).toEqual([ANNA.id]);
+      cleanup();
+      session = BEN;
+      open();
+      await shows("authenticated User 2");
+      expect(waiting()).toEqual([]);
     });
 
     it("says nothing when the session ends without one", async () => {
@@ -519,6 +541,40 @@ describe("AuthProvider account changes", () => {
       await shows("unauthenticated");
       expect(auth.shareDropped).toBe(false);
     });
+  });
+
+  describe("when the browser's storage", () => {
+    const refuse = () => Promise.reject(new Error("storage refused"));
+    const hang = () => new Promise<never>(() => {});
+    it.each([
+      ["refuses", refuse],
+      ["never answers", hang],
+    ])(
+      "%s, the page still opens and the session still ends",
+      async (_, answer) => {
+        vi.stubGlobal("caches", {
+          open: answer,
+          match: answer,
+          delete: answer,
+          keys: answer,
+        });
+        const inTime = (text: string) =>
+          waitFor(
+            () =>
+              expect(screen.getByTestId("auth").textContent?.trim()).toBe(text),
+            { timeout: 8000 },
+          );
+        session = null;
+        open();
+        await inTime("unauthenticated");
+        await act(() => auth.login({ email: BEN.email, password: "x" }));
+        await inTime("authenticated User 2");
+        session = null;
+        await act(() => auth.sessionEnded());
+        await inTime("unauthenticated");
+      },
+      30_000,
+    );
   });
 
   describe("when an account is deleted", () => {
@@ -553,9 +609,10 @@ describe("AuthProvider account changes", () => {
         settingsOf(ANNA),
         "gctp:reticle-hint-seen",
       ]);
-      expect([...fake.stores.get("shared-files")!.keys()]).toEqual([
-        `https://app.test/_shared/${ANNA.id}/0/a.gpx`,
-      ]);
+      // Files wait only while their account is signed in.
+      expect(fake.stores.get("shared-files")!.size).toBe(0);
+      // There is no session to sign in to again, and Anna's file isn't Ben's.
+      expect(auth.shareDropped).toBe(false);
     }
 
     it("removes that account's data and keeps the other's", async () => {

@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type JSX } from "react";
 import { RouterProvider } from "@tanstack/react-router";
 import { useAuth } from "./features/auth/AuthProvider.js";
 import { setUnauthorizedHandler } from "./lib/api.js";
-import { SIGN_IN_TO_SHARE, router } from "./router.js";
+import { router, signedOutPage } from "./router.js";
 
 /**
  * Bridges the auth context into the router's context and registers the global
@@ -45,9 +45,7 @@ export function AppRouter(): JSX.Element {
     expired.current = false;
     void (
       toSignIn
-        ? router.navigate(
-            auth.shareDropped ? SIGN_IN_TO_SHARE : { to: "/login" },
-          )
+        ? router.navigate(signedOutPage(auth, "/login"))
         : router.invalidate()
     )
       .catch(() => {

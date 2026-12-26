@@ -30,7 +30,23 @@ import { fakeCacheStorage } from "./lib/fake-cache-storage.js";
  * and `check:pwa-account` runs both in a browser.
  */
 
-vi.mock("./App.js", () => ({ default: () => <p>The map</p> }));
+vi.mock("./App.js", () => ({
+  default: () => (
+    <>
+      <p>The map</p>
+      <button
+        type="button"
+        onClick={() =>
+          void import("./lib/api.js").then((api) =>
+            api.listTours().catch(() => {}),
+          )
+        }
+      >
+        Ask the server
+      </button>
+    </>
+  ),
+}));
 vi.mock("./features/landing/LandingPage.js", () => ({
   LandingPage: () => <p>Welcome page</p>,
 }));
@@ -143,6 +159,10 @@ describe("sharing a file while signed out", () => {
     await load("/?share=failed");
     await screen.findByText(MESSAGE);
     expect(screen.getByRole("heading", { name: "Sign in" })).toBeTruthy();
+    const described = screen
+      .getByLabelText("Email")
+      .getAttribute("aria-describedby");
+    expect(document.getElementById(described!)?.textContent).toBe(MESSAGE);
 
     // Reloading the page keeps the message.
     await load(window.location.pathname + window.location.search);
@@ -197,6 +217,60 @@ describe("sharing a file after the session expired", () => {
     await act(() => router.navigate({ to: "/", search: {}, replace: true }));
     await screen.findByText(MESSAGE);
     expect(waiting()).toEqual([]);
+  });
+
+  it.each(["/tours", "/account"])("also at %s", async (path) => {
+    await shareAs(ANNA, "a");
+    session = null;
+    await load(path);
+    await screen.findByText(MESSAGE);
+    expect(waiting()).toEqual([]);
+  });
+
+  it.each([
+    ["with a file that waits", true],
+    ["without one", false],
+  ])("also when a call from the map is refused, %s", async (_, withFile) => {
+    localStorage.setItem("gctp:auth:last-user", JSON.stringify(ANNA));
+    session = ANNA;
+    await load("/");
+    await screen.findByText("The map");
+    if (withFile) await shareAs(ANNA, "a");
+    session = null;
+    fireEvent.click(screen.getByRole("button", { name: "Ask the server" }));
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(window.location.pathname).toBe("/login");
+    expect(screen.queryByText(MESSAGE) !== null).toBe(withFile);
+    expect(waiting()).toEqual([]);
+  });
+
+  it("also when another tab noticed it first", async () => {
+    localStorage.setItem("gctp:auth:last-user", JSON.stringify(ANNA));
+    session = ANNA;
+    await load("/");
+    await screen.findByText("The map");
+    // What the other tab leaves: no file, no last user, and its two notes.
+    session = null;
+    localStorage.removeItem("gctp:auth:last-user");
+    await act(async () => {
+      for (const [key, newValue] of [
+        ["gctp:auth:share-dropped", "1"],
+        ["gctp:auth:last-user", null],
+      ] as const)
+        window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    });
+    await screen.findByText(MESSAGE);
+  });
+
+  it("asks once: later the usual pages open again", async () => {
+    await shareAs(ANNA, "a");
+    session = null;
+    await load("/?share=a");
+    await screen.findByText(MESSAGE);
+    const { router } = await import("./router.js");
+    await act(() => router.navigate({ to: "/privacy" }));
+    await act(() => router.navigate({ to: "/" }));
+    await screen.findByText("Welcome page");
   });
 
   it("without an answer from the server the last user is still signed in", async () => {
