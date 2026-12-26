@@ -26,7 +26,8 @@ Plain SQL via [`node-pg-migrate`](https://github.com/salsita/node-pg-migrate), s
 ## How migrations get applied
 
 - **Dev (`pnpm dev`):** [scripts/dev.sh](../../scripts/dev.sh) calls `pnpm --filter @gctp/db migrate:up` after Postgres becomes healthy, before launching api/web on the host.
-- **UAT (`cd infra && docker compose up --build -d`):** the one-shot `migrate` compose service ([Dockerfile.migrate](../../infra/Dockerfile.migrate)) bind-mounts `packages/db/migrations` and runs `node-pg-migrate up`, exiting 0. `api`, `jobs`, and `osm2pgsql-import` declare `depends_on: migrate: service_completed_successfully`, so they block until the schema is current. No manual migrate step on the host.
+- **UAT ([`pnpm uat deploy`](release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat)):** backs the database up, then runs the same `migrate` service with the branch's migrations, which the command names one by one. A branch whose new migration is older than one UAT already has is refused.
+- **Prod, or UAT by hand (`cd infra && docker compose up --build -d`):** the one-shot `migrate` compose service ([Dockerfile.migrate](../../infra/Dockerfile.migrate)) bind-mounts `packages/db/migrations` and runs `node-pg-migrate up`, exiting 0. `api`, `jobs`, and `osm2pgsql-import` declare `depends_on: migrate: service_completed_successfully`, so they block until the schema is current. No manual migrate step on the host.
 - **To force a re-run** (e.g. after editing a SQL file without bumping any image): `docker compose up -d --force-recreate migrate`.
 
 ## PostGIS specifics
