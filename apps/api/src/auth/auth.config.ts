@@ -17,8 +17,8 @@ export interface AuthConfig {
   /** Whether the process runs under NODE_ENV=production. */
   isProduction: boolean;
   /**
-   * Dev/e2e bypass: when true, every request is attributed to the seeded
-   * `dev@gctp.local` user without a login round-trip. HARD-REFUSED in
+   * Dev/e2e bypass: when true, a request without a valid session is attributed
+   * to the seeded `dev@gctp.local` user instead of refused. HARD-REFUSED in
    * production (the factory throws), mirroring the old DevUserMiddleware.
    */
   devBypass: boolean;
