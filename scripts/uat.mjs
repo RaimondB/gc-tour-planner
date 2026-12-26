@@ -511,8 +511,10 @@ async function composeProblems({ main, commit }, uat) {
   const running = [...new Set(RUNNING.map((service) => uat[service].commit))];
   const known = running.every(Boolean);
   const before = new Map();
+  const composes = new Map();
   for (const version of known ? running : []) {
     const compose = await readCompose(version);
+    composes.set(version, compose);
     for (const [name, required] of settingsIn(compose)) {
       before.set(name, before.get(name) || required);
     }
@@ -536,6 +538,22 @@ async function composeProblems({ main, commit }, uat) {
         "changed other services since",
     );
   }
+  OURS.forEach((service, i) => {
+    // The image of migrate isn't kept, so it counts as the api's version.
+    const from = composes.get(
+      uat[service === "migrate" ? "api" : service].commit,
+    );
+    const [old, now] = [(from ?? base).ours[i], branch.ours[i]];
+    const keys = [...new Set([old, now].flatMap(Object.keys))]
+      .filter((key) => !isDeepStrictEqual(old[key], now[key]))
+      .sort();
+    if (keys.length > 0) {
+      notes.push(
+        `'${service}' is defined differently than in ` +
+          `${from ? "the version UAT runs" : "main"}: ${keys.join(", ")}`,
+      );
+    }
+  });
   for (const [name, required] of settingsIn(branch)) {
     if (settings.has(name)) continue;
     if (required && !before.get(name)) {
