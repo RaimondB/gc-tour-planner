@@ -42,16 +42,18 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
  * Where someone goes when nobody is signed in; every protected page asks here.
  * `usual` is the page's own choice. After a share (`?share=…`, or a file that
  * was lost with the session) it is the sign-in page, which asks to share again
- * (FR-I21).
+ * (FR-I21), and after a session has ended the sign-in page says so (FR-P7).
  */
-export function signedOutPage(
-  auth: AuthContextValue,
+function signedOutPage(
+  { sessionOver }: AuthContextValue,
   usual: "/welcome" | "/login",
-  search: object = {},
+  search: object,
 ) {
-  return auth.shareDropped || "share" in search
-    ? ({ to: "/login", search: { share: "again" } } as const)
-    : ({ to: usual } as const);
+  if (sessionOver === "share" || "share" in search)
+    return { to: "/login", search: { share: "again" } } as const;
+  if (sessionOver === "ended")
+    return { to: "/login", search: { session: "ended" } } as const;
+  return { to: usual } as const;
 }
 
 /** `beforeLoad` of a protected page: anonymous visitors leave before render. */
@@ -87,8 +89,12 @@ const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
   validateSearch: (search: Record<string, unknown>): LoginSearch =>
-    search.share === "again" ? { share: "again" } : {},
-  onLeave: ({ context }) => context.auth.shareDroppedSeen(),
+    search.share === "again"
+      ? { share: "again" }
+      : search.session === "ended"
+        ? { session: "ended" }
+        : {},
+  onLeave: ({ context }) => context.auth.sessionOverSeen(),
   component: LoginPage,
 });
 

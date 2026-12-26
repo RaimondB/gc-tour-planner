@@ -20,34 +20,21 @@ function baseOptions(cfg: AuthConfig): CookieOptions {
   };
 }
 
-/** Set the httpOnly session cookie carrying the opaque session id. */
-export function setSessionCookie(
-  res: Response,
-  cfg: AuthConfig,
-  sessionId: string,
-): void {
-  res.cookie(SESSION_COOKIE, sessionId, {
-    ...baseOptions(cfg),
-    httpOnly: true,
-    maxAge: cfg.sessionTtlSeconds * 1000,
-  });
-}
-
 /**
- * Set the non-httpOnly CSRF cookie. Readable by JS so the SPA can echo it in the
- * `X-CSRF-Token` header; its security comes from the double-submit comparison,
- * not from secrecy (`SameSite=Lax` is the primary cross-site defense).
+ * Set the httpOnly session cookie, which carries the opaque session id, and the
+ * non-httpOnly CSRF cookie. Both end with the session. The CSRF one is readable
+ * by JS so the SPA can echo it in the `X-CSRF-Token` header; its security comes
+ * from the double-submit comparison, not from secrecy (`SameSite=Lax` is the
+ * primary cross-site defense).
  */
-export function setCsrfCookie(
+export function setAuthCookies(
   res: Response,
   cfg: AuthConfig,
-  token: string,
+  session: { sessionId: string; csrf: string; secondsLeft: number },
 ): void {
-  res.cookie(CSRF_COOKIE, token, {
-    ...baseOptions(cfg),
-    httpOnly: false,
-    maxAge: cfg.sessionTtlSeconds * 1000,
-  });
+  const opts = { ...baseOptions(cfg), maxAge: session.secondsLeft * 1000 };
+  res.cookie(SESSION_COOKIE, session.sessionId, { ...opts, httpOnly: true });
+  res.cookie(CSRF_COOKIE, session.csrf, { ...opts, httpOnly: false });
 }
 
 /** Clear both auth cookies (logout). Options must match how they were set. */

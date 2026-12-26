@@ -250,12 +250,13 @@ export function PrivacyPolicy({
         </li>
         <li>
           <strong>Technical data:</strong> two cookies — your sign-in session
-          and a security token — both strictly necessary; sign-in sessions end
-          after a period of inactivity. To stop abuse, requests are counted per
-          IP address for a few minutes. The web server logs each request with a{" "}
-          <em>shortened</em> IP address (its last part removed), the page
-          requested and, from a watch app, the app version and watch model;
-          these logs are deleted after {days(facts.logRetentionDays)}.{" "}
+          and a security token — both strictly necessary. A sign-in session ends
+          after 30 days without use, and 6 months after you signed in at the
+          latest. To stop abuse, requests are counted per IP address for a few
+          minutes. The web server logs each request with a <em>shortened</em> IP
+          address (its last part removed), the page requested and, from a watch
+          app, the app version and watch model; these logs are deleted after{" "}
+          {days(facts.logRetentionDays)}.{" "}
           {facts.services.googleSignIn && (
             <>
               If a first Google sign-in is interrupted, we remember for at most

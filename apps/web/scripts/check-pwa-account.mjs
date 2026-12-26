@@ -6,8 +6,8 @@
 // cleared when the account changes, a late answer isn't stored after that, also
 // with two tabs or a restarted worker, and the same person still has the
 // session and tours offline. Also that a deleted account leaves nothing behind
-// when the page is gone before the answer, and that sharing a file needs
-// sign-in (FR-I21).
+// when the page is gone before the answer, that sharing a file needs sign-in
+// (FR-I21), and what the end of a session shows (FR-P7).
 // Run after `pnpm --filter @gctp/web build`:
 // `pnpm --filter @gctp/web check:pwa-account [folder for screenshots]`.
 // Serves dist/ with a stub API to Chromium (skill frontend-pwa-offline: the
@@ -85,6 +85,8 @@ const ANNA = account(1, "ANNAMARK");
 const BEN = account(2, "BENMARK");
 
 let session = null;
+/** The session ends when a request for this path arrives. */
+let endsAt = null;
 /** Per kind of request: how long the answer takes, "drop" for none,
  * "fail", or "once" to answer one and fail after that. */
 let tours = 0;
@@ -131,6 +133,7 @@ const server = createServer(async (req, res) => {
     return res.writeHead(deletion).end();
   }
   if (/^\/caches\/\d+\/finds$/.test(path)) return res.writeHead(503).end();
+  if (path === endsAt) session = endsAt = null;
   // The answer is for whoever is signed in when the request arrives.
   const a = session;
   // Only the answers the worker stores: with all of them slow, the browser has
@@ -151,7 +154,10 @@ const server = createServer(async (req, res) => {
   if (path === "/health") return send({ status: "ok" });
   if (path === "/auth/logout") return send(null);
   if (!a) return send({ message: "no session" }, 401);
-  if (path.startsWith("/auth/")) return send(a.user);
+  if (path.startsWith("/auth/")) {
+    res.setHeader("Set-Cookie", `sid=${a.name}; Path=/; HttpOnly`);
+    return send(a.user);
+  }
   if (path === "/caches") return send({ caches: a.caches, clustersHint: [] });
   if (path === "/tours") return send([a.summary]);
   if (path === `/tours/${a.summary.id}`) return send(a.detail);
@@ -732,6 +738,75 @@ for (const size of ["desktop", "phone"]) {
   me = 6000;
   await share(page);
   await checkShareAgain(page, `${size}, expired session, slow server`);
+  await context.close();
+}
+
+// A session that ended says so on the sign-in page (FR-P7).
+const ENDED = "You've been signed out. Sign in to continue.";
+for (const size of ["desktop", "phone"]) {
+  const { context, page } = await start(size);
+  const line = page.getByText(ENDED, { exact: true });
+  // Only My Tours asks for this, so not before the click.
+  endsAt = `/tours/${ANNA.summary.id}`;
+  await page.locator('a[href="/tours"]:visible').first().click();
+  await line.waitFor().catch(() => {});
+  check(`${size}, session ended: the line`, await line.isVisible());
+  await shoot(page, `${size}-session-ended`);
+  await fill(page, ANNA);
+  await checkPlainPlanner(page, `${size}, signed in after that`);
+
+  down = true;
+  await page.reload();
+  await page.locator(".maplibregl-canvas").waitFor();
+  await wait(2000);
+  check(
+    `${size}, offline: the map, nobody is signed out`,
+    page.url() === `${BASE}/` && (await line.count()) === 0,
+  );
+  down = false;
+
+  session = null;
+  await page.goto(BASE);
+  await line.waitFor().catch(() => {});
+  check(`${size}, ended while closed: the line`, await line.isVisible());
+  await fill(page, ANNA);
+  await signOut(page, size);
+  await wait(1500);
+  check(
+    `${size}, signed out: the welcome page without the line`,
+    page.url() === `${BASE}/welcome` && (await line.count()) === 0,
+  );
+  await context.close();
+}
+
+// The check of who is signed in renews the cookies, so a slow answer to it
+// must not arrive after another account signed in.
+{
+  const { context, page } = await start("desktop");
+  const other = await context.newPage();
+  other.setDefaultTimeout(20_000);
+  await other.goto(BASE);
+  await other.getByText(ANNA.name, { exact: true }).waitFor();
+  await wait(1000);
+  me = SLOW_MS;
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: true }),
+    ),
+  );
+  await wait(500);
+  me = 0;
+  await signOut(other, "desktop");
+  await other.locator('a[href="/login"]:visible').first().click();
+  await fill(other, BEN);
+  const sid = async () =>
+    (await context.cookies()).find((c) => c.name === "sid")?.value;
+  const before = await sid();
+  await wait(SLOW_MS);
+  check(
+    "slow check, another account signed in: its cookie stays",
+    before === BEN.name && (await sid()) === BEN.name,
+  );
   await context.close();
 }
 

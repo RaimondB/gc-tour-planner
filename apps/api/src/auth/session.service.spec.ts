@@ -50,6 +50,36 @@ const session = (sub: string) =>
     iat: 0,
   });
 
+describe("SessionService.get (FR-P7)", () => {
+  it("doesn't bring back a session that ends at the same moment", async () => {
+    const store = new Map([
+      [
+        "sess:a",
+        JSON.stringify({
+          ...JSON.parse(session("u1")),
+          iat: Math.floor(Date.now() / 1000),
+        }),
+      ],
+    ]);
+    // A sign-out right after the session was read. Only what can't make a key
+    // is there: writing it back would throw.
+    const valkey = {
+      get: async (key: string) => {
+        const raw = store.get(key) ?? null;
+        store.delete(key);
+        return raw;
+      },
+      expire: async (key: string) => (store.has(key) ? 1 : 0),
+    };
+    const svc = new SessionService(
+      valkey as unknown as Redis,
+      { sessionTtlSeconds: 60 } as AuthConfig,
+    );
+    expect(await svc.get("a")).toBeNull();
+    expect(store.size).toBe(0);
+  });
+});
+
 describe("SessionService.destroyAllForUser (FR-P15)", () => {
   it("deletes every session of the user across scan pages, and nothing else", async () => {
     const store = new Map([

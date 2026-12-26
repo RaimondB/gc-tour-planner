@@ -22,14 +22,21 @@ export interface SessionData {
   iat: number;
 }
 
+/** A session in use, and how long it and its cookies last from now. */
+export type LiveSession = SessionData & { secondsLeft: number };
+
 const SESSION_PREFIX = "sess:";
+
+/** A session ends this long after the sign-in, also when it is used: never
+ * more than 6 months. */
+const SESSION_MAX_SECONDS = 180 * 24 * 60 * 60;
 
 /**
  * Valkey-backed server sessions (ADR-0021). A session is an opaque random id
  * (the cookie value); its claims live in Valkey under `sess:<id>` with a
- * sliding TTL. This makes logout/revocation instant (delete the key) and "log
- * out everywhere" trivial (delete all of a user's keys) — neither is possible
- * with a stateless JWT.
+ * sliding TTL, up to a maximum since the sign-in. This makes logout/revocation
+ * instant (delete the key) and "log out everywhere" trivial (delete all of a
+ * user's keys) — neither is possible with a stateless JWT.
  */
 @Injectable()
 export class SessionService {
@@ -47,16 +54,22 @@ export class SessionService {
     return SESSION_PREFIX + sessionId;
   }
 
+  /** From now: the time without use, or less when the maximum comes first. */
+  private secondsLeft(iat: number): number {
+    const age = Math.floor(Date.now() / 1000) - iat;
+    return Math.min(this.cfg.sessionTtlSeconds, SESSION_MAX_SECONDS - age);
+  }
+
   /**
-   * Create a session for a user. Returns the session id (the cookie value) and
-   * the CSRF token bound to it.
+   * Create a session for a user. Returns the session id (the cookie value), the
+   * CSRF token bound to it and how long both last.
    */
   async create(user: {
     id: string;
     email: string;
     displayName: string;
     isAdmin: boolean;
-  }): Promise<{ sessionId: string; csrf: string }> {
+  }): Promise<{ sessionId: string; csrf: string; secondsLeft: number }> {
     const sessionId = this.newToken();
     const csrf = this.newToken();
     const data: SessionData = {
@@ -67,20 +80,22 @@ export class SessionService {
       csrf,
       iat: Math.floor(Date.now() / 1000),
     };
+    const secondsLeft = this.secondsLeft(data.iat);
     await this.valkey.set(
       this.key(sessionId),
       JSON.stringify(data),
       "EX",
-      this.cfg.sessionTtlSeconds,
+      secondsLeft,
     );
-    return { sessionId, csrf };
+    return { sessionId, csrf, secondsLeft };
   }
 
   /**
-   * Look up a session and slide its TTL on a hit (FR-P7 sliding expiry).
-   * Returns null for a missing/expired/corrupt session.
+   * Look up a session and renew it (FR-P7): every authenticated request extends
+   * it. Returns null for a missing/expired/corrupt session, and for one that
+   * reached the maximum, which ends here.
    */
-  async get(sessionId: string): Promise<SessionData | null> {
+  async get(sessionId: string): Promise<LiveSession | null> {
     const raw = await this.valkey.get(this.key(sessionId));
     if (!raw) return null;
     let data: SessionData;
@@ -89,9 +104,16 @@ export class SessionService {
     } catch {
       return null;
     }
-    // Sliding window: every authenticated request extends the lifetime.
-    await this.valkey.expire(this.key(sessionId), this.cfg.sessionTtlSeconds);
-    return data;
+    const secondsLeft = this.secondsLeft(data.iat);
+    // Also without a usable `iat`.
+    if (!(secondsLeft > 0)) {
+      await this.destroy(sessionId);
+      return null;
+    }
+    // Only EXPIRE, never a write: it can't bring back a session that a sign-out
+    // deleted meanwhile, and says so.
+    const renewed = await this.valkey.expire(this.key(sessionId), secondsLeft);
+    return renewed === 1 ? { ...data, secondsLeft } : null;
   }
 
   /** Whether a session still exists; unlike {@link get} it extends nothing. */

@@ -82,6 +82,15 @@ describe("privacy policy page (FR-P13)", () => {
     );
   });
 
+  it("says when a session ends (FR-P7)", () => {
+    render(<PrivacyPolicy facts={facts} browser={browser} />);
+    expect(
+      screen.getByText(/^Technical data:/).parentElement?.textContent,
+    ).toMatch(
+      /ends after 30 days without use, and 6 months after you signed in at the latest/,
+    );
+  });
+
   it("says plainly when the operator's details are missing", () => {
     render(
       <PrivacyPolicy

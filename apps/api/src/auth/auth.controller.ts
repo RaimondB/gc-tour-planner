@@ -5,11 +5,13 @@ import {
   BadRequestException,
   Controller,
   Get,
+  Header,
   HttpCode,
   Inject,
   Post,
   Req,
   Res,
+  UnauthorizedException,
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
@@ -21,17 +23,16 @@ import type { AuthConfig } from "./auth.config.js";
 import { AUTH_CONFIG } from "./auth.config.js";
 import { AuthService, type EstablishedSession } from "./auth.service.js";
 import { clientIp, trustCfFromEnv, type IpRequest } from "./client-ip.js";
-import {
-  clearAuthCookies,
-  setCsrfCookie,
-  setSessionCookie,
-  SESSION_COOKIE,
-} from "./cookies.js";
+import { clearAuthCookies, setAuthCookies, SESSION_COOKIE } from "./cookies.js";
 import { CurrentUser } from "./current-user.decorator.js";
 import { GoogleOAuthService } from "./google-oauth.service.js";
 import { postLoginUrl } from "./post-login-redirect.js";
 import { Public } from "./public.decorator.js";
+import { SessionService } from "./session.service.js";
 import { TurnstileService } from "./turnstile.service.js";
+
+const sessionCookie = (req: Request): string | undefined =>
+  (req.cookies as Record<string, string> | undefined)?.[SESSION_COOKIE];
 
 /** Per-IP throttle for the credential endpoints (FR-P9). */
 const AUTH_THROTTLE = { default: { limit: 10, ttl: 60_000 } } as const;
@@ -43,16 +44,21 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly google: GoogleOAuthService,
     private readonly turnstile: TurnstileService,
+    private readonly sessions: SessionService,
     @Inject(AUTH_CONFIG) private readonly cfg: AuthConfig,
   ) {}
 
-  /** Set both auth cookies from a freshly established session. */
-  private applySession(
+  /**
+   * Set both auth cookies from a freshly established session. A browser has one
+   * session: the one it had until now ends.
+   */
+  private async applySession(
+    req: Request,
     res: Response,
     established: EstablishedSession,
-  ): AuthUser {
-    setSessionCookie(res, this.cfg, established.sessionId);
-    setCsrfCookie(res, this.cfg, established.csrf);
+  ): Promise<AuthUser> {
+    await this.auth.logout(sessionCookie(req));
+    setAuthCookies(res, this.cfg, established);
     return established.user;
   }
 
@@ -88,7 +94,7 @@ export class AuthController {
       }),
     );
     const established = await this.auth.register(parsed.data);
-    return this.applySession(res, established);
+    return this.applySession(req, res, established);
   }
 
   @Post("login")
@@ -106,7 +112,7 @@ export class AuthController {
     const parsed = Auth.LoginInput.safeParse(req.body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     const established = await this.auth.login(parsed.data);
-    return this.applySession(res, established);
+    return this.applySession(req, res, established);
   }
 
   @Post("logout")
@@ -117,10 +123,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    const sessionId = (req.cookies as Record<string, string> | undefined)?.[
-      SESSION_COOKIE
-    ];
-    await this.auth.logout(sessionId);
+    await this.auth.logout(sessionCookie(req));
     clearAuthCookies(res, this.cfg);
   }
 
@@ -152,10 +155,25 @@ export class AuthController {
   }
 
   @Get("me")
-  @ApiOperation({ summary: "The currently authenticated user" })
+  @Header("Cache-Control", "no-store")
+  @ApiOperation({
+    summary: "The currently authenticated user; renews the auth cookies",
+  })
   @ApiResponse({ status: 200, description: "The current AuthUser." })
   @ApiResponse({ status: 401, description: "Not authenticated." })
-  me(@CurrentUser() user: AuthUser): AuthUser {
+  async me(
+    @CurrentUser() user: AuthUser,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<AuthUser> {
+    // Besides signing in, only this answer sets the cookies. The web client
+    // stops waiting for it before a sign-in, so it can't replace newer ones.
+    // The dev bypass has no session.
+    if (req.sessionId) {
+      const session = await this.sessions.get(req.sessionId);
+      if (!session) throw new UnauthorizedException("Session expired");
+      setAuthCookies(res, this.cfg, { ...session, sessionId: req.sessionId });
+    }
     return user;
   }
 
@@ -213,7 +231,7 @@ export class AuthController {
     await this.google.verifyState(query.state);
     const profile = await this.google.exchangeCode(query.code);
     const established = await this.auth.oauthLogin(profile);
-    this.applySession(res, established);
+    await this.applySession(req, res, established);
     res.redirect(
       postLoginUrl(this.cfg.postLoginRedirect, established.tellReset),
     );

@@ -757,9 +757,16 @@ export async function login(input: LoginInput): Promise<AuthUser> {
   return AuthUser.parse(raw);
 }
 
-/** Logout; clears the cookies and deletes the Valkey session server-side. */
+/**
+ * Logout; clears the cookies and deletes the Valkey session server-side. A 401
+ * means that the session was over already, which is as good.
+ */
 export async function logout(): Promise<void> {
-  await request<void>("/auth/logout", { method: "POST" });
+  try {
+    await request<void>("/auth/logout", { method: "POST" });
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 401)) throw err;
+  }
 }
 
 /**
@@ -781,12 +788,12 @@ export async function setPassword(input: SetPasswordInput): Promise<void> {
  * so swallow it and let callers treat null as unauthenticated. `stored` when it
  * is the service worker's stored answer, which is only a hint.
  */
-export async function fetchMe(): Promise<{
+export async function fetchMe(signal?: AbortSignal): Promise<{
   user: AuthUser | null;
   stored: boolean;
 }> {
   let stored = false;
-  const user = await askMe("/auth/me", {}, (res) => {
+  const user = await askMe("/auth/me", { signal }, (res) => {
     stored = res.headers.has(STORED_HEADER);
   });
   return { user, stored };

@@ -1,0 +1,242 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// Using the app renews a session and its cookies; without use it ends after 30
+// days, and in any case 6 months after the sign-in (FR-P7, ADR-0021). Over
+// HTTP, against real PostGIS and Valkey; time passes by changing what Valkey
+// holds.
+
+import type { INestApplication } from "@nestjs/common";
+import { ConfigModule } from "@nestjs/config";
+import { Test } from "@nestjs/testing";
+import { ThrottlerGuard, ThrottlerModule } from "@nestjs/throttler";
+import cookieParser from "cookie-parser";
+import type { Redis } from "ioredis";
+import request from "supertest";
+import { GenericContainer, type StartedTestContainer } from "testcontainers";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { AuthModule } from "../../src/auth/auth.module.js";
+import { GoogleOAuthService } from "../../src/auth/google-oauth.service.js";
+import { ValkeyModule } from "../../src/auth/valkey.module.js";
+import { VALKEY } from "../../src/auth/valkey.tokens.js";
+import { DatabaseModule } from "../../src/database/database.module.js";
+import { KYSELY } from "../../src/database/database.tokens.js";
+import {
+  type PostgresFixture,
+  startPostgres,
+  stopPostgres,
+} from "./postgres-fixture.js";
+
+const PASSWORD = "first-passphrase-41";
+const DAY = 24 * 60 * 60;
+
+/** A signed-in browser: its cookies, and the session's key in Valkey. */
+interface Login {
+  cookie: string;
+  csrf: string;
+  key: string;
+}
+
+describe("session lifetime (PostGIS + Valkey via Testcontainers)", () => {
+  let pg: PostgresFixture;
+  let container: StartedTestContainer;
+  let app: INestApplication;
+  let valkey: Redis;
+  const env = { ...process.env };
+  let n = 0;
+  const newEmail = () => `person${++n}@example.com`;
+
+  beforeAll(async () => {
+    [pg, container] = await Promise.all([
+      startPostgres(),
+      new GenericContainer("valkey/valkey:8").withExposedPorts(6379).start(),
+    ]);
+    process.env.DATABASE_URL = pg.url;
+    process.env.VALKEY_URL = `redis://${container.getHost()}:${container.getMappedPort(6379)}`;
+    delete process.env.AUTH_DEV_BYPASS;
+    delete process.env.AUTH_SESSION_TTL_SECONDS;
+
+    const ref = await Test.createTestingModule({
+      imports: [
+        ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
+        ThrottlerModule.forRoot([{ limit: 1000, ttl: 60_000 }]),
+        DatabaseModule,
+        ValkeyModule,
+        AuthModule,
+      ],
+    })
+      .overrideGuard(ThrottlerGuard)
+      .useValue({ canActivate: () => true })
+      .overrideProvider(GoogleOAuthService)
+      .useValue({
+        verifyState: async () => undefined,
+        // The test's authorization code is the address Google confirms.
+        exchangeCode: async (code: string) => ({
+          sub: `google-${code}`,
+          email: code,
+          emailVerified: true,
+          name: "Person",
+        }),
+      })
+      .compile();
+    app = ref.createNestApplication({ logger: false });
+    app.use(cookieParser());
+    await app.listen(0, "127.0.0.1");
+    valkey = app.get(VALKEY);
+  }, 180_000);
+
+  afterAll(async () => {
+    await app?.get(KYSELY).destroy();
+    valkey?.disconnect();
+    await app?.close();
+    await container?.stop();
+    await stopPostgres(pg);
+    process.env = env;
+  });
+
+  const http = () => request(app.getHttpServer());
+
+  /** The cookies an answer sets: name → value and lifetime in seconds. */
+  function cookiesOf(res: request.Response) {
+    const set = (res.headers["set-cookie"] ?? []) as unknown as string[];
+    return new Map(
+      set.map((line) => {
+        const [pair, ...rest] = line.split("; ");
+        const [name, value] = pair!.split("=") as [string, string];
+        const age = rest.find((a) => a.startsWith("Max-Age="));
+        return [name, { value, seconds: Number(age?.slice(8)) }] as const;
+      }),
+    );
+  }
+
+  function loginFrom(res: request.Response): Login {
+    const set = cookiesOf(res);
+    const sid = set.get("sid")?.value;
+    const csrf = set.get("csrf")?.value;
+    if (!sid || !csrf) throw new Error(`no session: ${res.status} ${res.text}`);
+    return {
+      cookie: `sid=${sid}; csrf=${csrf}`,
+      csrf,
+      key: `sess:${decodeURIComponent(sid)}`,
+    };
+  }
+
+  const registerRequest = (email: string) =>
+    http()
+      .post("/auth/register")
+      .send({ email, password: PASSWORD, displayName: "Person" });
+  const register = async (email = newEmail()) =>
+    loginFrom(await registerRequest(email).expect(201));
+  const get = (path: string, login: Login) =>
+    http().get(path).set("Cookie", login.cookie);
+
+  /** As if the sign-in was `days` ago and the last use `idle` days ago. */
+  async function aged(login: Login, days: number, idle = 0): Promise<void> {
+    const data = JSON.parse((await valkey.get(login.key))!);
+    data.iat -= days * DAY;
+    await valkey.set(
+      login.key,
+      JSON.stringify(data),
+      "EX",
+      Math.max(1, (30 - idle) * DAY),
+    );
+  }
+
+  const near = (seconds: number, days: number) =>
+    Math.abs(seconds - days * DAY) <= 60;
+
+  // ---- renewing --------------------------------------------------------------
+
+  it("starts with 30 days, for the session and both cookies", async () => {
+    const res = await registerRequest(newEmail()).expect(201);
+    const set = cookiesOf(res);
+    expect(near(set.get("sid")!.seconds, 30)).toBe(true);
+    expect(near(set.get("csrf")!.seconds, 30)).toBe(true);
+    expect(near(await valkey.ttl(loginFrom(res).key), 30)).toBe(true);
+  });
+
+  it("used on day 29, it has 30 days again, and so have both cookies", async () => {
+    const login = await register();
+    await aged(login, 29, 29);
+    const res = await get("/auth/me", login).expect(200);
+    const set = cookiesOf(res);
+    for (const name of ["sid", "csrf"]) {
+      // The same cookie, for longer.
+      expect(login.cookie).toContain(`${name}=${set.get(name)?.value}`);
+      expect(near(set.get(name)!.seconds, 30)).toBe(true);
+    }
+    expect(near(await valkey.ttl(login.key), 30)).toBe(true);
+    expect(res.headers["cache-control"]).toBe("no-store");
+  });
+
+  it("only the session check sets cookies; other answers renew the session alone", async () => {
+    const login = await register();
+    await aged(login, 10, 10);
+    const res = await get("/auth/profile", login).expect(200);
+    expect(res.headers["set-cookie"]).toBeUndefined();
+    expect(near(await valkey.ttl(login.key), 30)).toBe(true);
+  });
+
+  // ---- ending ----------------------------------------------------------------
+
+  it("close to 6 months, session and cookies get only what is left", async () => {
+    const login = await register();
+    await aged(login, 175);
+    const set = cookiesOf(await get("/auth/me", login).expect(200));
+    expect(near(set.get("sid")!.seconds, 5)).toBe(true);
+    expect(near(set.get("csrf")!.seconds, 5)).toBe(true);
+    expect(near(await valkey.ttl(login.key), 5)).toBe(true);
+  });
+
+  it.each(["/auth/me", "/auth/profile"])(
+    "after 6 months it is over, however much it was used (%s)",
+    async (path) => {
+      const login = await register();
+      await aged(login, 181);
+      const res = await get(path, login).expect(401);
+      expect(res.headers["set-cookie"]).toBeUndefined();
+      expect(await valkey.exists(login.key)).toBe(0);
+    },
+  );
+
+  // ---- one session per browser -----------------------------------------------
+
+  it.each([
+    ["signing in", 200],
+    ["signing up", 201],
+    ["coming back from Google", 302],
+  ])("%s ends the session this browser had", async (how, status) => {
+    const other = newEmail();
+    if (how === "signing in") await register(other);
+    const elsewhere = await register();
+    const before = await register();
+
+    const next =
+      how === "signing in"
+        ? http().post("/auth/login").send({ email: other, password: PASSWORD })
+        : how === "signing up"
+          ? registerRequest(other)
+          : http()
+              .get("/auth/google/callback")
+              .query({ code: other, state: "s" });
+    const after = loginFrom(
+      await next.set("Cookie", before.cookie).expect(status),
+    );
+
+    await get("/auth/me", before).expect(401);
+    const me = await get("/auth/me", after).expect(200);
+    expect(me.body.email).toBe(other);
+    // Sessions in other browsers stay.
+    await get("/auth/me", elsewhere).expect(200);
+  });
+
+  it("a sign-in that is refused ends nothing", async () => {
+    const before = await register();
+    await http()
+      .post("/auth/login")
+      .set("Cookie", before.cookie)
+      .send({ email: "nobody@example.com", password: PASSWORD })
+      .expect(401);
+    await get("/auth/me", before).expect(200);
+  });
+});
