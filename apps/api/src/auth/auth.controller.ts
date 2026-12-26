@@ -62,7 +62,7 @@ export class AuthController {
       // No reason to refuse the sign-in: that session ends by itself.
       this.logger.warn(`Couldn't end the session before: ${String(err)}`);
     }
-    setAuthCookies(res, this.cfg, established);
+    setAuthCookies(res, this.cfg, established.sessionId, established.csrf);
     return established.user;
   }
 

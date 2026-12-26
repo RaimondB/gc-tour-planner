@@ -35,11 +35,12 @@ const MAX_AGE_MS = Privacy.SESSION_MAX_DAYS * 24 * 60 * 60 * 1000;
 export function setAuthCookies(
   res: Response,
   cfg: AuthConfig,
-  session: { sessionId: string; csrf: string },
+  sessionId: string,
+  csrf: string,
 ): void {
   const opts = { ...baseOptions(cfg), maxAge: MAX_AGE_MS };
-  res.cookie(SESSION_COOKIE, session.sessionId, { ...opts, httpOnly: true });
-  res.cookie(CSRF_COOKIE, session.csrf, { ...opts, httpOnly: false });
+  res.cookie(SESSION_COOKIE, sessionId, { ...opts, httpOnly: true });
+  res.cookie(CSRF_COOKIE, csrf, { ...opts, httpOnly: false });
 }
 
 /** Clear both auth cookies (logout). Options must match how they were set. */
