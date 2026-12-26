@@ -6,6 +6,7 @@ import {
   test as base,
   expect,
   type APIRequestContext,
+  type Page,
   type PlaywrightWorkerArgs,
 } from "@playwright/test";
 
@@ -26,7 +27,7 @@ export interface Account {
   id: string;
   email: string;
   password: string;
-  /** Set by a test that deletes its account itself. */
+  /** Set by a test that has deleted its account itself. */
   deletedByTest: boolean;
 }
 
@@ -41,7 +42,7 @@ interface Fixtures {
  * For the fixture's own calls: no session to start with, and an address of its
  * own, because sign-up, sign-in and deletion are limited per address.
  */
-function ownCalls(
+export function ownCalls(
   playwright: PlaywrightWorkerArgs["playwright"],
   baseURL: string | undefined,
 ): Promise<APIRequestContext> {
@@ -83,6 +84,15 @@ async function expectSignedInAs(
   const res = await api.get("/api/auth/me");
   const me = res.ok() ? ((await res.json()) as { id: string }).id : null;
   expect(me, `signed in as the test's own account ${when}`).toBe(account.id);
+}
+
+/** Show what only an admin sees. Only the page's own answer changes, not the account. */
+export async function seeAsAdmin(page: Page): Promise<void> {
+  await page.route("**/api/auth/me", async (route) => {
+    const res = await route.fetch();
+    const me = (await res.json()) as object;
+    await route.fulfill({ response: res, json: { ...me, isAdmin: true } });
+  });
 }
 
 export const test = base.extend<Fixtures>({

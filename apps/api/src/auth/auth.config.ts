@@ -58,8 +58,9 @@ export function loadAuthConfig(config: ConfigService): AuthConfig {
   const devBypass = bool(config.get<string>("AUTH_DEV_BYPASS"));
   if (devBypass && isProduction) {
     throw new Error(
-      "AUTH_DEV_BYPASS must not be enabled in production. It attributes every " +
-        "request to the dev user with no authentication (FR-P10).",
+      "AUTH_DEV_BYPASS must not be enabled in production. It attributes a " +
+        "request without a valid session to the dev user, with no " +
+        "authentication (FR-P10).",
     );
   }
 

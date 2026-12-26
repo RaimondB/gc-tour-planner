@@ -3,7 +3,7 @@
 
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
-import { expect, test } from "./account.js";
+import { expect, seeAsAdmin, test } from "./account.js";
 import { importFiles, openYourCaches } from "./import-files.js";
 import {
   auditScreen,
@@ -18,7 +18,7 @@ import { store } from "./stored-settings.js";
  * Accessibility and touch-target checks, with a screenshot of every screen in
  * `apps/web/ux-screenshots/` (docs/sdlc/testing.md, "UX checks").
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const FIXTURE = fileURLToPath(
@@ -63,28 +63,6 @@ async function snapTo(page: Page, snap: "peek" | "full"): Promise<void> {
     await page.waitForTimeout(250);
   }
   await expect(sheet).toHaveAttribute("data-snap", snap);
-}
-
-/** The signed-in user's tours, limited to this spec's own: the dev database may hold real ones. */
-async function onlyFixtureTours(page: Page): Promise<void> {
-  await page.route("**/api/tours", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
-    const res = await route.fetch();
-    const tours = (await res.json()) as { name: string }[];
-    await route.fulfill({
-      response: res,
-      json: tours.filter((t) => t.name === TOUR_NAME),
-    });
-  });
-}
-
-/** Show what only an admin sees. Only the page's own answer changes, not the account. */
-async function seeAsAdmin(page: Page): Promise<void> {
-  await page.route("**/api/auth/me", async (route) => {
-    const res = await route.fetch();
-    const me = (await res.json()) as object;
-    await route.fulfill({ response: res, json: { ...me, isAdmin: true } });
-  });
 }
 
 // Guards the checks themselves: each kind of problem is really reported.
@@ -138,7 +116,7 @@ for (const device of DEVICES)
     });
 
     test("public pages", async ({ page }) => {
-      // Signed out: the dev-login bypass would skip the sign-in pages.
+      // Signed out: a signed-in user doesn't get the sign-in pages.
       await page.route("**/api/auth/me", (r) =>
         r.fulfill({ status: 401, json: { message: "Unauthorized" } }),
       );
@@ -164,7 +142,6 @@ for (const device of DEVICES)
 
     test("planning steps, panels and saved tours", async ({ page }) => {
       test.setTimeout(180_000);
-      await onlyFixtureTours(page);
       await seeAsAdmin(page);
       await openPlanner(page, "caches");
       // Checked, or the screens below would silently miss the admin's button.
@@ -275,7 +252,6 @@ for (const device of DEVICES)
 
       // Only the banner: working offline needs a production build (ADR-0029).
       await page.unroute("**/api/tours");
-      await onlyFixtureTours(page);
       await page.route("**/api/health", (r) => r.abort());
       await openPlanner(page, "clusters");
       // StrictMode drops the first probe in a dev build; ask for another.

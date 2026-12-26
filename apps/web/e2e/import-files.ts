@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { createReadStream } from "node:fs";
-import { expect, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect } from "./account.js";
 import { csrfHeader } from "./saved-tours.js";
 
 type Files = Parameters<Locator["setInputFiles"]>[0];

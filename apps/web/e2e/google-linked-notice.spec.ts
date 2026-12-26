@@ -2,12 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { fileURLToPath } from "node:url";
-import {
-  test as testAsDevUser,
-  type Locator,
-  type Page,
-} from "@playwright/test";
-import { expect, test } from "./account.js";
+import type { Locator, Page } from "@playwright/test";
+import { expect, seeAsAdmin, test } from "./account.js";
 import { importBeforeOpening } from "./import-files.js";
 
 const FIXTURE = fileURLToPath(
@@ -102,7 +98,7 @@ const OPENERS: {
   name: string;
   open: (page: Page) => Promise<void>;
   thing: (page: Page) => Locator;
-  /** Only an admin sees it, and the dev user is one. */
+  /** Only an admin sees it. */
   admin?: true;
   /** Only there once the account has caches. */
   caches?: true;
@@ -144,22 +140,20 @@ test.describe("one Escape closes one thing", () => {
   test.use({ viewport: { width: 1280, height: 1100 } });
 
   for (const { name, open, thing, admin, caches } of OPENERS)
-    (admin ? testAsDevUser : test)(
-      `first ${name}, then the message`,
-      async ({ page }) => {
-        if (caches) await importBeforeOpening(page, FIXTURE);
-        await page.goto("/?google_linked=1");
-        const notice = page.locator(".google-linked-notice");
-        await expect(notice).toBeVisible({ timeout: 15_000 });
-        await open(page);
-        await expect(thing(page)).toBeVisible();
+    test(`first ${name}, then the message`, async ({ page }) => {
+      if (admin) await seeAsAdmin(page);
+      if (caches) await importBeforeOpening(page, FIXTURE);
+      await page.goto("/?google_linked=1");
+      const notice = page.locator(".google-linked-notice");
+      await expect(notice).toBeVisible({ timeout: 15_000 });
+      await open(page);
+      await expect(thing(page)).toBeVisible();
 
-        await page.keyboard.press("Escape");
-        await expect(thing(page)).toHaveCount(0);
-        await expect(notice).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(thing(page)).toHaveCount(0);
+      await expect(notice).toBeVisible();
 
-        await page.keyboard.press("Escape");
-        await expect(notice).toHaveCount(0);
-      },
-    );
+      await page.keyboard.press("Escape");
+      await expect(notice).toHaveCount(0);
+    });
 });
