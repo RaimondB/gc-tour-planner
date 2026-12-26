@@ -7,6 +7,8 @@
 # paste in the PR.
 #
 # Checks: format lint typecheck build unit integration e2e licence docs-link
+# Not in here, because few changes need them: check:pwa-account and
+# test:uat-command (docs/sdlc/testing.md).
 #
 # Exit code: 0 every check passed, 1 a check failed, 2 incomplete (nothing
 # failed, but a check was skipped or files changed during the run), 64 wrong

@@ -28,7 +28,7 @@ const USE_PLAYWRIGHT_ITSELF: Record<string, string> = {
 /** Files that name PostGIS. The others use postgres-fixture.ts. */
 const NAME_POSTGIS: Record<string, string> = {
   "integration/postgres-fixture.ts": "the fixture that starts it",
-  "integration/uat-script.integration.spec.ts":
+  "uat-command/uat-command.spec.ts":
     "tests a script that starts a whole stack, so it needs a compose file",
   "uat-script.spec.ts": "only text in made-up compose files; starts nothing",
 };
