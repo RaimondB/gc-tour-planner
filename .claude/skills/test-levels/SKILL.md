@@ -98,9 +98,13 @@ Playwright traps seen here:
   `await expect.poll(() => page.evaluate(async () => …)).toBe(true)`.
 - Two controls with the same name (a map button and a panel button) fail
   strict mode: scope the locator to its region (`page.locator(".command-panel")`).
-- A spec that saves a tour calls `deleteToursAfterEach` (`e2e/saved-tours.ts`).
-  A clean-up on the last line doesn't run after a failure, and the leftover tour
-  takes its caches out of cluster discovery: other specs then fail.
+- Take `test` and `expect` from `e2e/account.ts`, not from Playwright: each test
+  gets an account of its own, deleted after it, so write no clean-up. Tests may
+  share base data they only read; what one test changes, no other test reads or
+  changes, in any order. A unit test checks the import and lists the exceptions.
+- An API call outside the page (`page.request`, `request`) has the test's
+  session, so a change needs the CSRF token: use `apiOutsidePage`
+  (`e2e/saved-tours.ts`).
 - A test that only needs caches imports them with `importBeforeOpening`; the
   panel costs seconds. Fails only on a busy machine? Pin the run and a few busy
   processes to the same cores (`taskset`), and time the steps before raising a limit.

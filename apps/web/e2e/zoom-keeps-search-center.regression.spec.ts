@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 
 /**
  * Regression (reported on UAT, 2026-12-12): in the "Find caches" step,
@@ -11,7 +12,7 @@ import { expect, test, type Page } from "@playwright/test";
  * map's centre — and with it the search area. Zooming must leave it where it
  * is; only panning repositions it.
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 type LngLat = [number, number];

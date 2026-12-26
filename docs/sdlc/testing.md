@@ -91,6 +91,7 @@ For the actual user flow: GPX upload → filter → plan → save.
 
 - Location: `apps/web/e2e/`.
 - Stack: the **dev stack** (`pnpm dev`: web :5173 → api :3030, dev Postgres/Valkey, UAT's OSRM) with the dev-login bypass and `VITE_E2E=1` — see [E2E test helpers](#e2e-test-helpers-vite_e2e). Each git worktree tests its own [dev slot](release-and-deploy.md#parallel-worktrees-dev-slots) automatically. Point elsewhere with `E2E_BASE_URL`.
+- **Accounts:** a spec takes `test` and `expect` from `e2e/account.ts`, and only types from Playwright. Each test then runs as an account of its own, in `page` and in `request`, and the account is deleted after it, also when the test failed ([why](#tests-dont-share-what-they-change)). The test gets it as `account` (id, email, password). Without a session the dev stack answers as its dev user, so the fixture checks at the start and the end that the test is still signed in as its own account; a test that deletes it then sets `account.deletedByTest`. A session that drops and comes back during a test isn't noticed: what the test does in between is done as the dev user. Sign-up needs a stack without `TURNSTILE_SECRET`.
 - **One heavy run at a time.** `test:e2e` and `test:integration` take a lock shared by all worktrees ([scripts/with-test-lock.sh](../../scripts/with-test-lock.sh)); a second run waits for the first. Don't bypass it. Unit tests, lint and typecheck run in parallel freely.
 - **The host's network doesn't matter.** Chromium drops its connections when any network interface on the host changes, and every container that starts or stops changes one, so pages used to lose half their modules (`net::ERR_NETWORK_CHANGED`) while other work ran. `test:e2e` ([scripts/e2e.sh](../../scripts/e2e.sh)) hides those changes from the browser with [without-netlink.py](../../scripts/lib/without-netlink.py) (Linux; without `python3` it warns and runs unprotected). Inside a run `sudo` and `os.networkInterfaces()` don't work. Start one spec the same way: `pnpm --filter @gctp/web test:e2e e2e/<name>.spec.ts`, not a bare `playwright test`.
 - **CI:** the `e2e` workflow runs the whole suite on PR pushes that **change an interface between components or the deployment** — wire schemas (`packages/shared`), the web API client, API controllers / auth / bootstrap, migrations, the OSRM client, `infra/`, Vite config, the lockfile, or the e2e suite itself and the scripts that start it (exact list in the workflow) — against a fresh PostGIS + Valkey and a **fake OSRM** (`infra/ci/fake-osrm.mjs`: straight lines, OSRM's wire format — [ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)). A newer push cancels the running job.
@@ -104,13 +105,21 @@ For the actual user flow: GPX upload → filter → plan → save.
 
 - runs the axe WCAG 2.2 A/AA rules,
 - on the phone, checks that every control is at least 44×44 px (`--tap-min`, [ux-strategy.md](../design/ux-strategy.md#accessibility--touch)),
-- saves a screenshot to `apps/web/ux-screenshots/<device>/<screen>.png`. The folder is git-ignored: the screenshots can show the dev user's own data, so check one before sharing it. They are for looking at, not compared pixel by pixel. The `.json` beside each screenshot also lists the known issues found and what axe couldn't decide.
+- saves a screenshot to `apps/web/ux-screenshots/<device>/<screen>.png`. The folder is git-ignored. They are for looking at, not compared pixel by pixel. The `.json` beside each screenshot also lists the known issues found and what axe couldn't decide.
 
 Run only these: `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. CI runs them only when it runs the e2e suite, so not for a PR that changes only styles or components: run them locally before the push.
 
 - **New screen or state?** Add an `auditScreen(page, "<name>")` call to the spec.
 - **A failure** names the rule, the element and the measured value. Fix the UI. `ux-known-issues.ts` holds only the problems that existed when the checks were added; a new entry needs the owner's OK, and it covers only that kind of element at today's size. Most entries go by class, so a new control of a listed kind (another `button.primary`, say) is covered too: check new controls by eye. The last test fails on entries that match nothing any more: remove an entry together with its fix.
 - Axe finds only part of the accessibility problems. It can't judge text over the map, keyboard flow or whether a label is clear; a reviewer still checks those.
+
+## Tests don't share what they change
+
+**Tests may share base data that they only read. What one test changes, no other test reads or changes, in any order.** Otherwise one test deletes another's tours, or passes only after another one ran.
+
+- **Browser tests:** an account per test, so nothing has to be cleaned up before or after. Data that belongs to no account is shared by all of them: only `landing-region-request.spec.ts` writes any (a region request, which it withdraws).
+- **Integration tests:** a database per file, from `postgres-fixture.ts`.
+- **Checked by** `apps/web/src/lib/test-isolation.guard.test.ts`, with the unit tests. It lists the only files that may use Playwright's own `test` or name PostGIS, each with its reason. Add one only when the fixture can't work there, not to save time.
 
 ## Bugs: reproduce first, then fix
 

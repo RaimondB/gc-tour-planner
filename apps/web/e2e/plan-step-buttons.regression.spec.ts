@@ -3,7 +3,8 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test, type Locator } from "@playwright/test";
+import type { Locator } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
 
 /**
@@ -16,7 +17,7 @@ import { importFiles } from "./import-files.js";
  *    next step was unclear. Save is the one primary; Replan only takes the lead
  *    once settings changed.
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

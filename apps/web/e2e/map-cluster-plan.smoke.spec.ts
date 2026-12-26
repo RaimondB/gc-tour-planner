@@ -3,7 +3,8 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test, type ConsoleMessage, type Page } from "@playwright/test";
+import type { ConsoleMessage, Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

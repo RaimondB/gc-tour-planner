@@ -1,13 +1,14 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test, type APIRequestContext } from "@playwright/test";
+import type { APIRequestContext } from "@playwright/test";
+import { expect, test } from "./account.js";
 
 /**
  * Garmin companion pairing (FR-D1/FR-D2, ADR-0043) across its interfaces: the
  * device side through the pre-auth pairing API and the bearer device API (as
  * the watch app calls them), the user side on the Account page. Runs against
- * the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * the dev stack with `VITE_E2E=1`.
  */
 
 async function poll(

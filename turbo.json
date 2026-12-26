@@ -34,6 +34,11 @@
       ],
       "outputs": ["coverage/**"]
     },
+    "@gctp/web#test": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/api/test/**"],
+      "outputs": ["coverage/**"]
+    },
     "test:e2e": {
       "dependsOn": ["^build"],
       "cache": false,

@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
-import { deleteToursAfterEach } from "./saved-tours.js";
 
 /**
  * Every cache of a plan is drawn, even one outside the search circle.
@@ -14,7 +14,7 @@ import { deleteToursAfterEach } from "./saved-tours.js";
  * was missing from the route and the map. Here the far cache is skipped (an
  * out-and-back spur) before and after a replan; either way it must be drawn.
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const NEAR = [
@@ -102,8 +102,6 @@ const stopCodes = (page: Page) =>
   drawnCodes(page, ["gctp-tour-stops", "gctp-tour-stops-collapsed"]);
 const skippedCodes = (page: Page) => drawnCodes(page, ["gctp-tour-dropped"]);
 
-deleteToursAfterEach((name) => name === TOUR_NAME);
-
 test("a tour draws its plan caches outside the search circle", async ({
   page,
 }) => {
@@ -124,10 +122,6 @@ test("a tour draws its plan caches outside the search circle", async ({
   const farId = ids.get(FAR.code)!;
   expect(farId).toBeDefined();
 
-  for (const t of (
-    await api<{ id: string; name: string }[]>(page, "/tours")
-  ).filter((t) => t.name === TOUR_NAME))
-    await api(page, `/tours/${t.id}`, { method: "DELETE" });
   // A saved tour over the near caches that skipped the far one.
   const plan = await api<Record<string, unknown>>(page, "/tours/plan", {
     method: "POST",

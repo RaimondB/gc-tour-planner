@@ -1,20 +1,19 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
-import { deleteToursAfterEach } from "./saved-tours.js";
 
 /**
  * A saved tour whose cache is archived later (ADR-0056): My Tours flags it and
  * lists it under *Needs update*; the opened tour says which caches are gone
  * and *Replan without them* + *Save changes* updates it.
  *
- * The GPX is built at run time with the current timestamp: an import never
- * overwrites newer data, so a fixed file couldn't un-archive the cache on the
- * next run. Its caches sit far from the other specs' search area.
+ * The second import is a second newer than the first: an import never
+ * overwrites newer data.
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const CODES = ["GCTH01", "GCTH02", "GCTH03"];
@@ -75,8 +74,6 @@ async function api<T>(
   ) as Promise<T>;
 }
 
-deleteToursAfterEach((name) => name === TOUR_NAME);
-
 test("a tour with an archived cache is flagged and replanned without it", async ({
   page,
 }) => {
@@ -97,10 +94,6 @@ test("a tour with an archived cache is flagged and replanned without it", async 
   const ids = new Map(list.caches.map((c) => [c.code, c.id] as const));
   expect(CODES.every((c) => ids.has(c))).toBe(true);
 
-  for (const t of (
-    await api<{ id: string; name: string }[]>(page, "/tours")
-  ).filter((t) => t.name === TOUR_NAME))
-    await api(page, `/tours/${t.id}`, { method: "DELETE" });
   const plan = await api<unknown>(page, "/tours/plan", {
     method: "POST",
     body: { cacheIds: CODES.map((c) => ids.get(c)!), timePerCacheMinutes: 3 },

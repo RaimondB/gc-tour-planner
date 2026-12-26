@@ -1,14 +1,15 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { store, stored as storedItem } from "./stored-settings.js";
 
 /**
  * Planner settings split (ADR-0046). Regression for the reported accident —
  * scrolling the planner panels changed clustering/routing settings (sliders
  * in scrolling panels) — and for a landuse filter hiding caches unseen. Runs
- * against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * against the dev stack with `VITE_E2E=1`.
  */
 
 async function stored(page: Page): Promise<string> {
