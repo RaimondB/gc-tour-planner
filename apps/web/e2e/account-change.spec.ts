@@ -181,6 +181,9 @@ test("signing up after a sign-out in the same tab starts empty", async ({
   await expectNeverSeen(page);
 });
 
+/** The sign-in page after a session has ended. */
+const ENDED = /\/login\?session=ended$/;
+
 test("an expired session stays on the sign-in page, and the next account starts empty", async ({
   page,
 }) => {
@@ -190,7 +193,7 @@ test("an expired session stays on the sign-in page, and the next account starts 
   // My Tours reads every tour; nothing asks for it before the click.
   server.endsAt = `/tours/${ANNA.tourId}`;
   await page.getByRole("link", { name: "My tours" }).first().click();
-  await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(ENDED, { timeout: 15_000 });
   await page.waitForTimeout(3000);
   expect(await paths()).toEqual(["/", "/tours", "/login"]);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
@@ -218,11 +221,46 @@ test("a session that expires on the map stays on the sign-in page", async ({
   const paths = await watchPaths(page);
   server.session = null;
   await radius.click();
-  await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 });
+  await expect(page).toHaveURL(ENDED, { timeout: 15_000 });
   await page.waitForTimeout(3000);
   expect(await paths()).toEqual(["/", "/login"]);
   await expect(page.locator(".maplibregl-canvas")).toHaveCount(0);
 });
+
+for (const [device, use] of [
+  ["desktop", { viewport: { width: 1280, height: 800 } }],
+  [
+    "phone",
+    { viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true },
+  ],
+] as const)
+  test.describe(device, () => {
+    test.use(use);
+
+    test("after a session has ended, the sign-in page says so, and signing in opens the map (FR-P7)", async ({
+      page,
+    }) => {
+      test.setTimeout(90_000);
+      await useAs(page, ANNA);
+      server.endsAt = `/tours/${ANNA.tourId}`;
+      await page.getByRole("link", { name: "My tours" }).first().click();
+      const line = page.getByText(
+        "You've been signed out. Sign in to continue.",
+        { exact: true },
+      );
+      await expect(line).toBeVisible({ timeout: 15_000 });
+      await expect(page).toHaveURL(ENDED);
+      await page.reload();
+      await expect(line).toBeVisible();
+
+      await signIn(page, ANNA);
+      await expect(page).toHaveURL(/\/$/);
+      await expect(page.locator(".maplibregl-canvas")).toBeVisible({
+        timeout: 15_000,
+      });
+      await expect(line).toBeHidden();
+    });
+  });
 
 test("another account that arrives with a page load starts empty, and the first finds its own settings again", async ({
   page,

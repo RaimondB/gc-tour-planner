@@ -7,6 +7,7 @@ import {
   Get,
   HttpCode,
   Inject,
+  Logger,
   Post,
   Req,
   Res,
@@ -21,17 +22,15 @@ import type { AuthConfig } from "./auth.config.js";
 import { AUTH_CONFIG } from "./auth.config.js";
 import { AuthService, type EstablishedSession } from "./auth.service.js";
 import { clientIp, trustCfFromEnv, type IpRequest } from "./client-ip.js";
-import {
-  clearAuthCookies,
-  setCsrfCookie,
-  setSessionCookie,
-  SESSION_COOKIE,
-} from "./cookies.js";
+import { clearAuthCookies, setAuthCookies, SESSION_COOKIE } from "./cookies.js";
 import { CurrentUser } from "./current-user.decorator.js";
 import { GoogleOAuthService } from "./google-oauth.service.js";
 import { postLoginUrl } from "./post-login-redirect.js";
 import { Public } from "./public.decorator.js";
 import { TurnstileService } from "./turnstile.service.js";
+
+const sessionCookie = (req: Request): string | undefined =>
+  (req.cookies as Record<string, string> | undefined)?.[SESSION_COOKIE];
 
 /** Per-IP throttle for the credential endpoints (FR-P9). */
 const AUTH_THROTTLE = { default: { limit: 10, ttl: 60_000 } } as const;
@@ -39,6 +38,8 @@ const AUTH_THROTTLE = { default: { limit: 10, ttl: 60_000 } } as const;
 @ApiTags("auth")
 @Controller("auth")
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(
     private readonly auth: AuthService,
     private readonly google: GoogleOAuthService,
@@ -46,13 +47,22 @@ export class AuthController {
     @Inject(AUTH_CONFIG) private readonly cfg: AuthConfig,
   ) {}
 
-  /** Set both auth cookies from a freshly established session. */
-  private applySession(
+  /**
+   * Set both auth cookies from a freshly established session. A browser has one
+   * session: the one it had until now ends.
+   */
+  private async applySession(
+    req: Request,
     res: Response,
     established: EstablishedSession,
-  ): AuthUser {
-    setSessionCookie(res, this.cfg, established.sessionId);
-    setCsrfCookie(res, this.cfg, established.csrf);
+  ): Promise<AuthUser> {
+    try {
+      await this.auth.logout(sessionCookie(req));
+    } catch (err) {
+      // No reason to refuse the sign-in: that session ends by itself.
+      this.logger.warn(`Couldn't end the session before: ${String(err)}`);
+    }
+    setAuthCookies(res, this.cfg, established.sessionId, established.csrf);
     return established.user;
   }
 
@@ -88,7 +98,7 @@ export class AuthController {
       }),
     );
     const established = await this.auth.register(parsed.data);
-    return this.applySession(res, established);
+    return this.applySession(req, res, established);
   }
 
   @Post("login")
@@ -106,7 +116,7 @@ export class AuthController {
     const parsed = Auth.LoginInput.safeParse(req.body);
     if (!parsed.success) throw new BadRequestException(parsed.error.flatten());
     const established = await this.auth.login(parsed.data);
-    return this.applySession(res, established);
+    return this.applySession(req, res, established);
   }
 
   @Post("logout")
@@ -117,10 +127,7 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<void> {
-    const sessionId = (req.cookies as Record<string, string> | undefined)?.[
-      SESSION_COOKIE
-    ];
-    await this.auth.logout(sessionId);
+    await this.auth.logout(sessionCookie(req));
     clearAuthCookies(res, this.cfg);
   }
 
@@ -213,7 +220,7 @@ export class AuthController {
     await this.google.verifyState(query.state);
     const profile = await this.google.exchangeCode(query.code);
     const established = await this.auth.oauthLogin(profile);
-    this.applySession(res, established);
+    await this.applySession(req, res, established);
     res.redirect(
       postLoginUrl(this.cfg.postLoginRedirect, established.tellReset),
     );

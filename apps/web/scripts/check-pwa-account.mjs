@@ -6,8 +6,8 @@
 // cleared when the account changes, a late answer isn't stored after that, also
 // with two tabs or a restarted worker, and the same person still has the
 // session and tours offline. Also that a deleted account leaves nothing behind
-// when the page is gone before the answer, and that sharing a file needs
-// sign-in (FR-I21).
+// when the page is gone before the answer, that sharing a file needs sign-in
+// (FR-I21), and what the end of a session shows (FR-P7).
 // Run after `pnpm --filter @gctp/web build`:
 // `pnpm --filter @gctp/web check:pwa-account [folder for screenshots]`.
 // Serves dist/ with a stub API to Chromium (skill frontend-pwa-offline: the
@@ -84,7 +84,21 @@ function account(n, name) {
 const ANNA = account(1, "ANNAMARK");
 const BEN = account(2, "BENMARK");
 
+/** The one session; a browser is in it when its cookie says so. As on the real
+ * server, an answer to the check of who is signed in never sets a cookie. */
 let session = null;
+const sidOf = (a) => `sid=${a.name}`;
+/** Another account signs in, outside the pages that are open. */
+async function signInElsewhere(context, a) {
+  session = a;
+  await context.addCookies([
+    { name: "sid", value: a.name, url: BASE, httpOnly: true },
+  ]);
+}
+/** Answers to the check of who is signed in that were made to wait, and sent. */
+let slowChecksSent = 0;
+/** The session ends when a request for this path arrives. */
+let endsAt = null;
 /** Per kind of request: how long the answer takes, "drop" for none,
  * "fail", or "once" to answer one and fail after that. */
 let tours = 0;
@@ -118,9 +132,16 @@ const server = createServer(async (req, res) => {
   const path = pathname.slice(4);
   let body = "";
   for await (const chunk of req) body += chunk;
-  if (path === "/auth/logout") session = null;
-  if (path === "/auth/login" || path === "/auth/register")
+  if (path === "/auth/logout") {
+    session = null;
+    res.setHeader("Set-Cookie", "sid=; Path=/; Max-Age=0");
+    return res.writeHead(204).end();
+  }
+  const signsIn = path === "/auth/login" || path === "/auth/register";
+  if (signsIn) {
     session = JSON.parse(body).email === ANNA.user.email ? ANNA : BEN;
+    res.setHeader("Set-Cookie", `${sidOf(session)}; Path=/; HttpOnly`);
+  }
   if (path === "/privacy/delete-account" && deletion === 404) {
     res.writeHead(404, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ message: "Account not found" }));
@@ -131,8 +152,12 @@ const server = createServer(async (req, res) => {
     return res.writeHead(deletion).end();
   }
   if (/^\/caches\/\d+\/finds$/.test(path)) return res.writeHead(503).end();
+  if (path === endsAt) session = endsAt = null;
   // The answer is for whoever is signed in when the request arrives.
-  const a = session;
+  const a =
+    session && (signsIn || req.headers.cookie === sidOf(session))
+      ? session
+      : null;
   // Only the answers the worker stores: with all of them slow, the browser has
   // no connection left for the sign-out.
   const wait = /^\/tours(\/[^/]+-[^/]+-[^/]+-[^/]+-[^/]+)?$/.test(path)
@@ -143,13 +168,16 @@ const server = createServer(async (req, res) => {
   if (wait === "once") me = "fail";
   if (wait === "drop") return;
   if (wait === "fail") return res.destroy();
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  if (wait > 0) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (path.startsWith("/auth/me"))
+      res.on("finish", () => (slowChecksSent += 1));
+  }
   const send = (value, status = 200) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(value));
   };
   if (path === "/health") return send({ status: "ok" });
-  if (path === "/auth/logout") return send(null);
   if (!a) return send({ message: "no session" }, 401);
   if (path.startsWith("/auth/")) return send(a.user);
   if (path === "/caches") return send({ caches: a.caches, clustersHint: [] });
@@ -510,7 +538,7 @@ for (const restart of [false, true]) {
   await toMyTours(page);
   await page.getByText("ANNAMARK tour").waitFor();
   // The second account arrives in the other tab, which does get an answer.
-  session = BEN;
+  await signInElsewhere(context, BEN);
   me = "once";
   const other = await context.newPage();
   await other.goto(BASE);
@@ -541,7 +569,7 @@ for (const answers of [6000, "drop"]) {
     const cache = await caches.open("auth-me");
     return (await cache.keys()).length > 0;
   });
-  session = BEN;
+  await signInElsewhere(context, BEN);
   me = answers;
   await page.reload();
   await page.getByText(ANNA.name, { exact: true }).waitFor();
@@ -732,6 +760,79 @@ for (const size of ["desktop", "phone"]) {
   me = 6000;
   await share(page);
   await checkShareAgain(page, `${size}, expired session, slow server`);
+  await context.close();
+}
+
+// A session that ended says so on the sign-in page (FR-P7).
+const ENDED = "You've been signed out. Sign in to continue.";
+for (const size of ["desktop", "phone"]) {
+  const { context, page } = await start(size);
+  const line = page.getByText(ENDED, { exact: true });
+  // Only My Tours asks for this, so not before the click.
+  endsAt = `/tours/${ANNA.summary.id}`;
+  await page.locator('a[href="/tours"]:visible').first().click();
+  await line.waitFor().catch(() => {});
+  check(`${size}, session ended: the line`, await line.isVisible());
+  await shoot(page, `${size}-session-ended`);
+  await fill(page, ANNA);
+  await checkPlainPlanner(page, `${size}, signed in after that`);
+
+  down = true;
+  await page.reload();
+  await page.locator(".maplibregl-canvas").waitFor();
+  await wait(2000);
+  check(
+    `${size}, offline: the map, nobody is signed out`,
+    page.url() === `${BASE}/` && (await line.count()) === 0,
+  );
+  down = false;
+
+  session = null;
+  await page.goto(BASE);
+  await line.waitFor().catch(() => {});
+  check(`${size}, ended while closed: the line`, await line.isVisible());
+  await fill(page, ANNA);
+  await signOut(page, size);
+  await wait(1500);
+  check(
+    `${size}, signed out: the welcome page without the line`,
+    page.url() === `${BASE}/welcome` && (await line.count()) === 0,
+  );
+  await context.close();
+}
+
+// A slow answer to the check of who is signed in, which arrives after another
+// account signed in, changes nothing for that account.
+{
+  const { context, page } = await start("desktop");
+  const other = await context.newPage();
+  other.setDefaultTimeout(20_000);
+  await other.goto(BASE);
+  await other.getByText(ANNA.name, { exact: true }).waitFor();
+  await wait(1000);
+  me = SLOW_MS;
+  slowChecksSent = 0;
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new PageTransitionEvent("pageshow", { persisted: true }),
+    ),
+  );
+  await wait(500);
+  me = 0;
+  await signOut(other, "desktop");
+  await other.locator('a[href="/login"]:visible').first().click();
+  await fill(other, BEN);
+  const early = slowChecksSent === 0;
+  for (let i = 0; i < 200 && slowChecksSent === 0; i++) await wait(50);
+  await wait(200);
+  const sid = (await context.cookies()).find((c) => c.name === "sid");
+  check(
+    "slow check, another account signed in: its cookie stays",
+    early && slowChecksSent === 1 && sid?.value === BEN.name,
+  );
+  await toMyTours(other);
+  await other.getByText("BENMARK tour").waitFor();
+  check("slow check, another account signed in: it stays signed in", true);
   await context.close();
 }
 

@@ -12,7 +12,7 @@ import { z } from "zod";
  * personal data is stored or why (FR-P13); signed-in users whose
  * `privacyVersionSeen` differs get a one-time notice.
  */
-export const PRIVACY_VERSION = "2026-12-26";
+export const PRIVACY_VERSION = "2026-12-26.2";
 
 /** Purposes whose legal basis is consent (FR-P14). */
 export const ConsentPurpose = z.enum(["walks"]);
@@ -70,6 +70,12 @@ export const PolicyFacts = z.object({
   }),
 });
 export type PolicyFacts = z.infer<typeof PolicyFacts>;
+
+/** A session ends after this long without use (FR-P7). The API enforces both
+ * and the policy names them; no deployment sets them. */
+export const SESSION_IDLE_DAYS = 30;
+/** And at the latest this long after the sign-in; its cookies stay as long. */
+export const SESSION_MAX_DAYS = 180;
 
 /** Defaults when the deployment doesn't set them (also the compose defaults). */
 export const DEFAULT_LOG_RETENTION_DAYS = 30;

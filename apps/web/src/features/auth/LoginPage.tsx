@@ -9,13 +9,18 @@ import { loginErrorMessage } from "./auth-messages.js";
 export interface LoginSearch {
   /** Someone shared a file while signed out; it wasn't kept (FR-I21). */
   share?: "again";
+  /** The session has ended, without a sign-out (FR-P7). */
+  session?: "ended";
 }
 
 /** Public `/login` route — establishes a session, then redirects to `/`. */
 export function LoginPage(): JSX.Element {
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
-  const { share } = useSearch({ from: "/login" });
+  const { share, session } = useSearch({ from: "/login" });
+  const notice = share
+    ? "Sign in, then share the file again."
+    : session && "You've been signed out. Sign in to continue.";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -23,9 +28,10 @@ export function LoginPage(): JSX.Element {
 
   // Redirect away once authenticated — covers both a fresh login and landing
   // here with an existing session. The `/` route's beforeLoad guards the
-  // reverse direction (anonymous → /login).
+  // reverse direction (anonymous → /login). Going back doesn't lead here again:
+  // the message was about this one time.
   useEffect(() => {
-    if (isAuthenticated) void navigate({ to: "/" });
+    if (isAuthenticated) void navigate({ to: "/", replace: true });
   }, [isAuthenticated, navigate]);
 
   const onSubmit = async (e: FormEvent) => {
@@ -47,9 +53,9 @@ export function LoginPage(): JSX.Element {
         <h1 className="auth-card__title">Sign in</h1>
         <p className="auth-card__subtitle">gc-tour-planner</p>
 
-        {share && (
-          <p className="auth-notice" role="status" id="share-again">
-            Sign in, then share the file again.
+        {notice && (
+          <p className="auth-notice" role="status" id="login-notice">
+            {notice}
           </p>
         )}
 
@@ -65,7 +71,7 @@ export function LoginPage(): JSX.Element {
             type="email"
             name="email"
             autoComplete="email"
-            aria-describedby={share && "share-again"}
+            aria-describedby={notice && "login-notice"}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -93,7 +99,10 @@ export function LoginPage(): JSX.Element {
         </a>
 
         <p className="auth-switch">
-          No account? <Link to="/register">Create one</Link>
+          No account?{" "}
+          <Link to="/register" replace={!!notice}>
+            Create one
+          </Link>
         </p>
         <p className="auth-switch">
           <Link to="/privacy">Privacy policy</Link> — what GCTP stores about you
