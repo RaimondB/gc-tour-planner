@@ -8,7 +8,8 @@ import { SessionService } from "./session.service.js";
 /**
  * Just enough of ioredis for SCAN/MGET/DEL, paging two keys at a time. Like
  * real SCAN, keys present for the whole scan are returned even when others are
- * deleted in between (paging over a snapshot taken at cursor 0).
+ * deleted in between (paging over a snapshot taken at cursor 0), and a page is
+ * empty when none of its keys match. Without keys, MGET and DEL are errors.
  */
 class FakeValkey {
   private snapshot: string[] = [];
@@ -19,20 +20,24 @@ class FakeValkey {
     pattern: string,
   ): Promise<[string, string[]]> {
     const prefix = pattern.replace(/\*$/, "");
-    if (cursor === "0")
-      this.snapshot = [...this.store.keys()]
-        .filter((k) => k.startsWith(prefix))
-        .sort();
+    if (cursor === "0") this.snapshot = [...this.store.keys()].sort();
     const keys = this.snapshot;
     const start = Number(cursor);
-    const page = keys.slice(start, start + 2);
+    const page = keys
+      .slice(start, start + 2)
+      .filter((k) => k.startsWith(prefix));
     const next = start + 2 >= keys.length ? "0" : String(start + 2);
     return [next, page];
   }
+  private needsKeys(keys: string[]): void {
+    if (keys.length === 0) throw new Error("ERR wrong number of arguments");
+  }
   async mget(...keys: string[]): Promise<(string | null)[]> {
+    this.needsKeys(keys);
     return keys.map((k) => this.store.get(k) ?? null);
   }
   async del(...keys: string[]): Promise<number> {
+    this.needsKeys(keys);
     let n = 0;
     for (const k of keys) if (this.store.delete(k)) n++;
     return n;
@@ -105,5 +110,19 @@ describe("SessionService.destroyAllForUser (FR-P15)", () => {
     const svc = new SessionService(new FakeValkey(store) as unknown as Redis);
     expect(await svc.destroyAllForUser("u1")).toBe(3);
     expect([...store.keys()].sort()).toEqual(["other:x", "sess:b", "sess:d"]);
+  });
+
+  it("finds a session behind many other keys and other users' sessions", async () => {
+    const store = new Map([
+      ["authlimit:1", "1"],
+      ["authlimit:2", "1"],
+      ["sess:a", session("u2")],
+      ["sess:b", session("u2")],
+      ["sess:c", session("u1")],
+    ]);
+    const svc = new SessionService(new FakeValkey(store) as unknown as Redis);
+    expect(await svc.destroyAllForUser("u1")).toBe(1);
+    expect(store.has("sess:c")).toBe(false);
+    expect(store.size).toBe(4);
   });
 });

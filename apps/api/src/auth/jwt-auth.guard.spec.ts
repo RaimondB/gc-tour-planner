@@ -214,6 +214,32 @@ describe("JwtAuthGuard", () => {
     expect((req.user as { isAdmin: boolean }).isAdmin).toBe(true);
   });
 
+  it.each([
+    ["the header matches only the cookie", "right", "wrong", "wrong"],
+    ["the header matches only the session", "right", "right", "wrong"],
+    ["there is no cookie with the token", "right", "right", undefined],
+    [
+      "the session has no token, and none is sent",
+      undefined,
+      undefined,
+      undefined,
+    ],
+    ["the session's token is empty, and so is what is sent", "", "", ""],
+  ])("refuses a change when %s", async (_, csrf, header, cookie) => {
+    sessions.get.mockResolvedValue({ ...SESSION, csrf });
+    const req: FakeReq = {
+      method: "POST",
+      cookies: {
+        sid: "abc",
+        ...(cookie === undefined ? {} : { csrf: cookie }),
+      },
+      headers: { "x-csrf-token": header },
+    };
+    await expect(
+      makeGuard(baseConfig, false).canActivate(makeContext(req, false)),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it("enforces double-submit CSRF on mutating methods", async () => {
     sessions.get.mockResolvedValue(SESSION);
     const guard = makeGuard(baseConfig, false);
