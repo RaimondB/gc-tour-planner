@@ -997,6 +997,29 @@ async function nameVerified(version) {
   }
 }
 
+/** They are never deleted here, so somebody has to know that they grow. */
+async function reportImages() {
+  const ids = new Set();
+  for (const service of OURS) {
+    const { out } = await run("docker", [
+      ...["image", "ls", "--no-trunc", "--format", "{{.ID}}"],
+      `${PROJECT}-${service}`,
+    ]);
+    for (const id of words(out)) ids.add(id);
+  }
+  if (ids.size === 0) return;
+  const { ok, out } = await run("docker", [
+    ...["image", "inspect", "--format", "{{.Size}}", ...ids],
+  ]);
+  if (!ok) return;
+  const total = words(out).reduce((sum, bytes) => sum + Number(bytes), 0);
+  say(
+    `This host keeps ${ids.size} images of UAT, at most ${size(total)}: layers ` +
+      `that they share count more than once. This command never deletes them ` +
+      `(how to: docs/sdlc/release-and-deploy.md).`,
+  );
+}
+
 /** The applied migrations after a run, or the error when it stays unreadable. */
 async function appliedAfter() {
   for (let attempt = 1; ; attempt++) {
@@ -1069,6 +1092,7 @@ async function carryOut(job, target, previous, dir) {
       `✔ UAT runs ${versionText(job.new)}: containers, api and website ` +
         `checked. It was offline for at most ${seconds()} seconds.`,
     );
+    await reportImages();
     const old = versionText(job.old);
     if (oneCommit(old) && old !== versionText(job.new)) {
       say(
