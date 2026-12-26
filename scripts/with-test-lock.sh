@@ -2,7 +2,7 @@
 # Copyright (C) 2026 Raimond Brookman and contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 #
-# Run a heavy test command (Playwright, Testcontainers) one at a time across all
+# Run a heavy test command (Playwright, containers) one at a time across all
 # worktrees of this repo: with-test-lock.sh <command> [args…]
 # A second run waits. The kernel releases the lock when the command ends, also
 # after a crash. Without flock (macOS) the command runs unlocked.

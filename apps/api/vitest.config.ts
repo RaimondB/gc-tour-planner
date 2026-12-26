@@ -6,8 +6,13 @@ import { configDefaults, defineConfig } from "vitest/config";
 export default defineConfig({
   test: {
     include: ["src/**/*.{spec,test}.ts", "test/**/*.{spec,test}.ts"],
-    // These run with vitest.integration.config.ts: they need its global setup.
-    exclude: [...configDefaults.exclude, "test/integration/**"],
+    // These have a config of their own: vitest.integration.config.ts and
+    // vitest.uat-command.config.ts.
+    exclude: [
+      ...configDefaults.exclude,
+      "test/integration/**",
+      "test/uat-command/**",
+    ],
     environment: "node",
     globals: false,
     pool: "forks",
