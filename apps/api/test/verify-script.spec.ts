@@ -6,7 +6,6 @@
 // checkout, with stand-ins for pnpm, docker and lychee.
 
 import { execFileSync, spawn, spawnSync } from "node:child_process";
-import type { ChildProcess } from "node:child_process";
 import {
   appendFileSync,
   cpSync,
@@ -31,7 +30,6 @@ const CHECKS = [
   "build",
   "unit",
   "integration",
-  "e2e",
   "licence",
   "docs-link",
 ];
@@ -47,7 +45,7 @@ const realPnpm = execFileSync("bash", ["-c", "command -v pnpm"], {
 const FAKE = `#!/usr/bin/env bash
 case "$*" in "ps" | "--version") exit ;; esac
 case "$*" in "test --"*) echo "ERROR Unknown option"; exit 1 ;; esac # as the real pnpm
-echo "$(basename "$0") $* [force=\${TURBO_FORCE:-} url=\${E2E_BASE_URL:-} ci=\${CI:-}]" >>"$CALLS"
+echo "$(basename "$0") $* [force=\${TURBO_FORCE:-} ci=\${CI:-}]" >>"$CALLS"
 case "$*" in \${EDIT_ON:-}) echo edited >>tracked ;; esac
 case "$*" in \${FAIL_ON:-}) echo "some failure output"; exit 1 ;; esac
 case "$*" in \${BLOCK_ON:-}) trap "exit 0" INT; touch "$CALLS.blocked"; sleep 20 ;; esac
@@ -57,7 +55,6 @@ describe("scripts/verify.sh", () => {
   let root: string;
   let checkout: string;
   let calls: string;
-  let devStack: ChildProcess | undefined;
 
   beforeEach(() => {
     root = mkdtempSync(join(tmpdir(), "gctp-verify-script-"));
@@ -67,20 +64,16 @@ describe("scripts/verify.sh", () => {
     mkdirSync(join(root, "bin"));
     for (const name of ["pnpm", "docker", "lychee"]) setTool(name, FAKE);
     mkdirSync(join(checkout, "scripts"), { recursive: true });
-    for (const file of ["package.json", "scripts/verify.sh", "scripts/lib"]) {
-      cpSync(join(repo, file), join(checkout, file), { recursive: true });
+    for (const file of ["package.json", "scripts/verify.sh"]) {
+      cpSync(join(repo, file), join(checkout, file));
     }
     writeFileSync(join(checkout, "tracked"), "");
     git("init", "-q");
     git("add", ".");
     git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "x");
-    startDevStack();
   });
 
-  afterEach(() => {
-    devStack?.kill();
-    rmSync(root, { recursive: true, force: true });
-  });
+  afterEach(() => rmSync(root, { recursive: true, force: true }));
 
   const env = () => ({
     PATH: `${join(root, "bin")}:${process.env.PATH}`,
@@ -95,25 +88,9 @@ describe("scripts/verify.sh", () => {
 
   const MISSING_TOOL = "#!/bin/sh\nexit 127\n";
 
-  /** A process that looks like the dev.sh that registered this checkout's slot. */
-  function startDevStack() {
-    devStack = spawn(process.execPath, [
-      "-e",
-      "setTimeout(() => {}, 60000)",
-      "dev.sh",
-    ]);
-    const slot = join(checkout, ".git/gctp-dev-slots/0");
-    mkdirSync(slot, { recursive: true });
-    writeFileSync(join(slot, "pid"), String(devStack.pid));
-  }
-
-  function verify(
-    args: string[] = [],
-    extraEnv: Record<string, string> = {},
-    cwd = checkout,
-  ) {
+  function verify(args: string[] = [], extraEnv: Record<string, string> = {}) {
     const run = spawnSync("bash", ["scripts/verify.sh", ...args], {
-      cwd,
+      cwd: checkout,
       encoding: "utf8",
       timeout: 30_000,
       env: { ...env(), ...extraEnv },
@@ -158,8 +135,16 @@ describe("scripts/verify.sh", () => {
   it("passes with exit code 0 only when every check ran and passed", () => {
     const run = verify();
     expect(run.rows).toEqual(all("pass"));
-    expect(run.summary).toContain("PASS (9 passed, 0 failed, 0 skipped)");
+    expect(run.summary).toContain("PASS (8 passed, 0 failed, 0 skipped)");
     expect(run.status).toBe(0);
+  });
+
+  it("says that the browser tests are not in it, whatever the result", () => {
+    const line =
+      "\nthe browser tests (e2e) are not in here: run the affected ones yourself, GitHub runs them all\n";
+    expect(verify().summary).toContain(line);
+    expect(verify(["lint"]).summary).toContain(line);
+    expect(verify([], { FAIL_ON: "run lint *" }).summary).toContain(line);
   });
 
   it.each([
@@ -170,13 +155,12 @@ describe("scripts/verify.sh", () => {
     ["run test *", "unit"],
     ["*test:integration", "integration"],
     ["exec turbo run build*", "integration"],
-    ["test:e2e", "e2e"],
     ["licenses:check", "licence"],
     ["--offline*", "docs-link"],
   ])("runs the other checks when '%s' fails", (failOn, name) => {
     const run = verify([], { FAIL_ON: failOn });
     expect(run.rows).toEqual(all("pass", { [name]: "FAIL" }));
-    expect(run.summary).toContain("FAIL (8 passed, 1 failed, 0 skipped)");
+    expect(run.summary).toContain("FAIL (7 passed, 1 failed, 0 skipped)");
     expect(run.status).toBe(1);
   });
 
@@ -187,18 +171,9 @@ describe("scripts/verify.sh", () => {
     setTool(tool, MISSING_TOOL);
     const run = verify();
     expect(run.rows).toEqual(all("pass", { [name]: "SKIPPED" }));
-    expect(run.summary).toContain("INCOMPLETE (8 passed, 0 failed, 1 skipped)");
+    expect(run.summary).toContain("INCOMPLETE (7 passed, 0 failed, 1 skipped)");
     expect(run.summary).toContain(reason);
     expect(run.stderr).toContain(`! ${name} will be skipped: ${reason}`);
-    expect(run.status).toBe(2);
-  });
-
-  it("skips e2e when this checkout's dev stack is not running", () => {
-    devStack?.kill("SIGKILL");
-    rmSync(join(checkout, ".git/gctp-dev-slots"), { recursive: true });
-    const run = verify();
-    expect(run.rows).toEqual(all("pass", { e2e: "SKIPPED" }));
-    expect(run.calls).not.toContain("test:e2e");
     expect(run.status).toBe(2);
   });
 
@@ -218,7 +193,7 @@ describe("scripts/verify.sh", () => {
     );
     expect(run.summary).toContain("not selected");
     expect(run.calls.trim().split("\n")).toHaveLength(2);
-    expect(run.summary).toContain("INCOMPLETE (2 passed, 0 failed, 7 skipped)");
+    expect(run.summary).toContain("INCOMPLETE (2 passed, 0 failed, 6 skipped)");
     expect(run.summary).toContain("every selected check passed");
     expect(run.status).toBe(2);
   });
@@ -227,7 +202,7 @@ describe("scripts/verify.sh", () => {
     const passed = "every selected check passed";
     expect(verify().summary).not.toContain(passed);
     expect(
-      verify(["lint", "e2e"], { FAIL_ON: "run lint *" }).summary,
+      verify(["lint", "unit"], { FAIL_ON: "run lint *" }).summary,
     ).not.toContain(passed);
     expect(verify(["lint"], { EDIT_ON: "run lint *" }).summary).not.toContain(
       passed,
@@ -241,8 +216,19 @@ describe("scripts/verify.sh", () => {
   });
 
   it("refuses an unknown check without running anything", () => {
-    const run = verify(["lint", "e2"]);
-    expect(run.stderr).toContain("unknown check 'e2'");
+    const run = verify(["lint", "tests"]);
+    expect(run.stderr).toContain("unknown check 'tests'");
+    expect(run.stderr).not.toContain("test:e2e");
+    expect(run.calls).toBe("");
+    expect(run.status).toBe(64);
+  });
+
+  it("refuses e2e too, and says how to run a browser test", () => {
+    const run = verify(["lint", "e2e"]);
+    expect(run.stderr).toContain("unknown check 'e2e'");
+    expect(run.stderr).toContain(
+      "pnpm --filter @gctp/web test:e2e e2e/<name>.spec.ts",
+    );
     expect(run.calls).toBe("");
     expect(run.status).toBe(64);
   });
@@ -261,18 +247,6 @@ describe("scripts/verify.sh", () => {
     expect(run.output).not.toContain("pnpm verify: ");
     expect(run.status).toBe(130);
   }, 20_000);
-
-  it("skips e2e when only other worktrees' dev stacks are running", () => {
-    const linked = join(root, "linked");
-    git("worktree", "add", "-q", linked);
-    const slot = join(checkout, ".git/gctp-dev-slots/1");
-    mkdirSync(slot);
-    writeFileSync(join(slot, "worktree"), join(root, "another"));
-    writeFileSync(join(slot, "pid"), String(devStack?.pid));
-    const run = verify([], {}, linked);
-    expect(run.rows).toEqual(all("pass", { e2e: "SKIPPED" }));
-    expect(run.calls).not.toContain("test:e2e");
-  });
 
   it("names the commit and whether there were uncommitted changes", () => {
     const commit = git("rev-parse", "--short=12", "HEAD").trim();
@@ -296,14 +270,15 @@ describe("scripts/verify.sh", () => {
     expect(run.summary).not.toContain(hostname());
   });
 
-  it("runs turbo's checks fresh, and e2e on this checkout's stack without retries", () => {
-    const run = verify([], { E2E_BASE_URL: "http://elsewhere", CI: "1" });
+  it("runs turbo's checks fresh, and every check the same with CI=1", () => {
+    const run = verify([], { CI: "1" });
     for (const script of ["lint", "typecheck", "build", "test"]) {
       expect(run.calls).toContain(
-        `pnpm run ${script} --continue=dependencies-successful [force=true url= ci=]`,
+        `pnpm run ${script} --continue=dependencies-successful [force=true ci=]`,
       );
     }
-    expect(run.calls).toContain("pnpm test:e2e [force= url= ci=]");
+    expect(run.calls).toContain("test:integration [force= ci=]");
+    expect(run.calls).not.toContain("ci=1");
   });
 
   it("gives lychee the arguments of the docs-links CI job", () => {
