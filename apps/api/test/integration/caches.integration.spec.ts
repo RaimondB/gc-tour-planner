@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { sql } from "kysely";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CachesService } from "../../src/caches/caches.service.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import {
@@ -12,7 +12,11 @@ import {
   startPostgres,
   stopPostgres,
 } from "./postgres-fixture.js";
-import { fakeWalkingQueue, makeGpxService } from "./integration-helpers.js";
+import {
+  fakeWalkingQueue,
+  makeGpxService,
+  makeUser,
+} from "./integration-helpers.js";
 
 const fixturePath = fileURLToPath(
   new URL(
@@ -29,19 +33,24 @@ describe("M2 caches + gpx integration (PostGIS via Testcontainers)", () => {
 
   beforeAll(async () => {
     pg = await startPostgres();
-
-    const user = await pg.db
-      .insertInto("users")
-      .values({ email: "owner@gctp.local", display_name: "Owner" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    ownerId = user.id;
-
     gpxService = makeGpxService(pg.db);
 
     const cacheRepo = new CachesRepository(pg.db);
     cachesService = new CachesService(cacheRepo, fakeWalkingQueue());
   });
+
+  beforeEach(async () => {
+    ownerId = await makeUser(pg.db);
+  });
+
+  /** The owner's starting point for most tests: GCAAA111 and GCBBB222. */
+  const importSample = (opts?: { markAsFound: boolean }) =>
+    gpxService.ingest(
+      ownerId,
+      "sample-pq.gpx",
+      readFileSync(fixturePath, "utf8"),
+      opts,
+    );
 
   afterAll(async () => {
     await stopPostgres(pg);
@@ -95,6 +104,7 @@ describe("M2 caches + gpx integration (PostGIS via Testcontainers)", () => {
 
   it("filters by difficulty / terrain range, letting unrated caches through", async () => {
     // GCAAA111 = D1.5/T2, GCBBB222 = D3.5/T1.5 (sample PQ); plus an unrated one.
+    await importSample();
     const unrated = await pg.db
       .insertInto("caches")
       .values({
@@ -141,6 +151,7 @@ describe("M2 caches + gpx integration (PostGIS via Testcontainers)", () => {
   });
 
   it("re-uploading the same GPX updates rather than duplicates", async () => {
+    await importSample();
     const xml = readFileSync(fixturePath, "utf8");
     // `force` bypasses the FR-I12 byte-identical dedup so we still exercise
     // the upsert path (dedup itself is covered in gpx-dedup.integration.spec).
@@ -157,6 +168,7 @@ describe("M2 caches + gpx integration (PostGIS via Testcontainers)", () => {
   });
 
   it("isolates by owner: a different user sees nothing", async () => {
+    await importSample();
     const other = await pg.db
       .insertInto("users")
       .values({ email: "other@gctp.local", display_name: "Other" })
@@ -171,6 +183,7 @@ describe("M2 caches + gpx integration (PostGIS via Testcontainers)", () => {
   });
 
   it("getDetail returns full detail for the owner and rejects another user's id", async () => {
+    await importSample();
     const all = await cachesService.list(ownerId, {
       center: [5.12, 52.09],
       radiusM: 5_000,
@@ -197,6 +210,7 @@ describe("M2 caches + gpx integration (PostGIS via Testcontainers)", () => {
   });
 
   it("marks-as-found via GPX upload and respects excludeFound", async () => {
+    await importSample();
     const xml = readFileSync(fixturePath, "utf8");
 
     const before = await cachesService.list(ownerId, {
@@ -207,7 +221,7 @@ describe("M2 caches + gpx integration (PostGIS via Testcontainers)", () => {
 
     const findsIngest = await gpxService.ingest(ownerId, "my-finds.gpx", xml, {
       markAsFound: true,
-      force: true, // same bytes as earlier uploads — bypass FR-I12 dedup
+      force: true, // same bytes as the first upload — bypass FR-I12 dedup
     });
     expect(findsIngest.findsRecorded).toBe(2);
 
@@ -235,6 +249,7 @@ describe("M2 caches + gpx integration (PostGIS via Testcontainers)", () => {
   });
 
   it("manual mark/unmark via the caches service", async () => {
+    await importSample({ markAsFound: true });
     // Take the first cache we see for this owner — could be GCAAA111 or GCBBB222.
     const all = await cachesService.list(ownerId, {
       center: [5.12, 52.09],
@@ -244,7 +259,7 @@ describe("M2 caches + gpx integration (PostGIS via Testcontainers)", () => {
     if (!target) throw new Error("test prerequisite: at least one cache");
     const cacheId = target.id;
 
-    // Already marked-as-found from the previous test; unmark it.
+    // Marked as found by the import; unmark it.
     const removed = await cachesService.unmarkFound(ownerId, cacheId);
     expect(removed.removed).toBe(true);
 

@@ -37,13 +37,24 @@ describe("UsersRepository (PostGIS via Testcontainers)", () => {
   });
 
   it("looks up by email case-insensitively (CITEXT)", async () => {
-    const found = await repo.findByEmail("JANE@EXAMPLE.COM");
-    expect(found?.email).toBe("jane@example.com");
+    await repo.create({
+      email: "mary@example.com",
+      displayName: "Mary",
+      passwordHash: null,
+    });
+    const found = await repo.findByEmail("MARY@EXAMPLE.COM");
+    expect(found?.email).toBe("mary@example.com");
   });
 
   it("returns null on a duplicate email (case-insensitive unique)", async () => {
+    const first = await repo.create({
+      email: "ann@example.com",
+      displayName: "Ann",
+      passwordHash: "$argon2id$fakehash",
+    });
+    expect(first).not.toBeNull();
     const dup = await repo.create({
-      email: "Jane@Example.com",
+      email: "Ann@Example.com",
       displayName: "Imposter",
       passwordHash: "$argon2id$other",
     });

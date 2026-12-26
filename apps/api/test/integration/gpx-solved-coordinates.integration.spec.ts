@@ -12,10 +12,14 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { sql } from "kysely";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
-import { fakeWalkingQueue, makeCachesService } from "./integration-helpers.js";
+import {
+  fakeWalkingQueue,
+  makeCachesService,
+  makeUser,
+} from "./integration-helpers.js";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
 import {
@@ -84,12 +88,6 @@ describe("GPX solved / corrected coordinates (FR-I13)", () => {
   beforeAll(async () => {
     pg = await startPostgres();
     dir = await mkdtemp(join(tmpdir(), "gctp-solved-"));
-    const user = await pg.db
-      .insertInto("users")
-      .values({ email: "solved@gctp.local", display_name: "Solver" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    ownerId = user.id;
     service = new GpxService(
       new GpxRepository(pg.db),
       new GpxStorageService(dir),
@@ -97,13 +95,13 @@ describe("GPX solved / corrected coordinates (FR-I13)", () => {
     );
   });
 
-  afterAll(async () => {
-    await stopPostgres(pg);
-    await rm(dir, { recursive: true, force: true });
+  beforeEach(async () => {
+    ownerId = await makeUser(pg.db);
   });
 
-  it("normal PQ stores the posted coord, solved=false", async () => {
-    await service.ingest(
+  /** A normal PQ with the mystery GCMYS1 at its posted coordinates. */
+  const postMystery = () =>
+    service.ingest(
       ownerId,
       "posted.gpx",
       makeGpx({
@@ -115,14 +113,10 @@ describe("GPX solved / corrected coordinates (FR-I13)", () => {
         lon: 5.0,
       }),
     );
-    const c = await readCache(pg, ownerId, "GCMYS1");
-    expect(c.solved).toBe(false);
-    expect([c.lng, c.lat]).toEqual([5.0, 52.0]);
-    expect([c.plng, c.plat]).toEqual([5.0, 52.0]); // published == posted
-  });
 
-  it("solved upload sets location to corrected coord, preserves published", async () => {
-    const result = await service.ingest(
+  /** The user's solved coordinates for GCMYS1. */
+  const solveMystery = () =>
+    service.ingest(
       ownerId,
       "solved.gpx",
       makeGpx({
@@ -135,19 +129,13 @@ describe("GPX solved / corrected coordinates (FR-I13)", () => {
       }),
       { solvedCoordinates: true },
     );
-    expect(result.cachesUpserted).toBe(1);
 
-    const c = await readCache(pg, ownerId, "GCMYS1");
-    expect(c.solved).toBe(true);
-    expect(c.solvedAt).not.toBeNull();
-    expect([c.lng, c.lat]).toEqual([5.1, 52.1]); // location = corrected
-    expect([c.plng, c.plat]).toEqual([5.0, 52.0]); // posted preserved
-  });
-
-  it("PQ coexistence: a later normal PQ refreshes published but never the solved location", async () => {
-    // Same code, normal upload (force past byte-dedup), posted coords shifted
-    // slightly to a new posted location — must not touch the solved location.
-    await service.ingest(
+  /**
+   * A later normal PQ: same code, posted coords shifted slightly to a new
+   * posted location (`force` past byte-dedup).
+   */
+  const postMysteryAgain = () =>
+    service.ingest(
       ownerId,
       "posted-again.gpx",
       makeGpx({
@@ -160,6 +148,36 @@ describe("GPX solved / corrected coordinates (FR-I13)", () => {
       }),
       { force: true },
     );
+
+  afterAll(async () => {
+    await stopPostgres(pg);
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("normal PQ stores the posted coord, solved=false", async () => {
+    await postMystery();
+    const c = await readCache(pg, ownerId, "GCMYS1");
+    expect(c.solved).toBe(false);
+    expect([c.lng, c.lat]).toEqual([5.0, 52.0]);
+    expect([c.plng, c.plat]).toEqual([5.0, 52.0]); // published == posted
+  });
+
+  it("solved upload sets location to corrected coord, preserves published", async () => {
+    await postMystery();
+    const result = await solveMystery();
+    expect(result.cachesUpserted).toBe(1);
+
+    const c = await readCache(pg, ownerId, "GCMYS1");
+    expect(c.solved).toBe(true);
+    expect(c.solvedAt).not.toBeNull();
+    expect([c.lng, c.lat]).toEqual([5.1, 52.1]); // location = corrected
+    expect([c.plng, c.plat]).toEqual([5.0, 52.0]); // posted preserved
+  });
+
+  it("PQ coexistence: a later normal PQ refreshes published but never the solved location", async () => {
+    await postMystery();
+    await solveMystery();
+    await postMysteryAgain();
     const c = await readCache(pg, ownerId, "GCMYS1");
     expect(c.solved).toBe(true);
     expect([c.lng, c.lat]).toEqual([5.1, 52.1]); // solved location unchanged
@@ -218,6 +236,27 @@ describe("GPX solved / corrected coordinates (FR-I13)", () => {
   });
 
   it("solvedMysteriesOnly filter drops only unsolved mysteries", async () => {
+    // Two solved mysteries and a multi.
+    await postMystery();
+    await solveMystery();
+    await postMysteryAgain();
+    for (const [code, type] of [
+      ["GCMYS2", "Unknown Cache"],
+      ["GCMUL1", "Multi-cache"],
+    ] as const)
+      await service.ingest(
+        ownerId,
+        `${code}.gpx`,
+        makeGpx({
+          exportedAt: "2026-06-06T08:00:00Z",
+          code,
+          name: code,
+          type,
+          lat: 52.0,
+          lon: 5.0,
+        }),
+        { solvedCoordinates: true },
+      );
     // Add an UNSOLVED mystery + a traditional, near the others.
     await service.ingest(
       ownerId,

@@ -9,6 +9,7 @@
 // specs exercise the real SQL + planner logic without a Valkey or worker
 // thread. No DB mocks — per CLAUDE.md.
 
+import { randomUUID } from "node:crypto";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -25,6 +26,19 @@ import type { WalkingPrecomputeJobData } from "../../src/jobs/walking-precompute
 import { OsrmVersionService } from "../../src/routing/osrm-version.service.js";
 import type { ComputePool } from "../../src/tours/compute/compute-pool.service.js";
 import { computeClusters } from "../../src/tours/strategies/greedy/discover-compute.js";
+
+/**
+ * A new user, without any data. Call it in `beforeEach` when tests write data:
+ * they run in random order, so none may find what another one left behind.
+ */
+export async function makeUser(db: Kysely<Database>): Promise<string> {
+  const user = await db
+    .insertInto("users")
+    .values({ email: `${randomUUID()}@gctp.local`, display_name: "Test user" })
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  return user.id;
+}
 
 /**
  * A no-op stand-in for the BullMQ walking-precompute queue. The ingest path

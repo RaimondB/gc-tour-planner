@@ -8,12 +8,13 @@
 
 import { sql } from "kysely";
 import type { Tours } from "@gctp/shared";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { UsersRepository } from "../../src/auth/users.repository.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
 import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -83,19 +84,17 @@ describe("found source (ADR-0057)", () => {
     gpx = new GpxRepository(pg.db);
     users = new UsersRepository(pg.db);
     tours = new SavedToursService(new SavedToursRepository(pg.db), caches);
-    const u = await users.create({
-      email: "found-source@gctp.local",
-      displayName: "F",
-      passwordHash: null,
-    });
-    owner = u!.id;
+  }, 120_000);
+
+  beforeEach(async () => {
+    owner = await makeUser(pg.db);
     for (const code of ["GCFS1", "GCFS2", "GCFS3", "GCFS4"])
       ids[code] = await cache(code);
     ids.LCFS1 = await cache("LCFS1", "Adventure Lab");
     await caches.markFound(owner, ids.GCFS1!); // marked in GCTP
     await gpx.recordFinds(owner, [ids.GCFS2!], "gpx-finds-import");
     await caches.markFoundByCodes(owner, ["LCFS1"]); // Lab2Gpx completion
-  }, 120_000);
+  });
 
   afterAll(async () => {
     await stopPostgres(pg);
