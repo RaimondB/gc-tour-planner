@@ -5,7 +5,7 @@
 // that differs from the approved line must stop it before the first change, and
 // whatever fails later, UAT ends on the new version or on the old one. Runs the
 // real scripts/uat.mjs with the stand-ins of uat-stand-in.mjs; the same on real
-// containers is in integration/uat-script.integration.spec.ts.
+// containers is in uat-command/uat-command.spec.ts (`test:uat-command`).
 
 import { fork, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
