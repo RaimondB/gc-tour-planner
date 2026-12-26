@@ -454,6 +454,31 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(status).toBe(0);
     });
 
+    it.each([
+      ["the version UAT runs", OLD],
+      ["main", undefined],
+    ])(
+      "names what changes in our own services since %s",
+      async (since, label) => {
+        const { stdout, status } = await uat("check claude/x", (w) => {
+          for (const s of SERVICES) w.images[oldImage[s]].label = label;
+          w.compose[NEW] = composeFile();
+          Object.assign(w.compose[NEW].services.api, {
+            ports: ["8080:3000"],
+            privileged: true,
+          });
+          delete w.compose[NEW].services.migrate.volumes;
+        });
+        const text = (service: string, keys: string) =>
+          `'${service}' is defined differently than in ${since}: ${keys}`;
+        expect(stdout).toContain(text("api", "ports, privileged"));
+        expect(stdout).toContain(text("migrate", "volumes"));
+        expect(stdout).not.toContain("'web' is defined differently");
+        expect(stdout).not.toContain("8080");
+        expect(status).toBe(0);
+      },
+    );
+
     it("mentions networks or volumes that main changed since", async () => {
       const { stdout } = await uat("check claude/x", (w) => {
         w.compose[OLD] = composeFile();
