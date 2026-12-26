@@ -1,8 +1,50 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { randomBytes } from "node:crypto";
+import type { RegionRequests } from "@gctp/shared";
 import type { APIRequestContext } from "@playwright/test";
-import { expect, test } from "./account.js";
+import { expect, ownCalls, test as base } from "./account.js";
+
+/**
+ * A region request belongs to no account, so deleting the test's account leaves
+ * it. This withdraws what the page asked for, also when the test fails halfway.
+ * This spec is the only one that writes region requests (docs/sdlc/testing.md).
+ */
+const test = base.extend<{ regionRequests: void }>({
+  regionRequests: [
+    async ({ page, playwright, baseURL }, use) => {
+      const tokens: string[] = [];
+      await page.route("**/api/region-requests", async (route) => {
+        // Limited to a few per hour per address: this one request gets its own.
+        const res = await route.fetch({
+          headers: {
+            ...route.request().headers(),
+            "CF-Connecting-IP": `e2e-${randomBytes(8).toString("hex")}`,
+          },
+        });
+        if (res.ok()) {
+          const made =
+            (await res.json()) as RegionRequests.RegionRequestCreated;
+          tokens.push(made.withdrawToken);
+        }
+        await route.fulfill({ response: res });
+      });
+
+      await use();
+      // A request that is still on its way has to be withdrawn too.
+      await page.unrouteAll({ behavior: "wait" });
+
+      const api = await ownCalls(playwright, baseURL);
+      for (const token of tokens) {
+        const res = await api.delete(`/api/region-requests/${token}`);
+        expect(res.status(), "the withdrawal was accepted").toBe(204);
+      }
+      await api.dispose();
+    },
+    { auto: true },
+  ],
+});
 
 /** People asking, summed over all demand cells (the public map's numbers). */
 async function demandTotal(request: APIRequestContext): Promise<number> {
