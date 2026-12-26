@@ -92,6 +92,8 @@ const world = () => ({
   >,
   /** Commit → migration file → what makes its text differ. */
   edits: {} as Record<string, Record<string, string>>,
+  /** Migration file → its commits, newest first, each with such a text. */
+  history: {} as Record<string, [string, string][]>,
   migrations: Object.fromEntries(
     [OLD, MAIN, NEW, OTHER].map((commit) => [commit, [FIRST]]),
   ),
@@ -543,17 +545,6 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       );
       expect(stdout).not.toContain(FIRST);
       expect(status).toBe(0);
-    });
-
-    it("refuses when it doesn't know what another version's migration was", async () => {
-      const { stderr, status } = await uat("check claude/x", (w) => {
-        withMigration(w);
-        w.applied = [FIRST, SECOND];
-      });
-      expect(stderr).toContain(
-        `${SECOND} ran on UAT, but not from a version that UAT runs`,
-      );
-      expect(status).toBe(1);
     });
 
     it("mentions what main changed in other services since", async () => {
@@ -1052,43 +1043,87 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(images(state)).toEqual(all(oldImage));
     });
 
+    // The version that runs doesn't have the migration: which text ran is unknown.
     describe("after a deploy that failed after its migration", () => {
-      /** The next commit of the branch, with or without another text. */
-      async function next(edit: string, event?: string) {
-        const change = (w: World) => {
+      const file = `packages/db/migrations/${SECOND}.sql`;
+
+      /** Checks and deploys the next commit; returns what both say to look at. */
+      async function next(change: (w: World) => void) {
+        const { state, root } = await uat(MIGRATE, (w) => {
           withMigration(w);
           w.next = { api: { broken: true } };
-        };
-        let options = {};
-        if (event) {
-          const { calls } = await uat(MIGRATE, change);
-          const at = calls.findIndex((c) => c.includes(" run --rm --no")) + 1;
-          options = { at, event };
-        }
-        const first = await uat(MIGRATE, change, options);
-        expect(first.state.applied).toEqual([FIRST, SECOND]);
-        const { state, root } = first;
+        });
+        expect(images(state)).toEqual(all(oldImage));
+        expect(state.applied).toEqual([FIRST, SECOND]);
+        state.next = {};
         state.github["refs/heads/claude/x"] = OTHER;
         state.migrations[OTHER] = [FIRST, SECOND];
-        state.edits[OTHER] = { [`${SECOND}.sql`]: edit };
-        return runIn(root, "check claude/x", state);
+        change(state);
+
+        const line = `deploy claude/x ${OTHER} --replaces ${OLD}`;
+        const check = await runIn(root, "check claude/x", state);
+        expect(check.stderr).toBe("");
+        const [, warning] =
+          /\n(! Look at this first:.*)\n\nThe command, [^\n]*\n\n(.*)\n$/s.exec(
+            check.stdout,
+          ) ?? [];
+        expect(warning, check.stdout).toBeDefined();
+        expect(check.stdout.endsWith(`\n\npnpm uat ${line}\n`)).toBe(true);
+
+        const deploy = await runIn(root, line, check.state);
+        expect(deploy.stderr).toBe("");
+        expect(deploy.stdout).toContain(warning);
+        expect(images(deploy.state)).toEqual(all(newImage));
+        expect(deploy.state.applied).toEqual([FIRST, SECOND]);
+        return warning;
       }
 
-      it("accepts the next commit when that migration is the same", async () => {
-        const { stdout, status } = await next("");
-        expect(stdout).toContain(`deploy claude/x ${OTHER} --replaces ${OLD}`);
-        expect(stdout).not.toContain("--migration");
-        expect(status).toBe(0);
+      it("goes on when the next commit leaves the migration alone", async () => {
+        const warning = await next(() => {});
+        expect(warning).toContain(`${file} already ran on UAT`);
+        expect(warning).toContain("history has only this text");
       });
 
-      it.each([undefined, "fail-after", "kill-after"])(
-        "refuses the next commit when that migration was edited (%s)",
-        async (event) => {
-          const { stderr, status } = await next("edited", event);
-          expect(stderr).toContain(`${SECOND}.sql changed after it ran on UAT`);
-          expect(status).toBe(1);
+      // These keep two texts for good, so refusing would lock the branch out.
+      it.each<[string, string, [string, string][]]>([
+        [
+          "edited before it came to UAT",
+          "B",
+          [
+            [NEW, "B"],
+            [MAIN, ""],
+          ],
+        ],
+        [
+          "edited and put back",
+          "",
+          [
+            [OTHER, ""],
+            [NEW, "B"],
+            [MAIN, ""],
+          ],
+        ],
+      ])(
+        "names the commits when it was %s, and goes on",
+        async (_, text, history) => {
+          const warning = await next((w) => {
+            w.edits[OTHER] = { [`${SECOND}.sql`]: text };
+            w.history[file] = history;
+          });
+          const commits = history.map(([commit]) => commit.slice(0, 12));
+          expect(warning).toContain(`${file} already ran on UAT`);
+          expect(warning).toContain(`was edited: ${commits.join(", ")}`);
         },
       );
+
+      it("names the choices when the next commit lacks the migration", async () => {
+        const { stderr, status } = await uat("check claude/x", (w) =>
+          w.applied.push(SECOND),
+        );
+        expect(stderr).toContain(`${SECOND}, which the branch lacks`);
+        expect(stderr).toContain("Merge that branch first, or restore");
+        expect(status).toBe(1);
+      });
     });
 
     it("goes back to the build that ran, not to one that failed", async () => {
@@ -1311,7 +1346,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expectWhole(again);
       expect(again.journal).toBe(false);
       const left = readdirSync(join(result.root, ".git/gctp-uat"));
-      expect(left.filter((f) => f !== "migrations.json")).toEqual(["lock"]);
+      expect(left).toEqual(["lock"]);
     };
 
     it.each(parts(["fail", "fail-after"]))(

@@ -56,6 +56,10 @@ const name = (id, tag) => {
   world.images[id].names.push(tag);
 };
 
+/** As git's id of a file: another one for another text. */
+const textId = (text) =>
+  Buffer.from(`text ${text}`).toString("hex").padEnd(40, "0").slice(0, 40);
+
 function git(args) {
   const call = args.join(" ");
   const known = (text) => {
@@ -101,7 +105,17 @@ function git(args) {
     return [".gitkeep", ...files.map((f) => (f.includes(".") ? f : `${f}.sql`))]
       .map((file) => {
         const edit = world.edits[commit]?.[file] ?? "";
-        return `100644 blob ${file}${edit}\tpackages/db/migrations/${file}`;
+        return `100644 blob ${textId(edit)}\tpackages/db/migrations/${file}`;
+      })
+      .join("\n");
+  }
+  if (args[0] === "log") {
+    const file = args.at(-1);
+    const history = world.history[file] ?? [[known(args.at(-3)), ""]];
+    return history
+      .map(([commit, text]) => {
+        const ids = `${"0".repeat(40)} ${textId(text)}`;
+        return `${commit}\n\n:100644 100644 ${ids} M\t${file}`;
       })
       .join("\n");
   }

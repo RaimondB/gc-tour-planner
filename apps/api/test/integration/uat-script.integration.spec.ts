@@ -439,6 +439,30 @@ describe("pnpm uat on a real stack", { timeout: 600_000 }, () => {
     expect(untouched()).toEqual(first);
   });
 
+  it("names the commits of an edited migration that UAT already ran", () => {
+    const file = "packages/db/migrations/1000000000003_second.sql";
+    const text = (type: string) =>
+      `${HEADER}CREATE TABLE second (id ${type});\n`;
+    const commits = [branch("edits", { [file]: text("int") })];
+    const once = uat("pnpm uat check edits");
+    expect(once.stdout).toContain(`${file} already ran on UAT`);
+    expect(once.stdout).toContain("history has only this text");
+
+    git("checkout", "-q", "edits");
+    for (const type of ["bigint", "int"]) {
+      write({ [file]: text(type) });
+      git("commit", "-qam", `id ${type}`);
+      commits.unshift(git("rev-parse", "HEAD"));
+    }
+    git("push", "-q", "origin", "edits");
+    git("checkout", "-q", "main");
+    const { stdout, status } = uat("pnpm uat check edits");
+    expect(stdout).toContain(
+      `was edited: ${commits.map((commit) => commit.slice(0, 12)).join(", ")}`,
+    );
+    expect(status).toBe(0);
+  });
+
   /** Kills the script itself, hard, at a chosen moment. */
   async function killWhen(line: string, ready: (out: string) => boolean) {
     const [, , ...args] = line.split(" ");
