@@ -3,7 +3,6 @@
 
 import type { Redis } from "ioredis";
 import { describe, expect, it } from "vitest";
-import type { AuthConfig } from "./auth.config.js";
 import { SessionService } from "./session.service.js";
 
 /**
@@ -71,13 +70,26 @@ describe("SessionService.get (FR-P7)", () => {
       },
       expire: async (key: string) => (store.has(key) ? 1 : 0),
     };
-    const svc = new SessionService(
-      valkey as unknown as Redis,
-      { sessionTtlSeconds: 60 } as AuthConfig,
-    );
+    const svc = new SessionService(valkey as unknown as Redis);
     expect(await svc.get("a")).toBeNull();
     expect(store.size).toBe(0);
   });
+
+  it.each([undefined, null, "yesterday"])(
+    "ends a session without a usable time of the sign-in (%s)",
+    async (iat) => {
+      const store = new Map([
+        ["sess:a", JSON.stringify({ ...JSON.parse(session("u1")), iat })],
+      ]);
+      const valkey = Object.assign(new FakeValkey(store), {
+        get: async (key: string) => store.get(key) ?? null,
+        expire: async () => 1,
+      });
+      const svc = new SessionService(valkey as unknown as Redis);
+      expect(await svc.get("a")).toBeNull();
+      expect(store.size).toBe(0);
+    },
+  );
 });
 
 describe("SessionService.destroyAllForUser (FR-P15)", () => {
@@ -90,10 +102,7 @@ describe("SessionService.destroyAllForUser (FR-P15)", () => {
       ["sess:e", session("u1")],
       ["other:x", session("u1")],
     ]);
-    const svc = new SessionService(
-      new FakeValkey(store) as unknown as Redis,
-      {} as AuthConfig,
-    );
+    const svc = new SessionService(new FakeValkey(store) as unknown as Redis);
     expect(await svc.destroyAllForUser("u1")).toBe(3);
     expect([...store.keys()].sort()).toEqual(["other:x", "sess:b", "sess:d"]);
   });

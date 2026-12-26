@@ -128,6 +128,15 @@ async function signIn(u: typeof ANNA): Promise<void> {
   await screen.findByText("The map");
 }
 
+/** Another tab signed out, or said something before that. */
+async function otherTab(changes: [string, string | null][]): Promise<void> {
+  localStorage.removeItem("gctp:auth:last-user");
+  await act(async () => {
+    for (const [key, newValue] of changes)
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+  });
+}
+
 // The first load reads all pages from disk: not on a test's time.
 beforeAll(() => import("./AppRouter.js"), 60_000);
 
@@ -235,15 +244,28 @@ describe("after a session has ended", () => {
     await load("/");
     await screen.findByText("The map");
     session = null;
-    localStorage.removeItem("gctp:auth:last-user");
-    await act(async () => {
-      for (const [key, newValue] of [
-        ["gctp:auth:session-over", "ended"],
-        ["gctp:auth:last-user", null],
-      ] as const)
-        window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
-    });
+    await otherTab([
+      ["gctp:auth:session-over", "ended"],
+      ["gctp:auth:last-user", null],
+    ]);
     await screen.findByText(ENDED);
+  });
+
+  it("going back doesn't show it again, also after a sign-out", async () => {
+    window.history.pushState(null, "", "/welcome");
+    window.history.pushState(null, "", "/tours");
+    session = null;
+    await load("/tours");
+    await screen.findByText(ENDED);
+    await signIn(ANNA);
+    session = null;
+    await otherTab([["gctp:auth:last-user", null]]);
+    await screen.findByText("Welcome page");
+
+    act(() => window.history.back());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(window.location.search).toBe("");
+    expect(screen.queryByText(ENDED)).toBeNull();
   });
 
   it("a sign-out in another tab leads to the welcome page, without the line", async () => {
@@ -251,12 +273,7 @@ describe("after a session has ended", () => {
     await load("/");
     await screen.findByText("The map");
     session = null;
-    localStorage.removeItem("gctp:auth:last-user");
-    await act(async () => {
-      window.dispatchEvent(
-        new StorageEvent("storage", { key: "gctp:auth:last-user" }),
-      );
-    });
+    await otherTab([["gctp:auth:last-user", null]]);
     await screen.findByText("Welcome page");
   });
 
@@ -332,14 +349,10 @@ describe("sharing a file after the session expired", () => {
     await screen.findByText("The map");
     // What the other tab leaves: no file, no last user, and its two notes.
     session = null;
-    localStorage.removeItem("gctp:auth:last-user");
-    await act(async () => {
-      for (const [key, newValue] of [
-        ["gctp:auth:session-over", "share"],
-        ["gctp:auth:last-user", null],
-      ] as const)
-        window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
-    });
+    await otherTab([
+      ["gctp:auth:session-over", "share"],
+      ["gctp:auth:last-user", null],
+    ]);
     await screen.findByText(MESSAGE);
   });
 

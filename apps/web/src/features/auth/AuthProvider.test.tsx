@@ -426,6 +426,12 @@ describe("AuthProvider account changes", () => {
           ),
         );
       });
+      // The real one doesn't follow the fake clock.
+      vi.spyOn(AbortSignal, "timeout").mockImplementation((ms) => {
+        const given = new AbortController();
+        setTimeout(() => given.abort(), ms);
+        return given.signal;
+      });
       return asked;
     }
 
@@ -544,17 +550,43 @@ describe("AuthProvider account changes", () => {
       expect(auth.sessionOver).toBeNull();
     });
 
-    it("isn't told at a sign-out, also when another call is refused meanwhile", async () => {
+    it.each([
+      "a call is refused",
+      "the check is refused",
+      "another tab says that the session ended",
+    ])("isn't told at a sign-out while %s", async (meanwhile) => {
       session = ANNA;
-      open();
+      const { qc } = open();
       await shows("authenticated User 1");
+      const answer = globalThis.fetch;
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        const res = await answer(url, init);
+        // The session is over at once, but the answer takes a while.
+        if (url === "/api/auth/logout")
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        return res;
+      });
       await act(async () => {
         const out = auth.logout();
-        const refused = auth.sessionEnded();
-        await Promise.all([out, refused]);
+        if (meanwhile === "a call is refused") await auth.sessionEnded();
+        else if (meanwhile === "the check is refused")
+          await qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
+        else {
+          localStorage.removeItem(LAST_USER);
+          for (const [key, newValue] of [
+            ["gctp:auth:session-over", "ended"],
+            [LAST_USER, null],
+          ] as const)
+            window.dispatchEvent(
+              new StorageEvent("storage", { key, newValue }),
+            );
+        }
+        await out;
       });
       await shows("unauthenticated");
       expect(auth.sessionOver).toBeNull();
+      // The check that follows must not end in the next test.
+      await waitFor(() => expect(qc.isFetching()).toBe(0));
     });
 
     it("a sign-out after it still signs out", async () => {
@@ -569,51 +601,6 @@ describe("AuthProvider account changes", () => {
       expect(auth.sessionOver).toBeNull();
     });
   });
-
-  it.each(["a sign-in", "a sign-up", "another tab's sign-in"])(
-    "%s doesn't wait for the answer to an earlier check, which renews cookies",
-    async (how) => {
-      session = ANNA;
-      const { qc } = open();
-      await shows("authenticated User 1");
-      const answer = globalThis.fetch;
-      const stopped: string[] = [];
-      vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
-        if (url !== "/api/auth/me/" || session === BEN) {
-          // At the server, the earlier check is no longer waited for.
-          if (/login|register/.test(url)) stopped.push("then sign in");
-          return answer(url, init);
-        }
-        return new Promise((_, reject) =>
-          init!.signal!.addEventListener("abort", () => {
-            stopped.push("stop");
-            reject(new DOMException("Stopped", "AbortError"));
-          }),
-        );
-      });
-      void qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
-      await waitFor(() =>
-        expect(qc.isFetching({ queryKey: AUTH_ME_QUERY_KEY })).toBe(1),
-      );
-      const input = { email: BEN.email, password: "x" };
-      await act(async () => {
-        if (how === "a sign-in") await auth.login(input);
-        else if (how === "a sign-up") {
-          await auth.register({ ...input, displayName: "User 2" });
-        } else {
-          session = BEN;
-          localStorage.setItem(LAST_USER, JSON.stringify(BEN));
-          window.dispatchEvent(new StorageEvent("storage", { key: LAST_USER }));
-        }
-      });
-      await shows("authenticated User 2");
-      expect(stopped).toEqual(
-        how === "another tab's sign-in" ? ["stop"] : ["stop", "then sign in"],
-      );
-      // The check that follows must not end in the next test.
-      await waitFor(() => expect(qc.isFetching()).toBe(0));
-    },
-  );
 
   describe("when the browser's storage", () => {
     // The times of account changes are remembered, so each test starts after

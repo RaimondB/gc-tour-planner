@@ -82,12 +82,12 @@ describe("privacy policy page (FR-P13)", () => {
     );
   });
 
-  it("says when a session ends (FR-P7)", () => {
+  it("says when a session ends, and how long its cookies stay (FR-P7)", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     expect(
       screen.getByText(/^Technical data:/).parentElement?.textContent,
     ).toMatch(
-      /ends after 30 days without use, and 6 months after you signed in at the latest/,
+      /ends after 30 days without use, and 180 days after you signed in at the latest. The cookies stay in your browser until you sign out, for up to 180 days/,
     );
   });
 

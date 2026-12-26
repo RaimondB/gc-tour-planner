@@ -24,8 +24,6 @@ export interface AuthConfig {
   devBypass: boolean;
   /** HS256 secret for signing the OAuth `state` (and any future short tokens). */
   sessionSecret: string;
-  /** Sliding session lifetime, seconds. Default 30 days. */
-  sessionTtlSeconds: number;
   /** `Secure` flag on auth cookies. Defaults to isProduction; overridable. */
   cookieSecure: boolean;
   /** Optional cookie domain (e.g. ".example.com"); undefined = host-only. */
@@ -70,12 +68,6 @@ export function loadAuthConfig(config: ConfigService): AuthConfig {
     );
   }
 
-  const ttlRaw = config.get<string>("AUTH_SESSION_TTL_SECONDS");
-  const sessionTtlSeconds = ttlRaw ? Number(ttlRaw) : 30 * 24 * 60 * 60;
-  if (!Number.isFinite(sessionTtlSeconds) || sessionTtlSeconds <= 0) {
-    throw new Error("AUTH_SESSION_TTL_SECONDS must be a positive number.");
-  }
-
   const cookieSecureRaw = config.get<string>("AUTH_COOKIE_SECURE");
   const cookieSecure =
     cookieSecureRaw === undefined ? isProduction : bool(cookieSecureRaw);
@@ -93,7 +85,6 @@ export function loadAuthConfig(config: ConfigService): AuthConfig {
     devBypass,
     // Fall back to an ephemeral dev secret only outside production (guarded above).
     sessionSecret: sessionSecret || "dev-insecure-session-secret",
-    sessionTtlSeconds,
     cookieSecure,
     cookieDomain: config.get<string>("AUTH_COOKIE_DOMAIN") || undefined,
     postLoginRedirect: config.get<string>("OAUTH_POST_LOGIN_REDIRECT") ?? "/",

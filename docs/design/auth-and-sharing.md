@@ -24,9 +24,9 @@ FR-P4 originally specified "JWT in httpOnly cookie". Valkey is already a load-be
 ## 3. Session contents and lifetime
 
 - **Contents.** The `sid` cookie holds an opaque random id. The Valkey key `sess:<id>` holds `sub` (user id), `email`, `displayName`, `isAdmin`, the CSRF token of the session and `iat`, the time of the sign-in. There is no refresh token; `jose` with `AUTH_SESSION_SECRET` only signs and verifies the OAuth `state`.
-- **Lifetime (FR-P7).** The shorter of 30 days from now (`AUTH_SESSION_TTL_SECONDS`) and 180 days from `iat` (`SESSION_MAX_SECONDS`, a constant). Every authenticated request renews the key with `EXPIRE` only. The session is never written back, so a request that runs beside a sign-out can't bring it back; when `EXPIRE` finds no key, the request is refused. A session older than the maximum, or without a usable `iat`, is deleted when it is read.
-- **Cookies.** `sid` and `csrf` get the same end as the session. Besides signing in, only `GET /auth/me` sets them, with `Cache-Control: no-store`; the web client asks it at every start and when the page returns to the front after 5 minutes. If every answer set cookies, a slow one for an earlier session could replace those of a newer sign-in. So the client also stops waiting for that check before it signs in, signs up or signs out, and when another tab does.
-- **One session per browser.** Signing in, signing up and the return from Google end the session of the `sid` cookie they were sent with, after the new one exists. A refused sign-in ends nothing.
+- **Lifetime (FR-P7).** The shorter of 30 days from now and 180 days from `iat`: `SESSION_IDLE_DAYS` and `SESSION_MAX_DAYS` in `packages/shared/src/privacy`, constants that the privacy page uses too ([privacy.md §5](privacy.md)). Every authenticated request renews the key with `EXPIRE` only. The session is never written back, so a request that runs beside a sign-out can't bring it back; when `EXPIRE` finds no key, the request is refused. A session older than the maximum, or without a usable `iat`, is deleted when it is read.
+- **Cookies.** `sid` and `csrf` are set once, at the sign-in, for 180 days, and never renewed: the server alone decides when the session ends, and without it the cookies open nothing. If other answers set cookies, a slow one for an earlier session could replace those of a newer sign-in; the service worker finishes a request also when the page stopped waiting for it.
+- **One session per browser.** Signing in, signing up and the return from Google end the session of the `sid` cookie they were sent with, after the new one exists. When that fails, the sign-in still succeeds. A refused sign-in ends nothing.
 - **Ended session.** The server answers `401`; the client doesn't retry. A sign-out deletes the key at once.
 
 ## 4. CSRF
@@ -175,7 +175,7 @@ It exposes **no** owner id/email/display name, **no** other tours, **no** score 
 | `POST /auth/login` | public | — | Sets session + `csrf` cookies |
 | `POST /auth/logout` | session | yes | Clears cookies (+ deletes Valkey session) |
 | `POST /auth/password` | session | yes | Set/change own password (FR-P5a). Current password required + verified only when one already exists; OAuth-only accounts set their first without it. Per-email rate-limited. `409` when the account's sign-in changed meanwhile (§6a). |
-| `GET /auth/me` | session | — | Backs the web auth context; renews the auth cookies (§3) |
+| `GET /auth/me` | session | — | Backs the web auth context |
 | `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth (FR-P4.3). Returns to the app, with `google_linked=1` after a reset (§6a) |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
 | `GET /tours` | session | — | Owner-scoped summaries (FR-P2) |

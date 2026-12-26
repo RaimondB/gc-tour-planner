@@ -1,10 +1,10 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// Using the app renews a session and its cookies; without use it ends after 30
-// days, and in any case 6 months after the sign-in (FR-P7, ADR-0021). Over
-// HTTP, against real PostGIS and Valkey; time passes by changing what Valkey
-// holds.
+// Using the app renews a session; without use it ends after 30 days, and in any
+// case 180 days after the sign-in (FR-P7, ADR-0021). The cookies are set once.
+// Over HTTP, against real PostGIS and Valkey; time passes by changing what
+// Valkey holds.
 
 import type { INestApplication } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
@@ -14,9 +14,10 @@ import cookieParser from "cookie-parser";
 import type { Redis } from "ioredis";
 import request from "supertest";
 import { GenericContainer, type StartedTestContainer } from "testcontainers";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AuthModule } from "../../src/auth/auth.module.js";
 import { GoogleOAuthService } from "../../src/auth/google-oauth.service.js";
+import { SessionService } from "../../src/auth/session.service.js";
 import { ValkeyModule } from "../../src/auth/valkey.module.js";
 import { VALKEY } from "../../src/auth/valkey.tokens.js";
 import { DatabaseModule } from "../../src/database/database.module.js";
@@ -54,7 +55,6 @@ describe("session lifetime (PostGIS + Valkey via Testcontainers)", () => {
     process.env.DATABASE_URL = pg.url;
     process.env.VALKEY_URL = `redis://${container.getHost()}:${container.getMappedPort(6379)}`;
     delete process.env.AUTH_DEV_BYPASS;
-    delete process.env.AUTH_SESSION_TTL_SECONDS;
 
     const ref = await Test.createTestingModule({
       imports: [
@@ -147,57 +147,42 @@ describe("session lifetime (PostGIS + Valkey via Testcontainers)", () => {
 
   // ---- renewing --------------------------------------------------------------
 
-  it("starts with 30 days, for the session and both cookies", async () => {
+  it("starts with 30 days, in cookies that stay for the maximum", async () => {
     const res = await registerRequest(newEmail()).expect(201);
     const set = cookiesOf(res);
-    expect(near(set.get("sid")!.seconds, 30)).toBe(true);
-    expect(near(set.get("csrf")!.seconds, 30)).toBe(true);
+    expect(near(set.get("sid")!.seconds, 180)).toBe(true);
+    expect(near(set.get("csrf")!.seconds, 180)).toBe(true);
     expect(near(await valkey.ttl(loginFrom(res).key), 30)).toBe(true);
   });
 
-  it("used on day 29, it has 30 days again, and so have both cookies", async () => {
-    const login = await register();
-    await aged(login, 29, 29);
-    const res = await get("/auth/me", login).expect(200);
-    const set = cookiesOf(res);
-    for (const name of ["sid", "csrf"]) {
-      // The same cookie, for longer.
-      expect(login.cookie).toContain(`${name}=${set.get(name)?.value}`);
-      expect(near(set.get(name)!.seconds, 30)).toBe(true);
-    }
-    expect(near(await valkey.ttl(login.key), 30)).toBe(true);
-    expect(res.headers["cache-control"]).toBe("no-store");
-  });
-
-  it("only the session check sets cookies; other answers renew the session alone", async () => {
-    const login = await register();
-    await aged(login, 10, 10);
-    const res = await get("/auth/profile", login).expect(200);
-    expect(res.headers["set-cookie"]).toBeUndefined();
-    expect(near(await valkey.ttl(login.key), 30)).toBe(true);
-  });
+  // An answer that arrives late can't replace the cookies of a newer sign-in.
+  it.each(["/auth/me", "/auth/me/", "/auth/profile"])(
+    "used on day 29, it has 30 days again, and the answer sets no cookie (%s)",
+    async (path) => {
+      const login = await register();
+      await aged(login, 29, 29);
+      const res = await get(path, login).expect(200);
+      expect(res.headers["set-cookie"]).toBeUndefined();
+      expect(near(await valkey.ttl(login.key), 30)).toBe(true);
+    },
+  );
 
   // ---- ending ----------------------------------------------------------------
 
-  it("close to 6 months, session and cookies get only what is left", async () => {
+  it("close to the maximum it gets only what is left", async () => {
     const login = await register();
     await aged(login, 175);
-    const set = cookiesOf(await get("/auth/me", login).expect(200));
-    expect(near(set.get("sid")!.seconds, 5)).toBe(true);
-    expect(near(set.get("csrf")!.seconds, 5)).toBe(true);
+    await get("/auth/me", login).expect(200);
     expect(near(await valkey.ttl(login.key), 5)).toBe(true);
   });
 
-  it.each(["/auth/me", "/auth/profile"])(
-    "after 6 months it is over, however much it was used (%s)",
-    async (path) => {
-      const login = await register();
-      await aged(login, 181);
-      const res = await get(path, login).expect(401);
-      expect(res.headers["set-cookie"]).toBeUndefined();
-      expect(await valkey.exists(login.key)).toBe(0);
-    },
-  );
+  it("after 180 days it is over, however much it was used", async () => {
+    const login = await register();
+    await aged(login, 181);
+    const res = await get("/auth/me", login).expect(401);
+    expect(res.headers["set-cookie"]).toBeUndefined();
+    expect(await valkey.exists(login.key)).toBe(0);
+  });
 
   // ---- one session per browser -----------------------------------------------
 
@@ -228,6 +213,24 @@ describe("session lifetime (PostGIS + Valkey via Testcontainers)", () => {
     expect(me.body.email).toBe(other);
     // Sessions in other browsers stay.
     await get("/auth/me", elsewhere).expect(200);
+  });
+
+  it("a sign-in works also when the session before can't be ended", async () => {
+    const email = newEmail();
+    const before = await register(email);
+    const destroy = vi
+      .spyOn(app.get(SessionService), "destroy")
+      .mockRejectedValueOnce(new Error("valkey went away"));
+    const after = loginFrom(
+      await http()
+        .post("/auth/login")
+        .set("Cookie", before.cookie)
+        .send({ email, password: PASSWORD })
+        .expect(200),
+    );
+    expect(destroy).toHaveBeenCalledOnce();
+    destroy.mockRestore();
+    await get("/auth/me", after).expect(200);
   });
 
   it("a sign-in that is refused ends nothing", async () => {

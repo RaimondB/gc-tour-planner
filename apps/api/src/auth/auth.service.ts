@@ -22,8 +22,6 @@ export interface EstablishedSession {
   user: AuthUser;
   sessionId: string;
   csrf: string;
-  /** How long the session and its cookies last. */
-  secondsLeft: number;
 }
 
 /**
@@ -58,7 +56,8 @@ export class AuthService {
   }
 
   private async establish(user: AuthUser): Promise<EstablishedSession> {
-    return { user, ...(await this.sessions.create(user)) };
+    const { sessionId, csrf } = await this.sessions.create(user);
+    return { user, sessionId, csrf };
   }
 
   /**

@@ -5,13 +5,12 @@ import {
   BadRequestException,
   Controller,
   Get,
-  Header,
   HttpCode,
   Inject,
+  Logger,
   Post,
   Req,
   Res,
-  UnauthorizedException,
   UseGuards,
 } from "@nestjs/common";
 import { ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
@@ -28,7 +27,6 @@ import { CurrentUser } from "./current-user.decorator.js";
 import { GoogleOAuthService } from "./google-oauth.service.js";
 import { postLoginUrl } from "./post-login-redirect.js";
 import { Public } from "./public.decorator.js";
-import { SessionService } from "./session.service.js";
 import { TurnstileService } from "./turnstile.service.js";
 
 const sessionCookie = (req: Request): string | undefined =>
@@ -40,11 +38,12 @@ const AUTH_THROTTLE = { default: { limit: 10, ttl: 60_000 } } as const;
 @ApiTags("auth")
 @Controller("auth")
 export class AuthController {
+  private readonly logger = new Logger(AuthController.name);
+
   constructor(
     private readonly auth: AuthService,
     private readonly google: GoogleOAuthService,
     private readonly turnstile: TurnstileService,
-    private readonly sessions: SessionService,
     @Inject(AUTH_CONFIG) private readonly cfg: AuthConfig,
   ) {}
 
@@ -57,7 +56,12 @@ export class AuthController {
     res: Response,
     established: EstablishedSession,
   ): Promise<AuthUser> {
-    await this.auth.logout(sessionCookie(req));
+    try {
+      await this.auth.logout(sessionCookie(req));
+    } catch (err) {
+      // No reason to refuse the sign-in: that session ends by itself.
+      this.logger.warn(`Couldn't end the session before: ${String(err)}`);
+    }
     setAuthCookies(res, this.cfg, established);
     return established.user;
   }
@@ -155,25 +159,10 @@ export class AuthController {
   }
 
   @Get("me")
-  @Header("Cache-Control", "no-store")
-  @ApiOperation({
-    summary: "The currently authenticated user; renews the auth cookies",
-  })
+  @ApiOperation({ summary: "The currently authenticated user" })
   @ApiResponse({ status: 200, description: "The current AuthUser." })
   @ApiResponse({ status: 401, description: "Not authenticated." })
-  async me(
-    @CurrentUser() user: AuthUser,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<AuthUser> {
-    // Besides signing in, only this answer sets the cookies. The web client
-    // stops waiting for it before a sign-in, so it can't replace newer ones.
-    // The dev bypass has no session.
-    if (req.sessionId) {
-      const session = await this.sessions.get(req.sessionId);
-      if (!session) throw new UnauthorizedException("Session expired");
-      setAuthCookies(res, this.cfg, { ...session, sessionId: req.sessionId });
-    }
+  me(@CurrentUser() user: AuthUser): AuthUser {
     return user;
   }
 

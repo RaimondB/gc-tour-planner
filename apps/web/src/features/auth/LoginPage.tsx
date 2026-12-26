@@ -28,9 +28,10 @@ export function LoginPage(): JSX.Element {
 
   // Redirect away once authenticated — covers both a fresh login and landing
   // here with an existing session. The `/` route's beforeLoad guards the
-  // reverse direction (anonymous → /login).
+  // reverse direction (anonymous → /login). Going back doesn't lead here again:
+  // the message was about this one time.
   useEffect(() => {
-    if (isAuthenticated) void navigate({ to: "/" });
+    if (isAuthenticated) void navigate({ to: "/", replace: true });
   }, [isAuthenticated, navigate]);
 
   const onSubmit = async (e: FormEvent) => {
@@ -98,7 +99,10 @@ export function LoginPage(): JSX.Element {
         </a>
 
         <p className="auth-switch">
-          No account? <Link to="/register">Create one</Link>
+          No account?{" "}
+          <Link to="/register" replace={!!notice}>
+            Create one
+          </Link>
         </p>
         <p className="auth-switch">
           <Link to="/privacy">Privacy policy</Link> — what GCTP stores about you

@@ -143,10 +143,8 @@ export function AuthProvider({
   const qc = useQueryClient();
   const [resetting, setResetting] = useState(false);
   const [sessionOver, setSessionOver] = useState<SessionOver | null>(null);
-  /** A sign-out is under way: what the server refuses now is because of it. */
-  const signingOut = useRef(false);
-  /** The check that waits for its answer. */
-  const check = useRef<AbortController | null>(null);
+  /** The sign-out under way: what the server refuses now is because of it. */
+  const signingOut = useRef<Promise<void> | null>(null);
   /** The account this tab works as; undefined until it is first known. */
   const working = useRef<string | null | undefined>(undefined);
   /** The last user in storage when this tab last looked. */
@@ -212,8 +210,10 @@ export function AuthProvider({
    * because another tab changed the account after `asked`: ask again.
    */
   const settle = useCallback(
-    (next: AuthUser | null, asked?: Asked): Promise<boolean> =>
-      inTurn(async () => {
+    async (next: AuthUser | null, asked?: Asked): Promise<boolean> => {
+      // The sign-out goes first; after it, this answer is about the past.
+      if (asked) await signingOut.current?.catch(() => {});
+      return inTurn(async () => {
         if (asked) {
           // Asked before the latest change: the answer is about the past.
           assertSameEpoch(asked.epoch);
@@ -235,7 +235,8 @@ export function AuthProvider({
         writeCachedUser(next);
         seenLast.current = storedLastId();
         return true;
-      }),
+      });
+    },
     [inTurn, workAs],
   );
 
@@ -299,18 +300,13 @@ export function AuthProvider({
         for (;;) {
           let asked = now();
           let user: AuthUser | null;
-          const stop = (check.current = new AbortController());
-          const first =
-            working.current === undefined && (await api.fetchMe(stop.signal));
+          const first = working.current === undefined && (await api.fetchMe());
           if (first && !first.stored) user = first.user;
           else {
             // A stored answer opens the page, and only the server confirms it.
             if (first) await followLastUser(first.user);
             asked = now();
-            const limit = setTimeout(() => stop.abort(), CHECK_TIMEOUT_MS);
-            user = await api
-              .fetchLiveMe(stop.signal)
-              .finally(() => clearTimeout(limit));
+            user = await api.fetchLiveMe(AbortSignal.timeout(CHECK_TIMEOUT_MS));
           }
           if (user && gone.current.has(user.id)) {
             // A session that outlived its account.
@@ -338,21 +334,11 @@ export function AuthProvider({
         : false,
   });
 
-  /**
-   * The answer to a check renews the session's cookies. One for the session
-   * before must not arrive after a sign-in, so nobody waits for it any more.
-   * Nor at a sign-out, when a refusal says nothing new.
-   */
-  const stopCheck = useCallback(() => check.current?.abort(), []);
-
   // Another tab signed out or in: follow it, and ask the server who it is now.
   useEffect(() => {
     const follow = async () => {
       // Not known yet who this tab works as: the check decides.
-      if (working.current !== undefined) {
-        stopCheck();
-        await followLastUser();
-      }
+      if (working.current !== undefined) await followLastUser();
       await qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
     };
     const onStorage = (e: StorageEvent) => {
@@ -363,7 +349,8 @@ export function AuthProvider({
           inTurn(() => timeLimit()(removeAccountData(id))),
         );
       }
-      if (e.key === SESSION_OVER_KEY && e.newValue)
+      // During a sign-out here, that is what the other tab noticed.
+      if (e.key === SESSION_OVER_KEY && e.newValue && !signingOut.current)
         setSessionOver(e.newValue as SessionOver);
       // Without a key the whole storage was emptied.
       if (e.key === LAST_USER_KEY || e.key === null) void follow();
@@ -378,37 +365,42 @@ export function AuthProvider({
       window.removeEventListener("storage", onStorage);
       window.removeEventListener("pageshow", onPageShow);
     };
-  }, [qc, followLastUser, inTurn, stopCheck]);
+  }, [qc, followLastUser, inTurn]);
 
   const login = useCallback(
     async (input: LoginInput) => {
-      stopCheck();
       await settle(await api.login(input));
     },
-    [settle, stopCheck],
+    [settle],
   );
 
   const register = useCallback(
     async (input: RegisterInput, turnstileToken?: string) => {
-      stopCheck();
       await settle(await api.register(input, turnstileToken));
     },
-    [settle, stopCheck],
+    [settle],
   );
 
   const logout = useCallback(async () => {
-    signingOut.current = true;
-    stopCheck();
-    try {
-      await api.logout();
+    const signOut = async () => {
+      try {
+        await api.logout();
+      } catch (err) {
+        // Another tab noticed the end of the session before the answer came.
+        await queue.current;
+        if (working.current !== null) throw err;
+      }
       await settle(null);
+    };
+    signingOut.current = signOut();
+    try {
+      await signingOut.current;
     } finally {
-      signingOut.current = false;
+      signingOut.current = null;
     }
-  }, [settle, stopCheck]);
+  }, [settle]);
 
   const sessionEnded = useCallback(async () => {
-    if (signingOut.current) return;
     const asked = { epoch: accountEpoch(), last: seenLast.current };
     // Another tab changed the account first: this was about the session before.
     const used = await settle(null, asked).catch(() => true);

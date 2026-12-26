@@ -788,12 +788,12 @@ export async function setPassword(input: SetPasswordInput): Promise<void> {
  * so swallow it and let callers treat null as unauthenticated. `stored` when it
  * is the service worker's stored answer, which is only a hint.
  */
-export async function fetchMe(signal?: AbortSignal): Promise<{
+export async function fetchMe(): Promise<{
   user: AuthUser | null;
   stored: boolean;
 }> {
   let stored = false;
-  const user = await askMe("/auth/me", { signal }, (res) => {
+  const user = await askMe("/auth/me", {}, (res) => {
     stored = res.headers.has(STORED_HEADER);
   });
   return { user, stored };

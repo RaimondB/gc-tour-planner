@@ -321,7 +321,6 @@ services:
       # optional (the /auth/google routes 503 when unset). Keep real values in
       # infra/.env, never in the repo.
       AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET}
-      AUTH_SESSION_TTL_SECONDS: ${AUTH_SESSION_TTL_SECONDS:-2592000}
       # Real-client-IP resolution behind nginx + the CF tunnel (FR-P9 rate
       # limiting). See infra/.env.example for the full rationale. Trust the
       # nginx hop, and trust CF-Connecting-IP while the tunnel is the only ingress.

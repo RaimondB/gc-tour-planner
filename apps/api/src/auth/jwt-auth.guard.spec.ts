@@ -45,7 +45,6 @@ const baseConfig: AuthConfig = {
   isProduction: false,
   devBypass: false,
   sessionSecret: "x",
-  sessionTtlSeconds: 100,
   cookieSecure: false,
   cookieDomain: undefined,
   postLoginRedirect: "/",

@@ -71,6 +71,12 @@ export const PolicyFacts = z.object({
 });
 export type PolicyFacts = z.infer<typeof PolicyFacts>;
 
+/** A session ends after this long without use (FR-P7). The API enforces both
+ * and the policy names them; no deployment sets them. */
+export const SESSION_IDLE_DAYS = 30;
+/** And at the latest this long after the sign-in; its cookies stay as long. */
+export const SESSION_MAX_DAYS = 180;
+
 /** Defaults when the deployment doesn't set them (also the compose defaults). */
 export const DEFAULT_LOG_RETENTION_DAYS = 30;
 export const DEFAULT_BACKUP_RETENTION_DAYS = 90;

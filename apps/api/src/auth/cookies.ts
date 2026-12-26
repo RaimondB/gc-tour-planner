@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { Privacy } from "@gctp/shared";
 import type { CookieOptions, Response } from "express";
 import type { AuthConfig } from "./auth.config.js";
 
@@ -20,9 +21,13 @@ function baseOptions(cfg: AuthConfig): CookieOptions {
   };
 }
 
+const MAX_AGE_MS = Privacy.SESSION_MAX_DAYS * 24 * 60 * 60 * 1000;
+
 /**
  * Set the httpOnly session cookie, which carries the opaque session id, and the
- * non-httpOnly CSRF cookie. Both end with the session. The CSRF one is readable
+ * non-httpOnly CSRF cookie. Only at a sign-in, for the longest time a session
+ * can last: when it ends is up to the server, and an answer that sets cookies
+ * later could replace those of a newer sign-in (FR-P7). The CSRF one is readable
  * by JS so the SPA can echo it in the `X-CSRF-Token` header; its security comes
  * from the double-submit comparison, not from secrecy (`SameSite=Lax` is the
  * primary cross-site defense).
@@ -30,9 +35,9 @@ function baseOptions(cfg: AuthConfig): CookieOptions {
 export function setAuthCookies(
   res: Response,
   cfg: AuthConfig,
-  session: { sessionId: string; csrf: string; secondsLeft: number },
+  session: { sessionId: string; csrf: string },
 ): void {
-  const opts = { ...baseOptions(cfg), maxAge: session.secondsLeft * 1000 };
+  const opts = { ...baseOptions(cfg), maxAge: MAX_AGE_MS };
   res.cookie(SESSION_COOKIE, session.sessionId, { ...opts, httpOnly: true });
   res.cookie(CSRF_COOKIE, session.csrf, { ...opts, httpOnly: false });
 }

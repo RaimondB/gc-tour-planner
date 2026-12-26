@@ -84,7 +84,19 @@ function account(n, name) {
 const ANNA = account(1, "ANNAMARK");
 const BEN = account(2, "BENMARK");
 
+/** The one session; a browser is in it when its cookie says so. As on the real
+ * server, an answer to the check of who is signed in never sets a cookie. */
 let session = null;
+const sidOf = (a) => `sid=${a.name}`;
+/** Another account signs in, outside the pages that are open. */
+async function signInElsewhere(context, a) {
+  session = a;
+  await context.addCookies([
+    { name: "sid", value: a.name, url: BASE, httpOnly: true },
+  ]);
+}
+/** Answers to the check of who is signed in that were made to wait, and sent. */
+let slowChecksSent = 0;
 /** The session ends when a request for this path arrives. */
 let endsAt = null;
 /** Per kind of request: how long the answer takes, "drop" for none,
@@ -120,9 +132,16 @@ const server = createServer(async (req, res) => {
   const path = pathname.slice(4);
   let body = "";
   for await (const chunk of req) body += chunk;
-  if (path === "/auth/logout") session = null;
-  if (path === "/auth/login" || path === "/auth/register")
+  if (path === "/auth/logout") {
+    session = null;
+    res.setHeader("Set-Cookie", "sid=; Path=/; Max-Age=0");
+    return res.writeHead(204).end();
+  }
+  const signsIn = path === "/auth/login" || path === "/auth/register";
+  if (signsIn) {
     session = JSON.parse(body).email === ANNA.user.email ? ANNA : BEN;
+    res.setHeader("Set-Cookie", `${sidOf(session)}; Path=/; HttpOnly`);
+  }
   if (path === "/privacy/delete-account" && deletion === 404) {
     res.writeHead(404, { "Content-Type": "application/json" });
     return res.end(JSON.stringify({ message: "Account not found" }));
@@ -135,7 +154,10 @@ const server = createServer(async (req, res) => {
   if (/^\/caches\/\d+\/finds$/.test(path)) return res.writeHead(503).end();
   if (path === endsAt) session = endsAt = null;
   // The answer is for whoever is signed in when the request arrives.
-  const a = session;
+  const a =
+    session && (signsIn || req.headers.cookie === sidOf(session))
+      ? session
+      : null;
   // Only the answers the worker stores: with all of them slow, the browser has
   // no connection left for the sign-out.
   const wait = /^\/tours(\/[^/]+-[^/]+-[^/]+-[^/]+-[^/]+)?$/.test(path)
@@ -146,18 +168,18 @@ const server = createServer(async (req, res) => {
   if (wait === "once") me = "fail";
   if (wait === "drop") return;
   if (wait === "fail") return res.destroy();
-  if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+  if (wait > 0) {
+    await new Promise((resolve) => setTimeout(resolve, wait));
+    if (path.startsWith("/auth/me"))
+      res.on("finish", () => (slowChecksSent += 1));
+  }
   const send = (value, status = 200) => {
     res.writeHead(status, { "Content-Type": "application/json" });
     res.end(JSON.stringify(value));
   };
   if (path === "/health") return send({ status: "ok" });
-  if (path === "/auth/logout") return send(null);
   if (!a) return send({ message: "no session" }, 401);
-  if (path.startsWith("/auth/")) {
-    res.setHeader("Set-Cookie", `sid=${a.name}; Path=/; HttpOnly`);
-    return send(a.user);
-  }
+  if (path.startsWith("/auth/")) return send(a.user);
   if (path === "/caches") return send({ caches: a.caches, clustersHint: [] });
   if (path === "/tours") return send([a.summary]);
   if (path === `/tours/${a.summary.id}`) return send(a.detail);
@@ -516,7 +538,7 @@ for (const restart of [false, true]) {
   await toMyTours(page);
   await page.getByText("ANNAMARK tour").waitFor();
   // The second account arrives in the other tab, which does get an answer.
-  session = BEN;
+  await signInElsewhere(context, BEN);
   me = "once";
   const other = await context.newPage();
   await other.goto(BASE);
@@ -547,7 +569,7 @@ for (const answers of [6000, "drop"]) {
     const cache = await caches.open("auth-me");
     return (await cache.keys()).length > 0;
   });
-  session = BEN;
+  await signInElsewhere(context, BEN);
   me = answers;
   await page.reload();
   await page.getByText(ANNA.name, { exact: true }).waitFor();
@@ -779,8 +801,8 @@ for (const size of ["desktop", "phone"]) {
   await context.close();
 }
 
-// The check of who is signed in renews the cookies, so a slow answer to it
-// must not arrive after another account signed in.
+// A slow answer to the check of who is signed in, which arrives after another
+// account signed in, changes nothing for that account.
 {
   const { context, page } = await start("desktop");
   const other = await context.newPage();
@@ -789,6 +811,7 @@ for (const size of ["desktop", "phone"]) {
   await other.getByText(ANNA.name, { exact: true }).waitFor();
   await wait(1000);
   me = SLOW_MS;
+  slowChecksSent = 0;
   await page.evaluate(() =>
     window.dispatchEvent(
       new PageTransitionEvent("pageshow", { persisted: true }),
@@ -799,14 +822,17 @@ for (const size of ["desktop", "phone"]) {
   await signOut(other, "desktop");
   await other.locator('a[href="/login"]:visible').first().click();
   await fill(other, BEN);
-  const sid = async () =>
-    (await context.cookies()).find((c) => c.name === "sid")?.value;
-  const before = await sid();
-  await wait(SLOW_MS);
+  const early = slowChecksSent === 0;
+  for (let i = 0; i < 200 && slowChecksSent === 0; i++) await wait(50);
+  await wait(200);
+  const sid = (await context.cookies()).find((c) => c.name === "sid");
   check(
     "slow check, another account signed in: its cookie stays",
-    before === BEN.name && (await sid()) === BEN.name,
+    early && slowChecksSent === 1 && sid?.value === BEN.name,
   );
+  await toMyTours(other);
+  await other.getByText("BENMARK tour").waitFor();
+  check("slow check, another account signed in: it stays signed in", true);
   await context.close();
 }
 

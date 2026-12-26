@@ -3,9 +3,8 @@
 
 import { randomBytes } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
+import { Privacy } from "@gctp/shared";
 import { Redis } from "ioredis";
-import type { AuthConfig } from "./auth.config.js";
-import { AUTH_CONFIG } from "./auth.config.js";
 import { VALKEY } from "./valkey.tokens.js";
 
 /** The value stored in Valkey under a session id. */
@@ -22,14 +21,8 @@ export interface SessionData {
   iat: number;
 }
 
-/** A session in use, and how long it and its cookies last from now. */
-export type LiveSession = SessionData & { secondsLeft: number };
-
 const SESSION_PREFIX = "sess:";
-
-/** A session ends this long after the sign-in, also when it is used: never
- * more than 6 months. */
-const SESSION_MAX_SECONDS = 180 * 24 * 60 * 60;
+const DAY_SECONDS = 24 * 60 * 60;
 
 /**
  * Valkey-backed server sessions (ADR-0021). A session is an opaque random id
@@ -40,10 +33,7 @@ const SESSION_MAX_SECONDS = 180 * 24 * 60 * 60;
  */
 @Injectable()
 export class SessionService {
-  constructor(
-    @Inject(VALKEY) private readonly valkey: Redis,
-    @Inject(AUTH_CONFIG) private readonly cfg: AuthConfig,
-  ) {}
+  constructor(@Inject(VALKEY) private readonly valkey: Redis) {}
 
   /** Opaque, URL-safe 256-bit token. */
   private newToken(): string {
@@ -57,19 +47,22 @@ export class SessionService {
   /** From now: the time without use, or less when the maximum comes first. */
   private secondsLeft(iat: number): number {
     const age = Math.floor(Date.now() / 1000) - iat;
-    return Math.min(this.cfg.sessionTtlSeconds, SESSION_MAX_SECONDS - age);
+    return Math.min(
+      Privacy.SESSION_IDLE_DAYS * DAY_SECONDS,
+      Privacy.SESSION_MAX_DAYS * DAY_SECONDS - age,
+    );
   }
 
   /**
-   * Create a session for a user. Returns the session id (the cookie value), the
-   * CSRF token bound to it and how long both last.
+   * Create a session for a user. Returns the session id (the cookie value) and
+   * the CSRF token bound to it.
    */
   async create(user: {
     id: string;
     email: string;
     displayName: string;
     isAdmin: boolean;
-  }): Promise<{ sessionId: string; csrf: string; secondsLeft: number }> {
+  }): Promise<{ sessionId: string; csrf: string }> {
     const sessionId = this.newToken();
     const csrf = this.newToken();
     const data: SessionData = {
@@ -80,14 +73,13 @@ export class SessionService {
       csrf,
       iat: Math.floor(Date.now() / 1000),
     };
-    const secondsLeft = this.secondsLeft(data.iat);
     await this.valkey.set(
       this.key(sessionId),
       JSON.stringify(data),
       "EX",
-      secondsLeft,
+      this.secondsLeft(data.iat),
     );
-    return { sessionId, csrf, secondsLeft };
+    return { sessionId, csrf };
   }
 
   /**
@@ -95,7 +87,7 @@ export class SessionService {
    * it. Returns null for a missing/expired/corrupt session, and for one that
    * reached the maximum, which ends here.
    */
-  async get(sessionId: string): Promise<LiveSession | null> {
+  async get(sessionId: string): Promise<SessionData | null> {
     const raw = await this.valkey.get(this.key(sessionId));
     if (!raw) return null;
     let data: SessionData;
@@ -113,7 +105,7 @@ export class SessionService {
     // Only EXPIRE, never a write: it can't bring back a session that a sign-out
     // deleted meanwhile, and says so.
     const renewed = await this.valkey.expire(this.key(sessionId), secondsLeft);
-    return renewed === 1 ? { ...data, secondsLeft } : null;
+    return renewed === 1 ? data : null;
   }
 
   /** Whether a session still exists; unlike {@link get} it extends nothing. */
