@@ -13,7 +13,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { setCurrentAccount } from "../../lib/account-storage.js";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import type { JSX } from "react";
 
 // getTour drives the online path; control resolve/reject per test.
@@ -122,8 +126,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   mockOnline = true;
+  onlineManager.setOnline(true);
 });
 
 describe("TourSessionProvider", () => {
@@ -206,6 +211,48 @@ describe("TourSessionProvider", () => {
     );
     fireEvent.click(screen.getByText("rename"));
     expect(screen.getByTestId("name").textContent).toBe("New name");
+  });
+
+  it("stores the new name in the offline copy", async () => {
+    getTour.mockResolvedValue(detail("t1"));
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() => expect(cacheTourDetail).toHaveBeenCalled());
+    getTour.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByText("rename"));
+    await waitFor(() =>
+      expect(cacheTourDetail.mock.lastCall![0].name).toBe("New name"),
+    );
+  });
+
+  it("a load that started before a rename doesn't bring the old name back", async () => {
+    let answer = (_: unknown) => {};
+    getTour
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValue({ ...detail("t1"), name: "New name" });
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    fireEvent.click(screen.getByText("rename"));
+    await act(async () => answer(detail("t1")));
+    await waitFor(() =>
+      expect(screen.getByTestId("name").textContent).toBe("New name"),
+    );
+    expect(cacheTourDetail.mock.calls.map(([d]) => d.name)).toEqual([
+      "New name",
+    ]);
+  });
+
+  it("opening without a connection fails instead of waiting for one", async () => {
+    mockOnline = false;
+    onlineManager.setOnline(false);
+    getTour.mockRejectedValue(new Error("offline"));
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() =>
+      expect(screen.getByTestId("err").textContent).toMatch(
+        /available offline/,
+      ),
+    );
   });
 
   it("closes a tour that was deleted, not another one", async () => {

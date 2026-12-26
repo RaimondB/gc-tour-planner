@@ -61,8 +61,8 @@ interface PlanningSessionValue extends FoundClusters {
   selectCaches: (ids: ReadonlySet<number>) => void;
   /** The user moved the search circle: leaves an opened tour. */
   searchAreaChanged: () => void;
-  /** The circle moved by itself; `key` is that of the search it is now. */
-  searchAreaCovered: (key: string) => void;
+  /** The circle moved by itself: the keys of the search before and after. */
+  searchAreaCovered: (from: string, to: string) => void;
 
   /** The unsaved plan; null while a saved tour is open or being opened. */
   unsavedPlan: PlanResult | null;
@@ -78,10 +78,16 @@ interface PlanningSessionValue extends FoundClusters {
   /** How far saving is; it goes on when the user leaves the map. */
   saving: Saving;
   setSaving: (saving: Saving) => void;
+  /** The tour on screen couldn't be saved. */
+  saveFailed: boolean;
+  /** The plan that couldn't be saved; null at a new try. */
+  setFailedSave: (plan: PlanResult | null) => void;
   /** `plan` was saved as the new tour `id`, which is now the opened one. */
   savedAsNew: (plan: PlanResult, id: string) => void;
 
   openTour: (id: string) => void;
+  /** Goes up with every `openTour`, also of the tour that is open already. */
+  timesOpened: number;
   /** A saved tour was asked for and isn't there yet. */
   opening: boolean;
   openError: string | null;
@@ -146,6 +152,8 @@ export function PlanningSessionProvider({
   );
   const [saving, setSaving] = useState<Saving>(null);
   const [failedOpen, setFailedOpen] = useState<string | null>(null);
+  const [failedSave, setFailedSave] = useState<PlanResult | null>(null);
+  const [timesOpened, setTimesOpened] = useState(0);
 
   // Everything here belongs to the account and ends with it, in the same reset
   // as its other data (`workAs` in AuthProvider).
@@ -156,6 +164,7 @@ export function PlanningSessionProvider({
         handled.current = { ...NOTHING_HANDLED };
         setSaving(null);
         setFailedOpen(null);
+        setFailedSave(null);
       }),
     [step],
   );
@@ -167,8 +176,9 @@ export function PlanningSessionProvider({
     () => (detail ? { id: detail.id, name: detail.name } : unsaved.editingTour),
     [detail, unsaved.editingTour],
   );
-  const shownPlan = useRef<PlanResult | null>(null);
-  shownPlan.current = detail?.plan ?? unsavedPlan;
+  const planOnScreen = detail?.plan ?? unsavedPlan;
+  const shownPlan = useRef(planOnScreen);
+  shownPlan.current = planOnScreen;
 
   // ── Search ─────────────────────────────────────────────────────────────
   const discover = useCallback(
@@ -226,6 +236,7 @@ export function PlanningSessionProvider({
   const loadedId = detail?.id ?? null;
   const showOpened = useCallback(() => {
     step({ type: "tourOpened" });
+    setFailedSave(null);
     setActiveStep("tour");
   }, [step, setActiveStep]);
 
@@ -233,6 +244,8 @@ export function PlanningSessionProvider({
     (id: string) => {
       setFailedOpen(null);
       if (id !== openTourId) handled.current.coveredTour = null;
+      handled.current.framedPlan = null;
+      setTimesOpened((n) => n + 1);
       step({ type: "tourOpening" });
       openSaved(id);
       if (id === loadedId) showOpened();
@@ -291,8 +304,8 @@ export function PlanningSessionProvider({
         step({ type: "clusterGrown", id, cacheIds }),
       selectCaches: (ids: ReadonlySet<number>) =>
         step({ type: "cachesSelected", ids }),
-      searchAreaCovered: (key: string) =>
-        step({ type: "searchAreaCovered", key }),
+      searchAreaCovered: (from: string, to: string) =>
+        step({ type: "searchAreaCovered", from, to }),
       pickStart: (point: [number, number] | null) =>
         step({ type: "startPicked", point }),
       clear: () => step({ type: "cleared" }),
@@ -319,8 +332,11 @@ export function PlanningSessionProvider({
       planError: state.planError,
       saving,
       setSaving,
+      saveFailed: failedSave !== null && failedSave === planOnScreen,
+      setFailedSave,
       savedAsNew,
       openTour,
+      timesOpened,
       opening,
       openError: tourError ?? failedOpen,
       dismissOpenError,
@@ -344,8 +360,11 @@ export function PlanningSessionProvider({
       editingTour,
       plan,
       saving,
+      failedSave,
+      planOnScreen,
       savedAsNew,
       openTour,
+      timesOpened,
       opening,
       tourError,
       failedOpen,

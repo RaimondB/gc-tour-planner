@@ -98,7 +98,8 @@ export type PlanningStep =
   | { type: "cachesSelected"; ids: ReadonlySet<number> }
   /** The search circle was moved, by the user or to cover what is shown. */
   | { type: "searchAreaChanged" }
-  | { type: "searchAreaCovered"; key: string }
+  /** `from` and `to` are the keys of the search before and after. */
+  | { type: "searchAreaCovered"; from: string; to: string }
   | { type: "startPicked"; point: [number, number] | null }
   | {
       type: "planStarted";
@@ -194,11 +195,23 @@ export function planningStep(
       return s.unsaved.plan
         ? s
         : { ...s, unsaved: { ...s.unsaved, editingTour: null } };
-    case "searchAreaCovered":
-      // Not a new search, so the clusters found before stay up to date.
-      return s.found.discoveredInputKey === null
-        ? s
-        : { ...s, found: { ...s.found, discoveredInputKey: step.key } };
+    case "searchAreaCovered": {
+      // Not a new search: clusters that were up to date stay so, and outdated
+      // ones stay outdated. The same goes for a search under way.
+      const moved = <K extends string | null>(key: K) =>
+        key === step.from ? step.to : key;
+      return {
+        ...s,
+        found: {
+          ...s.found,
+          discoveredInputKey: moved(s.found.discoveredInputKey),
+        },
+        searching: s.searching && {
+          ...s.searching,
+          key: moved(s.searching.key),
+        },
+      };
+    }
 
     case "startPicked":
       return { ...s, unsaved: { ...s.unsaved, pickedStart: step.point } };

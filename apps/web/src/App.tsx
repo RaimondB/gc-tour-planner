@@ -265,8 +265,11 @@ export default function App(): JSX.Element {
     planError,
     saving,
     setSaving,
+    saveFailed,
+    setFailedSave,
     savedAsNew,
     openTour,
+    timesOpened,
     opening,
     openError,
     dismissOpenError,
@@ -522,8 +525,6 @@ export default function App(): JSX.Element {
   // is deterministic: the tour is persisted, its preview captured + uploaded,
   // and the My Tours cache reconciled — all BEFORE we navigate. No fire-and-
   // forget preview race, and the list row + thumbnail are present on arrival.
-  const [saveError, setSaveError] = useState<Error | null>(null);
-  useEffect(() => setSaveError(null), [planResult]);
   const [justSaved, setJustSaved] = useState(false);
   useEffect(() => {
     if (!justSaved) return;
@@ -553,7 +554,7 @@ export default function App(): JSX.Element {
     createdAt: detail.createdAt,
   });
 
-  /** The saved tour's id, or null when it wasn't saved (`saveError` says why). */
+  /** The saved tour's id, or null when it wasn't saved. */
   const persistTour = useCallback(
     async (
       target: { id: string; name: string } | null,
@@ -564,7 +565,7 @@ export default function App(): JSX.Element {
       // reopened tour re-renders them (FR-P2.4 / FR-E2..E5).
       const plan = applyLegEdits(planResult, legPicks);
       setJustSaved(false);
-      setSaveError(null);
+      setFailedSave(null);
       setSaving("saving");
       try {
         const detail = target
@@ -612,14 +613,14 @@ export default function App(): JSX.Element {
         // keys are redundant — drop them so a reopen renders cleanly.
         prunePlanEditKeys(planSignature(plan));
         return detail.id;
-      } catch (err) {
-        setSaveError(err as Error);
+      } catch {
+        setFailedSave(planResult);
         return null;
       } finally {
         setSaving(null);
       }
     },
-    [planResult, legPicks, queryClient, setSaving],
+    [planResult, legPicks, queryClient, setSaving, setFailedSave],
   );
 
   // Save as a brand-new tour (POST) — first save, or an explicit copy.
@@ -943,6 +944,7 @@ export default function App(): JSX.Element {
       // Keep already-discovered clusters valid: this is an auto-frame, not a new
       // search, so re-stamp the key the stale guard compares against.
       searchAreaCovered(
+        discoverInputKey(params, planSettings),
         discoverInputKey(
           { ...params, center: next.center, radiusM: next.radiusM },
           planSettings,
@@ -1355,9 +1357,9 @@ export default function App(): JSX.Element {
     clusters.length > 0 &&
     discoveredInputKey !== null &&
     discoverInputKey(params, planSettings) !== discoveredInputKey;
-  // Replan the live cluster when there is one; otherwise (an opened saved tour,
-  // or after a reload — discovered clusters are session-only) replan the
-  // current plan's own candidate set, so Replan never depends on discovery.
+  // Replan the picked cluster when there is one; otherwise (an opened saved
+  // tour, which ends the pick) replan the current plan's own candidate set, so
+  // Replan never depends on discovery.
   // An opened tour's archived / gone caches are left out (ADR-0056): replanning
   // it is how the user updates it ("Replan without them").
   const openedDeadIds = useMemo(
@@ -1609,11 +1611,11 @@ export default function App(): JSX.Element {
   }, [toolsOpen]);
 
   // Frame a tour that is new on the map while already on the Tour step: a
-  // replan, or one that was opened or planned while the user was on another
-  // page. Coming back to the same tour keeps the view as it was left. (A change
-  // of step is framed by the effect above.) A walk hides the tour, so it is
-  // framed again after one. In a timer, so that StrictMode's first map, which
-  // is thrown away, doesn't count.
+  // replan, or one that was opened (also again) or planned while the user was on
+  // another page. Coming back to the same tour keeps the view as it was left.
+  // (A change of step is framed by the effect above.) A walk hides the tour, so
+  // it is framed again after one. In a timer, so that StrictMode's first map,
+  // which is thrown away, doesn't count.
   const shownTour = walkMode ? null : planResult;
   useEffect(() => {
     const t = window.setTimeout(() => {
@@ -1623,7 +1625,7 @@ export default function App(): JSX.Element {
       frameWhenSettled();
     }, 0);
     return () => window.clearTimeout(t);
-  }, [shownTour, firstTime, frameWhenSettled]);
+  }, [shownTour, timesOpened, firstTime, frameWhenSettled]);
 
   // ── Journey-rail state ───────────────────────────────────────────────
   // Find + cluster discovery hit the live API; offline they're locked. The tour
@@ -2034,6 +2036,11 @@ export default function App(): JSX.Element {
             )}
           </div>
 
+          {saveFailed && (
+            <p className="error" role="alert">
+              Not saved. Check your connection and try again.
+            </p>
+          )}
           <div className="gpx-quick">
             {editingTour ? (
               <>
@@ -2229,7 +2236,6 @@ export default function App(): JSX.Element {
           onClearPickedStart={() => pickStart(null)}
         />
         {planError && <p className="error">{planError.message}</p>}
-        {saveError && <p className="error">{saveError.message}</p>}
         {viewingOpenedTour && openedDetail && (
           <TourFindStatus tour={openedDetail} />
         )}

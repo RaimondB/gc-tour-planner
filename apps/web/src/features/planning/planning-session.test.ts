@@ -172,10 +172,19 @@ describe("the clusters", () => {
     expect(s.found.clusters![1]).toBe(PLANNED.found.clusters![1]);
   });
 
-  it("stay up to date when the circle moves by itself", () => {
-    const covered: PlanningStep = { type: "searchAreaCovered", key: "area 2" };
-    expect(after([covered], PLANNED).found.discoveredInputKey).toBe("area 2");
-    expect(after([covered]).found.discoveredInputKey).toBeNull();
+  it("stay as up to date as they were when the circle moves by itself", () => {
+    const covered = (from: string): PlanningStep => ({
+      type: "searchAreaCovered",
+      from,
+      to: "area 3",
+    });
+    const key = (s: PlanningState) => s.found.discoveredInputKey;
+    expect(key(after([covered("area 1")], PLANNED))).toBe("area 3");
+    expect(key(after([covered("area 2")], PLANNED))).toBe("area 1");
+    expect(key(after([covered("area 1")]))).toBeNull();
+    // The same for the ones a search under way is about to find.
+    expect(key(after([search(3), covered("area 1"), found(3)]))).toBe("area 3");
+    expect(key(after([search(3), covered("area 2"), found(3)]))).toBe("area 1");
   });
 });
 
@@ -183,8 +192,13 @@ describe("saved tours", () => {
   it("one that loads keeps the unsaved tour, one that opened replaces it", () => {
     const opening = after([{ type: "tourOpening" }], PLANNED);
     expect(opening.unsaved).toBe(PLANNED.unsaved);
-    const s = after([{ type: "tourOpened" }], opening);
+    const s = after(
+      [{ type: "startPicked", point: [5, 52] }, { type: "tourOpened" }],
+      opening,
+    );
     expect(s.unsaved.plan).toBeNull();
+    // That start was for the tour before.
+    expect(s.unsaved.pickedStart).toBeNull();
     expect(s.found.clusters).toBe(PLANNED.found.clusters);
     expect(s.found.chosenClusterId).toBeNull();
   });

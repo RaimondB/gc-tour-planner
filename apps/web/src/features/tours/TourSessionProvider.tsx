@@ -132,15 +132,14 @@ export function TourSessionProvider({
 
   const tourRenamed = useCallback(
     (id: string, name: string) => {
-      const rename = (d: SavedTourDetail | null | undefined) =>
-        d && d.id === id ? { ...d, name } : d;
-      qc.setQueryData<SavedTourDetail>(
-        ["tour", id],
-        (d) => rename(d) ?? undefined,
-      );
-      setIdbDetail((d) => rename(d) ?? null);
-      // Also when the tour is still being fetched, under its old name.
-      void qc.invalidateQueries({ queryKey: ["tour", id] });
+      const queryKey = ["tour", id];
+      setIdbDetail((d) => (d && d.id === id ? { ...d, name } : d));
+      // A load that started under the old name must not win. Only cancelling
+      // ends a first load: refreshing would wait for its answer.
+      void qc.cancelQueries({ queryKey }).then(() => {
+        qc.setQueryData<SavedTourDetail>(queryKey, (d) => d && { ...d, name });
+        return qc.invalidateQueries({ queryKey });
+      });
     },
     [qc],
   );
