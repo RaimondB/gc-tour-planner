@@ -15,12 +15,19 @@ test("a test that lost its session fails (✘ is right)", async ({ context }) =>
 test.describe("after a test", () => {
   let account: Account | undefined;
 
-  test("its account is deleted", async ({ account: own, request }) => {
+  test("its account is deleted", async ({
+    account: own,
+    playwright,
+    baseURL,
+  }) => {
     account = own;
     const { email, password } = own;
-    const res = await request.post("/api/auth/login", {
+    // Without the test's session: signing in could end it.
+    const api = await ownCalls(playwright, baseURL);
+    const res = await api.post("/api/auth/login", {
       data: { email, password },
     });
+    await api.dispose();
     expect(res.status(), "it can sign in until then").toBe(200);
   });
 
