@@ -53,9 +53,15 @@ refused connections from GitHub runners on most attempts, even with retries.
    PostGIS ↔ the routing HTTP contract. Routing behaviour (trims, budgets,
    barriers, leg picking) is covered by unit tests and by integration tests
    against real PostGIS.
-4. **Runs as the dev user.** The job sets `AUTH_DEV_BYPASS=1` (never
-   `NODE_ENV=production`, where the API refuses it) and serves the web app with
-   Vite in dev mode, the only mode with the `window.__gctp` helpers.
+4. **Each test has its own account** (2026-12-26; before, all ran as the dev
+   user). A test signs up through the API, and its account is deleted after it
+   ([testing.md](../sdlc/testing.md#tests-dont-share-what-they-change)). The
+   job still sets `AUTH_DEV_BYPASS=1` (never `NODE_ENV=production`, where the
+   API refuses it) for the few tests that need the dev user
+   ([ADR-0021](0021-auth-and-session-strategy.md), decision 4), and leaves
+   `TURNSTILE_SECRET` unset, because a captcha would refuse the sign-ups. It
+   serves the web app with Vite in dev mode, the only mode with the
+   `window.__gctp` helpers.
 5. **Local first.** Each push costs a full run, so the SDLC requires running
    `pnpm test:e2e` locally before pushing and batching commits — no
    push-fix-push loops on an open PR. Docs-only changes need only the docs-link

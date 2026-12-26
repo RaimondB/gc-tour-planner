@@ -9,9 +9,9 @@ import {
 import { PRIVACY_VERSION } from "@gctp/shared/privacy";
 
 /**
- * Baseline for every spec: the dev/e2e user has seen the current privacy
- * policy, so the one-time "policy changed" notice (FR-P13) doesn't float over
- * controls other specs click. privacy.smoke.spec.ts covers the policy itself.
+ * For the few tests without an account of their own (account.ts): the dev user
+ * has seen the current privacy policy, so the one-time "policy changed" notice
+ * (FR-P13) doesn't float over controls they click.
  */
 export default async function globalSetup(config: FullConfig): Promise<void> {
   const baseURL = config.projects[0]?.use.baseURL ?? "http://localhost:5173";

@@ -1,7 +1,18 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { fileURLToPath } from "node:url";
+import {
+  test as testAsDevUser,
+  type Locator,
+  type Page,
+} from "@playwright/test";
+import { expect, test } from "./account.js";
+import { importBeforeOpening } from "./import-files.js";
+
+const FIXTURE = fileURLToPath(
+  new URL("./fixtures/smoke-pq.gpx", import.meta.url),
+);
 
 /**
  * The message after the first Google sign-in to an existing account (FR-P5b).
@@ -91,6 +102,10 @@ const OPENERS: {
   name: string;
   open: (page: Page) => Promise<void>;
   thing: (page: Page) => Locator;
+  /** Only an admin sees it, and the dev user is one. */
+  admin?: true;
+  /** Only there once the account has caches. */
+  caches?: true;
 }[] = [
   {
     name: "the profile panel",
@@ -111,6 +126,7 @@ const OPENERS: {
     name: "the admin tools",
     open: (page) => page.getByRole("button", { name: "Admin" }).click(),
     thing: (page) => page.getByRole("dialog", { name: "Admin tools" }),
+    admin: true,
   },
   {
     name: "drawing an area",
@@ -119,6 +135,7 @@ const OPENERS: {
       await page.locator(".map-draw-area-btn").click();
     },
     thing: (page) => page.locator('.map-draw-area-btn[aria-pressed="true"]'),
+    caches: true,
   },
 ];
 
@@ -126,19 +143,23 @@ test.describe("one Escape closes one thing", () => {
   // High enough for the message not to cover the map's buttons.
   test.use({ viewport: { width: 1280, height: 1100 } });
 
-  for (const { name, open, thing } of OPENERS)
-    test(`first ${name}, then the message`, async ({ page }) => {
-      await page.goto("/?google_linked=1");
-      const notice = page.locator(".google-linked-notice");
-      await expect(notice).toBeVisible({ timeout: 15_000 });
-      await open(page);
-      await expect(thing(page)).toBeVisible();
+  for (const { name, open, thing, admin, caches } of OPENERS)
+    (admin ? testAsDevUser : test)(
+      `first ${name}, then the message`,
+      async ({ page }) => {
+        if (caches) await importBeforeOpening(page, FIXTURE);
+        await page.goto("/?google_linked=1");
+        const notice = page.locator(".google-linked-notice");
+        await expect(notice).toBeVisible({ timeout: 15_000 });
+        await open(page);
+        await expect(thing(page)).toBeVisible();
 
-      await page.keyboard.press("Escape");
-      await expect(thing(page)).toHaveCount(0);
-      await expect(notice).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(thing(page)).toHaveCount(0);
+        await expect(notice).toBeVisible();
 
-      await page.keyboard.press("Escape");
-      await expect(notice).toHaveCount(0);
-    });
+        await page.keyboard.press("Escape");
+        await expect(notice).toHaveCount(0);
+      },
+    );
 });

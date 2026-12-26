@@ -109,8 +109,9 @@ jobs:
       VALKEY_URL: redis://localhost:6379
       OSRM_URL: http://localhost:5000
       API_PORT: "3030"
-      # Dev-login bypass: the suite runs as dev@gctp.local. The API refuses it
-      # under NODE_ENV=production, which this job never sets.
+      # Dev-login bypass, for the few tests that need dev@gctp.local; the others
+      # sign up an account each. The API refuses it under NODE_ENV=production,
+      # which this job never sets.
       AUTH_DEV_BYPASS: "1"
       AUTH_SESSION_SECRET: ci-e2e-insecure-session-secret
       TOUR_PLANNER: greedy

@@ -4,7 +4,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { openYourCaches } from "./import-files.js";
 import { strToU8, zipSync } from "fflate";
 
@@ -19,22 +19,19 @@ const CACHES = readFileSync(
  * `<id>-wpts.gpx` (additional waypoints). The browser unzips it, uploads the
  * caches file first and the waypoints file second, and reports per file. The
  * waypoints only attach if their parent caches exist, so "1 waypoint" proves
- * the order end-to-end. Both files get a run-unique comment so the FR-I12
- * duplicate skip never short-circuits a re-run against a warm dev DB.
+ * the order end-to-end.
  */
 test("a Pocket Query zip uploads caches before waypoints, one row per file", async ({
   page,
 }) => {
-  const stamp = `<!-- e2e ${Date.now()} -->`;
   const wpts = `<?xml version="1.0" encoding="utf-8"?>
 <gpx xmlns="http://www.topografix.com/GPX/1/0" version="1.0" creator="gctp e2e">
-${stamp}
 <wpt lat="52.0912" lon="5.1215"><name>PKSMK01</name><desc>Parking</desc><sym>Parking Area</sym></wpt>
 </gpx>`;
   const zip = zipSync({
     // Waypoints first in the archive: the client must still upload it last.
     "9999-wpts.gpx": strToU8(wpts),
-    "9999.gpx": strToU8(CACHES.replace("<gpx", `${stamp}\n<gpx`)),
+    "9999.gpx": strToU8(CACHES),
   });
 
   await page.goto("/");

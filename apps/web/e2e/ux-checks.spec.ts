@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles, openYourCaches } from "./import-files.js";
 import {
   auditScreen,
@@ -10,7 +11,6 @@ import {
   seenIssues,
   touchFindings,
 } from "./ux-audit.js";
-import { deleteTours, deleteToursAfterEach } from "./saved-tours.js";
 import { KNOWN_ISSUES } from "./ux-known-issues.js";
 import { store } from "./stored-settings.js";
 
@@ -78,8 +78,6 @@ async function onlyFixtureTours(page: Page): Promise<void> {
   });
 }
 
-const isOurs = (name: string) => name === TOUR_NAME;
-
 // Guards the checks themselves: each kind of problem is really reported.
 test("the checks catch a missing label, low contrast and a small button", async ({
   page,
@@ -122,8 +120,6 @@ const DEVICES = [
 /** Device tests that passed in this worker; a failure starts a new worker. */
 let passed = 0;
 
-deleteToursAfterEach(isOurs);
-
 for (const device of DEVICES)
   test.describe(device.name, () => {
     // Half-finished transitions would be measured as low contrast.
@@ -161,7 +157,6 @@ for (const device of DEVICES)
       test.setTimeout(180_000);
       await onlyFixtureTours(page);
       await openPlanner(page, "caches");
-      await deleteTours(page, isOurs);
       await importFiles(page, FIXTURE);
       await expect(
         page.getByRole("note", { name: "Data may be out of date" }),
