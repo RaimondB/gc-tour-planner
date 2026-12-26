@@ -9,29 +9,27 @@
 // - the script gets a `docker` that refuses every call that isn't about that
 //   project or its images;
 // - the small stack below has its own network and volumes and no ports.
+// interrupt.ts makes the names and removes everything at the end.
 
 import {
-  type ChildProcess,
+  execFile,
   execFileSync,
   spawn,
   type StdioOptions,
 } from "node:child_process";
-import { randomBytes } from "node:crypto";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DockerComposeEnvironment } from "testcontainers";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { promisify } from "node:util";
+import { beforeAll, describe, expect, inject, it } from "vitest";
 
 /**
  * A file of this repo. CI runs this test only for the files that the workflow
@@ -48,12 +46,7 @@ function ours(file: string) {
   return read(file);
 }
 
-// These reach this process as well. It has to live on, to remove the stack: see
-// interrupt.ts.
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
-  process.on(signal, () => {});
-
-const PROJECT = `uat-script-test-${randomBytes(4).toString("hex")}`;
+const PROJECT = inject("uatProject");
 const PASSWORD = "not-the-example-password";
 const HEADER =
   "-- SPDX-License-Identifier: GPL-3.0-or-later\n-- Up Migration\n";
@@ -171,11 +164,9 @@ const FILES: Record<string, string> = {
 const SCENARIO = { timeout: 600_000, shuffle: false };
 
 describe("pnpm uat on a real stack", SCENARIO, () => {
-  let top: string;
-  let main: string;
+  const top = inject("uatFolder");
+  const main = join(top, "main");
   let docker: string;
-  let ending = false;
-  const started = new Map<ChildProcess, Promise<number | null>>();
 
   const git = (...args: string[]) =>
     execFileSync(
@@ -209,10 +200,7 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     return commit;
   }
 
-  /** Starts the script. Not with spawnSync: that would block an interrupt. */
   function start(line: string, stdio: StdioOptions) {
-    // A cancelled test runs on until its next step; the stack must stay away.
-    if (ending) throw new Error("the test is ending");
     const [, , ...args] = line.split(" ");
     const child = spawn(process.execPath, ["scripts/uat.mjs", ...args], {
       cwd: main,
@@ -232,12 +220,8 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     child.stdout?.setEncoding("utf8").on("data", (d) => (text.stdout += d));
     child.stderr?.setEncoding("utf8").on("data", (d) => (text.stderr += d));
     const closed = new Promise<number | null>((resolve) =>
-      child.on("close", (status) => {
-        started.delete(child);
-        resolve(status);
-      }),
+      child.on("close", resolve),
     );
-    started.set(child, closed);
     return { child, closed, text };
   }
   async function uat(line: string) {
@@ -310,8 +294,6 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     docker = execFileSync("bash", ["-c", "command -v docker"], {
       encoding: "utf8",
     }).trim();
-    top = mkdtempSync(join(tmpdir(), "gctp-uat-test-"));
-    main = join(top, "main");
     mkdirSync(join(top, "bin"));
     mkdirSync(join(top, "backups"));
     writeFileSync(join(top, "docker"), `#!/bin/sh\nexec "${docker}" "$@"\n`, {
@@ -343,57 +325,26 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     git("commit", "-qm", "main");
     git("push", "-q", "origin", "main");
 
-    // As UAT was before this command: built by hand, without a commit label.
-    await new DockerComposeEnvironment(
-      join(main, "infra"),
-      "docker-compose.yml",
-    )
-      .withProjectName(PROJECT)
-      .withEnvironmentFile(join(main, "infra/.env"))
-      .withBuild()
-      .up();
+    // As UAT was before this command: built by hand, without a commit label. With
+    // the script's lock, for the clean-up in interrupt.ts to wait for.
+    mkdirSync(join(main, ".git/gctp-uat"));
+    await promisify(execFile)(
+      "flock",
+      [
+        ...[join(main, ".git/gctp-uat/lock"), join(top, "docker")],
+        ...["compose", "-p", PROJECT],
+        ...[
+          "-f",
+          join(main, "infra/docker-compose.yml"),
+          "up",
+          "-d",
+          "--build",
+        ],
+      ],
+      { maxBuffer: 1e8 },
+    );
     first = untouched();
   }, 600_000);
-
-  afterAll(async () => {
-    // After an interrupt the script can still run, and what it started after it.
-    ending = true;
-    if (top) rmSync(join(top, "hold"), { force: true });
-    for (const child of started.keys()) child.kill("SIGINT");
-    await Promise.all(started.values());
-    const lock = join(main ?? "", ".git/gctp-uat/lock");
-    if (existsSync(lock)) {
-      await new Promise((resolve) =>
-        spawn("setsid", ["flock", "-w", "120", lock, "true"]).on(
-          "close",
-          resolve,
-        ),
-      );
-    }
-    if (docker) {
-      // setsid: a second Ctrl-C must not reach these.
-      const cleanUp = (...args: string[]) =>
-        execFileSync("setsid", [docker, ...args], {
-          cwd: top,
-          env: Object.fromEntries(
-            Object.entries(process.env).filter(([k]) => !/^COMPOSE_/.test(k)),
-          ),
-          encoding: "utf8",
-        }).trim();
-      // By name, so also a stack that was still starting.
-      cleanUp(
-        ...["compose", "-p", PROJECT, "down", "--volumes", "--remove-orphans"],
-      );
-      const images = cleanUp(
-        ...["image", "ls", "--format", "{{.Repository}}:{{.Tag}}"],
-        ...["--filter", `reference=${PROJECT}-*`],
-      )
-        .split("\n")
-        .filter((name) => name.startsWith(`${PROJECT}-`));
-      if (images.length > 0) cleanUp("image", "rm", ...images);
-    }
-    if (top) rmSync(top, { recursive: true, force: true });
-  }, 480_000);
 
   it("replaces a version without labels, and nothing but our services", async () => {
     web = branch("web", { "web/index.html": PAGE("two") });
