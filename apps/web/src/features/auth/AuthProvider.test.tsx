@@ -141,6 +141,30 @@ describe("AuthProvider account changes", () => {
     expect(Object.keys(localStorage)).toEqual([settingsOf(ANNA)]);
   });
 
+  it.each([
+    ["there is no connection", () => Promise.reject(new TypeError("offline"))],
+    [
+      "the server fails",
+      async () => Response.json({ message: "failed" }, { status: 500 }),
+    ],
+  ])("a sign-out doesn't count when %s", async (_, answer) => {
+    session = ANNA;
+    const { qc } = open();
+    await shows("authenticated User 1");
+    qc.setQueryData(TOURS, ["a tour"]);
+    await storeAnswers();
+    const others = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      url === "/api/auth/logout" ? answer() : others(url, init),
+    );
+
+    await act(() => expect(auth.logout()).rejects.toThrow());
+    await shows("authenticated User 1");
+    expect(currentAccount()).toBe(ANNA.id);
+    expect(qc.getQueryData(TOURS)).toEqual(["a tour"]);
+    expect(fake.stores.has("saved-tours")).toBe(true);
+  });
+
   it("opens each account with its own settings: one, another, the first", async () => {
     session = ANNA;
     open();
