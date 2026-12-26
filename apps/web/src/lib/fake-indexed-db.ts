@@ -2,14 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 /**
- * Test-only in-memory IndexedDB for stores with keys given at each write.
- * Enough of the API for the code that uses it: no indexes, versions or
- * roll-back, and requests run in the order they were made.
+ * Test-only in-memory IndexedDB. Enough of the API for the code that uses it:
+ * requests run in the order they were made, keys sort as in a browser, and a
+ * transaction writes only in "readwrite" mode. Left out: indexes, versions,
+ * nested key paths, transaction events, abort and roll-back.
  */
 type Key = number | string | Key[];
 interface Row {
   key: Key;
   value: unknown;
+}
+interface Store {
+  rows: Row[];
+  /** The field that holds the key; without it, the key is given at a write. */
+  keyPath?: string;
 }
 interface FakeRequest {
   result?: unknown;
@@ -47,15 +53,28 @@ function request(run: (req: FakeRequest) => unknown): FakeRequest {
   return req;
 }
 
-function objectStore(rows: Row[]) {
+/** A store within one transaction; without `live`, no request is answered. */
+function objectStore(
+  { rows, keyPath }: Store,
+  writable: boolean,
+  live: boolean,
+) {
+  const ask = (run: () => unknown) => (live ? request(run) : {});
+  const mayWrite = () => {
+    if (!writable) throw new DOMException("Read-only", "ReadOnlyError");
+  };
   const remove = (key: Key) => {
     const at = rows.findIndex((r) => compare(r.key, key) === 0);
     if (at >= 0) rows.splice(at, 1);
   };
   return {
-    put(value: unknown, givenKey: unknown) {
-      const row = { key: valid(givenKey), value: structuredClone(value) };
-      return request(() => {
+    put(value: unknown, givenKey?: unknown) {
+      mayWrite();
+      const key = keyPath
+        ? (value as Record<string, unknown>)[keyPath]
+        : givenKey;
+      const row = { key: valid(key), value: structuredClone(value) };
+      return ask(() => {
         remove(row.key);
         rows.push(row);
         rows.sort((a, b) => compare(a.key, b.key));
@@ -64,16 +83,17 @@ function objectStore(rows: Row[]) {
     },
     get(givenKey: unknown) {
       const key = valid(givenKey);
-      return request(() =>
+      return ask(() =>
         structuredClone(rows.find((r) => compare(r.key, key) === 0)?.value),
       );
     },
     delete(givenKey: unknown) {
+      mayWrite();
       const key = valid(givenKey);
-      return request(() => remove(key));
+      return ask(() => remove(key));
     },
     getAllKeys: (range?: { lower: Key; upper: Key }) =>
-      request(() =>
+      ask(() =>
         rows
           .map((r) => r.key)
           .filter(
@@ -87,20 +107,26 @@ function objectStore(rows: Row[]) {
 
 /** The two globals; what is stored lasts as long as this object. */
 export function fakeIndexedDb() {
-  const databases = new Map<string, Map<string, Row[]>>();
+  const databases = new Map<string, Map<string, Store>>();
+  /** Transactions that may still write before the app is closed. */
+  let writesLeft = Infinity;
   const open = (name: string) =>
     request((req) => {
       const isNew = !databases.has(name);
-      const stores = databases.get(name) ?? new Map<string, Row[]>();
+      const stores = databases.get(name) ?? new Map<string, Store>();
       databases.set(name, stores);
       const db = {
         objectStoreNames: { contains: (s: string) => stores.has(s) },
         close: () => {},
-        createObjectStore: (s: string) => void stores.set(s, []),
-        transaction: (s: string) => {
-          const rows = stores.get(s);
-          if (!rows) throw new DOMException("No such store", "NotFoundError");
-          return { objectStore: () => objectStore(rows) };
+        createObjectStore: (s: string, options?: { keyPath?: string }) =>
+          void stores.set(s, { rows: [], keyPath: options?.keyPath }),
+        transaction: (s: string, mode = "readonly") => {
+          const store = stores.get(s);
+          if (!store) throw new DOMException("No such store", "NotFoundError");
+          const writable = mode === "readwrite";
+          const live = writesLeft > 0;
+          if (writable) writesLeft -= 1;
+          return { objectStore: () => objectStore(store, writable, live) };
         },
       };
       req.result = db;
@@ -115,5 +141,21 @@ export function fakeIndexedDb() {
         upper: valid(upper),
       }),
     } as unknown as typeof IDBKeyRange,
+    /** The keys of everything that is stored. */
+    keys: () =>
+      [...databases.values()].flatMap((stores) =>
+        [...stores.values()].flatMap(({ rows }) => rows.map((r) => r.key)),
+      ),
+    /**
+     * Run `step`, with the app closed right after the first transaction that
+     * may write: nothing later is stored or answered.
+     */
+    closeAfterOneWrite: async (step: () => Promise<unknown>) => {
+      writesLeft = 1;
+      void step();
+      // Longer than all requests of the step, which call back at once.
+      await new Promise((resolve) => setTimeout(resolve));
+      writesLeft = Infinity;
+    },
   };
 }

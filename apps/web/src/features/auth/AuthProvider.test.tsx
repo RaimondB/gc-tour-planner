@@ -162,7 +162,7 @@ describe("AuthProvider account changes", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("nobody's data can be read or stored while an account's is cleared", async () => {
+  it("works as no account while the previous one's data is cleared", async () => {
     session = ANNA;
     open();
     await shows("authenticated User 1");

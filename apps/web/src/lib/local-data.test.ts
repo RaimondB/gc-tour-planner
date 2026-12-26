@@ -3,13 +3,16 @@
 
 // @vitest-environment jsdom
 
+import type { SavedTourDetail } from "@gctp/shared/tours";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WalkSession } from "../features/walk/walk-session.js";
 import type * as WalkStore from "../features/walk/walk-store.js";
 import type * as AccountEpoch from "./account-epoch.js";
+import type * as AccountStorage from "./account-storage.js";
 import { fakeCacheStorage } from "./fake-cache-storage.js";
 import { fakeIndexedDb } from "./fake-indexed-db.js";
 import type * as LocalData from "./local-data.js";
+import type * as TourCache from "./tour-cache.js";
 
 /** Stored data belongs to the signed-in account (FR-P6, FR-P15). */
 
@@ -17,6 +20,8 @@ let fake: ReturnType<typeof fakeCacheStorage>;
 let localData: typeof LocalData;
 let epoch: typeof AccountEpoch;
 let walks: typeof WalkStore;
+let accounts: typeof AccountStorage;
+let tours: typeof TourCache;
 
 beforeEach(async () => {
   localStorage.clear();
@@ -30,6 +35,8 @@ beforeEach(async () => {
   localData = await import("./local-data.js");
   epoch = await import("./account-epoch.js");
   walks = await import("../features/walk/walk-store.js");
+  accounts = await import("./account-storage.js");
+  tours = await import("./tour-cache.js");
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -80,6 +87,8 @@ describe("removing the data of one account", () => {
       ] as const) {
         localStorage.setItem(`gctp:account:${account}:viewport`, "{}");
         await share(`of-${account}`, account);
+        accounts.setCurrentAccount(account);
+        await tours.cacheTourDetail({ id: "tour" } as SavedTourDetail);
         await walks.clearWalk({ userId: account, cacheIds: [cacheId] });
       }
       if (walker) await walks.saveWalk({ userId: walker } as WalkSession);
@@ -88,6 +97,9 @@ describe("removing the data of one account", () => {
 
       expect(Object.keys(localStorage)).toEqual(["gctp:account:anna:viewport"]);
       expect(shared()).toEqual({ "of-anna": "anna" });
+      expect(await tours.readCachedTourDetail("tour")).toBeNull();
+      accounts.setCurrentAccount("anna");
+      expect(await tours.readCachedTourDetail("tour")).toEqual({ id: "tour" });
       expect(await walks.loadUnsentFinds("ben")).toEqual([]);
       expect(await walks.loadUnsentFinds("anna")).toEqual([1]);
       expect((await walks.loadWalk())?.userId ?? null).toBe(left);

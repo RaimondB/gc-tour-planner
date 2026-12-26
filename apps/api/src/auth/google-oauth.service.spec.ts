@@ -91,12 +91,6 @@ describe("coming back from Google with the state of the round-trip", () => {
   const stateFrom = async (from: GoogleOAuthService) =>
     new URL(await from.authorizationUrl()).searchParams.get("state")!;
 
-  it("works with a state that this server gave out", async () => {
-    const google = service();
-    const state = await stateFrom(google);
-    await expect(google.verifyState(state)).resolves.toBeUndefined();
-  });
-
   it("is refused without a state, or with one that this server didn't sign", async () => {
     const google = service();
     const others = await stateFrom(service("secret-of-another-server"));
@@ -106,7 +100,7 @@ describe("coming back from Google with the state of the round-trip", () => {
       );
   });
 
-  it("is refused when it took more than ten minutes", async () => {
+  it("works with this server's own state, for ten minutes", async () => {
     vi.useFakeTimers();
     const google = service();
     const state = await stateFrom(google);

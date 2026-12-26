@@ -25,10 +25,11 @@ const walk = (id: string, userId?: string) =>
     pendingFinds: [7],
   }) as unknown as WalkSession;
 
+let db: ReturnType<typeof fakeIndexedDb>;
 beforeEach(async () => {
-  const { factory, keyRange } = fakeIndexedDb();
-  vi.stubGlobal("indexedDB", factory);
-  vi.stubGlobal("IDBKeyRange", keyRange);
+  db = fakeIndexedDb();
+  vi.stubGlobal("indexedDB", db.factory);
+  vi.stubGlobal("IDBKeyRange", db.keyRange);
   await openApp();
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -97,6 +98,36 @@ describe("finds of an ended walk that still have to be sent (FR-W6)", () => {
   });
 });
 
+describe("closing the app halfway loses nothing: it is one write to", () => {
+  it("end a walk and keep its finds", async () => {
+    await store.saveWalk(walk("w1", "anna"));
+    await db.closeAfterOneWrite(() =>
+      store.clearWalk({ userId: "anna", cacheIds: [7, 8] }),
+    );
+    await openApp();
+    expect(await store.loadWalk()).toBeNull();
+    expect(await store.loadUnsentFinds("anna")).toEqual([7, 8]);
+  });
+
+  it("set aside a walk without an account", async () => {
+    await store.saveWalk(walk("old"));
+    await db.closeAfterOneWrite(() => store.loadWalk());
+    // Not with `loadWalk`, which would set it aside again.
+    expect(db.keys()).toHaveLength(1);
+    await openApp();
+    expect(await store.loadUnownedWalk()).toEqual(walk("old"));
+  });
+
+  it("make the walk that was set aside the active one", async () => {
+    await store.saveWalk(walk("old"));
+    await store.loadWalk();
+    await db.closeAfterOneWrite(() => store.claimWalk(walk("old", "anna")));
+    await openApp();
+    expect(await store.loadWalk()).toEqual(walk("old", "anna"));
+    expect(await store.loadUnownedWalk()).toBeNull();
+  });
+});
+
 /** A request that ends with a call to one of its handlers, if it is set. */
 function answers(handler: "onsuccess" | "onerror", result?: unknown) {
   const req: { result: unknown } & Partial<Record<typeof handler, () => void>> =
@@ -129,15 +160,18 @@ describe("without a usable IndexedDB", () => {
         }),
       })),
     ],
-  ])("there is no walk and no find, and nothing throws: %s", async (_, db) => {
-    vi.stubGlobal("indexedDB", db);
-    await openApp();
-    await store.saveWalk(walk("w1", "anna"));
-    await store.claimWalk(walk("w1", "anna"));
-    await store.clearWalk({ userId: "anna", cacheIds: [7] });
-    await store.removeUnsentFind("anna", 7);
-    expect(await store.loadWalk()).toBeNull();
-    expect(await store.loadUnownedWalk()).toBeNull();
-    expect(await store.loadUnsentFinds("anna")).toEqual([]);
-  });
+  ])(
+    "there is no walk and no find, and nothing throws: %s",
+    async (_, broken) => {
+      vi.stubGlobal("indexedDB", broken);
+      await openApp();
+      await store.saveWalk(walk("w1", "anna"));
+      await store.claimWalk(walk("w1", "anna"));
+      await store.clearWalk({ userId: "anna", cacheIds: [7] });
+      await store.removeUnsentFind("anna", 7);
+      expect(await store.loadWalk()).toBeNull();
+      expect(await store.loadUnownedWalk()).toBeNull();
+      expect(await store.loadUnsentFinds("anna")).toEqual([]);
+    },
+  );
 });

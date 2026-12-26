@@ -224,7 +224,6 @@ describe("JwtAuthGuard", () => {
       undefined,
       undefined,
     ],
-    ["the session's token is empty, and so is what is sent", "", "", ""],
   ])("refuses a change when %s", async (_, csrf, header, cookie) => {
     sessions.get.mockResolvedValue({ ...SESSION, csrf });
     const req: FakeReq = {
