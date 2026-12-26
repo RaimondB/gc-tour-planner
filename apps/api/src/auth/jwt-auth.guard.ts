@@ -30,9 +30,10 @@ const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
  *   1. `@Public()` → allow, no auth, no CSRF.
  *   2. `@MachineAuth()` → step aside (no session, no CSRF); a route-level
  *      guard performs the real bearer-token check (ADR-0033).
- *   3. `AUTH_DEV_BYPASS=1` (non-prod only) → attribute to the dev user, skip CSRF.
- *   4. Otherwise → require a valid Valkey session (sliding TTL), then enforce
- *      the double-submit CSRF token on state-changing methods.
+ *   3. A valid Valkey session (sliding TTL) → its user, and enforce the
+ *      double-submit CSRF token on state-changing methods.
+ *   4. No valid session → refuse; with `AUTH_DEV_BYPASS=1` (non-prod only)
+ *      attribute to the dev user instead, without CSRF.
  *
  * The name is kept as `JwtAuthGuard` for continuity with the planned seam, even
  * though the session is Valkey-backed rather than a bare JWT.
@@ -65,18 +66,19 @@ export class JwtAuthGuard implements CanActivate {
 
     const req = context.switchToHttp().getRequest<Request>();
 
-    if (this.cfg.devBypass) {
-      req.user = await this.devUser.resolve();
-      return true; // bypass also skips CSRF so dev tooling / e2e need no token
-    }
-
     const sessionId = (req.cookies as Record<string, string> | undefined)?.[
       SESSION_COOKIE
     ];
-    if (!sessionId) throw new UnauthorizedException("Not authenticated");
-
-    const session = await this.sessions.get(sessionId);
-    if (!session) throw new UnauthorizedException("Session expired");
+    const session = sessionId ? await this.sessions.get(sessionId) : null;
+    if (!sessionId || !session) {
+      if (this.cfg.devBypass) {
+        req.user = await this.devUser.resolve();
+        return true; // no CSRF either, so dev tooling needs no token
+      }
+      throw new UnauthorizedException(
+        sessionId ? "Session expired" : "Not authenticated",
+      );
+    }
 
     req.sessionId = sessionId;
     req.user = {

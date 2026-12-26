@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { storeBeforeOpening } from "./stored-settings.js";
 
 /**

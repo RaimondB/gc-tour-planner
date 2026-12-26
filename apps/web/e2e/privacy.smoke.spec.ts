@@ -2,13 +2,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { readFile } from "node:fs/promises";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./account.js";
 
 /**
  * Privacy controls (FR-P13–FR-P16, ADR-0045) across the web app and the API:
  * the public policy page, consent withdrawal on the Account page, the data
- * download, and the delete-account confirmation guard (the dev user itself is
- * not deleted — the integration spec covers the deletion).
+ * download, and the delete-account confirmation guard (nothing is deleted
+ * here — the integration spec covers the deletion).
  */
 test("privacy policy, consents, download my data, delete-account guard", async ({
   page,

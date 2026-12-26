@@ -1,13 +1,9 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
-import {
-  apiOutsidePage as api,
-  deleteTours,
-  deleteToursAfterEach,
-} from "./saved-tours.js";
+import { apiOutsidePage as api } from "./saved-tours.js";
 
 /**
  * A saved tour keeps its name (ADR-0036, FR-P2.4): opening, reloading,
@@ -18,7 +14,7 @@ import {
  * the real plan responses; which place the server picks is covered by the
  * places integration tests.
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const CODES = ["GCKNM01", "GCKNM02", "GCKNM03"];
@@ -55,12 +51,6 @@ function gpx(): Buffer {
 </gpx>`);
 }
 
-// By place: a tour this test finds renamed must go too.
-const isOurs = (name: string) =>
-  [OLD_PLACE, NEW_PLACE].some((place) => name.startsWith(`${place} — `));
-
-deleteToursAfterEach(isOurs);
-
 test("a saved tour keeps its name when a replan ends up around another place", async ({
   page,
 }) => {
@@ -69,7 +59,6 @@ test("a saved tour keeps its name when a replan ends up around another place", a
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
   });
-  await deleteTours(page, isOurs);
   await importFiles(page, {
     name: "keeps-name.gpx",
     mimeType: "application/gpx+xml",

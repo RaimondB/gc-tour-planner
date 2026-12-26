@@ -75,7 +75,7 @@ Tests: `apps/api/test/integration/google-sign-in.integration.spec.ts` (over HTTP
 
 ## 7. Guard swap + public-endpoint inventory
 
-`DevUserMiddleware` → a global `JwtAuthGuard`. Everything is authenticated by default; `@Public()` exempts only the routes in the table below. The dev/e2e bypass stays behind `AUTH_DEV_BYPASS=1`, hard-refused under `NODE_ENV=production` (mirroring the existing middleware's production throw), so Playwright e2e and local dev can attribute requests to a seeded user without a login round-trip.
+`DevUserMiddleware` → a global `JwtAuthGuard`. Everything is authenticated by default; `@Public()` exempts only the routes in the table below. The dev/e2e bypass stays behind `AUTH_DEV_BYPASS=1`, hard-refused under `NODE_ENV=production` (mirroring the existing middleware's production throw), so local dev can attribute requests to a seeded user without a login round-trip. The guard looks for a session first, with the bypass too: a valid one is used, CSRF check included, and only without one (none, or ended) the request is the dev user's. Playwright e2e relies on that to give each test an account of its own (`apps/web/e2e/account.ts`). After a sign-out with the bypass on, the app is the dev user's again.
 
 This table is a **normative security contract**: adding a `@Public()` route requires updating it (and [FR-P11](../requirements/persistence-sharing.md)) in the same PR, and an integration test asserts the live `@Public()` set matches it.
 

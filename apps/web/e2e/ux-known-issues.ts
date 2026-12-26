@@ -136,6 +136,4 @@ export const KNOWN_ISSUES: KnownIssue[] = [
   touch(/> a\.auth-oauth$/, [294, 36]),
   touch(/> button\.tours-sort__btn[^ ]*$/, [65, 28]),
   touch(/^label\.checkbox > input$/, [357, 38]),
-  // Only when the fixture was uploaded before.
-  touch(/> button\.chip$/, [117, 21], /^Upload anyway$/, true),
 ];

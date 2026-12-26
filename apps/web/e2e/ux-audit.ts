@@ -4,7 +4,8 @@
 import { writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { AxeBuilder } from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { KNOWN_ISSUES, type KnownIssue } from "./ux-known-issues.js";
 
 /** Repo floor for touch targets (`--tap-min`, docs/design/ux-strategy.md). */

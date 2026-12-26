@@ -3,9 +3,9 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
-import { deleteTours } from "./saved-tours.js";
 import { store } from "./stored-settings.js";
 
 /**
@@ -13,13 +13,12 @@ import { store } from "./stored-settings.js";
  * makes the caches inside it a candidate that plans like a cluster, and the
  * area survives a reload.
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(__dirname, "fixtures", "smoke-pq.gpx");
 const CENTER: [number, number] = [5.1214, 52.0907];
-const TOUR_NAME = "E2E saved tours on map";
 /** A ring around the fixture's three caches. */
 const RING: [number, number][] = [
   [5.114, 52.086],
@@ -58,9 +57,6 @@ async function drawLasso(page: Page): Promise<void> {
 }
 
 test("draw an area, plan it, and keep it across a reload", async ({ page }) => {
-  // A tour left by another spec would hold two of the three caches. Before the
-  // page opens: it keeps the list it has loaded.
-  await deleteTours(page, (name) => name === TOUR_NAME);
   await page.goto("/");
   await store(page, {
     "planner-settings": { version: 2, center: CENTER },
