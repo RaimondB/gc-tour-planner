@@ -382,7 +382,12 @@ const temporary = [];
 
 /** A clean copy of exactly that commit, without the main folder's own files. */
 async function exportCommit(commit, ...paths) {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "gctp-uat-")));
+  // With the lock it goes where only a run with the lock comes, so that the next
+  // one knows what a kill left: see removeLeftovers.
+  const parent = lockFd
+    ? join(stateDir, "source-")
+    : join(tmpdir(), "gctp-uat-");
+  const dir = realpathSync(mkdtempSync(parent));
   temporary.push(dir);
   const archive = join(dir, "export.tar");
   await git(
@@ -759,7 +764,9 @@ async function backUp(commit) {
     await endOldDump();
     throw error;
   }
-  const names = readdirSync(backupDir()).filter((n) => /^uat-.*\.dump/.test(n));
+  const names = readdirSync(backupDir()).filter((n) =>
+    /^uat-.*\.dump$/.test(n),
+  );
   const total = names.reduce(
     (sum, name) => sum + statSync(join(backupDir(), name)).size,
     0,
@@ -1143,9 +1150,24 @@ async function requireNoMigration() {
   if (busy) stop("a migration still runs on UAT. Try again when it's done");
 }
 
+/** What a killed run left. We have the lock and no migration runs: no use now. */
+function removeLeftovers() {
+  const remove = (dir, pattern) => {
+    for (const name of existsSync(dir) ? readdirSync(dir) : []) {
+      if (!pattern.test(name)) continue;
+      rmSync(join(dir, name), { recursive: true, force: true });
+    }
+  };
+  remove(stateDir, /^source-[A-Za-z0-9]{6}$/);
+  remove(
+    ...[backupDir(), /^uat-\d{8}T\d{9}Z-before-[0-9a-f]{40}\.dump\.partial$/],
+  );
+}
+
 /** Stops when another change must be finished first; true when ours was. */
 async function resume(line, uat) {
   await requireNoMigration();
+  removeLeftovers();
   const job = readJournal();
   const left = await leftBehind(job, uat);
   if (job?.line === line && left !== "nothing") {
