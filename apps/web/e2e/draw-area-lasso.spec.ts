@@ -39,7 +39,10 @@ async function drawnRing(page: Page): Promise<number> {
   });
 }
 
-/** Drag the mouse along RING (closing it), as a finger or pen would. */
+/**
+ * Drag the mouse along RING (closing it), as a finger or pen would. In few
+ * steps: each one waits until the map, drawn in software, shows the stroke.
+ */
 async function drawLasso(page: Page): Promise<void> {
   const pts = await page.evaluate((ring) => {
     const map = (window as any).__gctp.map;
@@ -52,7 +55,7 @@ async function drawLasso(page: Page): Promise<void> {
   await page.mouse.move(pts[0]!.x, pts[0]!.y);
   await page.mouse.down();
   for (const p of [...pts.slice(1), pts[0]!])
-    await page.mouse.move(p.x, p.y, { steps: 8 });
+    await page.mouse.move(p.x, p.y, { steps: 2 });
   await page.mouse.up();
 }
 
