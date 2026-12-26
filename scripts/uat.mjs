@@ -16,7 +16,9 @@
 
 import { spawn } from "node:child_process";
 import {
+  accessSync,
   closeSync,
+  constants,
   existsSync,
   fsyncSync,
   mkdirSync,
@@ -704,6 +706,11 @@ async function backupProblems() {
   if (!isAbsolute(dir) || !existsSync(dir) || !statSync(dir).isDirectory()) {
     return ["UAT_BACKUP_DIR in infra/.env is not an existing folder"];
   }
+  try {
+    accessSync(dir, constants.R_OK | constants.W_OK | constants.X_OK);
+  } catch {
+    return ["UAT_BACKUP_DIR in infra/.env can't be read and written by you"];
+  }
   if (!relative(ROOT, realpathSync(dir)).startsWith("..")) {
     return ["UAT_BACKUP_DIR in infra/.env must be outside the repo"];
   }
@@ -1192,17 +1199,25 @@ async function requireNoMigration() {
   if (busy) stop("a migration still runs on UAT. Try again when it's done");
 }
 
-/** What a killed run left. We have the lock and no migration runs: no use now. */
+/**
+ * What a killed run left. We have the lock and no migration runs: no use now.
+ * Going back or finishing matters more, so a failure is only mentioned.
+ */
 function removeLeftovers() {
-  const remove = (dir, pattern) => {
-    for (const name of existsSync(dir) ? readdirSync(dir) : []) {
-      if (!pattern.test(name)) continue;
-      rmSync(join(dir, name), { recursive: true, force: true });
+  const remove = (what, dir, pattern) => {
+    try {
+      for (const name of existsSync(dir) ? readdirSync(dir) : []) {
+        if (!pattern.test(name)) continue;
+        rmSync(join(dir, name), { recursive: true, force: true });
+      }
+    } catch (error) {
+      say(`! leftovers in ${what} stay: ${hideSettings(error.message)}`);
     }
   };
-  remove(stateDir, /^source-[A-Za-z0-9]{6}$/);
+  remove(stateDir, stateDir, /^source-[A-Za-z0-9]{6}$/);
   remove(
-    ...[backupDir(), /^uat-\d{8}T\d{9}Z-before-[0-9a-f]{40}\.dump\.partial$/],
+    ...["UAT_BACKUP_DIR", backupDir()],
+    /^uat-\d{8}T\d{9}Z-before-[0-9a-f]{40}\.dump\.partial$/,
   );
 }
 
