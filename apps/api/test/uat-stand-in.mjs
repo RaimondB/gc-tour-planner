@@ -173,6 +173,19 @@ function docker(args, stdio) {
       .map((id) => JSON.stringify(container(id)))
       .join("\n");
   }
+  if (call.startsWith("image inspect --format {{.Size}}")) {
+    return args
+      .slice(4)
+      .map((id) => image(id) && 2 ** 30)
+      .join("\n");
+  }
+  if (call.startsWith("image ls --no-trunc --format {{.ID}} ")) {
+    return Object.entries(world.images)
+      .flatMap(([id, { names }]) =>
+        names.filter((n) => n.startsWith(`${args.at(-1)}:`)).map(() => id),
+      )
+      .join("\n");
+  }
   if (call.startsWith("image inspect")) {
     const [id, { label = "" }] = image(args.at(-1));
     return format === "{{.Id}}" ? id : label;

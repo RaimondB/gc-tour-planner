@@ -820,6 +820,12 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(journal).toBe(false);
     });
 
+    it("says how many images are kept", async () => {
+      const { stdout, state } = await uat(DEPLOY);
+      expect(stdout).toContain("keeps 7 images of UAT, at most 7.0 GB");
+      expect(Object.keys(state.images)).toHaveLength(7);
+    });
+
     it("backs up, migrates and only then switches", async () => {
       const { state, status, calls, backups } = await uat(
         MIGRATE,
