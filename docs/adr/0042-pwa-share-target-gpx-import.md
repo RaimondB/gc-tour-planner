@@ -97,12 +97,11 @@ and `urt` (api time) per request, so `rt − urt` is the upload transfer.
   review back on. Ticking "skip" on the review screen applies to the next share,
   not the one on screen.
 - The dialog looks in Cache Storage on every planner load, not only when
-  `?share=` is present, so a share made while **logged out** (the auth redirect
-  drops the query string) or before a reload isn't lost. A share made
+  `?share=` is present, so a share made before a reload isn't lost. A share made
   **offline** waits for connectivity. Import-then-Done or Cancel deletes the
   batch; if a file failed, "Try again" keeps it. Batches older than 24 h are
-  swept on load. A share belongs to the account signed in at the time; one made
-  while signed out waits one hour for a sign-in.
+  swept on load. A share belongs to the account signed in at the time. One made
+  while signed out isn't kept: the person signs in and shares again.
 - Normal auth and CSRF apply, because the upload is an ordinary in-app fetch. The
   share POST never reaches the API.
 
@@ -117,8 +116,8 @@ and `urt` (api time) per request, so `rt − urt` is the upload transfer.
   `immutable`. Browsers byte-check imported scripts on SW update, so a stable
   name is fine.
 - Any flow that clears caches must keep `shared-files`, or it drops a pending
-  share. (The Access reconnect gate only unregisters the SW; Cache Storage
-  survives that.)
+  share. Signing out or a change of account removes it on purpose. (The Access
+  reconnect gate only unregisters the SW; Cache Storage survives that.)
 - The config (manifest `share_target`, denylist, `importScripts` name) lives in
   `src/lib/pwa-config.ts` so tests lock it alongside the nginx locations; the SW
   script itself is tested by running it in a fake SW global.

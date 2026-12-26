@@ -5,7 +5,7 @@ import { useEffect, useRef, useState, type JSX } from "react";
 import { RouterProvider } from "@tanstack/react-router";
 import { useAuth } from "./features/auth/AuthProvider.js";
 import { setUnauthorizedHandler } from "./lib/api.js";
-import { router } from "./router.js";
+import { router, signedOutPage } from "./router.js";
 
 /**
  * Bridges the auth context into the router's context and registers the global
@@ -43,7 +43,11 @@ export function AppRouter(): JSX.Element {
     router.update({ ...router.options, context: { auth } });
     const toSignIn = expired.current && status === "unauthenticated";
     expired.current = false;
-    void (toSignIn ? router.navigate({ to: "/login" }) : router.invalidate())
+    void (
+      toSignIn
+        ? router.navigate(signedOutPage(auth, "/login"))
+        : router.invalidate()
+    )
       .catch(() => {
         /* the router shows its own error page */
       })
