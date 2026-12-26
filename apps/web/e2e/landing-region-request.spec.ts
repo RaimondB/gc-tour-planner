@@ -38,7 +38,7 @@ const test = base.extend<{ regionRequests: void }>({
       const api = await ownCalls(playwright, baseURL);
       for (const token of tokens) {
         const res = await api.delete(`/api/region-requests/${token}`);
-        expect(res.status(), "the region request is withdrawn").toBe(204);
+        expect(res.status(), "the withdrawal was accepted").toBe(204);
       }
       await api.dispose();
     },
