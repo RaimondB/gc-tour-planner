@@ -7,8 +7,8 @@ import type { BrowserContext, Page, Route } from "@playwright/test";
  * Two accounts with their own caches and tour, answered by the test instead of
  * the API: these specs need a session that ends, expires and changes, and
  * without a session the dev stack answers as its dev user. Every request that
- * `FakeServer` doesn't know (landuse, parking, health) still goes to the dev
- * stack, so as that dev user.
+ * `FakeServer` doesn't know (such as route profiles and the profile) still goes
+ * to the dev stack, so as that dev user.
  */
 
 export const CENTER: [number, number] = [5.45, 52.24];
@@ -197,6 +197,10 @@ export class FakeServer {
       };
     if (path === "/tours/outings" || path === "/activities/outings")
       return { body: [] };
+    // The app retries a 404, and a retry after the session has ended would sign
+    // the user out in place of the request that a test is about.
+    if (path === "/tours/parking-options") return { body: { options: [] } };
+    if (a && path === `/tours/${a.tourId}/activities`) return { body: [] };
     if (a && path === `/tours/${a.tourId}`) return { body: detail(a) };
     if (path.startsWith("/tours/")) return { body: {}, status: 404 };
     return undefined;

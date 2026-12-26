@@ -119,7 +119,7 @@ Run only these: `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. CI run
 
 **Tests may share base data that they only read. What one test changes, no other test reads or changes, in any order.** Otherwise one test deletes another's tours, or passes only after another one ran.
 
-- **Browser tests:** an account per test, so nothing has to be cleaned up before or after. Data that belongs to no account is shared by all of them: only `landing-region-request.spec.ts` writes any (a region request, which it withdraws).
+- **Browser tests:** an account per test, so nothing has to be cleaned up before or after. Data that belongs to no account is shared by all of them. So each kind has **one spec that writes it**, and that spec removes it again, also when it fails. Today that is only `landing-region-request.spec.ts`, for region requests.
 - **Integration tests:** a database per file, from `postgres-fixture.ts`.
 - **Checked by** `apps/web/src/lib/test-isolation.guard.test.ts`, with the unit tests. It lists the only files that may use Playwright's own `test` or name PostGIS, each with its reason. Add one only when the fixture can't work there, not to save time.
 
