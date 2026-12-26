@@ -90,6 +90,8 @@ const world = () => ({
     string,
     ReturnType<typeof composeFile>
   >,
+  /** Commit → migration file → what makes its text differ. */
+  edits: {} as Record<string, Record<string, string>>,
   migrations: Object.fromEntries(
     [OLD, MAIN, NEW, OTHER].map((commit) => [commit, [FIRST]]),
   ),
@@ -508,7 +510,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
         const change = (w: World) => {
           w.images[oldImage.web].label = web;
           w.migrations[OTHER] = [FIRST];
-          w.diffs[`${from}..${NEW}`] = [FILE];
+          w.edits[from] = { [`${FIRST}.sql`]: "other text" };
         };
         for (const command of ["check claude/x", DEPLOY.replace(OLD, line)]) {
           const result = await uat(command, change);
@@ -525,39 +527,32 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       const { status } = await uat("check claude/x", (w) => {
         withMigration(w);
         w.migrations[OLD] = [FIRST, SECOND];
-        w.diffs[`${OLD}..${NEW}`] = [`packages/db/migrations/${SECOND}.sql`];
+        w.edits[NEW] = { [`${SECOND}.sql`]: "other text" };
       });
       expect(status).toBe(0);
     });
 
-    it.each([
-      [
-        "web's commit isn't known",
-        (w: World) => void (w.images[oldImage.web].label = undefined),
-        FIRST,
-      ],
-      [
-        "it isn't in the version UAT runs",
-        (w: World) => {
-          withMigration(w);
-          w.applied = [FIRST, SECOND];
-        },
-        SECOND,
-      ],
-    ])(
-      "says a migration can't be compared when %s",
-      async (_, change, name) => {
-        const { stdout, status } = await uat("check claude/x", (w) => {
-          // Nothing left to compare with, so also api and jobs.
-          change(w);
-          if (name === FIRST) {
-            for (const s of SERVICES) w.images[oldImage[s]].label = undefined;
-          }
-        });
-        expect(stdout).toContain(`can't be compared with what ran: ${name}`);
-        expect(status).toBe(0);
-      },
-    );
+    it("says how many migrations it can't compare without a commit", async () => {
+      const { stdout, status } = await uat("check claude/x", (w) => {
+        for (const s of SERVICES) w.images[oldImage[s]].label = undefined;
+      });
+      expect(stdout).toContain(
+        "1 migration(s) of UAT's database can't be compared",
+      );
+      expect(stdout).not.toContain(FIRST);
+      expect(status).toBe(0);
+    });
+
+    it("refuses when it doesn't know what another version's migration was", async () => {
+      const { stderr, status } = await uat("check claude/x", (w) => {
+        withMigration(w);
+        w.applied = [FIRST, SECOND];
+      });
+      expect(stderr).toContain(
+        `${SECOND} ran on UAT, but not from a version that UAT runs`,
+      );
+      expect(status).toBe(1);
+    });
 
     it("mentions what main changed in other services since", async () => {
       const { stdout, status } = await uat(
@@ -1054,6 +1049,45 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(images(state)).toEqual(all(oldImage));
     });
 
+    describe("after a deploy that failed after its migration", () => {
+      /** The next commit of the branch, with or without another text. */
+      async function next(edit: string, event?: string) {
+        const change = (w: World) => {
+          withMigration(w);
+          w.next = { api: { broken: true } };
+        };
+        let options = {};
+        if (event) {
+          const { calls } = await uat(MIGRATE, change);
+          const at = calls.findIndex((c) => c.includes(" run --rm --no")) + 1;
+          options = { at, event };
+        }
+        const first = await uat(MIGRATE, change, options);
+        expect(first.state.applied).toEqual([FIRST, SECOND]);
+        const { state, root } = first;
+        state.github["refs/heads/claude/x"] = OTHER;
+        state.migrations[OTHER] = [FIRST, SECOND];
+        state.edits[OTHER] = { [`${SECOND}.sql`]: edit };
+        return runIn(root, "check claude/x", state);
+      }
+
+      it("accepts the next commit when that migration is the same", async () => {
+        const { stdout, status } = await next("");
+        expect(stdout).toContain(`deploy claude/x ${OTHER} --replaces ${OLD}`);
+        expect(stdout).not.toContain("--migration");
+        expect(status).toBe(0);
+      });
+
+      it.each([undefined, "fail-after", "kill-after"])(
+        "refuses the next commit when that migration was edited (%s)",
+        async (event) => {
+          const { stderr, status } = await next("edited", event);
+          expect(stderr).toContain(`${SECOND}.sql changed after it ran on UAT`);
+          expect(status).toBe(1);
+        },
+      );
+    });
+
     it("goes back to the build that ran, not to one that failed", async () => {
       const first = await uat(DEPLOY);
       const { root } = first;
@@ -1244,7 +1278,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expectWhole(again);
       expect(again.journal).toBe(false);
       const left = readdirSync(join(result.root, ".git/gctp-uat"));
-      expect(left).toEqual(["lock"]);
+      expect(left.filter((f) => f !== "migrations.json")).toEqual(["lock"]);
     };
 
     it.each(parts(["fail", "fail-after"]))(
@@ -1428,7 +1462,8 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
 
   // The tests above call the script's handler. Here the script and the programs
   // it starts are real processes, and get the signal as from a terminal.
-  describe.concurrent("a real signal", () => {
+  // One run can't be split, and starts over a hundred programs.
+  describe.concurrent("a real signal", { timeout: 180_000 }, () => {
     /** One run, held at a call: `act` does something then, and lets it go on. */
     async function real(
       holdAt: string,
@@ -1487,7 +1522,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       // A sign, or the end of the script; never a fixed time.
       const until = (sign: () => boolean) =>
         vi.waitFor(() => expect(status !== undefined || sign()).toBe(true), {
-          timeout: 45_000,
+          timeout: 150_000,
         });
       try {
         await until(() => existsSync(join(home, "held")));

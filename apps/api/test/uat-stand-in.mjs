@@ -95,9 +95,14 @@ function git(args) {
       .join("\n");
   }
   if (args[0] === "ls-tree") {
-    const files = world.migrations[args[2]] ?? refuse("no such commit");
+    const commit = args[1];
+    const files = world.migrations[commit] ?? refuse("no such commit");
+    // Any text will do as an id, as long as it's another one after an edit.
     return [".gitkeep", ...files.map((f) => (f.includes(".") ? f : `${f}.sql`))]
-      .map((file) => `packages/db/migrations/${file}`)
+      .map((file) => {
+        const edit = world.edits[commit]?.[file] ?? "";
+        return `100644 blob ${file}${edit}\tpackages/db/migrations/${file}`;
+      })
       .join("\n");
   }
   return refuse(`the stand-in for git doesn't know: ${call}`);

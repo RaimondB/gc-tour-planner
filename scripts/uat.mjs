@@ -601,13 +601,17 @@ const time = (name) => Number(name.split("_")[0]);
 async function branchMigrations(commit) {
   const answer = await git(
     `the migrations of ${commit} can't be read`,
-    ...["ls-tree", "--name-only", commit, `${MIGRATIONS}/`],
+    ...["ls-tree", commit, `${MIGRATIONS}/`],
   );
-  const files = answer
-    .split("\n")
-    .map((file) => file.slice(MIGRATIONS.length + 1))
-    .filter((file) => file && !file.startsWith("."));
+  // Name → the id that git gives to its text.
+  const texts = new Map();
+  for (const line of answer.split("\n").filter(Boolean)) {
+    const [entry, path] = line.split("\t");
+    texts.set(path.slice(MIGRATIONS.length + 1), entry.split(" ")[2]);
+  }
+  const files = [...texts.keys()].filter((file) => !file.startsWith("."));
   return {
+    textOf: (name) => texts.get(`${name}.sql`),
     names: files
       .filter((file) => file.endsWith(".sql"))
       .map((file) => file.slice(0, -".sql".length))
@@ -616,36 +620,61 @@ async function branchMigrations(commit) {
   };
 }
 
+const textsFile = () => join(stateDir, "migrations.json");
+
+/** Migration → the text it had when this command ran it on UAT. */
+function readTexts() {
+  if (!existsSync(textsFile())) return {};
+  try {
+    return JSON.parse(readFileSync(textsFile(), "utf8"));
+  } catch {
+    return stop(`${textsFile()} can't be read, look at it by hand`);
+  }
+}
+
+/** Before they run: a kill or a failed switch must not lose what they were. */
+async function rememberTexts(commit, names) {
+  const { textOf } = await branchMigrations(commit);
+  const added = Object.fromEntries(names.map((name) => [name, textOf(name)]));
+  writeWhole(textsFile(), { ...readTexts(), ...added });
+}
+
 /** Migrations that UAT ran with another text than the branch has. */
-async function changedMigrations(commit, applied, uat) {
+async function changedMigrations(branch, applied, uat) {
   const problems = [];
-  const compared = new Set();
-  const versions = new Set(RUNNING.map((service) => uat[service].commit));
-  for (const version of [...versions].filter(Boolean)) {
-    const { names } = await branchMigrations(version);
-    for (const name of names) compared.add(name);
-    const changed = await git(
-      "the migrations can't be compared",
-      ...["diff", "--name-only", version, commit, "--", `${MIGRATIONS}/`],
-    );
-    for (const name of applied) {
-      const file = `${MIGRATIONS}/${name}.sql`;
-      // A file that one of the two lacks is no change: that is told apart.
-      if (names.includes(name) && changed.split("\n").includes(file)) {
-        problems.push(
-          `${file} changed after it ran on UAT: put it back, and make a new ` +
-            `migration for the change`,
-        );
-      }
+  const commits = RUNNING.map((service) => uat[service].commit);
+  const remembered = readTexts();
+  const ran = [(name) => remembered[name]];
+  for (const commit of new Set(commits.filter(Boolean))) {
+    ran.push((await branchMigrations(commit)).textOf);
+  }
+  const unknown = [];
+  for (const name of applied) {
+    const texts = ran.map((textOf) => textOf(name)).filter(Boolean);
+    if (texts.length === 0) unknown.push(name);
+    if (texts.some((text) => text !== branch.textOf(name))) {
+      problems.push(
+        `${MIGRATIONS}/${name}.sql changed after it ran on UAT: put it back, ` +
+          `and make a new migration for the change`,
+      );
     }
   }
-  const unknown = applied.filter((name) => !compared.has(name));
+  if (commits.every(Boolean)) {
+    for (const name of unknown) {
+      problems.push(
+        `the migration ${name} ran on UAT, but not from a version that UAT ` +
+          `runs, so this can't tell whether the branch changed it. Compare it ` +
+          `by hand, and then deploy by hand (docs/sdlc/release-and-deploy.md)`,
+      );
+    }
+    return { problems, notes: [] };
+  }
   const notes =
     unknown.length > 0
       ? [
-          `these migrations of UAT's database can't be compared with what ran: ` +
-            `${unknown.join(", ")}. The versions UAT runs don't have them, or ` +
-            `don't say their commit. Check that the branch didn't change them`,
+          `${unknown.length} migration(s) of UAT's database can't be compared ` +
+            `with what ran, because UAT doesn't say every commit it runs. ` +
+            `Check that the branch didn't change an old migration`,
         ]
       : [];
   return { problems, notes };
@@ -654,13 +683,14 @@ async function changedMigrations(commit, applied, uat) {
 async function migrationProblems(commit, uat) {
   const problems = [];
   const applied = await appliedMigrations();
-  const { names: files, others } = await branchMigrations(commit);
+  const branch = await branchMigrations(commit);
+  const { names: files, others } = branch;
   for (const file of others) {
     problems.push(`${MIGRATIONS}/${file} is not an .sql file`);
   }
   const pending = files.filter((name) => !applied.includes(name));
   const changed = await changedMigrations(
-    ...[commit, applied.filter((name) => files.includes(name)), uat],
+    ...[branch, applied.filter((name) => files.includes(name)), uat],
   );
   problems.push(...changed.problems);
   for (const name of applied.filter((name) => !files.includes(name))) {
@@ -836,9 +866,12 @@ function readJournal() {
   }
   return stop(`${journalFile()} can't be read, look at it by hand`);
 }
-function writeJournal(job) {
-  writeFileSync(`${journalFile()}.new`, JSON.stringify(job, null, 2));
-  renameSync(`${journalFile()}.new`, journalFile());
+const writeJournal = (job) => writeWhole(journalFile(), job);
+
+/** With a rename, so that a kill never leaves half a file. */
+function writeWhole(file, content) {
+  writeFileSync(`${file}.new`, JSON.stringify(content, null, 2));
+  renameSync(`${file}.new`, file);
 }
 
 /** What a killed change left: nothing to do, to finish, or changed by hand. */
@@ -1080,6 +1113,7 @@ async function migrate(job, todo, dir) {
 async function carryOut(job, target, previous, dir) {
   const applied = job.migrations.length > 0 ? await appliedMigrations() : [];
   const todo = job.migrations.filter((name) => !applied.includes(name));
+  if (todo.length > 0) await rememberTexts(job.new.api.commit, todo);
   writeJournal(job);
   if (todo.length > 0) await migrate(job, todo, dir);
 
