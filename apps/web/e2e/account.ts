@@ -19,8 +19,9 @@ import {
  * valid session the dev stack answers as its dev user (AUTH_DEV_BYPASS), which
  * would go unnoticed: hence the check at both ends of each test.
  *
- * A `beforeAll` or `afterAll` hook gets another account, deleted after the hook:
- * use `beforeEach` to prepare data for a test.
+ * A `beforeAll` or `afterAll` hook that asks for `account`, `request` or
+ * `storageState` gets another account, deleted after the hook: use `beforeEach`
+ * to prepare data for a test.
  */
 export { expect };
 

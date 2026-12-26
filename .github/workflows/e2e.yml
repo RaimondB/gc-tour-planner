@@ -109,7 +109,8 @@ jobs:
       VALKEY_URL: redis://localhost:6379
       OSRM_URL: http://localhost:5000
       API_PORT: "3030"
-      # Dev-login bypass, for account-change's landuse and parking requests; the
+      # Dev-login bypass, for the specs with made-up accounts (fake-accounts.ts):
+      # what those don't answer themselves goes to the API as the dev user. The
       # other tests sign up an account each. The API refuses it under
       # NODE_ENV=production, which this job never sets.
       AUTH_DEV_BYPASS: "1"

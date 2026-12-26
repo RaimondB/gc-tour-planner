@@ -57,8 +57,8 @@ refused connections from GitHub runners on most attempts, even with retries.
    user). A test signs up through the API, and its account is deleted after it
    ([testing.md](../sdlc/testing.md#tests-dont-share-what-they-change)). The
    job still sets `AUTH_DEV_BYPASS=1` (never `NODE_ENV=production`, where the
-   API refuses it) for one spec, `account-change`: its accounts are made up, so
-   its landuse and parking requests are the dev user's
+   API refuses it) for the specs with made-up accounts (`fake-accounts.ts`):
+   what those don't answer themselves goes to the API as the dev user
    ([ADR-0021](0021-auth-and-session-strategy.md), decision 4). It leaves
    `TURNSTILE_SECRET` unset, because a captcha would refuse the sign-ups, and
    serves the web app with Vite in dev mode, the only mode with the
