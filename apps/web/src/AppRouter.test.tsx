@@ -25,9 +25,10 @@ import { tellServiceWorker } from "./lib/local-data.js";
 import { fakeCacheStorage } from "./lib/fake-cache-storage.js";
 
 /**
- * Sharing a file needs sign-in (FR-I21): the pages, their guards and the auth
- * context together. What the service worker does is in share-target-sw.test.ts,
- * and `check:pwa-account` runs both in a browser.
+ * Where a signed-out person goes, and what the sign-in page then says: after a
+ * share (FR-I21) and after a session has ended (FR-P7). The pages, their guards
+ * and the auth context together. For a share, what the service worker does is in
+ * share-target-sw.test.ts, and `check:pwa-account` runs both in a browser.
  */
 
 vi.mock("./App.js", () => ({
@@ -62,6 +63,7 @@ vi.mock("./features/walk/walk-store.js", () => ({
 }));
 
 const MESSAGE = "Sign in, then share the file again.";
+const ENDED = "You've been signed out. Sign in to continue.";
 const user = (id: string) => ({
   id: `${id.repeat(8)}-1111-4111-8111-111111111111`,
   email: `user${id}@example.test`,
@@ -126,6 +128,15 @@ async function signIn(u: typeof ANNA): Promise<void> {
   await screen.findByText("The map");
 }
 
+/** Another tab signed out, or said something before that. */
+async function otherTab(changes: [string, string | null][]): Promise<void> {
+  localStorage.removeItem("gctp:auth:last-user");
+  await act(async () => {
+    for (const [key, newValue] of changes)
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+  });
+}
+
 // The first load reads all pages from disk: not on a test's time.
 beforeAll(() => import("./AppRouter.js"), 60_000);
 
@@ -186,12 +197,97 @@ describe("sharing a file while signed out", () => {
     await load("/login");
     await screen.findByRole("heading", { name: "Sign in" });
     expect(screen.queryByText(MESSAGE)).toBeNull();
+    // Never signed in here: nothing has ended.
+    await load("/tours");
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(screen.queryByText(ENDED)).toBeNull();
   });
 
   it("without a connection too", async () => {
     session = "down";
     await load("/?share=failed");
     await screen.findByText(MESSAGE);
+  });
+});
+
+describe("after a session has ended", () => {
+  beforeEach(() =>
+    localStorage.setItem("gctp:auth:last-user", JSON.stringify(ANNA)),
+  );
+
+  it.each(["/", "/tours", "/account"])(
+    "%s leads to the sign-in page, which says so until the next sign-in",
+    async (path) => {
+      session = null;
+      await load(path);
+      await screen.findByText(ENDED);
+      expect(window.location.pathname).toBe("/login");
+      const described = screen
+        .getByLabelText("Email")
+        .getAttribute("aria-describedby");
+      expect(document.getElementById(described!)?.textContent).toBe(ENDED);
+
+      await load(window.location.pathname + window.location.search);
+      await screen.findByText(ENDED);
+
+      await signIn(ANNA);
+      expect(window.location.pathname + window.location.search).toBe("/");
+      act(() => window.history.back());
+      await waitFor(() => expect(window.location.pathname).toBe("/"));
+      await screen.findByText("The map");
+      expect(screen.queryByText(ENDED)).toBeNull();
+    },
+  );
+
+  it("also when another tab noticed it first", async () => {
+    session = ANNA;
+    await load("/");
+    await screen.findByText("The map");
+    session = null;
+    await otherTab([
+      ["gctp:auth:session-over", "ended"],
+      ["gctp:auth:last-user", null],
+    ]);
+    await screen.findByText(ENDED);
+  });
+
+  it("going back doesn't show it again, also after a sign-out", async () => {
+    window.history.pushState(null, "", "/welcome");
+    window.history.pushState(null, "", "/tours");
+    session = null;
+    await load("/tours");
+    await screen.findByText(ENDED);
+    await signIn(ANNA);
+    session = null;
+    await otherTab([["gctp:auth:last-user", null]]);
+    await screen.findByText("Welcome page");
+
+    act(() => window.history.back());
+    await act(() => new Promise((resolve) => setTimeout(resolve, 200)));
+    expect(window.location.search).toBe("");
+    expect(screen.queryByText(ENDED)).toBeNull();
+  });
+
+  it("a sign-out in another tab leads to the welcome page, without the line", async () => {
+    session = ANNA;
+    await load("/");
+    await screen.findByText("The map");
+    session = null;
+    await otherTab([["gctp:auth:last-user", null]]);
+    await screen.findByText("Welcome page");
+  });
+
+  it("public pages stay open", async () => {
+    session = null;
+    await load("/welcome");
+    await screen.findByText("Welcome page");
+    expect(window.location.pathname).toBe("/welcome");
+  });
+
+  it("without an answer from the server the session hasn't ended", async () => {
+    session = "down";
+    await load("/");
+    await screen.findByText("The map");
   });
 });
 
@@ -240,7 +336,9 @@ describe("sharing a file after the session expired", () => {
     fireEvent.click(screen.getByRole("button", { name: "Ask the server" }));
     await screen.findByRole("heading", { name: "Sign in" });
     expect(window.location.pathname).toBe("/login");
+    // One message: the share, or that the session has ended.
     expect(screen.queryByText(MESSAGE) !== null).toBe(withFile);
+    expect(screen.queryByText(ENDED) !== null).toBe(!withFile);
     expect(waiting()).toEqual([]);
   });
 
@@ -251,14 +349,10 @@ describe("sharing a file after the session expired", () => {
     await screen.findByText("The map");
     // What the other tab leaves: no file, no last user, and its two notes.
     session = null;
-    localStorage.removeItem("gctp:auth:last-user");
-    await act(async () => {
-      for (const [key, newValue] of [
-        ["gctp:auth:share-dropped", "1"],
-        ["gctp:auth:last-user", null],
-      ] as const)
-        window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
-    });
+    await otherTab([
+      ["gctp:auth:session-over", "share"],
+      ["gctp:auth:last-user", null],
+    ]);
     await screen.findByText(MESSAGE);
   });
 

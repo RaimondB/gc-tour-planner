@@ -27,7 +27,7 @@ This repository is public and deployment-agnostic: the operator's identity, cont
 A public page **`/privacy`** (a client route, no API), linked from the landing page footer, the register and login pages, the Account page and every consent prompt. Its content describes the software's data handling generically:
 
 - each kind of data above, **why** it is kept (purpose) and on what basis — the account and what the user uploads to provide the service (contract); security logs and rate limits (legitimate interest); stored walks (**consent**);
-- **retention:** account data until the account is deleted; sessions and rate-limit counters expire within hours/days; access logs for a period the operator states;
+- **retention:** account data until the account is deleted; sessions end after 30 days without use and after 6 months at most; rate-limit counters expire within hours or days; access logs for a period the operator states;
 - **outside services that receive personal data, and what,** listed from the deployment's configuration: map tile servers (the user's IP address), Lab2Gpx (the user's Geocaching GUID, for Adventure Lab progress), Google sign-in, Cloudflare Turnstile, Garmin Connect (all device-app traffic passes through it) — a service is listed when personal data passes through or goes to it, processing in transit included; services that never see anything identifying are not;
 - **sharing:** nothing beyond those; a shared tour link exposes only that tour's snapshot (ADR-0022); positions used for "near me" and ad-hoc walk replans are never stored (ADR-0037);
 - **cookies:** only the session and CSRF cookies (strictly necessary);

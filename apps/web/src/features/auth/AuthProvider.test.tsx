@@ -103,7 +103,7 @@ beforeEach(() => {
       session = null;
       return new Response(null, { status: 204 });
     }
-    if (url === "/api/auth/login")
+    if (url === "/api/auth/login" || url === "/api/auth/register")
       session = String(init?.body).includes(ANNA.email) ? ANNA : BEN;
     // An answer takes a moment: React shows the state in between, as in reality.
     await new Promise((resolve) => setTimeout(resolve, 10));
@@ -139,6 +139,30 @@ describe("AuthProvider account changes", () => {
     expect(fake.stores.has("saved-tours")).toBe(false);
     expect(fake.stores.has("other")).toBe(true);
     expect(Object.keys(localStorage)).toEqual([settingsOf(ANNA)]);
+  });
+
+  it.each([
+    ["there is no connection", () => Promise.reject(new TypeError("offline"))],
+    [
+      "the server fails",
+      async () => Response.json({ message: "failed" }, { status: 500 }),
+    ],
+  ])("a sign-out doesn't count when %s", async (_, answer) => {
+    session = ANNA;
+    const { qc } = open();
+    await shows("authenticated User 1");
+    qc.setQueryData(TOURS, ["a tour"]);
+    await storeAnswers();
+    const others = globalThis.fetch;
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) =>
+      url === "/api/auth/logout" ? answer() : others(url, init),
+    );
+
+    await act(() => expect(auth.logout()).rejects.toThrow());
+    await shows("authenticated User 1");
+    expect(currentAccount()).toBe(ANNA.id);
+    expect(qc.getQueryData(TOURS)).toEqual(["a tour"]);
+    expect(fake.stores.has("saved-tours")).toBe(true);
   });
 
   it("opens each account with its own settings: one, another, the first", async () => {
@@ -494,19 +518,19 @@ describe("AuthProvider account changes", () => {
       await act(() => auth.sessionEnded());
       await shows("unauthenticated");
       expect(waiting()).toEqual([]);
-      expect(auth.shareDropped).toBe(true);
+      expect(auth.sessionOver).toBe("share");
       const note = told.mock.calls.findIndex(
-        ([key]) => key === "gctp:auth:share-dropped",
+        ([key, value]) => key === "gctp:auth:session-over" && value === "share",
       );
       const ended = removed.mock.calls.findIndex(([key]) => key === LAST_USER);
       expect(told.mock.invocationCallOrder[note]).toBeLessThan(
         removed.mock.invocationCallOrder[ended]!,
       );
-      expect(localStorage.getItem("gctp:auth:share-dropped")).toBeNull();
+      expect(localStorage.getItem("gctp:auth:session-over")).toBeNull();
 
       await act(() => auth.login({ email: BEN.email, password: "x" }));
       await shows("authenticated User 2");
-      expect(auth.shareDropped).toBe(false);
+      expect(auth.sessionOver).toBeNull();
     });
 
     it("goes at a sign-out, which needs no message", async () => {
@@ -517,7 +541,7 @@ describe("AuthProvider account changes", () => {
       await act(() => auth.logout());
       await shows("unauthenticated");
       expect(waiting()).toEqual([]);
-      expect(auth.shareDropped).toBe(false);
+      expect(auth.sessionOver).toBeNull();
     });
 
     it("goes when another account arrives, and stays for its own at a page load", async () => {
@@ -533,15 +557,72 @@ describe("AuthProvider account changes", () => {
       await shows("authenticated User 2");
       expect(waiting()).toEqual([]);
     });
+  });
 
-    it("says nothing when the session ends without one", async () => {
+  describe("the end of a session (FR-P7)", () => {
+    it("is told once, not when nobody was signed in", async () => {
       session = ANNA;
-      open();
+      const { qc } = open();
       await shows("authenticated User 1");
       session = null;
       await act(() => auth.sessionEnded());
       await shows("unauthenticated");
-      expect(auth.shareDropped).toBe(false);
+      expect(auth.sessionOver).toBe("ended");
+      act(() => auth.sessionOverSeen());
+      await act(() => qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY }));
+      await act(() => auth.sessionEnded());
+      expect(auth.sessionOver).toBeNull();
+    });
+
+    it.each([
+      "a call is refused",
+      "the check is refused",
+      "another tab says that the session ended",
+    ])("isn't told at a sign-out while %s", async (meanwhile) => {
+      session = ANNA;
+      const { qc } = open();
+      await shows("authenticated User 1");
+      const answer = globalThis.fetch;
+      vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+        const res = await answer(url, init);
+        // The session is over at once, but the answer takes a while.
+        if (url === "/api/auth/logout")
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        return res;
+      });
+      await act(async () => {
+        const out = auth.logout();
+        if (meanwhile === "a call is refused") await auth.sessionEnded();
+        else if (meanwhile === "the check is refused")
+          await qc.invalidateQueries({ queryKey: AUTH_ME_QUERY_KEY });
+        else {
+          localStorage.removeItem(LAST_USER);
+          for (const [key, newValue] of [
+            ["gctp:auth:session-over", "ended"],
+            [LAST_USER, null],
+          ] as const)
+            window.dispatchEvent(
+              new StorageEvent("storage", { key, newValue }),
+            );
+        }
+        await out;
+      });
+      await shows("unauthenticated");
+      expect(auth.sessionOver).toBeNull();
+      // The check that follows must not end in the next test.
+      await waitFor(() => expect(qc.isFetching()).toBe(0));
+    });
+
+    it("a sign-out after it still signs out", async () => {
+      session = ANNA;
+      open();
+      await shows("authenticated User 1");
+      vi.stubGlobal("fetch", async () =>
+        Response.json({ message: "no session" }, { status: 401 }),
+      );
+      await act(() => auth.logout());
+      await shows("unauthenticated");
+      expect(auth.sessionOver).toBeNull();
     });
   });
 
@@ -674,7 +755,7 @@ describe("AuthProvider account changes", () => {
       // Files wait only while their account is signed in.
       expect(fake.stores.get("shared-files")!.size).toBe(0);
       // There is no session to sign in to again, and Anna's file isn't Ben's.
-      expect(auth.shareDropped).toBe(false);
+      expect(auth.sessionOver).toBeNull();
     }
 
     it("removes that account's data and keeps the other's", async () => {

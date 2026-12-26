@@ -1,7 +1,7 @@
 # ADR-0021 — Authentication & session strategy
 
 - **Status:** Accepted
-- **Date:** 2026-06-06; decision 5 amended 2026-12-25, decision 4 amended 2026-12-26
+- **Date:** 2026-06-06; decision 5 amended 2026-12-25, decisions 2 and 4 amended 2026-12-26
 - **Deciders:** Raimond Brookman (owner)
 
 ## Context
@@ -13,7 +13,7 @@ The requirement ([FR-P4](../requirements/persistence-sharing.md)) calls for emai
 ## Decision
 
 1. **Passwords:** argon2id via the `argon2` package (MIT), tuned to ~50–100 ms on target hardware. Chosen over bcrypt for memory-hardness.
-2. **Session model:** server-side sessions stored in **Valkey**, keyed by an opaque id carried in an httpOnly, `SameSite=Lax`, `Secure` (prod) cookie. Rationale: instant logout/revocation (FR-P6) and "log out everywhere" come for free; the per-request cost is one Valkey read, and Valkey is already in the hot path for login throttling. This supersedes FR-P4's original "JWT in httpOnly cookie" wording — there is **no** sessions table in Postgres. The stateless-JWT-in-cookie alternative is recorded below; the cookie + CSRF + guard surface would be identical, only the guard's verify step differs.
+2. **Session model:** server-side sessions stored in **Valkey**, keyed by an opaque id carried in an httpOnly, `SameSite=Lax`, `Secure` (prod) cookie. Rationale: instant logout/revocation (FR-P6) and "log out everywhere" come for free; the per-request cost is one Valkey read, and Valkey is already in the hot path for login throttling. This supersedes FR-P4's original "JWT in httpOnly cookie" wording — there is **no** sessions table in Postgres. The stateless-JWT-in-cookie alternative is recorded below; the cookie + CSRF + guard surface would be identical, only the guard's verify step differs. Using the app renews the session on the server. Without use, a session ends after 30 days, and in any case after 6 months. Its cookie is set once at sign-in, for 6 months.
 3. **CSRF:** double-submit cookie. A non-httpOnly `csrf` cookie is echoed in an `X-CSRF-Token` header on all state-changing methods; `SameSite=Lax` is the primary defense, the token is defense-in-depth.
 4. **Guard:** a global `JwtAuthGuard` replaces `DevUserMiddleware`. Everything is authenticated by default; a `@Public()` decorator exempts the small, enumerated set in [the public-endpoint inventory](../design/auth-and-sharing.md). A dev/e2e bypass stays behind `AUTH_DEV_BYPASS=1`, hard-refused under `NODE_ENV=production`.
 

@@ -3,9 +3,8 @@
 
 import { randomBytes } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
+import { Privacy } from "@gctp/shared";
 import { Redis } from "ioredis";
-import type { AuthConfig } from "./auth.config.js";
-import { AUTH_CONFIG } from "./auth.config.js";
 import { VALKEY } from "./valkey.tokens.js";
 
 /** The value stored in Valkey under a session id. */
@@ -23,20 +22,18 @@ export interface SessionData {
 }
 
 const SESSION_PREFIX = "sess:";
+const DAY_SECONDS = 24 * 60 * 60;
 
 /**
  * Valkey-backed server sessions (ADR-0021). A session is an opaque random id
  * (the cookie value); its claims live in Valkey under `sess:<id>` with a
- * sliding TTL. This makes logout/revocation instant (delete the key) and "log
- * out everywhere" trivial (delete all of a user's keys) — neither is possible
- * with a stateless JWT.
+ * sliding TTL, up to a maximum since the sign-in. This makes logout/revocation
+ * instant (delete the key) and "log out everywhere" trivial (delete all of a
+ * user's keys) — neither is possible with a stateless JWT.
  */
 @Injectable()
 export class SessionService {
-  constructor(
-    @Inject(VALKEY) private readonly valkey: Redis,
-    @Inject(AUTH_CONFIG) private readonly cfg: AuthConfig,
-  ) {}
+  constructor(@Inject(VALKEY) private readonly valkey: Redis) {}
 
   /** Opaque, URL-safe 256-bit token. */
   private newToken(): string {
@@ -45,6 +42,15 @@ export class SessionService {
 
   private key(sessionId: string): string {
     return SESSION_PREFIX + sessionId;
+  }
+
+  /** From now: the time without use, or less when the maximum comes first. */
+  private secondsLeft(iat: number): number {
+    const age = Math.floor(Date.now() / 1000) - iat;
+    return Math.min(
+      Privacy.SESSION_IDLE_DAYS * DAY_SECONDS,
+      Privacy.SESSION_MAX_DAYS * DAY_SECONDS - age,
+    );
   }
 
   /**
@@ -71,14 +77,15 @@ export class SessionService {
       this.key(sessionId),
       JSON.stringify(data),
       "EX",
-      this.cfg.sessionTtlSeconds,
+      this.secondsLeft(data.iat),
     );
     return { sessionId, csrf };
   }
 
   /**
-   * Look up a session and slide its TTL on a hit (FR-P7 sliding expiry).
-   * Returns null for a missing/expired/corrupt session.
+   * Look up a session and renew it (FR-P7): every authenticated request extends
+   * it. Returns null for a missing/expired/corrupt session, and for one that
+   * reached the maximum, which ends here.
    */
   async get(sessionId: string): Promise<SessionData | null> {
     const raw = await this.valkey.get(this.key(sessionId));
@@ -89,9 +96,16 @@ export class SessionService {
     } catch {
       return null;
     }
-    // Sliding window: every authenticated request extends the lifetime.
-    await this.valkey.expire(this.key(sessionId), this.cfg.sessionTtlSeconds);
-    return data;
+    const secondsLeft = this.secondsLeft(data.iat);
+    // Also without a usable `iat`.
+    if (!(secondsLeft > 0)) {
+      await this.destroy(sessionId);
+      return null;
+    }
+    // Only EXPIRE, never a write: it can't bring back a session that a sign-out
+    // deleted meanwhile, and says so.
+    const renewed = await this.valkey.expire(this.key(sessionId), secondsLeft);
+    return renewed === 1 ? data : null;
   }
 
   /** Whether a session still exists; unlike {@link get} it extends nothing. */

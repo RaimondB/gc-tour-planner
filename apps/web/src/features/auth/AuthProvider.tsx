@@ -27,7 +27,7 @@ import {
 import {
   DELETED_KEY,
   LAST_USER_KEY,
-  SHARE_DROPPED_KEY,
+  SESSION_OVER_KEY,
   readStored,
   setCurrentAccount,
   writeStored,
@@ -88,6 +88,12 @@ const notMe = (query: { queryKey: readonly unknown[] }): boolean =>
 
 export type AuthStatus = "pending" | "authenticated" | "unauthenticated";
 
+/**
+ * The server said that the session is over; a sign-out is not that. "share"
+ * when a shared file waited: it is gone, and the person shares it again.
+ */
+export type SessionOver = "ended" | "share";
+
 export interface AuthContextValue {
   /** The signed-in principal, or null when anonymous. */
   user: AuthUser | null;
@@ -98,13 +104,10 @@ export interface AuthContextValue {
    */
   status: AuthStatus;
   isAuthenticated: boolean;
-  /**
-   * The session was over while a shared file waited. The file is gone, and the
-   * person signs in and shares it again.
-   */
-  shareDropped: boolean;
-  /** The person read that, and went on. */
-  shareDroppedSeen: () => void;
+  /** The session has ended, and the person hasn't read that yet. */
+  sessionOver: SessionOver | null;
+  /** The person read it, and went on. */
+  sessionOverSeen: () => void;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput, turnstileToken?: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -139,7 +142,9 @@ export function AuthProvider({
 }): JSX.Element {
   const qc = useQueryClient();
   const [resetting, setResetting] = useState(false);
-  const [shareDropped, setShareDropped] = useState(false);
+  const [sessionOver, setSessionOver] = useState<SessionOver | null>(null);
+  /** The sign-out under way: what the server refuses now is because of it. */
+  const signingOut = useRef<Promise<void> | null>(null);
   /** The account this tab works as; undefined until it is first known. */
   const working = useRef<string | null | undefined>(undefined);
   /** The last user in storage when this tab last looked. */
@@ -205,27 +210,33 @@ export function AuthProvider({
    * because another tab changed the account after `asked`: ask again.
    */
   const settle = useCallback(
-    (next: AuthUser | null, asked?: Asked): Promise<boolean> =>
-      inTurn(async () => {
+    async (next: AuthUser | null, asked?: Asked): Promise<boolean> => {
+      // The sign-out goes first; after it, this answer is about the past.
+      if (asked) await signingOut.current?.catch(() => {});
+      return inTurn(async () => {
         if (asked) {
           // Asked before the latest change: the answer is about the past.
           assertSameEpoch(asked.epoch);
           const last = storedLastId();
           if (last !== asked.last && last !== (next?.id ?? null)) return false;
         }
+        const before =
+          working.current === undefined ? storedLastId() : working.current;
         await workAs(next, undefined, (fileLost) => {
-          if (next) setShareDropped(false);
-          // `asked`: the server says it, so this isn't a sign-out.
-          else if (asked && fileLost) {
-            setShareDropped(true);
+          if (next) setSessionOver(null);
+          // `asked`: the server says it. Nobody was signed in: nothing ended.
+          else if (asked && before) {
+            const over = fileLost ? "share" : "ended";
+            setSessionOver(over);
             // Before they hear below that the last user is gone.
-            tellTabs(SHARE_DROPPED_KEY, "1");
+            tellTabs(SESSION_OVER_KEY, over);
           }
         });
         writeCachedUser(next);
         seenLast.current = storedLastId();
         return true;
-      }),
+      });
+    },
     [inTurn, workAs],
   );
 
@@ -338,7 +349,9 @@ export function AuthProvider({
           inTurn(() => timeLimit()(removeAccountData(id))),
         );
       }
-      if (e.key === SHARE_DROPPED_KEY && e.newValue) setShareDropped(true);
+      // During a sign-out here, that is what the other tab noticed.
+      if (e.key === SESSION_OVER_KEY && e.newValue && !signingOut.current)
+        setSessionOver(e.newValue as SessionOver);
       // Without a key the whole storage was emptied.
       if (e.key === LAST_USER_KEY || e.key === null) void follow();
     };
@@ -369,8 +382,22 @@ export function AuthProvider({
   );
 
   const logout = useCallback(async () => {
-    await api.logout();
-    await settle(null);
+    const signOut = async () => {
+      try {
+        await api.logout();
+      } catch (err) {
+        // Another tab noticed the end of the session before the answer came.
+        await queue.current;
+        if (working.current !== null) throw err;
+      }
+      await settle(null);
+    };
+    signingOut.current = signOut();
+    try {
+      await signingOut.current;
+    } finally {
+      signingOut.current = null;
+    }
   }, [settle]);
 
   const sessionEnded = useCallback(async () => {
@@ -425,8 +452,8 @@ export function AuthProvider({
       user,
       status,
       isAuthenticated: status === "authenticated",
-      shareDropped,
-      shareDroppedSeen: () => setShareDropped(false),
+      sessionOver,
+      sessionOverSeen: () => setSessionOver(null),
       login,
       register,
       logout,
@@ -436,7 +463,7 @@ export function AuthProvider({
     };
   }, [
     resetting,
-    shareDropped,
+    sessionOver,
     meQuery.data,
     meQuery.isPending,
     login,

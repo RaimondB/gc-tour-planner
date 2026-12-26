@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { Privacy } from "@gctp/shared";
 import type { CookieOptions, Response } from "express";
 import type { AuthConfig } from "./auth.config.js";
 
@@ -20,34 +21,26 @@ function baseOptions(cfg: AuthConfig): CookieOptions {
   };
 }
 
-/** Set the httpOnly session cookie carrying the opaque session id. */
-export function setSessionCookie(
+const MAX_AGE_MS = Privacy.SESSION_MAX_DAYS * 24 * 60 * 60 * 1000;
+
+/**
+ * Set the httpOnly session cookie, which carries the opaque session id, and the
+ * non-httpOnly CSRF cookie. Only at a sign-in, for the longest time a session
+ * can last: when it ends is up to the server, and an answer that sets cookies
+ * later could replace those of a newer sign-in (FR-P7). The CSRF one is readable
+ * by JS so the SPA can echo it in the `X-CSRF-Token` header; its security comes
+ * from the double-submit comparison, not from secrecy (`SameSite=Lax` is the
+ * primary cross-site defense).
+ */
+export function setAuthCookies(
   res: Response,
   cfg: AuthConfig,
   sessionId: string,
+  csrf: string,
 ): void {
-  res.cookie(SESSION_COOKIE, sessionId, {
-    ...baseOptions(cfg),
-    httpOnly: true,
-    maxAge: cfg.sessionTtlSeconds * 1000,
-  });
-}
-
-/**
- * Set the non-httpOnly CSRF cookie. Readable by JS so the SPA can echo it in the
- * `X-CSRF-Token` header; its security comes from the double-submit comparison,
- * not from secrecy (`SameSite=Lax` is the primary cross-site defense).
- */
-export function setCsrfCookie(
-  res: Response,
-  cfg: AuthConfig,
-  token: string,
-): void {
-  res.cookie(CSRF_COOKIE, token, {
-    ...baseOptions(cfg),
-    httpOnly: false,
-    maxAge: cfg.sessionTtlSeconds * 1000,
-  });
+  const opts = { ...baseOptions(cfg), maxAge: MAX_AGE_MS };
+  res.cookie(SESSION_COOKIE, sessionId, { ...opts, httpOnly: true });
+  res.cookie(CSRF_COOKIE, csrf, { ...opts, httpOnly: false });
 }
 
 /** Clear both auth cookies (logout). Options must match how they were set. */

@@ -5,7 +5,12 @@ import type { JSX, ReactNode } from "react";
 import { RETENTION_MONTHS as REGION_REQUEST_MONTHS } from "@gctp/shared/region-requests";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "@tanstack/react-query";
-import { PRIVACY_VERSION, type PolicyFacts } from "@gctp/shared/privacy";
+import {
+  PRIVACY_VERSION,
+  SESSION_IDLE_DAYS,
+  SESSION_MAX_DAYS,
+  type PolicyFacts,
+} from "@gctp/shared/privacy";
 import { fetchPrivacyPolicy } from "../../lib/api.js";
 import { mapHosts } from "../../lib/map-style.js";
 import {
@@ -250,9 +255,12 @@ export function PrivacyPolicy({
         </li>
         <li>
           <strong>Technical data:</strong> two cookies — your sign-in session
-          and a security token — both strictly necessary; sign-in sessions end
-          after a period of inactivity. To stop abuse, requests are counted per
-          IP address for a few minutes. The web server logs each request with a{" "}
+          and a security token — both strictly necessary. A sign-in session ends
+          after {days(SESSION_IDLE_DAYS)} without use, and{" "}
+          {days(SESSION_MAX_DAYS)} after you signed in at the latest. The
+          cookies stay in your browser until you sign out, for up to{" "}
+          {days(SESSION_MAX_DAYS)}. To stop abuse, requests are counted per IP
+          address for a few minutes. The web server logs each request with a{" "}
           <em>shortened</em> IP address (its last part removed), the page
           requested and, from a watch app, the app version and watch model;
           these logs are deleted after {days(facts.logRetentionDays)}.{" "}
