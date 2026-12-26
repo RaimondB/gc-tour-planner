@@ -8,7 +8,6 @@ import {
   type APIRequestContext,
   type PlaywrightWorkerArgs,
 } from "@playwright/test";
-import { PRIVACY_VERSION } from "@gctp/shared/privacy";
 
 /**
  * `test` for every spec that uses server data: each test runs as an account of
@@ -105,8 +104,6 @@ export const test = base.extend<Fixtures>({
       };
       expect(me.email, "the sign-up's session is used").toBe(login.email);
       const account: Account = { ...login, id: me.id, deletedByTest: false };
-      // Its one-time notice would lie over controls that tests click.
-      await post(api, "/api/privacy/seen", { version: PRIVACY_VERSION });
       const state = await api.storageState();
       await api.dispose();
 

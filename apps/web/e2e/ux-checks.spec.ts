@@ -78,6 +78,15 @@ async function onlyFixtureTours(page: Page): Promise<void> {
   });
 }
 
+/** Show what only an admin sees. Only the page's own answer changes, not the account. */
+async function seeAsAdmin(page: Page): Promise<void> {
+  await page.route("**/api/auth/me", async (route) => {
+    const res = await route.fetch();
+    const me = (await res.json()) as object;
+    await route.fulfill({ response: res, json: { ...me, isAdmin: true } });
+  });
+}
+
 // Guards the checks themselves: each kind of problem is really reported.
 test("the checks catch a missing label, low contrast and a small button", async ({
   page,
@@ -156,7 +165,21 @@ for (const device of DEVICES)
     test("planning steps, panels and saved tours", async ({ page }) => {
       test.setTimeout(180_000);
       await onlyFixtureTours(page);
+      await seeAsAdmin(page);
       await openPlanner(page, "caches");
+      // Checked, or the screens below would silently miss the admin's button.
+      if (device.name === "desktop") {
+        await expect(page.locator(".app-header__tools")).toBeVisible();
+      } else {
+        await page.getByRole("button", { name: "Menu", exact: true }).click();
+        await expect(
+          page.getByRole("menuitem", { name: "Admin tools" }),
+        ).toBeVisible();
+        await auditScreen(page, "header-menu");
+        await page
+          .locator(".app-header__menu-backdrop")
+          .click({ position: { x: 10, y: 10 } });
+      }
       await importFiles(page, FIXTURE);
       await expect(
         page.getByRole("note", { name: "Data may be out of date" }),
@@ -222,6 +245,7 @@ for (const device of DEVICES)
 
     test("empty, error and offline states", async ({ page }) => {
       test.setTimeout(90_000);
+      await seeAsAdmin(page);
       await openPlanner(page, "caches", EMPTY_CENTER);
       await expect(
         page.locator(".command-panel").getByText("No caches here yet").first(),
