@@ -162,6 +162,8 @@ const FILES: Record<string, string> = {
 // on from the version, images and backups the one before it left. A stack per
 // test would cost minutes.
 const SCENARIO = { timeout: 600_000, shuffle: false };
+/** A call that blocks this process: the test's own time limit can't end it. */
+const LIMIT = { timeout: 60_000, killSignal: "SIGKILL" } as const;
 
 describe("pnpm uat on a real stack", SCENARIO, () => {
   const top = inject("uatFolder");
@@ -180,7 +182,7 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
       { cwd: main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     ).trim();
   const real = (...args: string[]) =>
-    execFileSync(docker, args, { encoding: "utf8" }).trim();
+    execFileSync(docker, args, { encoding: "utf8", ...LIMIT }).trim();
   const write = (files: Record<string, string>) => {
     for (const [file, text] of Object.entries(files)) {
       mkdirSync(dirname(join(main, file)), { recursive: true });
@@ -427,7 +429,7 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
         ...["exec", "-i", containers().postgres.id],
         ...["pg_restore", "-U", "gctp", "-d", "restored", "-t", "first"],
       ],
-      { input: readFileSync(backup) },
+      { input: readFileSync(backup), ...LIMIT },
     );
     expect(tables("restored")).toBe("first");
     expect(sql("SELECT id FROM first", "restored")).toBe("7");
