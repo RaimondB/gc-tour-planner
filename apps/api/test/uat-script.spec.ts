@@ -98,6 +98,8 @@ const world = () => ({
   migrating: "",
   databaseSize: 1000,
   dump: undefined as string | undefined,
+  /** Ending a dump in the database fails. */
+  dumpStays: false,
   images: Object.fromEntries(
     SERVICES.map((service) => [
       oldImage[service],
@@ -859,6 +861,26 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(result.status).toBe(1);
       expectUntouched(result);
     });
+
+    it.each([false, true])(
+      "ends its dump in UAT's database on an interrupt (fails: %s)",
+      async (dumpStays) => {
+        const change = (w: World) => {
+          withMigration(w);
+          w.dumpStays = dumpStays;
+        };
+        const { calls } = await uat(MIGRATE, change);
+        const at = calls.findIndex((call) => call.includes("pg_dump")) + 1;
+        const result = await uat(MIGRATE, change, { at, event: "interrupt" });
+        expect(
+          result.calls.slice(at).filter((c) => c.includes("pg_terminate")),
+        ).toHaveLength(1);
+        const warning = "the dump may still run in UAT's postgres";
+        expect(result.stdout.includes(warning)).toBe(dumpStays);
+        expect(result.stderr).toContain("the backup failed: interrupted");
+        expectUntouched(result);
+      },
+    );
 
     it("stops when a new image has another commit in its label", async () => {
       const result = await uat(DEPLOY, (w) => {

@@ -214,10 +214,17 @@ function exec(args, call, stdio) {
   if (call.includes("psql")) {
     if (!call.includes("default_transaction_read_only=on")) refuse("can write");
     const sql = args.at(-1);
+    if (sql.includes("pg_terminate_backend")) {
+      if (!sql.includes("application_name = 'gctp-uat-backup'")) {
+        refuse("would end the work of others");
+      }
+      return world.dumpStays ? refuse("connection lost") : "1";
+    }
     if (sql.includes("pg_database_size")) return String(world.databaseSize);
     return world.applied.join("\n");
   }
   if (call.includes("pg_dump")) {
+    if (!call.includes("PGAPPNAME=gctp-uat-backup ")) refuse("no name");
     writeSync(stdio[1], world.dump ?? DUMP);
     return "";
   }
