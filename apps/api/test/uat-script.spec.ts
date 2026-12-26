@@ -1455,23 +1455,20 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(images(state)).toEqual(all(newImage));
     });
 
-    it("still goes back when nobody reads its output any more", async () => {
+    it("finishes when nobody reads its output any more", async () => {
       const { status, state } = await real(
-        "--force-recreate api",
-        BACK,
-        (w) => {
-          kept(w);
-          w.images[newImage.web].broken = true;
-        },
+        " build ",
+        MIGRATE,
+        withMigration,
         ({ script, goOn }) => {
           script.stdout!.destroy();
           script.stderr!.destroy();
           goOn();
         },
       );
-      expect(state.recreated.length).toBeGreaterThan(3);
-      expect(status).toBe(1);
-      expect(images(state)).toEqual(all(oldImage));
+      expect(images(state)).toEqual(all(newImage));
+      expect(state.applied).toEqual([FIRST, SECOND]);
+      expect(status).toBe(0);
     });
 
     it.each(signals)("%s during the build changes nothing", async (name) => {

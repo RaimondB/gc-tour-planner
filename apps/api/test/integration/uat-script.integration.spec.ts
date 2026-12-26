@@ -468,6 +468,54 @@ describe("pnpm uat on a real stack", { timeout: 600_000 }, () => {
     return { ...result, refused };
   }
 
+  it("leaves no dump running after an interrupt", async () => {
+    branch("interrupted", {
+      "packages/db/migrations/1000000000003_second.sql": `${HEADER}CREATE TABLE second (id int);\n`,
+      "packages/db/migrations/1000000000005_never.sql": `${HEADER}SELECT 1;\n`,
+    });
+    const line = deployLine("interrupted");
+    const before = containers();
+    const sessions = (name: string) =>
+      sql(
+        `SELECT count(*) FROM pg_stat_activity WHERE application_name = '${name}'`,
+      );
+    // The dump waits for this lock, so it is certainly busy when we interrupt.
+    const holder = spawn(docker, [
+      ...["exec", "-e", "PGAPPNAME=holder", before.postgres.id],
+      ...["psql", "-U", "gctp", "-c"],
+      "BEGIN; LOCK TABLE first; SELECT pg_sleep(300)",
+    ]);
+    try {
+      await expect
+        .poll(() => sessions("holder"), { timeout: 30_000 })
+        .toBe("1");
+      const [, , ...args] = line.split(" ");
+      const child = spawn(process.execPath, ["scripts/uat.mjs", ...args], {
+        ...command(),
+        stdio: ["ignore", "ignore", "pipe"],
+      });
+      let stderr = "";
+      child.stderr.on("data", (data) => (stderr += data));
+      const closed = new Promise((resolve) => child.on("close", resolve));
+      await expect
+        .poll(() => sessions("gctp-uat-backup"), { timeout: 120_000 })
+        .toBe("1");
+      child.kill("SIGINT");
+      expect(await closed).toBe(1);
+      expect(stderr).toContain("the backup failed: interrupted");
+      await expect.poll(() => sessions("gctp-uat-backup")).toBe("0");
+      expect(sessions("holder")).toBe("1");
+    } finally {
+      sql(
+        "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = 'holder'",
+      );
+      holder.kill();
+    }
+    const files = readdirSync(join(top, "backups"));
+    expect(files.filter((file) => file.endsWith(".partial"))).toEqual([]);
+    expect(containers()).toEqual(before);
+  });
+
   it("finishes a deploy that was killed during its migration", async () => {
     const commit = branch("slow", {
       "packages/db/migrations/1000000000003_second.sql": `${HEADER}CREATE TABLE second (id int);\n`,
