@@ -56,7 +56,8 @@ export interface PlanningState {
     /** The user opened or planned a tour since: the answer leaves it alone. */
     tourIsNewer: boolean;
   } | null;
-  planError: Error | null;
+  /** Why the last plan failed, and the tour on screen at that moment. */
+  failedPlan: { error: Error; shown: PlanResult | null } | null;
   searchError: Error | null;
 }
 
@@ -79,7 +80,7 @@ export const NOTHING_PLANNED: PlanningState = {
   unsaved: NO_TOUR,
   planning: null,
   searching: null,
-  planError: null,
+  failedPlan: null,
   searchError: null,
 };
 
@@ -109,7 +110,12 @@ export type PlanningStep =
       target: SaveTarget | null;
     }
   | { type: "planReady"; request: number; plan: PlanResult }
-  | { type: "planFailed"; request: number; error: Error }
+  | {
+      type: "planFailed";
+      request: number;
+      error: Error;
+      shown: PlanResult | null;
+    }
   /** The user asked for a saved tour; it may still have to load. */
   | { type: "tourOpening" }
   | { type: "tourOpened" }
@@ -133,7 +139,7 @@ export function planningStep(
         searching: { request: step.request, key: step.key, tourIsNewer: false },
         searchError: null,
         planning: null,
-        planError: null,
+        failedPlan: null,
       };
     case "clustersFound": {
       if (s.searching?.request !== step.request) return s;
@@ -172,6 +178,7 @@ export function planningStep(
         unsaved: other
           ? { ...s.unsaved, plan: null, plannedKey: null }
           : s.unsaved,
+        failedPlan: other ? null : s.failedPlan,
       };
     }
     case "clusterFocused":
@@ -225,7 +232,7 @@ export function planningStep(
           clusterId: step.clusterId,
           target: step.target,
         },
-        planError: null,
+        failedPlan: null,
         searching: s.searching && { ...s.searching, tourIsNewer: true },
         found: { ...s.found, chosenClusterId: step.clusterId },
       };
@@ -247,13 +254,17 @@ export function planningStep(
     }
     case "planFailed":
       if (s.planning?.request !== step.request) return s;
-      return { ...s, planning: null, planError: step.error };
+      return {
+        ...s,
+        planning: null,
+        failedPlan: { error: step.error, shown: step.shown },
+      };
 
     case "tourOpening":
       return {
         ...s,
         planning: null,
-        planError: null,
+        failedPlan: null,
         searching: s.searching && { ...s.searching, tourIsNewer: true },
       };
     case "tourOpened":

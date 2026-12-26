@@ -135,18 +135,27 @@ describe("a plan", () => {
       type: "planFailed",
       request: 3,
       error: new Error("late"),
+      shown: PLAN,
     };
     expect(after([failed], before)).toBe(before);
   });
 
-  it("that fails leaves the one before, and says why until the next", () => {
-    const error = new Error("Caches not found");
+  it("that fails leaves the one before, and says why until something else", () => {
+    const why = { error: new Error("Caches not found"), shown: PLAN };
     const s = after(
-      [start(3), { type: "planFailed", request: 3, error }],
+      [start(3), { type: "planFailed", request: 3, ...why }],
       PLANNED,
     );
-    expect(s).toEqual({ ...PLANNED, planError: error });
-    expect(after([start(4)], s).planError).toBeNull();
+    expect(s).toEqual({ ...PLANNED, failedPlan: why });
+    const samePick: PlanningStep = { type: "clusterPicked", id: "c2" };
+    expect(after([samePick], s).failedPlan).toEqual(why);
+    for (const next of [
+      start(4),
+      search(4),
+      { type: "clusterPicked", id: "c1" },
+      { type: "tourOpening" },
+    ] satisfies PlanningStep[])
+      expect(after([next], s).failedPlan, next.type).toBeNull();
   });
 });
 

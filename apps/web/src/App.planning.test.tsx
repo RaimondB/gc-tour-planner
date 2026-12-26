@@ -75,6 +75,8 @@ interface Circle {
   onRadiusChange: (radiusM: number) => void;
 }
 let circle: Circle;
+let selectOnMap: (ids: ReadonlySet<number>) => void;
+let drawOnMap: (ring: [number, number][]) => void;
 /** Every zoom to something, by a map that does nothing else. */
 const fitBounds = vi.fn();
 const map = {
@@ -100,6 +102,9 @@ vi.mock("./features/map/MapView.js", () => ({
       if ("onOpenSavedTour" in props)
         openOnMap = props.onOpenSavedTour as typeof openOnMap;
       if ("onRadiusChange" in props) circle = props as Circle;
+      if ("onSelectionChange" in props)
+        selectOnMap = props.onSelectionChange as typeof selectOnMap;
+      if ("onDrawn" in props) drawOnMap = props.onDrawn as typeof drawOnMap;
     }
     return null;
   },
@@ -232,6 +237,8 @@ const cluster = (id: string, cacheIds: number[]): ClusterCandidate => ({
 
 const A = "tour-a";
 const B = "tour-b";
+/** Only in the tests that add it. */
+const C = "tour-c";
 
 function answerLater<T>() {
   let resolve!: (v: T) => void;
@@ -733,6 +740,193 @@ describe("an unsaved tour and the saved tours", () => {
       expect(alert()).toBe(MESSAGE);
       await tapTour(B);
       await sees("5.0 km");
+      await tapTour(A);
+      await sees("3.0 km");
+      expect(alert()).toBeNull();
+    });
+  });
+
+  describe("when planning fails", () => {
+    const MESSAGE = "Not planned. Check your connection and try again.";
+    const alert = () => screen.queryByRole("alert")?.textContent ?? null;
+    /** The message is there once, in the same block as the button. */
+    const saysSoBy = (name: string | RegExp, block: string) => {
+      expect(alert()).toBe(MESSAGE);
+      expect(screen.getByRole("alert").closest(block)).toBe(
+        button(name).closest(block),
+      );
+    };
+    const noConnection = () => new TypeError("Failed to fetch");
+    async function failTo(name: string | RegExp): Promise<void> {
+      planLoop.mockRejectedValueOnce(noConnection());
+      await click(name);
+    }
+
+    it.each([
+      ["there is no connection", noConnection()],
+      ["the server fails", new ApiError(503, "/tours/plan", "<html>")],
+    ])("says so by Replan when %s, until the next try", async (_, error) => {
+      renderApp();
+      await tapTour(A);
+      await sees("3.0 km");
+      planLoop.mockRejectedValueOnce(error);
+      await click("Replan");
+      saysSoBy("Replan", ".command-panel__peek");
+      expect(screen.queryByText(/Failed to fetch|503/)).toBeNull();
+      expect(shownKm()).toBe("3.0 km");
+      expect(button("Replan").disabled).toBe(false);
+      expect(planLoop).toHaveBeenCalledTimes(1);
+
+      const answer = answerLater<PlanResult>();
+      planLoop.mockReturnValueOnce(answer.promise);
+      await click("Replan");
+      expect(alert()).toBeNull();
+      await act(async () => answer.resolve(plan(2, [1, 2])));
+      await sees("2.0 km");
+      expect(alert()).toBeNull();
+    });
+
+    it("says so by the button of a cluster, also on the next step", async () => {
+      startAt("clusters");
+      renderApp();
+      await findClusters();
+      await failTo(/^Plan cluster #1/);
+      saysSoBy(/^Plan cluster #1/, ".command-panel__peek");
+      expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+      await click(/Plan & export/);
+      saysSoBy("Plan", ".command-panel__peek");
+      expect(screen.queryByText(/Failed to fetch/)).toBeNull();
+    });
+
+    it("says so by the button of a selection made by hand", async () => {
+      startAt("clusters");
+      renderApp();
+      await findClusters();
+      await act(async () => selectOnMap(new Set([1, 2])));
+      await failTo(/^Plan this set/);
+      saysSoBy(/^Plan this set/, ".selected-set");
+    });
+
+    it("says so by the button of a drawn area", async () => {
+      startAt("clusters");
+      renderApp();
+      await findClusters();
+      await act(async () =>
+        drawOnMap([
+          [4.99, 51.99],
+          [5.02, 51.99],
+          [5.02, 52.01],
+          [4.99, 52.01],
+        ]),
+      );
+      await waitFor(() =>
+        expect(button("Plan your area").disabled).toBe(false),
+      );
+      await failTo("Plan your area");
+      saysSoBy("Plan your area", ".drawn-area");
+    });
+
+    it("says so by 'Replan without them', and by Replan after coming back", async () => {
+      tours.set(C, {
+        ...tour(C, "Tour C", plan(6, [1, 2, 3])),
+        unavailableCaches: [{ id: 3, status: "archived" }],
+      } as SavedTourDetail);
+      renderApp();
+      await tapTour(C);
+      await sees("6.0 km");
+      await failTo("Replan without them");
+      saysSoBy("Replan without them", ".tour-cache-notice");
+      await visit("/tours");
+      await visit("/");
+      saysSoBy("Replan", ".command-panel__peek");
+      await failTo("Replan without them");
+      saysSoBy("Replan without them", ".tour-cache-notice");
+      await failTo("Replan");
+      saysSoBy("Replan", ".command-panel__peek");
+    });
+
+    it("shows any other refusal as before, below the buttons", async () => {
+      renderApp();
+      await tapTour(A);
+      await sees("3.0 km");
+      planLoop.mockRejectedValueOnce(
+        new ApiError(422, "/tours/plan", "No route"),
+      );
+      await click("Replan");
+      expect(alert()).toBeNull();
+      const text = screen.getByText("422 /tours/plan: No route");
+      expect(text.closest(".command-panel__peek")).toBeNull();
+    });
+
+    it("still says so when it failed on another page", async () => {
+      renderApp();
+      await tapTour(A);
+      await sees("3.0 km");
+      const answer = answerLater<PlanResult>();
+      planLoop.mockReturnValueOnce(answer.promise);
+      await click("Replan");
+      await visit("/tours");
+      await act(async () => answer.reject(noConnection()));
+      await visit("/");
+      expect(alert()).toBe(MESSAGE);
+      expect(shownKm()).toBe("3.0 km");
+      expect(planLoop).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't say so about another tour", async () => {
+      renderApp();
+      await tapTour(A);
+      await sees("3.0 km");
+      await failTo("Replan");
+      await tapTour(B);
+      await sees("5.0 km");
+      expect(alert()).toBeNull();
+    });
+
+    it("doesn't say so about another cluster or a new search", async () => {
+      startAt("clusters");
+      renderApp();
+      await findClusters();
+      await failTo(/^Plan cluster #1/);
+      await click(/#2/);
+      expect(alert()).toBeNull();
+      await failTo(/^Plan cluster #2/);
+      expect(alert()).toBe(MESSAGE);
+      await act(async () => circle.onRadiusChange(600));
+      await findClusters();
+      expect(alert()).toBeNull();
+    });
+
+    it("doesn't say so once the tour is deleted", async () => {
+      startAt("clusters");
+      renderApp();
+      await findClusters();
+      await tapTour(A);
+      await sees("3.0 km");
+      await failTo("Replan");
+      await visit("/tours");
+      vi.stubGlobal("confirm", () => true);
+      await inRow("Tour A", /^Delete/);
+      await waitFor(() => expect(screen.queryByText("Tour A")).toBeNull());
+      await visit("/");
+      await toClusters();
+      await act(async () => selectOnMap(new Set([1, 2])));
+      expect(button(/^Plan this set/).disabled).toBe(false);
+      expect(alert()).toBeNull();
+    });
+
+    it("doesn't tell the next account", async () => {
+      renderApp();
+      await tapTour(A);
+      await sees("3.0 km");
+      await failTo("Replan");
+      expect(alert()).toBe(MESSAGE);
+      act(() => {
+        startAccountEpoch();
+        setCurrentAccount(null);
+        setCurrentAccount("ben");
+      });
+      expect(alert()).toBeNull();
       await tapTour(A);
       await sees("3.0 km");
       expect(alert()).toBeNull();

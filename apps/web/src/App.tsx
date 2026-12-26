@@ -16,6 +16,7 @@ import {
   MAX_LOOP_CACHES,
   deadTourCaches,
   tourDone,
+  tourNeedsUpdate,
   type ClusterCandidate,
   type SavedTourDetail,
   type SavedTourSummary,
@@ -27,6 +28,7 @@ import {
   listCachesByIds,
   saveTour,
   saveTourPreview,
+  serverUnavailable,
   tourPreviewUrl,
   updateTour,
 } from "./lib/api.js";
@@ -1410,6 +1412,22 @@ export default function App(): JSX.Element {
     planIds,
   ]);
 
+  // Where a failed plan is told: by the button that asked for it. After a visit
+  // to another page that is the step's own Replan, which is always in view.
+  const [replannedInNotice, setReplannedInNotice] = useState(false);
+  const toldInNotice =
+    replannedInNotice &&
+    viewingOpenedTour &&
+    openedDetail !== null &&
+    tourNeedsUpdate(openedDetail);
+  const notPlanned = serverUnavailable(planError) ? (
+    <p className="error" role="alert">
+      Not planned. Check your connection and try again.
+    </p>
+  ) : null;
+  /** Any other reason, as the server gave it. */
+  const planRefusal = notPlanned ? null : planError;
+
   // "Find clusters →" on the Find step: navigate straight to the carousel when
   // clusters already exist and are fresh (no recompute); otherwise discover.
   const goToClusters = useCallback(() => {
@@ -1714,6 +1732,7 @@ export default function App(): JSX.Element {
                 ? "Pick a start point first"
                 : null
           }
+          notPlanned={chosenClusterId === "area" ? notPlanned : null}
           onStartDrawing={() => setDrawingArea(true)}
           onCancelDrawing={stopDrawing}
           onPlan={planArea}
@@ -1781,6 +1800,7 @@ export default function App(): JSX.Element {
                   <li className="muted">+{selectedCacheIds.size - 8} more…</li>
                 )}
               </ul>
+              {chosenClusterId === "manual" && notPlanned}
               <div className="selected-set__actions">
                 <button
                   type="button"
@@ -1845,6 +1865,7 @@ export default function App(): JSX.Element {
               />
               {chosenCluster ? (
                 <>
+                  {notPlanned}
                   <button
                     type="button"
                     className="primary"
@@ -1930,7 +1951,10 @@ export default function App(): JSX.Element {
                 // Save is the step's one primary; Replan leads only once the
                 // plan no longer matches the settings.
                 className={planStale ? "primary" : "secondary"}
-                onClick={replan}
+                onClick={() => {
+                  setReplannedInNotice(false);
+                  replan();
+                }}
                 disabled={planning || needsPickedStart || !online}
                 title={!online ? OFFLINE_REASON : undefined}
               >
@@ -1942,6 +1966,7 @@ export default function App(): JSX.Element {
               </button>
             )}
           </div>
+          {!toldInNotice && notPlanned}
           <div className="button-row">
             <a
               className="tour-peek__navigate"
@@ -2145,6 +2170,7 @@ export default function App(): JSX.Element {
                   : "Plan"}
             </button>
           </div>
+          {notPlanned}
         </div>
       );
     }
@@ -2222,7 +2248,7 @@ export default function App(): JSX.Element {
             onPlanCluster={frameCluster}
             planPending={planning}
             planPendingClusterId={planning ? chosenClusterId : null}
-            planError={planError}
+            planError={planRefusal}
             onDiscover={onDiscover}
             discoverPending={searching}
             discoverError={searchError}
@@ -2240,7 +2266,7 @@ export default function App(): JSX.Element {
           pickedStart={pickedStart}
           onClearPickedStart={() => pickStart(null)}
         />
-        {planError && <p className="error">{planError.message}</p>}
+        {planRefusal && <p className="error">{planRefusal.message}</p>}
         {viewingOpenedTour && openedDetail && (
           <TourFindStatus tour={openedDetail} />
         )}
@@ -2250,7 +2276,11 @@ export default function App(): JSX.Element {
             online={online}
             canReplan={canReplan}
             replanPending={planning}
-            onReplan={replan}
+            notPlanned={toldInNotice ? notPlanned : null}
+            onReplan={() => {
+              setReplannedInNotice(true);
+              replan();
+            }}
             onDeleted={() => tourDeleted(openedDetail.id)}
           />
         )}

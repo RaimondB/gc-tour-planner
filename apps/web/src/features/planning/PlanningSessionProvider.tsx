@@ -79,6 +79,7 @@ interface PlanningSessionValue extends FoundClusters {
   editingTour: SaveTarget | null;
   plan: (request: PlanRequest) => Promise<void>;
   planning: boolean;
+  /** Why the last plan failed, while the same tour, or none, is on screen. */
   planError: Error | null;
 
   /** How far saving is; it goes on when the user leaves the map. */
@@ -232,7 +233,12 @@ export function PlanningSessionProvider({
         setFailedOpen(null);
         setActiveStep("tour");
       } catch (err) {
-        step({ type: "planFailed", request, error: err as Error });
+        step({
+          type: "planFailed",
+          request,
+          error: err as Error,
+          shown: shownPlan.current,
+        });
       }
     },
     [step, openTourId, detail, editingTour, closeTour, setActiveStep],
@@ -335,7 +341,10 @@ export function PlanningSessionProvider({
       editingTour,
       plan,
       planning: state.planning !== null,
-      planError: state.planError,
+      planError:
+        state.failedPlan !== null && state.failedPlan.shown === planOnScreen
+          ? state.failedPlan.error
+          : null,
       saving,
       setSaving,
       saveFailed:
@@ -360,7 +369,7 @@ export function PlanningSessionProvider({
       state.searching,
       state.searchError,
       state.planning,
-      state.planError,
+      state.failedPlan,
       activeStep,
       setActiveStep,
       discover,
