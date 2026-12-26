@@ -154,7 +154,12 @@ describe("pnpm uat on a real stack", { timeout: 600_000 }, () => {
   const git = (...args: string[]) =>
     execFileSync(
       "git",
-      ["-c", "user.name=Test", "-c", "user.email=test@example.org", ...args],
+      [
+        ...["-c", "user.name=Test", "-c", "user.email=test@example.org"],
+        // The machine's own git settings must not matter.
+        ...["-c", "commit.gpgsign=false", "-c", "merge.ff=true"],
+        ...args,
+      ],
       { cwd: main, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
     ).trim();
   const real = (...args: string[]) =>
