@@ -19,7 +19,7 @@ interface MapOptions {
 }
 let loadsByItself = true;
 class FakeMap {
-  style: { getLayer: (id: string) => undefined } | null = {
+  style: { getLayer: (id: string) => object | undefined } | null = {
     getLayer: () => undefined,
   };
   private handlers = new Map<string, Set<(...a: unknown[]) => void>>();
@@ -54,9 +54,37 @@ class FakeMap {
     };
     return this.on(event, wrap);
   }
-  fire(event: string): void {
-    for (const cb of [...(this.handlers.get(event) ?? [])]) cb({});
+  fire(event: string, data: object = {}): void {
+    for (const cb of [...(this.handlers.get(event) ?? [])]) cb(data);
   }
+  /** What a layer has drawn. */
+  drawn = new Set<string>();
+  private sources = new Map<string, { setData: () => void }>();
+  addSource(id: string): void {
+    this.sources.set(id, { setData: () => undefined });
+  }
+  getSource(id: string): object | undefined {
+    return this.sources.get(id);
+  }
+  addLayer({ id }: { id: string }): void {
+    this.drawn.add(id);
+    this.style = {
+      getLayer: (l) => (this.drawn.has(l) ? { id: l } : undefined),
+    };
+  }
+  moveLayer(): void {}
+  setPaintProperty(): void {}
+  setLayoutProperty(): void {}
+  hasImage(): boolean {
+    return true;
+  }
+  getStyle(): { layers: [] } {
+    return { layers: [] };
+  }
+  private zoomHandler = { isEnabled: () => false };
+  scrollZoom = this.zoomHandler;
+  touchZoomRotate = this.zoomHandler;
+  doubleClickZoom = this.zoomHandler;
   /** Simulate the OS reclaiming the GPU while backgrounded. */
   loseContext(): void {
     this.style = null;
@@ -66,7 +94,7 @@ class FakeMap {
     this.style = { getLayer: () => undefined };
     this.fire("webglcontextrestored");
   }
-  getLayer(id: string): undefined {
+  getLayer(id: string): object | undefined {
     // Throws "Cannot read properties of null (reading 'getLayer')" when dead.
     return this.style!.getLayer(id);
   }
@@ -139,6 +167,8 @@ afterEach(() => {
 // Imported AFTER the mock is registered.
 const { MapView } = await import("./MapView.js");
 const { useMap, isMapStyleLive, MapContext } = await import("./MapContext.js");
+const { RadiusLayer } = await import("./RadiusLayer.js");
+const { DEFAULT_SEARCH } = await import("../../lib/search-params.js");
 
 /** A layer whose cleanup drops its layer the way the real layers do. */
 function LayerWithGetLayerCleanup(): null {
@@ -238,6 +268,31 @@ describe("a map that is still loading", () => {
     expect(viewOf(lastMap)).toEqual(TOUR);
     act(() => lastMap!.fire("moveend"));
     expect(stored).toEqual(TOUR);
+  });
+
+  it("draws no search circle and keeps the search centre until it has loaded", () => {
+    const onCenterChange = vi.fn();
+    render(
+      <MapView initialCenter={START.center} initialZoom={START.zoom}>
+        <RadiusLayer
+          params={DEFAULT_SEARCH}
+          interactive
+          onCenterChange={onCenterChange}
+        />
+      </MapView>,
+    );
+    const byUser = { originalEvent: {} };
+    lastMap!.center = TOUR.center;
+    act(() => lastMap!.fire("moveend", byUser));
+    expect([...lastMap!.drawn]).toEqual([]);
+    expect(onCenterChange).not.toHaveBeenCalled();
+
+    act(() => lastMap!.fire("load"));
+    expect(lastMap!.drawn.size).toBeGreaterThan(0);
+    act(() => lastMap!.fire("moveend"));
+    expect(onCenterChange).not.toHaveBeenCalled(); // not moved by the user
+    act(() => lastMap!.fire("moveend", byUser));
+    expect(onCenterChange).toHaveBeenCalledExactlyOnceWith(TOUR.center);
   });
 
   it("doesn't react to a tap yet", () => {

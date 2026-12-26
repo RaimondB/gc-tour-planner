@@ -717,6 +717,14 @@ describe("an unsaved tour and the saved tours", () => {
       expect(button(/Save changes/).title).toContain("Tour A (copy)");
     });
 
+    it("doesn't call a tour gone when the server fails", async () => {
+      await tapTour(A);
+      await sees("3.0 km");
+      updateTour.mockRejectedValueOnce(new ApiError(500, "/tours", "{}"));
+      await click(/Save changes/);
+      expect(alert()).toBe(MESSAGE);
+    });
+
     it("doesn't say so again when a tour is opened anew", async () => {
       await tapTour(A);
       await sees("3.0 km");
