@@ -20,7 +20,11 @@ import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
 
-process.setMaxListeners(0);
+// Every run loads the script again, which listens to these again. Node's warning
+// about that would come in the error output of a test.
+for (const emitter of [process, process.stdout, process.stderr]) {
+  emitter.setMaxListeners(0);
+}
 process.env.UAT_RETRY_MS = "0";
 
 const DUMP = "a complete dump";

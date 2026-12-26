@@ -9,6 +9,7 @@
 
 import { fork, spawn, spawnSync, type ChildProcess } from "node:child_process";
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -1207,8 +1208,11 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
     ["deploy", MIGRATE, withMigration],
     ["back", BACK, kept],
   ])("at every point of a %s", (_, line, change) => {
+    // In parts, because a busy machine needs a few times longer for them.
+    const parts = (events: string[]) =>
+      events.flatMap((event) => [0, 1].map((part) => [event, part] as const));
     const eachCall = async (
-      events: string[],
+      [event, part]: readonly [string, number],
       test: (
         result: Result & { root: string },
         call: string,
@@ -1216,17 +1220,15 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
     ) => {
       const { calls } = await uat(line, change);
       expect(calls.length).toBeGreaterThan(50);
-      for (const event of events) {
-        for (let at = 1; at <= calls.length; at++) {
-          const call = `${event} at ${at}: ${calls[at - 1]}`;
-          const result = await uat(line, change, { at, event });
-          try {
-            await test(result, call);
-          } catch (error) {
-            throw new Error(`${call}\n${result.stdout}${result.stderr}`, {
-              cause: error,
-            });
-          }
+      for (let at = 1 + part; at <= calls.length; at += 2) {
+        const call = `${event} at ${at}: ${calls[at - 1]}`;
+        const result = await uat(line, change, { at, event });
+        try {
+          await test(result, call);
+        } catch (error) {
+          throw new Error(`${call}\n${result.stdout}${result.stderr}`, {
+            cause: error,
+          });
         }
       }
     };
@@ -1245,35 +1247,100 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(left).toEqual(["lock"]);
     };
 
-    it("ends on one whole version when a call fails", async () => {
-      await eachCall(["fail", "fail-after"], async (result) => {
-        expectWhole(result);
-        if (result.status === 0) return;
-        expect(result.status).toBe(1);
-        const migrated = result.state.applied.includes(SECOND);
-        if (migrated) expect(result.stderr).toContain(SECOND);
-        expect(result.journal && !migrated).toBe(false);
-      });
-    });
+    it.each(parts(["fail", "fail-after"]))(
+      "ends on one whole version (%s, part %i)",
+      async (...part) => {
+        await eachCall(part, (result) => {
+          expectWhole(result);
+          if (result.status === 0) return;
+          expect(result.status).toBe(1);
+          const migrated = result.state.applied.includes(SECOND);
+          if (migrated) expect(result.stderr).toContain(SECOND);
+          expect(result.journal && !migrated).toBe(false);
+        });
+      },
+    );
 
-    it("stops before the first change, or finishes, on an interrupt", async () => {
-      await eachCall(["interrupt"], (result) => {
-        expectWhole(result);
-        if (result.status !== 0) {
-          expect(result.stderr).toContain("interrupted");
-          expect(result.state.applied).toEqual([FIRST]);
-          expectUntouched(result);
-        }
-      });
-    });
+    it.each(parts(["interrupt"]))(
+      "stops before the first change, or finishes (%s, part %i)",
+      async (...part) => {
+        await eachCall(part, (result) => {
+          expectWhole(result);
+          if (result.status !== 0) {
+            expect(result.stderr).toContain("interrupted");
+            expect(result.state.applied).toEqual([FIRST]);
+            expectUntouched(result);
+          }
+        });
+      },
+    );
 
-    it("works when the same line runs again after a kill", async () => {
-      await eachCall(
-        ["kill-before", "kill-during", "kill-after"],
-        async (result) => {
+    it.each(parts(["kill-before", "kill-during", "kill-after"]))(
+      "works when the same line runs again (%s, part %i)",
+      async (...part) => {
+        await eachCall(part, async (result) => {
           if (result.status === "killed") await expectFinished(result);
+        });
+      },
+    );
+  });
+
+  describe("a backup folder that can't be used", () => {
+    const half = `uat-20260101T000000000Z-before-${OLD}.dump.partial`;
+    const spoil: [string, (backups: string) => void][] = [
+      [
+        "is a file",
+        (dir) => {
+          rmSync(dir, { recursive: true });
+          writeFileSync(dir, "");
         },
-      );
+      ],
+      ["can't be read", (dir) => chmodSync(dir, 0o300)],
+      [
+        "can't be written and has half a backup",
+        (dir) => {
+          writeFileSync(join(dir, half), "");
+          chmodSync(dir, 0o500);
+        },
+      ],
+    ];
+    const spoiled = (change: (backups: string) => void) => {
+      const { root, backups } = mainFolder();
+      change(backups);
+      return { root, restore: () => chmodSync(backups, 0o700) };
+    };
+
+    it.each(spoil)("doesn't stop a way back when it %s", async (_, change) => {
+      const { root, restore } = spoiled(change);
+      const state = world();
+      kept(state);
+      try {
+        const result = await runIn(root, BACK, state);
+        expect(result.stderr).toBe("");
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain("! leftovers in UAT_BACKUP_DIR stay");
+        expect(images(result.state)).toEqual(all(newImage));
+      } finally {
+        restore();
+      }
+    });
+
+    it.each(spoil)("refuses a migration when it %s", async (_, change) => {
+      const { root, restore } = spoiled(change);
+      const state = world();
+      withMigration(state);
+      try {
+        for (const line of ["check claude/x", MIGRATE]) {
+          const { stderr, status } = await runIn(root, line, state);
+          expect(stderr).toMatch(
+            /UAT_BACKUP_DIR in infra\/.env (is not an existing folder|can't be read and written)/,
+          );
+          expect(stderr).not.toContain("Error");
+          expect(status).toBe(1);
+        }
+      } finally {
+        restore();
+      }
     });
   });
 
