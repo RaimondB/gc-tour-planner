@@ -104,6 +104,8 @@ Playwright traps seen here:
   gets an account of its own, deleted after it, so write no clean-up. Tests may
   share base data they only read; what one test changes, no other test reads or
   changes, in any order. A unit test checks the import and lists the exceptions.
+- Data that belongs to no account (region requests) has one spec that writes it,
+  and that spec removes it again.
 - An API call outside the page (`page.request`, `request`) has the test's
   session, so a change needs the CSRF token: use `apiOutsidePage`
   (`e2e/saved-tours.ts`).

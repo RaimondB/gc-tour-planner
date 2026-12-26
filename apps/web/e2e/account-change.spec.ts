@@ -217,7 +217,9 @@ test("a session that expires on the map stays on the sign-in page", async ({
   await page.waitForTimeout(1000);
   const paths = await watchPaths(page);
   server.session = null;
-  await radius.click();
+  // The click asks for caches. On a slow machine the map still asks for the
+  // tour's walks before it: then the app signs out first, and the button is gone.
+  await Promise.race([radius.click(), page.waitForURL(/\/login$/)]);
   await expect(page).toHaveURL(/\/login$/, { timeout: 15_000 });
   await page.waitForTimeout(3000);
   expect(await paths()).toEqual(["/", "/login"]);

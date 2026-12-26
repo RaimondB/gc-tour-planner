@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { randomBytes } from "node:crypto";
 import type { APIRequestContext } from "@playwright/test";
 import { expect, test } from "./account.js";
 
@@ -22,6 +23,15 @@ test("ask for a region on the landing page, then withdraw it", async ({
   page,
   request,
 }) => {
+  // Limited to a few per hour per address: this request gets one of its own.
+  await page.route("**/api/region-requests", (route) =>
+    route.continue({
+      headers: {
+        ...route.request().headers(),
+        "CF-Connecting-IP": `e2e-${randomBytes(8).toString("hex")}`,
+      },
+    }),
+  );
   const before = await demandTotal(request);
 
   await page.goto("/welcome#coverage");
