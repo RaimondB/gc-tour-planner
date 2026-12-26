@@ -116,8 +116,8 @@ and `urt` (api time) per request, so `rt − urt` is the upload transfer.
   `immutable`. Browsers byte-check imported scripts on SW update, so a stable
   name is fine.
 - Any flow that clears caches must keep `shared-files`, or it drops a pending
-  share. (The Access reconnect gate only unregisters the SW; Cache Storage
-  survives that.)
+  share. Signing out or a change of account removes it on purpose. (The Access
+  reconnect gate only unregisters the SW; Cache Storage survives that.)
 - The config (manifest `share_target`, denylist, `importScripts` name) lives in
   `src/lib/pwa-config.ts` so tests lock it alongside the nginx locations; the SW
   script itself is tested by running it in a fake SW global.
