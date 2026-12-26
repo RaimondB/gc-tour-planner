@@ -709,8 +709,10 @@ export default function App(): JSX.Element {
     searchAreaChanged();
   }, [params.center, params.radiusM, searchAreaChanged]);
 
+  const [searchedInPanel, setSearchedInPanel] = useState(false);
   const onDiscover = useCallback(() => {
     if (!online) return;
+    setSearchedInPanel(false);
     void discover(discoverRequest(params, planSettings));
   }, [online, discover, params, planSettings]);
 
@@ -1412,8 +1414,9 @@ export default function App(): JSX.Element {
     planIds,
   ]);
 
-  // Where a failed plan is told: by the button that asked for it. After a visit
-  // to another page that is the step's own Replan, which is always in view.
+  // Where a failed plan or search is told: by the button that asked for it.
+  // After a visit to another page that is the top of the panel, which is always
+  // in view.
   const [replannedInNotice, setReplannedInNotice] = useState(false);
   const toldInNotice =
     replannedInNotice &&
@@ -1425,8 +1428,15 @@ export default function App(): JSX.Element {
       Not planned. Check your connection and try again.
     </p>
   ) : null;
+  const searchFailed = serverUnavailable(searchError) ? (
+    <p className="error" role="alert">
+      Search failed. Check your connection and try again.
+    </p>
+  ) : null;
+  const searchFailedOnTop = searchedInPanel ? null : searchFailed;
   /** Any other reason, as the server gave it. */
   const planRefusal = notPlanned ? null : planError;
+  const searchRefusal = searchFailed ? null : searchError;
 
   // "Find clusters →" on the Find step: navigate straight to the carousel when
   // clusters already exist and are fresh (no recompute); otherwise discover.
@@ -1761,6 +1771,7 @@ export default function App(): JSX.Element {
         selectedCacheIds.size === 0;
       return (
         <div className="step-peek step-peek--stack">
+          {drawPairsWithDiscover && searchFailedOnTop}
           {drawPairsWithDiscover ? (
             <div className="button-row">
               {drawnAreaCard}
@@ -1840,6 +1851,7 @@ export default function App(): JSX.Element {
           {clustersStale && (
             <div className="stale-banner">
               Search area changed — clusters may be out of date.
+              {searchFailedOnTop}
               <button
                 type="button"
                 className="primary"
@@ -1851,6 +1863,7 @@ export default function App(): JSX.Element {
               </button>
             </div>
           )}
+          {!clustersStale && !drawPairsWithDiscover && searchFailedOnTop}
           {!hasClusters && !clustersStale && !drawPairsWithDiscover && discover}
           {hasClusters && (
             <>
@@ -2249,9 +2262,13 @@ export default function App(): JSX.Element {
             planPending={planning}
             planPendingClusterId={planning ? chosenClusterId : null}
             planError={planRefusal}
-            onDiscover={onDiscover}
+            onDiscover={() => {
+              onDiscover();
+              setSearchedInPanel(true);
+            }}
             discoverPending={searching}
-            discoverError={searchError}
+            searchFailed={searchedInPanel ? searchFailed : null}
+            discoverError={searchRefusal}
             online={online}
           />
         </>

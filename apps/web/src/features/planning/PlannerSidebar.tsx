@@ -247,6 +247,8 @@ export interface PlannerSidebarProps {
   planError: Error | null;
   onDiscover: () => void;
   discoverPending: boolean;
+  /** The message that the search asked for here failed, if it did. */
+  searchFailed: JSX.Element | null;
   discoverError: Error | null;
   /** Offline → cluster discovery (live API) is unavailable; the button disables. */
   online?: boolean;
@@ -284,6 +286,7 @@ export function PlannerSidebar({
   planError,
   onDiscover,
   discoverPending,
+  searchFailed,
   discoverError,
   online = true,
 }: PlannerSidebarProps) {
@@ -350,6 +353,7 @@ export function PlannerSidebar({
         />
       )}
 
+      {searchFailed}
       <div className="planner-actions">
         <button
           type="button"

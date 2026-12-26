@@ -933,6 +933,122 @@ describe("an unsaved tour and the saved tours", () => {
     });
   });
 
+  describe("when a search fails", () => {
+    const MESSAGE = "Search failed. Check your connection and try again.";
+    const alert = () => screen.queryByRole("alert")?.textContent ?? null;
+    const saysSoIn = (block: string) => {
+      expect(alert()).toBe(MESSAGE);
+      expect(screen.getByRole("alert").closest(block)).not.toBeNull();
+      expect(screen.queryByText(/Failed to fetch|503/)).toBeNull();
+    };
+    const noConnection = () => new TypeError("Failed to fetch");
+    async function failTo(target: HTMLElement): Promise<void> {
+      discoverClusters.mockRejectedValueOnce(noConnection());
+      await act(async () => void fireEvent.click(target));
+    }
+    /** The button in the panel below, which is there with any clusters. */
+    const inPanel = () =>
+      document.querySelector<HTMLElement>(".planner-actions button")!;
+    beforeEach(async () => {
+      startAt("clusters");
+      renderApp();
+      await waitFor(() =>
+        expect(button("Discover clusters").disabled).toBe(false),
+      );
+    });
+
+    it.each([
+      ["there is no connection", noConnection()],
+      ["the server fails", new ApiError(503, "/tours/clusters", "<html>")],
+    ])("says so by the button when %s, until a new try", async (_, error) => {
+      discoverClusters.mockRejectedValueOnce(error);
+      await click("Discover clusters");
+      saysSoIn(".command-panel__peek");
+      expect(button("Discover clusters").disabled).toBe(false);
+      expect(discoverClusters).toHaveBeenCalledTimes(1);
+
+      const answer = answerLater<unknown>();
+      discoverClusters.mockReturnValueOnce(answer.promise);
+      await click("Discover clusters");
+      expect(alert()).toBeNull();
+      await act(async () => answer.resolve(FOUND));
+      expect(cards()).toHaveLength(2);
+      expect(alert()).toBeNull();
+    });
+
+    it("says so by Re-discover, and keeps the clusters", async () => {
+      await findClusters();
+      await act(async () => circle.onRadiusChange(600));
+      await waitFor(() => expect(button("Re-discover").disabled).toBe(false));
+      await failTo(button("Re-discover"));
+      saysSoIn(".stale-banner");
+      expect(cards()).toEqual(["true", "false"]);
+    });
+
+    it("says so by the button in the panel, and in view after coming back", async () => {
+      await findClusters();
+      await failTo(inPanel());
+      saysSoIn(".planner-sidebar");
+      expect(
+        screen.getByRole("alert").closest(".command-panel__peek"),
+      ).toBeNull();
+      expect(cards()).toHaveLength(2);
+      await visit("/tours");
+      await visit("/");
+      saysSoIn(".command-panel__peek");
+    });
+
+    it("still says so when it failed on another page", async () => {
+      const answer = answerLater<unknown>();
+      discoverClusters.mockReturnValueOnce(answer.promise);
+      await click("Discover clusters");
+      await visit("/tours");
+      await act(async () => answer.reject(noConnection()));
+      await visit("/");
+      saysSoIn(".command-panel__peek");
+      expect(discoverClusters).toHaveBeenCalledTimes(1);
+    });
+
+    it("doesn't say so once a plan or a tour takes over", async () => {
+      await findClusters();
+      await failTo(inPanel());
+      expect(alert()).toBe(MESSAGE);
+      planLoop.mockReturnValueOnce(answerLater<PlanResult>().promise);
+      await click(/^Plan cluster #1/);
+      expect(alert()).toBeNull();
+
+      await failTo(inPanel());
+      expect(alert()).toBe(MESSAGE);
+      await tapTour(A);
+      await sees("3.0 km");
+      await toClusters();
+      expect(alert()).toBeNull();
+    });
+
+    it("shows any other refusal as before, in the panel", async () => {
+      discoverClusters.mockRejectedValueOnce(
+        new ApiError(422, "/tours/clusters", "Too large"),
+      );
+      await click("Discover clusters");
+      expect(alert()).toBeNull();
+      const text = screen.getByText("422 /tours/clusters: Too large");
+      expect(text.className).toBe("planner-error");
+    });
+
+    it("doesn't tell the next account", async () => {
+      await failTo(button("Discover clusters"));
+      expect(alert()).toBe(MESSAGE);
+      act(() => {
+        startAccountEpoch();
+        setCurrentAccount(null);
+        localStorage.setItem("gctp:account:ben:ui:active-step", '"clusters"');
+        setCurrentAccount("ben");
+      });
+      expect(button("Discover clusters")).toBeTruthy();
+      expect(alert()).toBeNull();
+    });
+  });
+
   it("hides the unsaved tour while another loads, and gives it up only then", async () => {
     startAt("clusters");
     renderApp();

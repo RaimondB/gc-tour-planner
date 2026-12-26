@@ -233,6 +233,7 @@ export function planningStep(
           target: step.target,
         },
         failedPlan: null,
+        searchError: null,
         searching: s.searching && { ...s.searching, tourIsNewer: true },
         found: { ...s.found, chosenClusterId: step.clusterId },
       };
@@ -265,6 +266,7 @@ export function planningStep(
         ...s,
         planning: null,
         failedPlan: null,
+        searchError: null,
         searching: s.searching && { ...s.searching, tourIsNewer: true },
       };
     case "tourOpened":

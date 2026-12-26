@@ -86,6 +86,12 @@ describe("a search", () => {
     ]);
     const s = after([{ type: "searchFailed", request: 3, error }], waiting);
     expect(s).toEqual({ ...PLANNED, searchError: error });
+    for (const next of [
+      search(4),
+      start(4),
+      { type: "tourOpening" },
+    ] satisfies PlanningStep[])
+      expect(after([next], s).searchError, next.type).toBeNull();
   });
 
   it("ignores the answer of a search that was followed by another", () => {
