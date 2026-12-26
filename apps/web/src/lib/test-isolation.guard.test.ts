@@ -48,7 +48,11 @@ describe("browser tests", () => {
         text.replace(/^import type \{[^}]*\} from "@playwright\/test";$/gm, ""),
       ),
     );
-    expect(files).toEqual(Object.keys(USE_PLAYWRIGHT_ITSELF).sort());
+    expect(
+      files,
+      "Take `test` and `expect` from ./account.js. For a type, write " +
+        '`import type { Page } from "@playwright/test"`, not `import { type Page }`.',
+    ).toEqual(Object.keys(USE_PLAYWRIGHT_ITSELF).sort());
   });
 });
 

@@ -5,13 +5,12 @@ import { expect, ownCalls, test, type Account } from "./account.js";
 
 /** Guards the fixture itself (account.ts): without its checks nothing else fails. */
 
-// Its own steps all pass, so only the fixture's check at the end can fail it.
-test.fail(
-  "a test that lost its session fails (✘ is right)",
-  async ({ context }) => {
-    await context.clearCookies();
-  },
-);
+test("a test that lost its session fails (✘ is right)", async ({ context }) => {
+  await context.clearCookies();
+  // Must fail from here on, so by the fixture's check at the end. A failure
+  // before this line counts as a normal one.
+  test.fail();
+});
 
 test.describe("after a test", () => {
   let account: Account | undefined;
