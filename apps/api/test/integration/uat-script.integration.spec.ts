@@ -463,6 +463,48 @@ describe("pnpm uat on a real stack", { timeout: 600_000 }, () => {
     expect(status).toBe(0);
   });
 
+  it("sees an edit in a merge commit, and no edit in a plain merge", () => {
+    const file = "packages/db/migrations/1000000000003_second.sql";
+    const text = (type: string) =>
+      `${HEADER}CREATE TABLE second (id ${type});\n`;
+    const short = (commit: string) => commit.slice(0, 12);
+    const push = (name: string) => {
+      git("push", "-q", "origin", name);
+      const commit = git("rev-parse", "HEAD");
+      git("checkout", "-q", "main");
+      const { stdout, status } = uat(`pnpm uat check ${name}`);
+      expect(status).toBe(0);
+      git("checkout", "-q", name);
+      return { commit, stdout };
+    };
+    branch("side", { "side.txt": "side" });
+
+    branch("plain-merge", { [file]: text("int") });
+    git("checkout", "-q", "plain-merge");
+    git("merge", "-q", "--no-edit", "origin/side");
+    const plain = push("plain-merge");
+    git("checkout", "-q", "main");
+
+    const added = branch("merge-edit", { [file]: text("int") });
+    git("checkout", "-q", "merge-edit");
+    git("merge", "-q", "--no-commit", "--no-ff", "origin/side");
+    write({ [file]: text("bigint") });
+    git("commit", "-qam", "merge with an edit");
+    const edited = push("merge-edit");
+    write({ [file]: text("int") });
+    git("commit", "-qam", "put back");
+    const back = push("merge-edit");
+    git("checkout", "-q", "main");
+
+    expect(plain.stdout).toContain("history has only this text");
+    expect(edited.stdout).toContain(
+      `was edited: ${short(edited.commit)}, ${short(added)}.`,
+    );
+    expect(back.stdout).toContain(
+      `was edited: ${short(back.commit)}, ${short(edited.commit)}, ${short(added)}.`,
+    );
+  });
+
   /** Kills the script itself, hard, at a chosen moment. */
   async function killWhen(line: string, ready: (out: string) => boolean) {
     const [, , ...args] = line.split(" ");

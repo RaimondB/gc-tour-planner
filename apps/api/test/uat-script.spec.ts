@@ -874,6 +874,18 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expectUntouched(result);
     });
 
+    it("says UAT is unchanged when it can't record the change", async () => {
+      const { root } = mainFolder();
+      // Fails as a full disk does: this name can't be written.
+      mkdirSync(join(root, ".git/gctp-uat/change.json.new"));
+      const result = await runIn(root, DEPLOY, world());
+      expect(result.stderr).toContain(
+        "the change can't be recorded, so this run didn't change UAT",
+      );
+      expect(result.status).toBe(1);
+      expectUntouched(result);
+    });
+
     it("stops on an interrupt just before the first change", async () => {
       const { calls } = await uat(DEPLOY);
       const at = calls.findIndex((call) => call.includes(" up "));
@@ -1113,15 +1125,28 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
           const commits = history.map(([commit]) => commit.slice(0, 12));
           expect(warning).toContain(`${file} already ran on UAT`);
           expect(warning).toContain(`was edited: ${commits.join(", ")}`);
+          expect(warning).toContain("put that text back and make a new");
         },
       );
+
+      it("also warns when check refuses for another reason", async () => {
+        const { stdout, status } = await uat("check claude/x", (w) => {
+          withMigration(w);
+          w.applied.push(SECOND);
+          w.behind = 1;
+        });
+        expect(stdout).toContain(`${file} already ran on UAT`);
+        expect(stdout).not.toContain("The command, for the owner to approve");
+        expect(status).toBe(1);
+      });
 
       it("names the choices when the next commit lacks the migration", async () => {
         const { stderr, status } = await uat("check claude/x", (w) =>
           w.applied.push(SECOND),
         );
         expect(stderr).toContain(`${SECOND}, which the branch lacks`);
-        expect(stderr).toContain("Merge that branch first, or restore");
+        expect(stderr).toContain("give the file its old name back");
+        expect(stderr).toContain("merge that branch first, or restore");
         expect(status).toBe(1);
       });
     });
