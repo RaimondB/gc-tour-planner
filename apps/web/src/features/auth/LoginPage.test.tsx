@@ -19,6 +19,7 @@ import type { JSX, ReactNode } from "react";
 const navigate = vi.fn();
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
+  useSearch: () => ({}),
   Link: ({
     to,
     children,

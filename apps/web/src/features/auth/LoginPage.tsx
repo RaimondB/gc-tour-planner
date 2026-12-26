@@ -2,14 +2,20 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useEffect, useState, type FormEvent, type JSX } from "react";
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { useAuth } from "./AuthProvider.js";
 import { loginErrorMessage } from "./auth-messages.js";
+
+export interface LoginSearch {
+  /** Someone shared a file while signed out; it wasn't kept (FR-I21). */
+  share?: "again";
+}
 
 /** Public `/login` route — establishes a session, then redirects to `/`. */
 export function LoginPage(): JSX.Element {
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
+  const { share } = useSearch({ from: "/login" });
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -41,6 +47,12 @@ export function LoginPage(): JSX.Element {
         <h1 className="auth-card__title">Sign in</h1>
         <p className="auth-card__subtitle">gc-tour-planner</p>
 
+        {share && (
+          <p className="auth-notice" role="status" id="share-again">
+            Sign in, then share the file again.
+          </p>
+        )}
+
         {error && (
           <p className="auth-error" role="alert">
             {error}
@@ -53,6 +65,7 @@ export function LoginPage(): JSX.Element {
             type="email"
             name="email"
             autoComplete="email"
+            aria-describedby={share && "share-again"}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
