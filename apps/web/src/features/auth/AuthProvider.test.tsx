@@ -15,7 +15,8 @@ import {
   currentAccount,
   setCurrentAccount,
 } from "../../lib/account-storage.js";
-import { accountEpoch } from "../../lib/account-epoch.js";
+import { accountEpoch, markedAccount } from "../../lib/account-epoch.js";
+import { sweepSharedBatches } from "../../lib/shared-files.js";
 import {
   AUTH_ME_QUERY_KEY,
   AuthProvider,
@@ -97,12 +98,13 @@ beforeEach(() => {
   setCurrentAccount(null);
   fake = fakeCacheStorage();
   vi.stubGlobal("caches", fake.storage);
-  vi.stubGlobal("fetch", async (url: string) => {
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url === "/api/auth/logout") {
       session = null;
       return new Response(null, { status: 204 });
     }
-    if (url === "/api/auth/login") session = BEN;
+    if (url === "/api/auth/login")
+      session = String(init?.body).includes(ANNA.email) ? ANNA : BEN;
     // An answer takes a moment: React shows the state in between, as in reality.
     await new Promise((resolve) => setTimeout(resolve, 10));
     if (session === "down") throw new TypeError("Failed to fetch");
@@ -465,6 +467,178 @@ describe("AuthProvider account changes", () => {
     });
   });
 
+  describe("a shared file that waits for its review", () => {
+    const share = async (u: { id: string }) =>
+      (await caches.open("shared-files")).put(
+        `/_shared/${u.id}/0/a.gpx`,
+        new Response("", {
+          headers: {
+            "X-Gctp-Account": u.id,
+            "X-Gctp-Shared-At": String(Date.now()),
+          },
+        }),
+      );
+    const waiting = () =>
+      [...(fake.stores.get("shared-files")?.keys() ?? [])].map(
+        (url) => new URL(url).pathname.split("/")[2],
+      );
+
+    it("goes when the server says that the session is over, and other tabs hear it first", async () => {
+      session = ANNA;
+      open();
+      await shows("authenticated User 1");
+      await share(ANNA);
+      session = null;
+      const told = vi.spyOn(Storage.prototype, "setItem");
+      const removed = vi.spyOn(Storage.prototype, "removeItem");
+      await act(() => auth.sessionEnded());
+      await shows("unauthenticated");
+      expect(waiting()).toEqual([]);
+      expect(auth.shareDropped).toBe(true);
+      const note = told.mock.calls.findIndex(
+        ([key]) => key === "gctp:auth:share-dropped",
+      );
+      const ended = removed.mock.calls.findIndex(([key]) => key === LAST_USER);
+      expect(told.mock.invocationCallOrder[note]).toBeLessThan(
+        removed.mock.invocationCallOrder[ended]!,
+      );
+      expect(localStorage.getItem("gctp:auth:share-dropped")).toBeNull();
+
+      await act(() => auth.login({ email: BEN.email, password: "x" }));
+      await shows("authenticated User 2");
+      expect(auth.shareDropped).toBe(false);
+    });
+
+    it("goes at a sign-out, which needs no message", async () => {
+      session = ANNA;
+      open();
+      await shows("authenticated User 1");
+      await share(ANNA);
+      await act(() => auth.logout());
+      await shows("unauthenticated");
+      expect(waiting()).toEqual([]);
+      expect(auth.shareDropped).toBe(false);
+    });
+
+    it("goes when another account arrives, and stays for its own at a page load", async () => {
+      localStorage.setItem(LAST_USER, JSON.stringify(ANNA));
+      await share(ANNA);
+      session = ANNA;
+      open();
+      await shows("authenticated User 1");
+      expect(waiting()).toEqual([ANNA.id]);
+      cleanup();
+      session = BEN;
+      open();
+      await shows("authenticated User 2");
+      expect(waiting()).toEqual([]);
+    });
+
+    it("says nothing when the session ends without one", async () => {
+      session = ANNA;
+      open();
+      await shows("authenticated User 1");
+      session = null;
+      await act(() => auth.sessionEnded());
+      await shows("unauthenticated");
+      expect(auth.shareDropped).toBe(false);
+    });
+  });
+
+  describe("when the browser's storage", () => {
+    // The times of account changes are remembered, so each test starts after
+    // the ones before it, which move their clocks ahead by minutes.
+    let start = Date.now();
+    beforeEach(() => {
+      start += 60 * 60_000;
+      vi.useFakeTimers({ now: start });
+    });
+    afterEach(() => void vi.useRealTimers());
+    const showsIn = async (ms: number, what: string) => {
+      await act(() => vi.advanceTimersByTimeAsync(ms));
+      expect(screen.getByTestId("auth").textContent?.trim()).toBe(what);
+    };
+    const refuse = () => Promise.reject(new Error("storage refused"));
+    const hang = () => new Promise<never>(() => {});
+    it.each([
+      ["refuses", refuse],
+      ["never answers", hang],
+    ])(
+      "%s, the page still opens and the session still ends",
+      async (_, answer) => {
+        vi.stubGlobal("caches", {
+          open: answer,
+          match: answer,
+          delete: answer,
+          keys: answer,
+        });
+        session = null;
+        open();
+        await showsIn(7000, "unauthenticated");
+        void auth.login({ email: BEN.email, password: "x" });
+        await showsIn(4000, "authenticated User 2");
+        session = null;
+        void auth.sessionEnded();
+        await showsIn(4000, "unauthenticated");
+      },
+    );
+
+    it.each([
+      ["the same person", ANNA],
+      ["another person", BEN],
+    ])(
+      "stands still at a sign-out, it doesn't touch what %s does after signing in",
+      async (_, next) => {
+        const share = (u: { id: string }, id: string) =>
+          fake.stores.get("shared-files")!.set(
+            `https://app.test/_shared/${id}/0/a.gpx`,
+            new Response("", {
+              headers: {
+                "X-Gctp-Account": u.id,
+                "X-Gctp-Shared-At": String(Date.now()),
+              },
+            }),
+          );
+        session = ANNA;
+        open();
+        await showsIn(100, "authenticated User 1");
+        await caches.open("shared-files");
+        share(ANNA, "old");
+        await vi.advanceTimersByTimeAsync(1000);
+
+        let goOn = () => {};
+        const still = new Promise<void>((resolve) => (goOn = resolve));
+        const storage = fake.storage;
+        const later =
+          (name: "open" | "match" | "delete" | "keys") =>
+          async (...args: never[]) => {
+            await still;
+            return (storage[name] as (...a: never[]) => unknown)(...args);
+          };
+        vi.stubGlobal("caches", {
+          open: later("open"),
+          match: later("match"),
+          delete: later("delete"),
+          keys: later("keys"),
+        });
+        void auth.logout();
+        await showsIn(4000, "unauthenticated");
+        void auth.login({ email: next.email, password: "x" });
+        await showsIn(4000, `authenticated ${next.displayName}`);
+        share(next, "new");
+        const offered = sweepSharedBatches();
+        goOn();
+        await act(() => vi.advanceTimersByTimeAsync(1000));
+
+        expect((await offered).map((b) => b.id)).toEqual(["new"]);
+        expect([...fake.stores.get("shared-files")!.keys()]).toEqual([
+          "https://app.test/_shared/new/0/a.gpx",
+        ]);
+        expect(await markedAccount()).toBe(next.id);
+      },
+    );
+  });
+
   describe("when an account is deleted", () => {
     async function bensTab() {
       session = BEN;
@@ -497,9 +671,10 @@ describe("AuthProvider account changes", () => {
         settingsOf(ANNA),
         "gctp:reticle-hint-seen",
       ]);
-      expect([...fake.stores.get("shared-files")!.keys()]).toEqual([
-        `https://app.test/_shared/${ANNA.id}/0/a.gpx`,
-      ]);
+      // Files wait only while their account is signed in.
+      expect(fake.stores.get("shared-files")!.size).toBe(0);
+      // There is no session to sign in to again, and Anna's file isn't Ben's.
+      expect(auth.shareDropped).toBe(false);
     }
 
     it("removes that account's data and keeps the other's", async () => {

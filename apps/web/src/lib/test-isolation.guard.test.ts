@@ -22,6 +22,7 @@ const USE_PLAYWRIGHT_ITSELF: Record<string, string> = {
   "account-change.spec.ts": "its accounts are made up, not on the server",
   "global-setup.ts": "runs before any test",
   "network-change.regression.spec.ts": "doesn't open the app",
+  "share-needs-sign-in.spec.ts": "its accounts are made up, not on the server",
 };
 
 /** Files that name PostGIS. The others use postgres-fixture.ts. */

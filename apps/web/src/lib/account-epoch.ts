@@ -40,11 +40,16 @@ export function assertSameEpoch(since: number): void {
 export const EPOCH_CACHE = "account-epoch";
 export const EPOCH_URL = "/_account/epoch";
 
-/** Tell the service worker that a new epoch started, and for which account. */
+/**
+ * Tell the service worker that a new epoch started, and for which account.
+ * Nothing is written when `isLatest` says no once the storage answers.
+ */
 export async function markEpochForServiceWorker(
   account: string | null,
+  isLatest: () => boolean,
 ): Promise<void> {
   const cache = await caches.open(EPOCH_CACHE);
+  if (!isLatest()) return;
   const mark = `${account ?? ""} ${crypto.randomUUID()}`;
   await cache.put(EPOCH_URL, new Response(mark));
 }

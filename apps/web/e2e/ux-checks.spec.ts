@@ -123,6 +123,7 @@ for (const device of DEVICES)
       for (const [screen, path, heading] of [
         ["welcome", "/welcome", /./],
         ["login", "/login", /sign in|log in|welcome back/i],
+        ["login-after-share", "/?share=failed", /sign in/i],
         ["register", "/register", /account|register/i],
         ["privacy", "/privacy", /privacy/i],
         ["shared-tour-missing", "/shared/no-such-tour", null],

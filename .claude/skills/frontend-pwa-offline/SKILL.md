@@ -52,8 +52,9 @@ Each rule below is a real incident that cost UAT round-trips.
   Traps: (1) the script has a stable name → nginx `no-cache`, never `immutable`;
   (2) no SW controlling (first launch, reconnect gate just unregistered it) → the
   POST hits nginx, which 303s to `/?share=failed` — keep that location;
-  (3) the logged-out redirect drops `?share=`, so the dialog reads the cache on
-  every planner load, never only from the URL; (4) never `caches.delete()` all
+  (3) sharing needs sign-in: signed out (no account in the mark) the SW stages
+  nothing, and `/?share=…` leads to the sign-in page; signed in, the dialog reads
+  the cache on every planner load, never only from the URL; (4) never `caches.delete()` all
   caches in a reset/reconnect flow — it drops pending shares; (5) an installed
   WebAPK only learns a changed `share_target` on Chrome's periodic manifest
   update — reinstall to test quickly. Works only in a Chrome WebAPK (Android/

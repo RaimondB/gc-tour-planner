@@ -28,6 +28,9 @@ export const LAST_USER_KEY = "gctp:auth:last-user" as StoredKey;
 /** Tells other tabs which account was deleted; removed again at once. */
 export const DELETED_KEY = "gctp:auth:deleted" as StoredKey;
 
+/** Tells other tabs that a shared file was lost with the session; removed at once. */
+export const SHARE_DROPPED_KEY = "gctp:auth:share-dropped" as StoredKey;
+
 let account: string | null = null;
 const listeners = new Set<() => void>();
 
