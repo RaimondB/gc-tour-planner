@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { store } from "./stored-settings.js";
 
 /**
@@ -11,7 +12,7 @@ import { store } from "./stored-settings.js";
  * button's own click never ran. A new user with no caches also only saw a
  * disabled "Find clusters" at the sheet's first stop, with no way to import.
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 test.use({

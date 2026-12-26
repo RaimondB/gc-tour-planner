@@ -3,7 +3,8 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -22,7 +23,7 @@ const FIXTURE = join(here, "fixtures", "smoke-pq.gpx");
  *      (plain caches → discovered cluster → focused cluster).
  *
  * Needs the dev stack with the e2e helper: `VITE_E2E=1 pnpm dev`, which exposes
- * the live map at `window.__gctp.map` and bypasses auth (AUTH_DEV_BYPASS=1).
+ * the live map at `window.__gctp.map`.
  */
 
 /** Real JS / MapLibre errors only — filter the network noise the stack emits. */

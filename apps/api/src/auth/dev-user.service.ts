@@ -14,9 +14,9 @@ const DEV_USER = {
 
 /**
  * Resolves the seeded `dev@gctp.local` user for the `AUTH_DEV_BYPASS=1` path
- * used by local dev and Playwright e2e (FR-P10). Upserts the row on first use so
- * downstream foreign keys resolve and per-owner isolation is exercised exactly
- * as in production. Replaces the old DevUserMiddleware; the bypass is gated by
+ * used by local dev and the Playwright specs with made-up accounts (FR-P10).
+ * Upserts the row on first use so downstream foreign keys resolve and per-owner
+ * isolation is exercised exactly as in production. Replaces the old DevUserMiddleware; the bypass is gated by
  * config and hard-refused under NODE_ENV=production (see auth.config.ts).
  */
 @Injectable()

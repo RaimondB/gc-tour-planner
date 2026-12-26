@@ -3,8 +3,7 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test } from "@playwright/test";
-import type { CachesSummaryResponse } from "@gctp/shared/caches";
+import { expect, test } from "./account.js";
 import { openYourCaches } from "./import-files.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -23,11 +22,6 @@ const FIXTURE = join(__dirname, "fixtures", "smoke-pq.gpx");
 test("GPX upload ingests caches and unlocks the Pick-a-cluster step", async ({
   page,
 }) => {
-  // A dev database that has run the suite before already holds the fixture
-  // caches. Show an empty area until the upload, so the step starts gated.
-  const caches = "**/api/caches?*";
-  const empty: CachesSummaryResponse = { caches: [], clustersHint: [] };
-  await page.route(caches, (r) => r.fulfill({ json: empty }));
   await page.goto("/");
 
   // The "Find caches" step is active on load and renders the upload dropzone,
@@ -40,21 +34,11 @@ test("GPX upload ingests caches and unlocks the Pick-a-cluster step", async ({
 
   const panel = await openYourCaches(page);
   await expect(clustersChip).toBeDisabled(); // …also once the caches are loaded
-  await page.unroute(caches);
   await panel.locator('input[type="file"]').setInputFiles(FIXTURE);
 
   // The dropzone swaps to a success summary with the FR-I11 stats. Our fixture
-  // has three traditional caches. Assert the total only — re-running the smoke
-  // against a warm dev DB upserts the same GC codes, so "new" vs "updated"
-  // flips between runs while the total stays 3.
+  // has three traditional caches.
   const summary = page.locator(".dropzone__success");
-  await expect(summary).toBeVisible({ timeout: 15_000 });
-  // A warm dev DB short-circuits an IDENTICAL re-upload by file hash ("Already
-  // uploaded") rather than re-ingesting — force it so we exercise the ingest
-  // count this smoke is about.
-  if (await summary.getByText(/Already uploaded/).count()) {
-    await summary.getByRole("button", { name: "Upload anyway" }).click();
-  }
   await expect(summary).toContainText("3 caches", { timeout: 15_000 });
 
   // The uploaded caches round-trip through the /caches query and flip the

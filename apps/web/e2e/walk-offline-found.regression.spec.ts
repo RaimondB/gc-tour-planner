@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
 
 /**
@@ -12,7 +13,7 @@ import { importFiles } from "./import-files.js";
  * Offline here means that no API call gets through; the page itself still
  * loads, because the service worker is off in a dev build (ADR-0029).
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const CODE = "GCWOF01";
@@ -60,8 +61,8 @@ async function snapTo(page: Page, snap: string): Promise<void> {
   await expect(sheet).toHaveAttribute("data-snap", snap);
 }
 
-/** The cache as the server has it for this user. */
-async function onServer(page: Page): Promise<{ id: number; found: boolean }> {
+/** Whether the server has the cache as found by this user. */
+async function foundOnServer(page: Page): Promise<boolean> {
   const res = await page.request.get(
     `/api/caches?lng=${START[0]}&lat=${START[1]}&radiusM=1000`,
   );
@@ -74,16 +75,7 @@ async function onServer(page: Page): Promise<{ id: number; found: boolean }> {
   ).json()) as {
     findSource: string | null;
   };
-  return { id, found: detail.findSource !== null };
-}
-
-async function clearFind(page: Page): Promise<void> {
-  const { id } = await onServer(page);
-  const csrf = (await page.context().cookies()).find((c) => c.name === "csrf");
-  const res = await page.request.delete(`/api/caches/${id}/finds`, {
-    headers: csrf ? { "X-CSRF-Token": csrf.value } : {},
-  });
-  expect(res.ok()).toBe(true);
+  return detail.findSource !== null;
 }
 
 /** What the walk database holds: finds still to send, and the walk itself. */
@@ -123,7 +115,6 @@ async function foundOfflineThenEnd(page: Page): Promise<void> {
     mimeType: "application/gpx+xml",
     buffer: Buffer.from(GPX),
   });
-  await clearFind(page);
 
   await page.getByRole("button", { name: "Start an ad-hoc walk" }).tap();
   await snapTo(page, "full");
@@ -138,7 +129,7 @@ async function foundOfflineThenEnd(page: Page): Promise<void> {
   page.once("dialog", (d) => void d.accept());
   await page.getByRole("button", { name: "End walk" }).tap();
   await expect(page.locator(".walk-peek")).toBeHidden();
-  expect((await onServer(page)).found).toBe(false);
+  expect(await foundOnServer(page)).toBe(false);
 }
 
 test("a Found tapped offline reaches the server after the walk was ended and the app reopened", async ({
@@ -160,41 +151,40 @@ test("a Found tapped offline reaches the server after the walk was ended and the
   expect(await walkRecords(page)).toBe(1);
 
   await setOnline(page, true);
-  await expect
-    .poll(async () => (await onServer(page)).found, { timeout: 15_000 })
-    .toBe(true);
+  await expect.poll(() => foundOnServer(page), { timeout: 15_000 }).toBe(true);
   await expect.poll(() => walkRecords(page)).toBe(0);
-  await clearFind(page);
 });
 
 test("deleting the account also deletes finds still to send", async ({
   page,
+  account,
 }) => {
   test.setTimeout(90_000);
   await foundOfflineThenEnd(page);
   await expect.poll(() => walkRecords(page)).toBe(1);
 
-  // Every send fails, so the find is still waiting when the account goes. The
-  // deletion itself is faked: the dev user has to stay.
+  // Every send fails, so the find is still waiting when the account goes.
   await page.route("**/api/caches/*/finds", (r) =>
     r.fulfill({ status: 503, json: {} }),
-  );
-  await page.route("**/api/privacy/delete-account", (r) =>
-    r.fulfill({ status: 204, body: "" }),
   );
   await setOnline(page, true);
   await page.goto("/account");
   await page.getByRole("button", { name: "Delete my account…" }).click();
-  await page
+  const confirm = page.locator("form", {
+    has: page.getByLabel("Type your account email to confirm"),
+  });
+  await confirm
     .getByLabel("Type your account email to confirm")
-    .fill("someone@example.org");
+    .fill(account.email);
+  await confirm.getByLabel("Password").fill(account.password);
   expect(await walkRecords(page)).toBe(1);
   // The page is loaded afresh after a deletion.
   const loaded = page.waitForEvent("load");
-  await page
+  await confirm
     .getByRole("button", { name: "Delete my account permanently" })
     .click();
   await loaded;
   await expect(page).toHaveURL(/\/(welcome)?$/);
+  account.deletedByTest = true;
   expect(await walkRecords(page)).toBe(0);
 });

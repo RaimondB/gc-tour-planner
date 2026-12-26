@@ -3,13 +3,10 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importBeforeOpening } from "./import-files.js";
-import {
-  apiOutsidePage,
-  deleteTours,
-  deleteToursAfterEach,
-} from "./saved-tours.js";
+import { apiOutsidePage } from "./saved-tours.js";
 import { storeBeforeOpening } from "./stored-settings.js";
 
 /**
@@ -19,7 +16,7 @@ import { storeBeforeOpening } from "./stored-settings.js";
  * their popup names the tour, Pick a cluster says what discovery skips, and a
  * map control switches the drawing — all tours, to do or done (FR-M16).
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -28,10 +25,6 @@ const IN_TOUR = ["GCSMK01", "GCSMK02"];
 const NOT_IN_TOUR = "GCSMK03";
 const TOUR_NAME = "E2E saved tours on map";
 const CENTER: [number, number] = [5.1214, 52.0907];
-
-const isOurs = (name: string) => name === TOUR_NAME;
-
-deleteToursAfterEach(isOurs);
 
 /** Import the fixture and save a tour over two of its three caches. */
 async function saveFixtureTour(page: Page): Promise<void> {
@@ -42,7 +35,6 @@ async function saveFixtureTour(page: Page): Promise<void> {
   );
   const ids = new Map(list.caches.map((c) => [c.code, c.id] as const));
   expect([...IN_TOUR, NOT_IN_TOUR].every((c) => ids.has(c))).toBe(true);
-  await deleteTours(page, isOurs);
   const plan = await apiOutsidePage(page, "/tours/plan", "POST", {
     cacheIds: IN_TOUR.map((c) => ids.get(c)!),
     timePerCacheMinutes: 3,

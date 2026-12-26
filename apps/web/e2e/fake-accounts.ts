@@ -5,9 +5,10 @@ import type { BrowserContext, Page, Route } from "@playwright/test";
 
 /**
  * Two accounts with their own caches and tour, answered by the test instead of
- * the API: the dev stack signs everyone in as one user, and these specs need
- * a session that ends, expires and changes. What isn't an account's own data
- * (landuse, parking, health) still comes from the dev stack.
+ * the API: these specs need a session that ends, expires and changes, and
+ * without a session the dev stack answers as its dev user. Every request that
+ * `FakeServer` doesn't know (landuse, parking, health) still goes to the dev
+ * stack, so as that dev user.
  */
 
 export const CENTER: [number, number] = [5.45, 52.24];

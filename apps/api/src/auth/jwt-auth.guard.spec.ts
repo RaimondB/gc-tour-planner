@@ -83,24 +83,65 @@ describe("JwtAuthGuard", () => {
     expect(sessions.get).not.toHaveBeenCalled();
   });
 
-  it("dev bypass attributes the dev user and skips CSRF", async () => {
-    devUser.resolve.mockResolvedValue({
-      id: "dev",
-      email: "dev@gctp.local",
-      displayName: "Dev",
+  describe("with the dev bypass", () => {
+    let guard: JwtAuthGuard;
+
+    beforeEach(() => {
+      devUser.resolve.mockResolvedValue({
+        id: "dev",
+        email: "dev@gctp.local",
+        displayName: "Dev",
+      });
+      guard = makeGuard({ ...baseConfig, devBypass: true }, false);
     });
-    const guard = makeGuard({ ...baseConfig, devBypass: true }, false);
-    // A cookie left from a real login is not what authenticated the request.
-    const req: FakeReq = {
-      method: "POST",
-      cookies: { sid: "old" },
-      headers: {},
-    };
-    const ctx = makeContext(req, false);
-    await expect(guard.canActivate(ctx)).resolves.toBe(true);
-    expect(req.user).toMatchObject({ email: "dev@gctp.local" });
-    expect(req.sessionId).toBeUndefined();
-    expect(sessions.get).not.toHaveBeenCalled();
+
+    it.each([
+      ["no session", undefined],
+      ["an expired session", { sid: "old", csrf: "csrf-token" }],
+    ])("%s is the dev user, without CSRF", async (_, cookies) => {
+      sessions.get.mockResolvedValue(null);
+      const req: FakeReq = { method: "POST", cookies, headers: {} };
+      await expect(guard.canActivate(makeContext(req, false))).resolves.toBe(
+        true,
+      );
+      expect(req.user).toMatchObject({ email: "dev@gctp.local" });
+      expect(req.sessionId).toBeUndefined();
+    });
+
+    it("a valid session is that session's user", async () => {
+      sessions.get.mockResolvedValue(SESSION);
+      const req: FakeReq = {
+        method: "GET",
+        cookies: { sid: "abc" },
+        headers: {},
+      };
+      await expect(guard.canActivate(makeContext(req, false))).resolves.toBe(
+        true,
+      );
+      expect(req.user).toMatchObject({ id: "user-1", email: "u@e.com" });
+      expect(req.sessionId).toBe("abc");
+      expect(devUser.resolve).not.toHaveBeenCalled();
+    });
+
+    it("a valid session needs the CSRF token to change something", async () => {
+      sessions.get.mockResolvedValue(SESSION);
+      const post = (headers: FakeReq["headers"]) =>
+        guard.canActivate(
+          makeContext(
+            {
+              method: "POST",
+              cookies: { sid: "abc", csrf: "csrf-token" },
+              headers,
+            },
+            false,
+          ),
+        );
+      await expect(post({})).rejects.toBeInstanceOf(ForbiddenException);
+      await expect(post({ "x-csrf-token": "wrong" })).rejects.toBeInstanceOf(
+        ForbiddenException,
+      );
+      await expect(post({ "x-csrf-token": "csrf-token" })).resolves.toBe(true);
+    });
   });
 
   it("401s when no session cookie is present", async () => {

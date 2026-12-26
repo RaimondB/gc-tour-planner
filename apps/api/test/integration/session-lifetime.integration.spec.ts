@@ -15,6 +15,7 @@ import type { Redis } from "ioredis";
 import request from "supertest";
 import { GenericContainer, type StartedTestContainer } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { AUTH_CONFIG, type AuthConfig } from "../../src/auth/auth.config.js";
 import { AuthModule } from "../../src/auth/auth.module.js";
 import { GoogleOAuthService } from "../../src/auth/google-oauth.service.js";
 import { SessionService } from "../../src/auth/session.service.js";
@@ -182,6 +183,28 @@ describe("session lifetime (PostGIS + Valkey via Testcontainers)", () => {
     const res = await get("/auth/me", login).expect(401);
     expect(res.headers["set-cookie"]).toBeUndefined();
     expect(await valkey.exists(login.key)).toBe(0);
+  });
+
+  // The browser tests sign up with the dev bypass on (ADR-0021, decision 4).
+  it("lasts as long with the dev bypass on; after it, the dev user is next", async () => {
+    const email = newEmail();
+    const login = await register(email);
+    const cfg = app.get<AuthConfig>(AUTH_CONFIG);
+    cfg.devBypass = true;
+    try {
+      await aged(login, 29, 29);
+      const used = await get("/auth/me", login).expect(200);
+      expect(used.body.email).toBe(email);
+      expect(used.headers["set-cookie"]).toBeUndefined();
+      expect(near(await valkey.ttl(login.key), 30)).toBe(true);
+
+      await aged(login, 181 - 29);
+      const after = await get("/auth/me", login).expect(200);
+      expect(after.body.email).toBe("dev@gctp.local");
+      expect(await valkey.exists(login.key)).toBe(0);
+    } finally {
+      cfg.devBypass = false;
+    }
   });
 
   // ---- one session per browser -----------------------------------------------

@@ -1,9 +1,9 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
-import { deleteToursAfterEach } from "./saved-tours.js";
 import { store } from "./stored-settings.js";
 
 /**
@@ -12,10 +12,10 @@ import { store } from "./stored-settings.js";
  * updates the stop, its group and the still-to-find line without a reload.
  *
  * Two pods of three caches: each pod is one group zoomed out and three stops
- * zoomed in. The GPX is built at run time with the current timestamp, so each
- * run's import is newer than the last one's (see tour-unavailable-caches).
+ * zoomed in. The second import is a second newer than the first, because an
+ * import never overwrites newer data (see tour-unavailable-caches).
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const TOUR_NAME = "E2E found stop groups";
@@ -185,8 +185,6 @@ async function toggleInPopup(
   ).toBeCloseTo(ZOOMED_IN, 5);
 }
 
-deleteToursAfterEach((name) => name === TOUR_NAME);
-
 const A = POD_A.join(",");
 const B = POD_B.join(",");
 
@@ -235,16 +233,6 @@ for (const [size, hideFound, use] of [
       );
       const ids = new Map(list.caches.map((c) => [c.code, c.id] as const));
       expect(CODES.every((c) => ids.has(c))).toBe(true);
-      const setFound = (code: string, found: boolean) =>
-        api(page, `/caches/${ids.get(code)}/finds`, {
-          method: found ? "POST" : "DELETE",
-        });
-
-      for (const t of (
-        await api<{ id: string; name: string }[]>(page, "/tours")
-      ).filter((t) => t.name === TOUR_NAME))
-        await api(page, `/tours/${t.id}`, { method: "DELETE" });
-      for (const code of CODES) await setFound(code, false);
       const plan = await api<{ orderedCacheIds: number[] }>(
         page,
         "/tours/plan",
@@ -263,7 +251,7 @@ for (const [size, hideFound, use] of [
       });
       // Pod A all found; pod B all but its last.
       for (const code of [...POD_A, "GCFSG04", "GCFSG05"])
-        await setFound(code, true);
+        await api(page, `/caches/${ids.get(code)}/finds`, { method: "POST" });
 
       const open = async () => {
         await page.goto("/tours");
@@ -322,8 +310,6 @@ for (const [size, hideFound, use] of [
       });
       await open();
       await expect.poll(() => groups(page)).toEqual({ [A]: 1, [B]: 0 });
-
-      for (const code of CODES) await setFound(code, false);
     });
   });
 }

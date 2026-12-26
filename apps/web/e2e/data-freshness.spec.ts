@@ -3,7 +3,8 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles, openYourCaches } from "./import-files.js";
 import { store } from "./stored-settings.js";
 
@@ -12,7 +13,7 @@ import { store } from "./stored-settings.js";
  * own panel, and stale data in the planned area is signalled where it's used.
  * The smoke fixture is a Pocket Query generated on 2026-05-24 — long stale.
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));

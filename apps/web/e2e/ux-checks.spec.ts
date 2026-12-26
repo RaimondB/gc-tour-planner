@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, seeAsAdmin, test } from "./account.js";
 import { importFiles, openYourCaches } from "./import-files.js";
 import {
   auditScreen,
@@ -10,7 +11,6 @@ import {
   seenIssues,
   touchFindings,
 } from "./ux-audit.js";
-import { deleteTours, deleteToursAfterEach } from "./saved-tours.js";
 import { KNOWN_ISSUES } from "./ux-known-issues.js";
 import { store } from "./stored-settings.js";
 
@@ -18,7 +18,7 @@ import { store } from "./stored-settings.js";
  * Accessibility and touch-target checks, with a screenshot of every screen in
  * `apps/web/ux-screenshots/` (docs/sdlc/testing.md, "UX checks").
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const FIXTURE = fileURLToPath(
@@ -65,21 +65,6 @@ async function snapTo(page: Page, snap: "peek" | "full"): Promise<void> {
   await expect(sheet).toHaveAttribute("data-snap", snap);
 }
 
-/** The signed-in user's tours, limited to this spec's own: the dev database may hold real ones. */
-async function onlyFixtureTours(page: Page): Promise<void> {
-  await page.route("**/api/tours", async (route) => {
-    if (route.request().method() !== "GET") return route.fallback();
-    const res = await route.fetch();
-    const tours = (await res.json()) as { name: string }[];
-    await route.fulfill({
-      response: res,
-      json: tours.filter((t) => t.name === TOUR_NAME),
-    });
-  });
-}
-
-const isOurs = (name: string) => name === TOUR_NAME;
-
 // Guards the checks themselves: each kind of problem is really reported.
 test("the checks catch a missing label, low contrast and a small button", async ({
   page,
@@ -122,8 +107,6 @@ const DEVICES = [
 /** Device tests that passed in this worker; a failure starts a new worker. */
 let passed = 0;
 
-deleteToursAfterEach(isOurs);
-
 for (const device of DEVICES)
   test.describe(device.name, () => {
     // Half-finished transitions would be measured as low contrast.
@@ -133,7 +116,7 @@ for (const device of DEVICES)
     });
 
     test("public pages", async ({ page }) => {
-      // Signed out: the dev-login bypass would skip the sign-in pages.
+      // Signed out: a signed-in user doesn't get the sign-in pages.
       await page.route("**/api/auth/me", (r) =>
         r.fulfill({ status: 401, json: { message: "Unauthorized" } }),
       );
@@ -161,9 +144,21 @@ for (const device of DEVICES)
 
     test("planning steps, panels and saved tours", async ({ page }) => {
       test.setTimeout(180_000);
-      await onlyFixtureTours(page);
+      await seeAsAdmin(page);
       await openPlanner(page, "caches");
-      await deleteTours(page, isOurs);
+      // Checked, or the screens below would silently miss the admin's button.
+      if (device.name === "desktop") {
+        await expect(page.locator(".app-header__tools")).toBeVisible();
+      } else {
+        await page.getByRole("button", { name: "Menu", exact: true }).click();
+        await expect(
+          page.getByRole("menuitem", { name: "Admin tools" }),
+        ).toBeVisible();
+        await auditScreen(page, "header-menu");
+        await page
+          .locator(".app-header__menu-backdrop")
+          .click({ position: { x: 10, y: 10 } });
+      }
       await importFiles(page, FIXTURE);
       await expect(
         page.getByRole("note", { name: "Data may be out of date" }),
@@ -229,6 +224,7 @@ for (const device of DEVICES)
 
     test("empty, error and offline states", async ({ page }) => {
       test.setTimeout(90_000);
+      await seeAsAdmin(page);
       await openPlanner(page, "caches", EMPTY_CENTER);
       await expect(
         page.locator(".command-panel").getByText("No caches here yet").first(),
@@ -258,7 +254,6 @@ for (const device of DEVICES)
 
       // Only the banner: working offline needs a production build (ADR-0029).
       await page.unroute("**/api/tours");
-      await onlyFixtureTours(page);
       await page.route("**/api/health", (r) => r.abort());
       await openPlanner(page, "clusters");
       // StrictMode drops the first probe in a dev build; ask for another.

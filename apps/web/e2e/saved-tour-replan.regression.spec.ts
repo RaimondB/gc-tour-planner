@@ -3,9 +3,9 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
-import { deleteToursAfterEach } from "./saved-tours.js";
 import { store, stored } from "./stored-settings.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -23,9 +23,8 @@ const TOUR_NAME = "E2E replan repro";
  * also "opened" the saved tour, wiping the replan and its skip reasons.
  *
  * Builds its own saved tour from a synthetic fixture shaped like the reported
- * one. Set `E2E_REPRO_TOUR_ID` to replay an existing saved tour instead (e.g.
- * the reporter's tour copied into the dev DB). Runs against the dev stack with
- * the dev-login bypass + `VITE_E2E=1` (needs OSRM covering the Netherlands).
+ * one. Runs against the dev stack with `VITE_E2E=1` (needs OSRM covering the
+ * Netherlands).
  */
 
 interface ApiInit {
@@ -79,11 +78,6 @@ async function createFixtureTour(page: Page): Promise<string> {
     .map((c) => c.id);
   expect(cacheIds).toHaveLength(FIXTURE_CODES.length);
 
-  // A previous (aborted) run's tour would hide behind this one's footprint.
-  const tours = await api<{ id: string; name: string }[]>(page, "/tours");
-  for (const t of tours.filter((t) => t.name === TOUR_NAME))
-    await api(page, `/tours/${t.id}`, { method: "DELETE" });
-
   const plan = await api<unknown>(page, "/tours/plan", {
     method: "POST",
     body: { cacheIds, timePerCacheMinutes: 3 },
@@ -117,8 +111,6 @@ interface DroppedCache {
   reason: string;
 }
 
-deleteToursAfterEach((name) => name === TOUR_NAME);
-
 test("tapping a skipped cache after replanning an opened saved tour keeps the replan", async ({
   page,
 }) => {
@@ -127,8 +119,7 @@ test("tapping a skipped cache after replanning an opened saved tour keeps the re
     timeout: 15_000,
   });
 
-  const reproTourId = process.env.E2E_REPRO_TOUR_ID || undefined;
-  const tourId = reproTourId ?? (await createFixtureTour(page));
+  const tourId = await createFixtureTour(page);
   const detail = await api<{
     plan: {
       orderedCacheIds: number[];
@@ -246,7 +237,7 @@ test("tapping a skipped cache after replanning an opened saved tour keeps the re
 
   // Frame a skipped cache so the saved tour's route runs under its marker —
   // where the stale footprint used to sit — and no other cache shares the tap
-  // point (the dev DB may hold real caches next to the fixture's).
+  // point.
   const footprint = (
     await api<{ id: string; geometry: { coordinates: [number, number][] } }[]>(
       page,

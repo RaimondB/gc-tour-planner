@@ -3,7 +3,8 @@
 
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importBeforeOpening } from "./import-files.js";
 import { storeBeforeOpening } from "./stored-settings.js";
 
@@ -12,7 +13,7 @@ import { storeBeforeOpening } from "./stored-settings.js";
  * each, and every one of them stays a full touch target (≥ 44 px tall). A
  * Pixel-7-wide screen; narrower phones may wrap a pair back onto two rows.
  *
- * Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`. The map
+ * Runs against the dev stack with `VITE_E2E=1`. The map
  * moves without animation and has no background: drawing it in software takes
  * most of the time on a busy machine, and every tap waits for it.
  */

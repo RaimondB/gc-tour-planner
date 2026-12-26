@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { createReadStream } from "node:fs";
-import { expect, type Locator, type Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
+import { expect } from "./account.js";
+import { csrfHeader } from "./saved-tours.js";
 
 type Files = Parameters<Locator["setInputFiles"]>[0];
 
@@ -19,9 +21,8 @@ export async function openYourCaches(page: Page): Promise<Locator> {
 }
 
 /**
- * Import files through the "Your caches" panel, wait until the import is done
- * (a fresh upload or "Already uploaded" — both leave the caches present), and
- * close the panel again.
+ * Import files through the "Your caches" panel, wait until the import is done,
+ * and close the panel again.
  */
 export async function importFiles(page: Page, files: Files): Promise<void> {
   const panel = await openYourCaches(page);
@@ -43,6 +44,7 @@ export async function importBeforeOpening(
 ): Promise<void> {
   const res = await page.request.post("/api/gpx/upload", {
     multipart: { file: createReadStream(path) },
+    headers: await csrfHeader(page),
   });
   expect(res.ok(), await res.text()).toBe(true);
 }

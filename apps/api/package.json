@@ -11,8 +11,8 @@
     "start": "node dist/main.js",
     "lint": "eslint src",
     "typecheck": "tsc -p tsconfig.json --noEmit",
-    "test": "vitest run --exclude '**/test/integration/**'",
-    "test:integration": "../../scripts/with-test-lock.sh vitest run test/integration",
+    "test": "vitest run",
+    "test:integration": "../../scripts/with-test-lock.sh vitest run --config vitest.integration.config.ts",
     "test:watch": "vitest",
     "clean": "rm -rf dist .dev .turbo"
   },

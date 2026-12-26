@@ -5,9 +5,9 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
-import { deleteToursAfterEach } from "./saved-tours.js";
 import { store, stored } from "./stored-settings.js";
 
 /**
@@ -17,7 +17,7 @@ import { store, stored } from "./stored-settings.js";
  * and the opened tour shows the Walks section and the walked track.
  *
  * The walk is synthetic (generated below) — a real walk is personal location
- * data. Runs against the dev stack with the dev-login bypass + `VITE_E2E=1`.
+ * data. Runs against the dev stack with `VITE_E2E=1`.
  */
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -50,9 +50,9 @@ async function api<T>(
         },
         body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
       });
-      if (!res.ok && res.status !== 404)
+      if (!res.ok)
         throw new Error(`${path} → ${res.status} ${await res.text()}`);
-      return res.status === 204 || res.status === 404 ? null : res.json();
+      return res.status === 204 ? null : res.json();
     },
     { path, init },
   ) as Promise<T>;
@@ -165,17 +165,6 @@ async function openByFootprint(page: Page, tourId: string): Promise<void> {
   await page.mouse.click(tap!.x, tap!.y);
 }
 
-async function cleanUp(page: Page): Promise<void> {
-  const tours = await api<{ id: string; name: string }[]>(page, "/tours");
-  for (const t of tours.filter((t) => t.name === TOUR_NAME))
-    await api(page, `/tours/${t.id}`, { method: "DELETE" });
-  // Withdrawing deletes every walk (and ad hoc tour) of the e2e user.
-  await api(page, "/privacy/consents/walks", { method: "DELETE" });
-}
-
-// The clean-up inside the test needs a working page; this one doesn't.
-deleteToursAfterEach((name) => name === TOUR_NAME);
-
 test("import a walk on a saved tour: consent, visits, walked track", async ({
   page,
 }) => {
@@ -189,7 +178,6 @@ test("import a walk on a saved tour: consent, visits, walked track", async ({
     timeout: 15_000,
   });
   await importFiles(page, FIXTURE);
-  await cleanUp(page);
   const list = await api<{ caches: { id: number; code: string }[] }>(
     page,
     `/caches?lng=${CENTER[0]}&lat=${CENTER[1]}&radiusM=2000`,
@@ -211,101 +199,95 @@ test("import a walk on a saved tour: consent, visits, walked track", async ({
   const walkFile = join(dir, "walk.gpx");
   writeFileSync(walkFile, walkGpx());
 
-  try {
-    await page.goto("/tours");
-    await page
-      .getByRole("button", { name: `Import a walk of ${TOUR_NAME}` })
-      .click();
-    const dialog = page.getByRole("dialog", { name: "Import a walk" });
-    await dialog.locator('input[type="file"]').setInputFiles(walkFile);
+  await page.goto("/tours");
+  await page
+    .getByRole("button", { name: `Import a walk of ${TOUR_NAME}` })
+    .click();
+  const dialog = page.getByRole("dialog", { name: "Import a walk" });
+  await dialog.locator('input[type="file"]').setInputFiles(walkFile);
 
-    await expect(dialog).toContainText("E2E morning walk");
-    await expect(
-      dialog.getByRole("radio", { name: new RegExp(TOUR_NAME) }),
-    ).toBeChecked();
-    const visits = dialog.locator(".walk-visits__row");
-    await expect(visits.filter({ hasText: "GCSMK01" })).toContainText("min");
-    await expect(visits.filter({ hasText: "GCSMK02" })).toBeVisible();
-    // Outcomes aren't asked: they follow the next sync.
-    await expect(visits.filter({ hasText: "GCSMK01" })).toContainText(
-      "Not synced yet",
+  await expect(dialog).toContainText("E2E morning walk");
+  await expect(
+    dialog.getByRole("radio", { name: new RegExp(TOUR_NAME) }),
+  ).toBeChecked();
+  const visits = dialog.locator(".walk-visits__row");
+  await expect(visits.filter({ hasText: "GCSMK01" })).toContainText("min");
+  await expect(visits.filter({ hasText: "GCSMK02" })).toBeVisible();
+  // Outcomes aren't asked: they follow the next sync.
+  await expect(visits.filter({ hasText: "GCSMK01" })).toContainText(
+    "Not synced yet",
+  );
+
+  // First import: saving needs the walks consent.
+  const save = dialog.getByRole("button", { name: "Save walk" });
+  await expect(save).toBeDisabled();
+  await dialog
+    .getByRole("checkbox", {
+      name: /I agree to GCTP storing my imported walks/,
+    })
+    .check();
+  await save.click();
+  await expect(dialog).toBeHidden();
+
+  const row = page.locator(".tours-list__item").filter({ hasText: TOUR_NAME });
+  await expect(row).toContainText("walked 1×");
+
+  const outcomes = async () => {
+    const walks = await api<
+      { stats: { visits: { cacheId: number; outcome: string }[] } }[]
+    >(page, `/tours/${tour.id}/activities`);
+    expect(walks).toHaveLength(1);
+    return Object.fromEntries(
+      walks[0]!.stats.visits.map((v) => [v.cacheId, v.outcome]),
     );
+  };
+  expect(await outcomes()).toEqual({
+    [ids.get("GCSMK01")!]: "pending",
+    [ids.get("GCSMK02")!]: "pending",
+  });
 
-    // First import: saving needs the walks consent.
-    const save = dialog.getByRole("button", { name: "Save walk" });
-    await expect(save).toBeDisabled();
-    await dialog
-      .getByRole("checkbox", {
-        name: /I agree to GCTP storing my imported walks/,
-      })
-      .check();
-    await save.click();
-    await expect(dialog).toBeHidden();
-
-    const row = page
-      .locator(".tours-list__item")
-      .filter({ hasText: TOUR_NAME });
-    await expect(row).toContainText("walked 1×");
-
-    const outcomes = async () => {
-      const walks = await api<
-        { stats: { visits: { cacheId: number; outcome: string }[] } }[]
-      >(page, `/tours/${tour.id}/activities`);
-      expect(walks).toHaveLength(1);
-      return Object.fromEntries(
-        walks[0]!.stats.visits.map((v) => [v.cacheId, v.outcome]),
-      );
-    };
-    expect(await outcomes()).toEqual({
-      [ids.get("GCSMK01")!]: "pending",
-      [ids.get("GCSMK02")!]: "pending",
-    });
-
-    // The opened tour: Walks section + the walked track on the map. Opened by
-    // tapping its footprint (as saved-tour-replan does: opening from My tours,
-    // or restoring the opened id on reload, races the dev StrictMode
-    // search-change effect that closes a just-opened tour).
-    const st = JSON.parse((await stored(page, "planner-settings"))!);
-    st.center = GCSMK01;
-    st.display = { ...st.display, showSavedTours: true };
-    await store(page, {
-      "planner-settings": st,
-      "opened-tour-id": null,
-      "ui:active-step": '"clusters"',
-    });
-    await page.goto("/");
-    await expect(page.locator(".maplibregl-canvas")).toBeVisible({
-      timeout: 15_000,
-    });
-    await page.waitForFunction(() => (window as any).__gctp?.map?.loaded());
-    await page.evaluate(
-      (c) => (window as any).__gctp.map.jumpTo({ center: c, zoom: 16 }),
-      [(GCSMK01[0] + GCSMK02[0]) / 2, (GCSMK01[1] + GCSMK02[1]) / 2],
-    );
-    await openByFootprint(page, tour.id);
-    const section = page.getByRole("region", { name: "Walks" });
-    await expect(section).toBeVisible({ timeout: 15_000 });
-    await expect(section).toContainText("0 found");
-    // Didn't find is set by hand in the Walks section.
-    await section.locator(".tour-walks__row .link-button").click();
-    await section
-      .getByRole("combobox", { name: "Outcome for GCSMK02" })
-      .selectOption("dnf");
-    await expect.poll(outcomes).toEqual({
-      [ids.get("GCSMK01")!]: "pending",
-      [ids.get("GCSMK02")!]: "dnf",
-    });
-    await expect
-      .poll(() =>
-        page.evaluate(async () => {
-          const src = (window as any).__gctp?.map?.getSource(
-            "gctp-walked-track-src",
-          );
-          return src ? (await src.getData()).features.length : 0;
-        }),
-      )
-      .toBe(1);
-  } finally {
-    await cleanUp(page);
-  }
+  // The opened tour: Walks section + the walked track on the map. Opened by
+  // tapping its footprint (as saved-tour-replan does: opening from My tours,
+  // or restoring the opened id on reload, races the dev StrictMode
+  // search-change effect that closes a just-opened tour).
+  const st = JSON.parse((await stored(page, "planner-settings"))!);
+  st.center = GCSMK01;
+  st.display = { ...st.display, showSavedTours: true };
+  await store(page, {
+    "planner-settings": st,
+    "opened-tour-id": null,
+    "ui:active-step": '"clusters"',
+  });
+  await page.goto("/");
+  await expect(page.locator(".maplibregl-canvas")).toBeVisible({
+    timeout: 15_000,
+  });
+  await page.waitForFunction(() => (window as any).__gctp?.map?.loaded());
+  await page.evaluate(
+    (c) => (window as any).__gctp.map.jumpTo({ center: c, zoom: 16 }),
+    [(GCSMK01[0] + GCSMK02[0]) / 2, (GCSMK01[1] + GCSMK02[1]) / 2],
+  );
+  await openByFootprint(page, tour.id);
+  const section = page.getByRole("region", { name: "Walks" });
+  await expect(section).toBeVisible({ timeout: 15_000 });
+  await expect(section).toContainText("0 found");
+  // Didn't find is set by hand in the Walks section.
+  await section.locator(".tour-walks__row .link-button").click();
+  await section
+    .getByRole("combobox", { name: "Outcome for GCSMK02" })
+    .selectOption("dnf");
+  await expect.poll(outcomes).toEqual({
+    [ids.get("GCSMK01")!]: "pending",
+    [ids.get("GCSMK02")!]: "dnf",
+  });
+  await expect
+    .poll(() =>
+      page.evaluate(async () => {
+        const src = (window as any).__gctp?.map?.getSource(
+          "gctp-walked-track-src",
+        );
+        return src ? (await src.getData()).features.length : 0;
+      }),
+    )
+    .toBe(1);
 });
