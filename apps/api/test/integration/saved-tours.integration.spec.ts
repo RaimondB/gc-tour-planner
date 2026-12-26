@@ -7,6 +7,7 @@ import { sql } from "kysely";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
 import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -148,10 +149,12 @@ describe("M6-γ saved-tours persistence (PostGIS via Testcontainers)", () => {
   });
 
   it("list is owner-scoped, newest-first, with lean summaries", async () => {
-    const list = await service.list(ownerId);
-    // Two tours saved above, newest (Fallback tour) first.
-    expect(list.length).toBeGreaterThanOrEqual(2);
-    expect(list[0]!.name).toBe("Fallback tour");
+    const lister = await makeUser(pg.db);
+    for (const name of ["Forest loop", "Fallback tour"])
+      await service.save(lister, { name, plan: makePlan([], park) });
+    const list = await service.list(lister);
+    // Newest first.
+    expect(list.map((t) => t.name)).toEqual(["Fallback tour", "Forest loop"]);
     expect(list.every((t) => t.isShared === false)).toBe(true);
     // Summary now carries the start anchor for client-side proximity (ADR-location).
     expect(list[0]!.startPoint.coordinates).toEqual(park);

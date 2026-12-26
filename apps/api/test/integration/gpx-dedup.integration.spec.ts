@@ -14,10 +14,19 @@ import { readdir, readFile, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Queue } from "bullmq";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
+import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -53,15 +62,13 @@ describe("GPX upload dedup (FR-I12)", () => {
     pg = await startPostgres();
     dir = await mkdtemp(join(tmpdir(), "gctp-dedup-int-"));
     xml = await readFile(SAMPLE_GPX, "utf8");
-    const user = await pg.db
-      .insertInto("users")
-      .values({ email: "dedup@gctp.local", display_name: "Dedup" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    ownerId = user.id;
     const repo = new GpxRepository(pg.db);
     const storage = new GpxStorageService(dir);
     service = new GpxService(repo, storage, queueStub as unknown as Queue);
+  });
+
+  beforeEach(async () => {
+    ownerId = await makeUser(pg.db);
   });
 
   afterAll(async () => {
@@ -90,6 +97,7 @@ describe("GPX upload dedup (FR-I12)", () => {
   });
 
   it("force re-processes the existing upload without storing a second copy", async () => {
+    await service.ingest(ownerId, "sample.gpx", xml);
     const uploadsBefore = await countUploads(pg, ownerId);
     const filesBefore = (await readdir(dir)).length;
 
@@ -110,6 +118,7 @@ describe("GPX upload dedup (FR-I12)", () => {
   });
 
   it("a different user uploading the same bytes is not a duplicate", async () => {
+    await service.ingest(ownerId, "sample.gpx", xml);
     const other = await pg.db
       .insertInto("users")
       .values({ email: "dedup-other@gctp.local", display_name: "Other" })

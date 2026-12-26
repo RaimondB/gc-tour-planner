@@ -188,6 +188,15 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     await tour(me, "Elsewhere", [at(0, 3000), at(1000, 3000)]);
     await tour(other, "Not mine", [at(0), at(1500)]);
 
+    const stored = async () =>
+      Number(
+        (
+          await sql<{
+            n: string;
+          }>`SELECT count(*) AS n FROM activities`.execute(pg.db)
+        ).rows[0]!.n,
+      );
+    const storedBefore = await stored(); // by other tests
     const p = await service.preview(me, xml);
     expect(p.name).toBe("Test walk");
     expect(p.startedAt).toBe("2030-06-01T09:00:00.000Z");
@@ -199,15 +208,7 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
     expect(p.visits[1]!.foundByMe).toBe(true);
     expect(p.matches.map((m) => m.tourId)).toEqual([walked, half]);
     expect(p.matches[0]!.overlap).toBeGreaterThan(0.95);
-    expect(
-      Number(
-        (
-          await sql<{
-            n: string;
-          }>`SELECT count(*) AS n FROM activities`.execute(pg.db)
-        ).rows[0]!.n,
-      ),
-    ).toBe(0);
+    expect(await stored()).toBe(storedBefore);
   });
 
   it("rejects a file that is not a recorded walk", async () => {

@@ -12,6 +12,10 @@ export default defineConfig({
     environment: "node",
     globals: false,
     pool: "forks",
+    // The tests within a file run in another order every time, so that none can
+    // rely on what an earlier one left behind. The run prints its seed; repeat
+    // an order with `--sequence.seed=<seed>`.
+    sequence: { shuffle: { files: false, tests: true } },
     // Containers can be slow to start.
     testTimeout: 120_000,
     hookTimeout: 120_000,

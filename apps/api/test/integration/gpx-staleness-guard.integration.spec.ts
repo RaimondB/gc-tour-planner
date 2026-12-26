@@ -8,10 +8,19 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Queue } from "bullmq";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
+import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -52,12 +61,6 @@ describe("GPX staleness guard + upload stats (PR2)", () => {
   beforeAll(async () => {
     pg = await startPostgres();
     dir = await mkdtemp(join(tmpdir(), "gctp-staleness-"));
-    const user = await pg.db
-      .insertInto("users")
-      .values({ email: "stale@gctp.local", display_name: "Stale" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    ownerId = user.id;
     service = new GpxService(
       new GpxRepository(pg.db),
       new GpxStorageService(dir),
@@ -65,13 +68,13 @@ describe("GPX staleness guard + upload stats (PR2)", () => {
     );
   });
 
-  afterAll(async () => {
-    await stopPostgres(pg);
-    await rm(dir, { recursive: true, force: true });
+  beforeEach(async () => {
+    ownerId = await makeUser(pg.db);
   });
 
-  it("first upload writes the cache + records exportedAt as source_exported_at", async () => {
-    const result = await service.ingest(
+  /** GC0001 as of 24 May: active. */
+  const firstUpload = () =>
+    service.ingest(
       ownerId,
       "first.gpx",
       makeGpx({
@@ -81,6 +84,27 @@ describe("GPX staleness guard + upload stats (PR2)", () => {
         available: true,
       }),
     );
+
+  /** GC0001 as of 30 May: renamed and disabled. */
+  const newerUpload = () =>
+    service.ingest(
+      ownerId,
+      "newer.gpx",
+      makeGpx({
+        exportedAt: "2026-05-30T08:00:00Z", // newer
+        code: "GC0001",
+        name: "Newer Name (this one sticks)",
+        available: false, // also flip to disabled
+      }),
+    );
+
+  afterAll(async () => {
+    await stopPostgres(pg);
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  it("first upload writes the cache + records exportedAt as source_exported_at", async () => {
+    const result = await firstUpload();
     expect(result.stats).toMatchObject({
       total: 1,
       new: 1,
@@ -106,6 +130,7 @@ describe("GPX staleness guard + upload stats (PR2)", () => {
   });
 
   it("older PQ is skipped — staleness guard reports stale and does NOT overwrite", async () => {
+    await firstUpload();
     const result = await service.ingest(
       ownerId,
       "older.gpx",
@@ -137,16 +162,8 @@ describe("GPX staleness guard + upload stats (PR2)", () => {
   });
 
   it("newer PQ wins — updates the row and bumps source_exported_at", async () => {
-    const result = await service.ingest(
-      ownerId,
-      "newer.gpx",
-      makeGpx({
-        exportedAt: "2026-05-30T08:00:00Z", // newer
-        code: "GC0001",
-        name: "Newer Name (this one sticks)",
-        available: false, // also flip to disabled
-      }),
-    );
+    await firstUpload();
+    const result = await newerUpload();
     expect(result.stats.updated).toBe(1);
     expect(result.stats.stale).toBe(0);
     expect(result.stats.disabled).toBe(1);
@@ -169,6 +186,7 @@ describe("GPX staleness guard + upload stats (PR2)", () => {
     // Pocket Queries of one run are generated within seconds of each other;
     // a cache in two of them keeps the newer copy. That file isn't old — the
     // results must not warn about it (only `outdated` does).
+    await newerUpload();
     const result = await service.ingest(
       ownerId,
       "same-run.gpx",
@@ -184,8 +202,8 @@ describe("GPX staleness guard + upload stats (PR2)", () => {
   });
 
   it("default listCaches hides disabled + archived; includeDisabled flips it back on", async () => {
-    // GC0001 is currently disabled from the last test. Add an
-    // archived sibling + an active one to round out the matrix.
+    // A disabled cache (GC0001), an active and an archived one.
+    await newerUpload();
     await service.ingest(
       ownerId,
       "active.gpx",

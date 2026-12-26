@@ -15,10 +15,19 @@ import { join } from "node:path";
 import { BadRequestException } from "@nestjs/common";
 import type { Queue } from "bullmq";
 import { strToU8, zipSync } from "fflate";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
+import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -56,17 +65,15 @@ describe("GPX zip upload (FR-I21)", () => {
     pg = await startPostgres();
     dir = await mkdtemp(join(tmpdir(), "gctp-zip-int-"));
     caches = await readFile(SAMPLE_GPX, "utf8");
-    const user = await pg.db
-      .insertInto("users")
-      .values({ email: "zip@gctp.local", display_name: "Zip" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    ownerId = user.id;
     service = new GpxService(
       new GpxRepository(pg.db),
       new GpxStorageService(dir),
       queueStub as unknown as Queue,
     );
+  });
+
+  beforeEach(async () => {
+    ownerId = await makeUser(pg.db);
   });
 
   afterAll(async () => {
@@ -108,11 +115,13 @@ describe("GPX zip upload (FR-I21)", () => {
   });
 
   it("re-uploading the same zip is a duplicate per member", async () => {
+    await service.ingestZip(ownerId, "4242.zip", pqZip());
     const { files } = await service.ingestZip(ownerId, "4242.zip", pqZip());
     expect(files.map((f) => f.result?.duplicate)).toEqual([true, true]);
   });
 
   it("reports a member that fails to parse and still ingests the rest", async () => {
+    await service.ingestZip(ownerId, "4242.zip", pqZip());
     const bad = zipSync({
       // Sniffs as a GPX, but the parser throws on the unclosed comment.
       "broken.gpx": strToU8(`<gpx>\n<wpt lat="1" lon="1"></wpt><!-- `),
