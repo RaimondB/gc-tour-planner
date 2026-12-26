@@ -3,7 +3,6 @@
 
 import type { Redis } from "ioredis";
 import { describe, expect, it } from "vitest";
-import type { AuthConfig } from "./auth.config.js";
 import { SessionService } from "./session.service.js";
 
 /**
@@ -50,6 +49,49 @@ const session = (sub: string) =>
     iat: 0,
   });
 
+describe("SessionService.get (FR-P7)", () => {
+  it("doesn't bring back a session that ends at the same moment", async () => {
+    const store = new Map([
+      [
+        "sess:a",
+        JSON.stringify({
+          ...JSON.parse(session("u1")),
+          iat: Math.floor(Date.now() / 1000),
+        }),
+      ],
+    ]);
+    // A sign-out right after the session was read. Only what can't make a key
+    // is there: writing it back would throw.
+    const valkey = {
+      get: async (key: string) => {
+        const raw = store.get(key) ?? null;
+        store.delete(key);
+        return raw;
+      },
+      expire: async (key: string) => (store.has(key) ? 1 : 0),
+    };
+    const svc = new SessionService(valkey as unknown as Redis);
+    expect(await svc.get("a")).toBeNull();
+    expect(store.size).toBe(0);
+  });
+
+  it.each([undefined, null, "yesterday"])(
+    "ends a session without a usable time of the sign-in (%s)",
+    async (iat) => {
+      const store = new Map([
+        ["sess:a", JSON.stringify({ ...JSON.parse(session("u1")), iat })],
+      ]);
+      const valkey = Object.assign(new FakeValkey(store), {
+        get: async (key: string) => store.get(key) ?? null,
+        expire: async () => 1,
+      });
+      const svc = new SessionService(valkey as unknown as Redis);
+      expect(await svc.get("a")).toBeNull();
+      expect(store.size).toBe(0);
+    },
+  );
+});
+
 describe("SessionService.destroyAllForUser (FR-P15)", () => {
   it("deletes every session of the user across scan pages, and nothing else", async () => {
     const store = new Map([
@@ -60,10 +102,7 @@ describe("SessionService.destroyAllForUser (FR-P15)", () => {
       ["sess:e", session("u1")],
       ["other:x", session("u1")],
     ]);
-    const svc = new SessionService(
-      new FakeValkey(store) as unknown as Redis,
-      {} as AuthConfig,
-    );
+    const svc = new SessionService(new FakeValkey(store) as unknown as Redis);
     expect(await svc.destroyAllForUser("u1")).toBe(3);
     expect([...store.keys()].sort()).toEqual(["other:x", "sess:b", "sess:d"]);
   });

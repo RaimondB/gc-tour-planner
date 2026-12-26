@@ -116,7 +116,9 @@ describe("LoginPage", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: /sign in/i }));
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: "/" }));
+    await waitFor(() =>
+      expect(navigate).toHaveBeenCalledWith({ to: "/", replace: true }),
+    );
 
     // The login request carried the typed credentials to the right endpoint.
     const loginCall = fetchMock.mock.calls.find(
