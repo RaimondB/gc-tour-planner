@@ -624,14 +624,16 @@ async function branchMigrations(commit) {
 async function historyOf(commit, file) {
   const answer = await git(
     `the history of ${file} can't be read`,
-    ...["log", "--full-history", "--no-renames", "--raw", "--no-abbrev"],
+    // -c: also a merge commit, when its text is none of the merged ones.
+    ...["log", "--full-history", "-c", "--no-renames", "--raw", "--no-abbrev"],
     ...["--format=%H", commit, "--", file],
   );
   const history = [];
   let current;
   for (const line of answer.split("\n")) {
     if (/^[0-9a-f]{40}$/.test(line)) current = line;
-    const [, text] = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) /.exec(line) ?? [];
+    // The modes, the text of each parent, the new text, and what happened.
+    const [, text] = /^:.* ([0-9a-f]{40}) [A-Z]+\t/.exec(line) ?? [];
     if (text && !/^0+$/.test(text)) history.push({ commit: current, text });
   }
   return history;
@@ -652,7 +654,8 @@ async function warnAbout(commit, name, text) {
     `this can't tell which text ran. ` +
     (edited
       ? `It was edited: ${commits}. Check that the text that ran is the ` +
-        `current one before you run the line`
+        `current one before you run the line. If it isn't, put that text back ` +
+        `and make a new migration for the change`
       : `The branch's history has only this text, but a rewritten history ` +
         `hides an edit`)
   );
@@ -710,9 +713,10 @@ async function migrationProblems(commit, uat) {
   problems.push(...changed.problems);
   for (const name of applied.filter((name) => !files.includes(name))) {
     problems.push(
-      `UAT's database has the migration ${name}, which the branch lacks: it ` +
-        `comes from another branch. Merge that branch first, or restore the ` +
-        `backup from before it with the owner's OK ` +
+      `UAT's database has the migration ${name}, which the branch lacks. If ` +
+        `it was renamed, give the file its old name back. If it comes from ` +
+        `another branch, merge that branch first, or restore the backup from ` +
+        `before it with the owner's OK ` +
         `(docs/sdlc/release-and-deploy.md)`,
     );
   }
@@ -885,8 +889,15 @@ function readJournal() {
   return stop(`${journalFile()} can't be read, look at it by hand`);
 }
 function writeJournal(job) {
-  writeFileSync(`${journalFile()}.new`, JSON.stringify(job, null, 2));
-  renameSync(`${journalFile()}.new`, journalFile());
+  try {
+    writeFileSync(`${journalFile()}.new`, JSON.stringify(job, null, 2));
+    renameSync(`${journalFile()}.new`, journalFile());
+  } catch (error) {
+    stop(
+      `the change can't be recorded, so this run didn't change UAT: ` +
+        hideSettings(error.message),
+    );
+  }
 }
 
 /** What a killed change left: nothing to do, to finish, or changed by hand. */
