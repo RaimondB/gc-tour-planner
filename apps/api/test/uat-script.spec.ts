@@ -1055,6 +1055,18 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
     );
   });
 
+  it("hides the parts of an address in the error of a program", async () => {
+    const { stderr } = await uat(
+      MIGRATE,
+      (w) => {
+        withMigration(w);
+        w.migrationError = "no route to db.example.org for some-user (a-token)";
+      },
+      { env: { X_URL: "https://some-user@db.example.org:99/?key=a-token" } },
+    );
+    expect(stderr).toContain("no route to <setting> for <setting> (<setting>)");
+  });
+
   describe("back", () => {
     it("switches to the kept images, and leaves the database alone", async () => {
       const { state, status, stdout, calls } = await uat(BACK, (w) => {
@@ -1211,11 +1223,29 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
   });
 
   describe("after a kill halfway", () => {
-    const halfway = async () => {
+    const halfway = async (env: Options["env"] = {}) => {
       const { calls } = await uat(MIGRATE, withMigration);
       const at = calls.findIndex((call) => call.endsWith(" web")) + 1;
-      return uat(MIGRATE, withMigration, { at, event: "kill-before" });
+      return uat(MIGRATE, withMigration, { env, at, event: "kill-before" });
     };
+
+    it("gives the line whole when a setting's value is part of it", async () => {
+      const { root, state } = await halfway({ KEY: "cccc", NAME: "second" });
+      const { stderr } = await runIn(root, "check claude/x", state);
+      expect(stderr).toContain(`Finish it first, with:\n\npnpm uat ${MIGRATE}`);
+    });
+
+    it("doesn't repeat a line that it can't have written", async () => {
+      const { root, state } = await halfway();
+      const file = join(root, ".git/gctp-uat/change.json");
+      const job = JSON.parse(readFileSync(file, "utf8"));
+      job.line += "; other";
+      writeFileSync(file, JSON.stringify(job));
+      const { stderr, status } = await runIn(root, "check claude/x", state);
+      expect(stderr).toContain("change.json can't be read");
+      expect(stderr).not.toContain("; other");
+      expect(status).toBe(1);
+    });
 
     it("asks for the same line first", async () => {
       const { root, state } = await halfway();
