@@ -86,29 +86,63 @@ isolated on its own Docker network behind a **dedicated Cloudflare Tunnel** with
 | Tier     | Where                                          | Source                                              | Validated by                                      |
 | -------- | ---------------------------------------------- | --------------------------------------------------- | ------------------------------------------------- |
 | **dev**  | `gctp-dev` compose project (shared host, shifted ports) | the working tree under `pnpm dev`           | the author/agent — fast inner loop                |
-| **UAT**  | the `gctp` compose stack (shared host)         | the **feature branch under test** (checked out)     | the owner — tries it **before** the merge         |
+| **UAT**  | the `gctp` compose stack (shared host)         | the **feature branch under test** (its own copy)    | the owner — tries it **before** the merge         |
 | **prod** | a **separate host**                            | **`main`** (only ever merged code)                  | the PR is the final gate; prod is the live result |
 
 The path for any change:
 
 1. **dev** — the author/agent iterates and self-validates (`pnpm dev`; unit / integration / e2e per [testing.md](testing.md)).
 2. **PR** — after [the review its level asks for](testing.md#how-much-review-a-change-needs), push the branch and open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links).
-3. **UAT** — when the owner wants to try the change before the merge, deploy the **feature branch** to UAT, after the owner's OK. On the UAT host:
-   - `git fetch && git checkout <branch> && git pull --ff-only`
-   - `cd infra && docker compose up --build -d` — recreates the stack + the `cloudflared` connector (migrations run via the one-shot `migrate` service, below). A single service is enough for a web-only change: `docker compose up --build -d web`.
-   - `docker compose logs -f api web cloudflared` for the first minute.
-   - Check that the deploy took: each rebuilt container's `CreatedAt` is from this run, a string new in this change is in the served bundle (`docker compose exec web grep -l '<string>' /usr/share/nginx/html/assets/*.js`), and `/api/health` answers through `web`. A compose run can exit 0 and still leave an old container running.
-   - UAT runs one branch at a time. Say which branch or commit it runs whenever that changes, so no one tests against code they don't expect.
-4. **Merge** — on green CI, land it with `pnpm land`. The owner's yes to that command is the acceptance ([merge policy](branching-and-prs.md#merge-policy)).
+3. **UAT** — when the owner wants to try the change before the merge, put the **feature branch** on UAT with [`pnpm uat`](#putting-a-branch-on-uat-pnpm-uat). The owner's Allow on that command is their OK. UAT runs one branch at a time.
+4. **Merge** — on green CI, land it with `pnpm land`. The owner's Allow on that command is the acceptance ([merge policy](branching-and-prs.md#merge-policy)).
 5. **prod** — prod tracks `main` on a separate host; promote **manually** after the merge. On the prod host:
    - `git checkout main && git pull --ff-only` — prod must sit exactly on `main`; if `--ff-only` refuses, the checkout drifted (don't force — investigate).
    - `cd infra && docker compose up --build -d`, then tail logs to confirm health + tunnel registration.
 
 The public hostname route and the Access policy are dashboard state in Cloudflare Zero Trust, not in the repo; `CLOUDFLARE_TUNNEL_TOKEN` is the only related env knob.
 
-> **This replaces the earlier "UAT tracks `main`" model.** UAT is where the owner tries a change before the merge and *does* run in-flight feature branches; **prod** is the always-`main` tier. Keep prod's checkout exactly on `main`; UAT's checkout floats with whatever branch is under test (reset it to `main` or the next branch as needed).
+> **This replaces the earlier "UAT tracks `main`" model.** UAT is where the owner tries a change before the merge and *does* run in-flight feature branches; **prod** is the always-`main` tier. Keep prod's checkout exactly on `main`. The checkout on the UAT host stays on `main` too: `pnpm uat` builds from its own clean copy of the commit.
 
-DB migrations apply automatically on every `docker compose up --build`: the one-shot `migrate` service ([Dockerfile.migrate](../../infra/Dockerfile.migrate)) runs `node-pg-migrate up` against the live Postgres and exits 0; `api`, `jobs`, and `osm2pgsql-import` all `depends_on: migrate: service_completed_successfully`, so they wait until the schema is at the latest revision. No host-side migrate command is needed. To re-run migrations explicitly (e.g. after editing a SQL file without bumping any image): `docker compose up -d --force-recreate migrate`.
+### Putting a branch on UAT: `pnpm uat`
+
+[scripts/uat.mjs](../../scripts/uat.mjs) is the way to change which version UAT runs. Run it on the UAT host in the main folder, on an up-to-date `main`; it refuses in a worktree, where a branch could change its own rules.
+
+1. `pnpm uat check <branch>` only reads. It gives every reason why the branch can't go to UAT yet, or prints the exact command for step 2. The branch must be on GitHub and contain the latest `main`. CI is not checked: UAT can be used while it still runs.
+2. `pnpm uat deploy <branch> <full commit> --replaces <version> [--migration <name>]...` builds and switches. In a Claude session the owner's Allow on this request is the OK; tell them first what changed, what to try, that UAT is offline for a short while, and what `check` said is good to know.
+3. `pnpm uat back <full commit> --replaces <version>` puts an earlier version back from its kept images, without a build. A deploy prints this line at the end. It needs its own Allow.
+
+**Before the first use,** on a machine where Claude sessions may run commands: this command doesn't ask anything itself. The owner's Allow exists only when Claude Code has permission rules that always ask (`ask`) for `pnpm uat deploy`, `pnpm uat back`, `pnpm run uat` and its `npm` form, the same with an option before the name (such as `pnpm --silent uat deploy`), and for running `scripts/uat.mjs` directly with `node`. `pnpm uat check` may be allowed. Without those rules a session can change UAT unasked, so don't use the command there until they are in place.
+
+What to know:
+
+- **Nothing happens on a difference.** Both commands compare every argument with GitHub, UAT's containers and its database. If UAT already runs the commit, they say so and change nothing.
+- **Which version UAT runs** comes from the commit label (`org.opencontainers.image.revision`) of the images of `api`, `jobs` and `web`; the command sets it on every build. If they run different commits, or an image has no usable label, the line names each service apart: `--replaces api=<commit>,jobs=<commit>,web=image:<id>`. A failed deploy returns to exactly those images, but `pnpm uat back` can't later.
+- **It touches only `migrate`, `api`, `jobs` and `web`.** When the branch changes another service, its files, a network or a volume, or needs a setting that `infra/.env` lacks, it refuses. Do that part by hand first, with the owner's OK: a new setting goes in `infra/.env`; another service needs `docker compose up --build -d --no-deps <service>` in `infra/`. As long as the branch differs from `main` in such a service, the command keeps refusing, so then the whole deploy is by hand (below). `check` also names what `main` changed in other services since the version UAT runs, and which parts of our own four are defined differently, such as `ports` or `privileged`: names only, never values.
+- **Migrations** are named in the line, in order. It refuses when a new one is older than one UAT already has, and when a file differs from the one in a version UAT runs.
+- **A migration that the branch lacks** but UAT's database has is refused. If the file was only renamed, give it its old name back. Otherwise it comes from another branch, and blocks every branch without it, also when that other branch was dropped or renamed. There are two choices: merge the branch that has it first, or restore the backup from before it, with the owner's OK.
+- **A migration that can't be compared** ran on UAT, but the version UAT runs now doesn't have it: that deploy failed later, or UAT went back. `check` warns directly above the line, and `deploy` repeats it. If the file was edited, the warning names the commits: look which text ran. If it isn't the current one, put it back and make a new migration for the change. A rewritten history hides an edit. If UAT doesn't say every commit it runs, the warning only counts what can't be compared. A Claude session passes the warning on to the owner in the message just before the request.
+- **Before a migration it makes a backup** in `UAT_BACKUP_DIR` (`infra/.env`), a folder outside the repo, and reads the whole file back. Only the user who runs the command can read it. The command never deletes a finished backup and reports how many there are: they hold personal data, so remove old ones by hand, within the retention that `/privacy` promises. A backup holds the database, not the uploaded files. Restoring one deletes what was added since, so it is a separate step that needs the owner's yes.
+- **Going back doesn't undo a migration.** The old version then runs on the newer database. The review checks for each migration that this works; say so in the message to the owner when it doesn't.
+- **It builds first and switches last.** Then it checks that the new images run, that the api answers through `web`, and that `web` serves the new website. If not, it puts the old images back and checks those. If that fails too, it says what runs: see [when both versions fail](#when-both-versions-fail).
+- **Ctrl-C** before the first change (the migration or the switch) changes nothing. After that the command finishes or goes back by itself. During the backup it also ends its own dump in UAT's database; if it can't, it says so. Ctrl-C just before the dump connects is safe too, but then the dump may still run for a while. The next deploy with a migration ends such a dump first. **After a hard kill, run the same line again:** it finishes what was started. Until then, other lines are refused if UAT is halfway. The next `deploy` or `back` removes the half backup and the source copies that a killed one left.
+- **One change at a time.** `check` also says when another worktree runs heavy tests, because a build slows those down; `deploy` doesn't wait for them.
+
+- **Images are kept** for `pnpm uat back`, and never deleted by the command; after a deploy it says how many there are and how large. To clean up: `docker image ls 'gctp-*'`, then `docker image rm <repository>:<tag>` for every tag of a version you don't need. Keep the version that runs and the one to go back to. Don't use `--force`: without it Docker refuses to remove an image that a container uses.
+
+**By hand,** only for what the command refuses, and with the owner's OK: check out the commit in the main folder, run `docker compose up --build -d` in `infra/`, and put the main folder back on `main`. Check that the deploy took: each rebuilt container's `CreatedAt` is from this run, a string new in this change is in the served bundle, and `/api/health` answers through `web`. A compose run can exit 0 and still leave an old container running. Images built this way have no commit label. Say which commit UAT runs.
+
+#### When both versions fail
+
+The command then says `UAT IS BROKEN`, why each version failed and what runs now. It tries nothing more by itself, and the way out is by hand, with the owner's OK for each change:
+
+1. Look for the cause, usually outside the images: `docker compose ps` and `docker compose logs --tail 100 <service>` in `infra/`, free disk space, `postgres` and `valkey`.
+2. Fix the cause. To try the **new** version again, run the same line again.
+3. To get the **old** version instead: `latest` still names the images that worked last, so run `docker compose up -d --no-deps --no-build --force-recreate api web jobs` in `infra/` of the main folder. If one of them wasn't named `latest`, its image has the tag `image-<first 12 characters of its id>`: give it back with `docker tag gctp-<service>:image-<id> gctp-<service>:latest` first.
+4. Check it as after any deploy by hand (above). Then `pnpm uat check <branch>` works again: it sees that UAT runs the old images.
+
+If the database already has the new migration, it stays: the old version runs on the newer database. Restoring the backup is a separate step that needs the owner's yes.
+
+On prod, or by hand on UAT, DB migrations apply automatically on every `docker compose up --build`: the one-shot `migrate` service ([Dockerfile.migrate](../../infra/Dockerfile.migrate)) runs `node-pg-migrate up` against the live Postgres and exits 0; `api`, `jobs`, and `osm2pgsql-import` all `depends_on: migrate: service_completed_successfully`, so they wait until the schema is at the latest revision. No host-side migrate command is needed. To re-run migrations explicitly (e.g. after editing a SQL file without bumping any image): `docker compose up -d --force-recreate migrate`.
 
 OSRM preprocessing (first boot, ~10 min for a country extract) runs in the `osrm` service via `infra/osrm/bootstrap.sh`. The one-shot `osm-prep` service also keeps the coverage outlines current on every `compose up`: it downloads each configured region's Geofabrik `.poly` (and Geofabrik's index, for the names) into the OSRM data volume and removes outlines of regions no longer configured; the api loads them at start and daily into `coverage_areas` for the public coverage map ([design/coverage.md](../design/coverage.md)). After changing `OSRM_REGION(S)` on an existing deployment, `docker compose up --build -d` is enough: osm-prep fetches (or cuts) the new regions and merges them, OSRM rebuilds the graph for the new PBF (~10 min for two regions), and the osm2pgsql import notices the new PBF and re-imports landuse, parking and places (~30–40 min) — no `LANDUSE_FORCE_REIMPORT` needed. A region without its own Geofabrik extract is cut from its parent: `<parent>/<name>=r<relation id>` ([ADR-0055](../adr/0055-osrm-mmap-and-clipped-regions.md)). The region parsing and file names live in `infra/osm/regions.sh`, shared by the three containers. `osrm-routed` memory-maps the graph (`OSRM_MMAP=1`), so its memory follows use; keep the OSRM data volume on SSD. Subsequent boots reuse `osrm-data`. Landuse polygons are populated by a parallel one-shot `osm2pgsql-import` service into the existing Postgres (see [ADR-0009](../adr/0009-osm2pgsql-replaces-overpass.md)).
 
@@ -124,8 +158,8 @@ It re-downloads the regional PBFs, re-preprocesses OSRM, and re-imports landuse 
 
 ## What's deliberately not here yet
 
-- **No CI auto-deploy.** Both UAT (feature branch) and prod (`main`) are promoted manually — `git checkout … && docker compose up --build -d` on the relevant host. Auto-deploy-on-merge for prod is a future option; the blast radius of a bad merge is why it's still a human step.
-- No rollback button. Rollback = revert the PR's merge commit (`git revert -m 1 <merge-commit>`) through a PR to `main` + re-promote (or, on UAT, check out a known-good branch and rebuild).
+- **No CI auto-deploy.** Both UAT (feature branch, [`pnpm uat`](#putting-a-branch-on-uat-pnpm-uat)) and prod (`main`, by hand) are promoted by a person's decision. Auto-deploy-on-merge for prod is a future option; the blast radius of a bad merge is why it's still a human step.
+- No rollback button for prod. Rollback = revert the PR's merge commit (`git revert -m 1 <merge-commit>`) through a PR to `main` + re-promote. On UAT: `pnpm uat back`.
 
 ## Production (prod tier)
 

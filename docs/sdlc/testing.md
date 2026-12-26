@@ -23,7 +23,7 @@ The bigger the impact, the more checks. When several rows apply, run the checks 
 | Tools that affect neither the app nor how tests or the dev stack start | the quick checks, plus the tool's own integration test if it has one |
 | Web only | the quick checks and `e2e` |
 | API or planner | everything: `pnpm verify` |
-| `packages/shared`, `packages/db`, auth (including device pairing), offline/PWA, privacy (which personal data is stored and why, who can see, share or delete it, `/privacy`), protection against misuse (such as request limits, input checks and security headers), dependencies, `infra/`, CI, test setup, build and lint configuration (`packages/config`, `turbo.json`, tsconfig), `pnpm dev` and its scripts, the tools for checks, pushes and merges (such as `scripts/verify.sh` and `scripts/land.mjs`) | everything: `pnpm verify` |
+| `packages/shared`, `packages/db`, auth (including device pairing), offline/PWA, privacy (which personal data is stored and why, who can see, share or delete it, `/privacy`), protection against misuse (such as request limits, input checks and security headers), dependencies, `infra/`, CI, test setup, build and lint configuration (`packages/config`, `turbo.json`, tsconfig), `pnpm dev` and its scripts, the tools for checks, pushes and merges (such as `scripts/verify.sh` and `scripts/land.mjs`), the UAT command (`scripts/uat.mjs`) | everything: `pnpm verify` |
 
 Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, under two minutes. For a web-only change, add `e2e` to that list.
 
