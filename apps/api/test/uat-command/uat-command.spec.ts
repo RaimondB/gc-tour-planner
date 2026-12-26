@@ -48,8 +48,10 @@ function ours(file: string) {
   return read(file);
 }
 
-// Ctrl-C reaches this process as well. It has to live on, to remove the stack.
-process.on("SIGINT", () => {});
+// These reach this process as well. It has to live on, to remove the stack: see
+// interrupt.ts.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const)
+  process.on(signal, () => {});
 
 const PROJECT = `uat-script-test-${randomBytes(4).toString("hex")}`;
 const PASSWORD = "not-the-example-password";
@@ -362,19 +364,33 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     const lock = join(main ?? "", ".git/gctp-uat/lock");
     if (existsSync(lock)) {
       await new Promise((resolve) =>
-        spawn("flock", ["-w", "120", lock, "true"]).on("close", resolve),
+        spawn("setsid", ["flock", "-w", "120", lock, "true"]).on(
+          "close",
+          resolve,
+        ),
       );
     }
     if (docker) {
+      // setsid: a second Ctrl-C must not reach these.
+      const cleanUp = (...args: string[]) =>
+        execFileSync("setsid", [docker, ...args], {
+          cwd: top,
+          env: Object.fromEntries(
+            Object.entries(process.env).filter(([k]) => !/^COMPOSE_/.test(k)),
+          ),
+          encoding: "utf8",
+        }).trim();
       // By name, so also a stack that was still starting.
-      real("compose", "-p", PROJECT, "down", "--volumes", "--remove-orphans");
-      const images = real(
+      cleanUp(
+        ...["compose", "-p", PROJECT, "down", "--volumes", "--remove-orphans"],
+      );
+      const images = cleanUp(
         ...["image", "ls", "--format", "{{.Repository}}:{{.Tag}}"],
         ...["--filter", `reference=${PROJECT}-*`],
       )
         .split("\n")
         .filter((name) => name.startsWith(`${PROJECT}-`));
-      if (images.length > 0) real("image", "rm", ...images);
+      if (images.length > 0) cleanUp("image", "rm", ...images);
     }
     if (top) rmSync(top, { recursive: true, force: true });
   }, 480_000);
