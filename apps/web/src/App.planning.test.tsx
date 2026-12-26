@@ -1,0 +1,689 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+// @vitest-environment jsdom
+
+/**
+ * What stays of a search and an unsaved tour while the user moves between the
+ * map, My Tours and their saved tours. The real map page and My Tours page,
+ * without the map itself and with a fake server.
+ */
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  Children,
+  isValidElement,
+  useSyncExternalStore,
+  type JSX,
+  type ReactNode,
+} from "react";
+import type {
+  ClusterCandidate,
+  PlanLoopInput,
+  PlanResult,
+  SavedTourDetail,
+} from "@gctp/shared/tours";
+import type * as ApiModule from "./lib/api.js";
+import { startAccountEpoch } from "./lib/account-epoch.js";
+import { setCurrentAccount } from "./lib/account-storage.js";
+
+// ── Pages ──────────────────────────────────────────────────────────────
+type Page = "/" | "/tours" | "/account";
+let page: Page = "/";
+const pageListeners = new Set<() => void>();
+function goTo(next: Page): void {
+  page = next;
+  for (const l of pageListeners) l();
+}
+vi.mock("@tanstack/react-router", () => ({
+  useNavigate:
+    () =>
+    ({ to }: { to: Page }) =>
+      goTo(to),
+  useSearch: () => ({}),
+  Link: ({ to, children }: { to: Page; children: ReactNode }) => (
+    <button type="button" onClick={() => goTo(to)}>
+      {children}
+    </button>
+  ),
+}));
+
+// ── The map: only a tap on a saved tour, and the search circle ─────────
+let openOnMap: (id: string) => void;
+interface Circle {
+  params: { radiusM: number };
+  onRadiusChange: (radiusM: number) => void;
+}
+let circle: Circle;
+vi.mock("./features/map/MapView.js", () => ({
+  MapView: ({ children }: { children: ReactNode }) => {
+    for (const child of Children.toArray(children)) {
+      if (!isValidElement<object>(child)) continue;
+      const props = child.props;
+      if ("onOpenSavedTour" in props)
+        openOnMap = props.onOpenSavedTour as typeof openOnMap;
+      if ("onRadiusChange" in props) circle = props as Circle;
+    }
+    return null;
+  },
+}));
+
+let online = true;
+vi.mock("./features/shell/ConnectivityProvider.js", () => ({
+  useOnline: () => online,
+  useRecheckConnectivity: () => () => {},
+}));
+vi.mock("./features/auth/AuthProvider.js", () => ({
+  useAuth: () => ({
+    user: { id: "anna", email: "anna@example.test", displayName: "Anna" },
+    logout: async () => {},
+  }),
+}));
+vi.mock("./features/location/LocationProvider.js", () => ({
+  useLocation: () => ({
+    position: null,
+    accuracyM: null,
+    status: "off",
+    enabled: false,
+    enable: () => {},
+    disable: () => {},
+    simulated: false,
+  }),
+}));
+vi.mock("./features/walk/WalkSessionProvider.js", () => ({
+  useWalk: () => ({ session: null }),
+}));
+vi.mock("./features/shell/PwaInstallProvider.js", () => ({
+  usePwaInstall: () => ({ canInstall: false }),
+}));
+vi.mock("./features/upload/SharedImportDialog.js", () => ({
+  SharedImportDialog: () => null,
+}));
+vi.mock("./features/upload/PqReturnCard.js", () => ({
+  PqReturnCard: () => null,
+}));
+vi.mock("./features/data/FreshnessNotice.js", () => ({
+  FreshnessNotice: () => null,
+}));
+vi.mock("./lib/tour-cache.js", () => ({
+  cacheTourDetail: async () => {},
+  pruneCachedTours: async () => {},
+  readCachedTourDetail: async () => null,
+}));
+
+// ── The server ─────────────────────────────────────────────────────────
+const planLoop = vi.fn<(input: PlanLoopInput) => Promise<PlanResult>>();
+const discoverClusters = vi.fn();
+const getTour = vi.fn<(id: string) => Promise<SavedTourDetail>>();
+const updateTour = vi.fn();
+const saveTour = vi.fn();
+let tours: Map<string, SavedTourDetail>;
+vi.mock("./lib/api.js", async (orig) => ({
+  ...(await orig<typeof ApiModule>()),
+  listCaches: async () => ({ caches: CACHES, total: CACHES.length }),
+  listCachesByIds: async () => ({ caches: [] }),
+  planLoop: (input: PlanLoopInput) => planLoop(input),
+  discoverClusters: (input: unknown) => discoverClusters(input),
+  getTour: (id: string) => getTour(id),
+  listTours: async () => [...tours.values()],
+  listTourFootprints: async () => [],
+  updateTour: (id: string, input: unknown) => updateTour(id, input),
+  saveTour: (input: unknown) => saveTour(input),
+  renameTour: async (id: string, name: string) => {
+    tours.set(id, { ...tours.get(id)!, name });
+    return tours.get(id);
+  },
+  deleteTour: async (id: string) => void tours.delete(id),
+}));
+
+const CACHES = [1, 2, 3, 4, 5, 6].map((id) => ({
+  id,
+  code: `GCTEST${id}`,
+  name: `Test cache ${id}`,
+  type: "Traditional",
+  location: { type: "Point", coordinates: [5 + id / 1000, 52] },
+}));
+
+/** A plan is recognized by its length: "3.0 km". */
+function plan(km: number, cacheIds: number[]): PlanResult {
+  const at: [number, number] = [5 + km / 1000, 52];
+  return {
+    orderedCacheIds: cacheIds,
+    droppedCacheIds: [],
+    droppedCaches: [],
+    polyline: { type: "LineString", coordinates: [at, at] },
+    totals: { meters: km * 1000, seconds: 60, visitMinutes: 0 },
+    parking: { point: { type: "Point", coordinates: at } },
+    scoreBreakdown: {},
+    legs: [],
+  } as unknown as PlanResult;
+}
+
+function tour(id: string, name: string, p: PlanResult): SavedTourDetail {
+  return {
+    id,
+    name,
+    totalMeters: p.totals.meters,
+    totalSeconds: 60,
+    cacheCount: p.orderedCacheIds.length,
+    isShared: false,
+    hasPreview: true,
+    startPoint: p.parking.point,
+    parkingPoint: null,
+    origin: "planned",
+    walkCount: 0,
+    walkedDays: 0,
+    lastWalkedAt: null,
+    unavailableCaches: [],
+    foundCount: 0,
+    stillToFind: p.orderedCacheIds.length,
+    foundCacheIds: [],
+    createdAt: "2026-06-01T10:00:00.000Z",
+    plan: { ...p, caches: [] },
+  } as unknown as SavedTourDetail;
+}
+
+const cluster = (id: string, cacheIds: number[]): ClusterCandidate => ({
+  clusterId: id,
+  cacheIds,
+  centroid: { type: "Point", coordinates: [5, 52] },
+  mstLengthMeters: 1000,
+  estimatedTourMeters: 2000,
+  score: 1,
+  scoreBreakdown: {},
+});
+
+const A = "tour-a";
+const B = "tour-b";
+
+function answerLater<T>() {
+  let resolve!: (v: T) => void;
+  let reject!: (e: Error) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
+// ── The app ────────────────────────────────────────────────────────────
+let App: () => JSX.Element;
+let MyToursPage: () => JSX.Element;
+let TourSessionProvider: (p: { children: ReactNode }) => JSX.Element;
+let PlanningSessionProvider: (p: { children: ReactNode }) => JSX.Element;
+
+function Pages(): JSX.Element {
+  const at = useSyncExternalStore(
+    (l) => {
+      pageListeners.add(l);
+      return () => pageListeners.delete(l);
+    },
+    () => page,
+  );
+  if (at === "/") return <App />;
+  return at === "/tours" ? <MyToursPage /> : <p>Account page</p>;
+}
+
+function renderApp(): void {
+  render(
+    <QueryClientProvider
+      client={
+        new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      }
+    >
+      <TourSessionProvider>
+        <PlanningSessionProvider>
+          <Pages />
+        </PlanningSessionProvider>
+      </TourSessionProvider>
+    </QueryClientProvider>,
+  );
+}
+
+const visit = (to: Page) => act(async () => goTo(to));
+const button = (name: string | RegExp) =>
+  screen.getAllByRole("button", { name })[0] as HTMLButtonElement;
+const click = (name: string | RegExp) =>
+  act(async () => void fireEvent.click(button(name)));
+const shownKm = () =>
+  document.querySelector(".tour-peek__stats strong")?.textContent ?? null;
+const sees = (km: string | null) =>
+  waitFor(() => expect(shownKm()).toBe(km), { timeout: 3000 });
+const tapTour = (id: string) => act(async () => openOnMap(id));
+const inRow = async (name: string, action: RegExp) => {
+  const row = (await screen.findByText(name)).closest("li")!;
+  await act(
+    async () =>
+      void fireEvent.click(
+        within(row as HTMLElement).getByRole("button", { name: action }),
+      ),
+  );
+};
+
+/** Before `renderApp`: the step that Anna's map opens on. */
+const startAt = (step: string) =>
+  localStorage.setItem(
+    "gctp:account:anna:ui:active-step",
+    JSON.stringify(step),
+  );
+/** The cluster cards, as whether each is the picked one. */
+const cards = () =>
+  screen
+    .queryAllByRole("option")
+    .map((card) => card.getAttribute("aria-selected"));
+const FOUND = {
+  candidates: [cluster("c1", [1, 2, 3]), cluster("c2", [4, 5])],
+  diagnostics: null,
+};
+/** The step is there once the caches of the search circle have loaded. */
+async function toClusters(): Promise<void> {
+  await waitFor(() => expect(button(/Pick a cluster/).disabled).toBe(false));
+  await click(/Pick a cluster/);
+}
+async function findClusters(): Promise<void> {
+  discoverClusters.mockResolvedValueOnce(FOUND);
+  await click(/^(Discover clusters|Re-discover)$/);
+  expect(cards()).toEqual(["true", "false"]);
+}
+async function planSecond(km: number): Promise<void> {
+  await click(/#2/);
+  planLoop.mockResolvedValueOnce(plan(km, [4, 5]));
+  await click(/^Plan cluster #2/);
+  await sees(`${km}.0 km`);
+}
+async function replanTo(km: number): Promise<void> {
+  planLoop.mockResolvedValueOnce(plan(km, [1, 2]));
+  await click("Replan");
+  await sees(`${km}.0 km`);
+}
+
+beforeAll(async () => {
+  // The first load reads all of the map page from disk: not on a test's time.
+  ({ default: App } = await import("./App.js"));
+  ({ MyToursPage } = await import("./features/tours/MyToursPage.js"));
+  ({ TourSessionProvider } = await import(
+    "./features/tours/TourSessionProvider.js"
+  ));
+  ({ PlanningSessionProvider } = await import(
+    "./features/planning/PlanningSessionProvider.js"
+  ));
+}, 60_000);
+
+beforeEach(() => {
+  localStorage.clear();
+  startAccountEpoch();
+  setCurrentAccount(null);
+  setCurrentAccount("anna");
+  page = "/";
+  online = true;
+  tours = new Map([
+    [A, tour(A, "Tour A", plan(3, [1, 2]))],
+    [B, tour(B, "Tour B", plan(5, [3, 4]))],
+  ]);
+  getTour.mockImplementation(async (id) => {
+    const t = tours.get(id);
+    if (!t) throw new Error("404");
+    return t;
+  });
+  updateTour.mockImplementation(
+    async (id: string, input: { name: string; plan: PlanResult }) => {
+      tours.set(id, tour(id, input.name, input.plan));
+      return tours.get(id);
+    },
+  );
+  saveTour.mockImplementation(
+    async (input: { name: string; plan: PlanResult }) => {
+      tours.set("tour-new", tour("tour-new", input.name, input.plan));
+      return tours.get("tour-new");
+    },
+  );
+  vi.stubGlobal("fetch", () => Promise.reject(new Error("no server")));
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  }));
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      disconnect() {}
+    },
+  );
+});
+
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("an unsaved tour and the saved tours", () => {
+  it("keeps the tour that was opened while a replan was under way", async () => {
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    const answer = answerLater<PlanResult>();
+    planLoop.mockReturnValueOnce(answer.promise);
+    await click("Replan");
+    await tapTour(B);
+    await sees("5.0 km");
+
+    await act(async () => answer.resolve(plan(2, [1, 2])));
+
+    // Tour A's new route must not be saved over B, nor take its place on screen.
+    await click(/Save changes/);
+    await waitFor(() => expect(updateTour).toHaveBeenCalled());
+    const [id, saved] = updateTour.mock.calls[0]!;
+    expect([id, saved.plan.totals.meters]).toEqual([B, 5000]);
+    expect(shownKm()).toBe("5.0 km");
+  });
+
+  it("still saves over the opened tour after a second replan in a row", async () => {
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    planLoop.mockResolvedValueOnce(plan(2, [1, 2]));
+    await click("Replan");
+    await sees("2.0 km");
+    planLoop.mockResolvedValueOnce(plan(1, [1, 2]));
+    await click("Replan");
+    await sees("1.0 km");
+
+    await click(/Save changes/);
+    await waitFor(() => expect(updateTour).toHaveBeenCalled());
+    const [id, saved] = updateTour.mock.calls[0]!;
+    expect([id, saved.plan.totals.meters]).toEqual([A, 1000]);
+    expect(saveTour).not.toHaveBeenCalled();
+  });
+
+  it("keeps the new name of an opened tour that was renamed in My Tours", async () => {
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    await visit("/tours");
+    vi.stubGlobal("prompt", () => "New name");
+    await inRow("Tour A", /^Rename/);
+    await screen.findByText("New name");
+    await visit("/");
+    await sees("3.0 km");
+
+    await click(/Save changes/);
+    await waitFor(() => expect(updateTour).toHaveBeenCalled());
+    expect(updateTour.mock.calls[0]![1].name).toBe("New name");
+    expect(tours.get(A)!.name).toBe("New name");
+  });
+
+  it("saves over the opened tour after two replans and a visit to another page", async () => {
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    await replanTo(2);
+    await replanTo(1);
+    await visit("/account");
+    await visit("/");
+    expect(shownKm()).toBe("1.0 km");
+
+    await click(/Save changes/);
+    await waitFor(() => expect(tours.get(A)!.totalMeters).toBe(1000));
+    expect(saveTour).not.toHaveBeenCalled();
+    expect(tours.size).toBe(2);
+  });
+
+  it("follows a new name while the tour is being replanned", async () => {
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    const answer = answerLater<PlanResult>();
+    planLoop.mockReturnValueOnce(answer.promise);
+    await click("Replan");
+    await visit("/tours");
+    vi.stubGlobal("prompt", () => "New name");
+    await inRow("Tour A", /^Rename/);
+    await screen.findByText("New name");
+    await act(async () => answer.resolve(plan(2, [1, 2])));
+    await visit("/");
+    await sees("2.0 km");
+
+    await click(/Save changes/);
+    await waitFor(() => expect(updateTour).toHaveBeenCalled());
+    expect(updateTour.mock.calls[0]![0]).toBe(A);
+    expect(updateTour.mock.calls[0]![1].name).toBe("New name");
+  });
+
+  it("keeps the replan of a tour that was deleted, to save as a new one", async () => {
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    await replanTo(2);
+    await visit("/tours");
+    vi.stubGlobal("confirm", () => true);
+    await inRow("Tour A", /^Delete/);
+    await waitFor(() => expect(screen.queryByText("Tour A")).toBeNull());
+    await visit("/");
+
+    expect(shownKm()).toBe("2.0 km");
+    expect(screen.queryByRole("button", { name: /Save changes/ })).toBeNull();
+    expect(button(/Save tour/).disabled).toBe(false);
+  });
+
+  it("closes an opened tour that was deleted", async () => {
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    await visit("/tours");
+    vi.stubGlobal("confirm", () => true);
+    await inRow("Tour A", /^Delete/);
+    await waitFor(() => expect(screen.queryByText("Tour A")).toBeNull());
+    await visit("/");
+    expect(shownKm()).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("shows the new tour after saving, and doesn't offer to save it again", async () => {
+    startAt("clusters");
+    renderApp();
+    await findClusters();
+    await planSecond(4);
+    vi.stubGlobal("prompt", () => "My loop");
+    await click(/Save tour/);
+    // Saving ends in My Tours.
+    await screen.findByText("My loop");
+    await visit("/");
+
+    await sees("4.0 km");
+    expect(screen.queryByRole("button", { name: /Save tour/ })).toBeNull();
+    expect(button(/Save changes/).title).toContain("My loop");
+    expect(saveTour).toHaveBeenCalledTimes(1);
+    // The clusters are still there for another tour.
+    await toClusters();
+    expect(cards()).toHaveLength(2);
+  });
+
+  it("says why a tour wasn't saved, and keeps it", async () => {
+    startAt("clusters");
+    renderApp();
+    await findClusters();
+    await planSecond(4);
+    vi.stubGlobal("prompt", () => "My loop");
+    saveTour.mockRejectedValueOnce(new Error("Saving failed"));
+    await click(/Save tour/);
+    await screen.findByText("Saving failed");
+    expect(page).toBe("/");
+    expect(shownKm()).toBe("4.0 km");
+    expect(button(/Save tour/).disabled).toBe(false);
+  });
+
+  it("hides the unsaved tour while another loads, and gives it up only then", async () => {
+    startAt("clusters");
+    renderApp();
+    await findClusters();
+    await planSecond(4);
+    const answer = answerLater<SavedTourDetail>();
+    getTour.mockReturnValueOnce(answer.promise);
+    await tapTour(A);
+    expect(shownKm()).toBeNull();
+    expect(screen.getByText("Loading…")).toBeTruthy();
+    await act(async () => answer.reject(new Error("failed")));
+
+    // Couldn't be opened: nothing is lost.
+    await sees("4.0 km");
+    expect(screen.getByRole("alert").textContent).toContain(
+      "Couldn’t open that tour",
+    );
+    await click("Dismiss");
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(button(/Save tour/).disabled).toBe(false);
+
+    await tapTour(A);
+    await sees("3.0 km");
+    await visit("/account");
+    await visit("/");
+    expect(shownKm()).toBe("3.0 km");
+    await toClusters();
+    expect(cards()).toHaveLength(2);
+  });
+
+  it("starts a new tour after a new search", async () => {
+    startAt("clusters");
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    await replanTo(2);
+    await toClusters();
+    await findClusters();
+    await planSecond(4);
+    expect(screen.queryByRole("button", { name: /Save changes/ })).toBeNull();
+    expect(button(/Save tour/).disabled).toBe(false);
+  });
+});
+
+describe("leaving the map and coming back", () => {
+  it("keeps the clusters, the pick and the unsaved tour", async () => {
+    startAt("clusters");
+    renderApp();
+    await findClusters();
+    await planSecond(4);
+    for (const other of ["/tours", "/account"] as const) {
+      await visit(other);
+      await visit("/");
+      expect(shownKm()).toBe("4.0 km");
+      expect(button(/Save tour/).disabled).toBe(false);
+      expect(screen.queryByText("settings changed")).toBeNull();
+    }
+    await toClusters();
+    expect(cards()).toEqual(["false", "true"]);
+    expect(screen.queryByRole("button", { name: "Re-discover" })).toBeNull();
+    expect(discoverClusters).toHaveBeenCalledTimes(1);
+    expect(planLoop).toHaveBeenCalledTimes(1);
+  });
+
+  it("finishes a search that was under way", async () => {
+    startAt("clusters");
+    renderApp();
+    const answer = answerLater<unknown>();
+    discoverClusters.mockReturnValueOnce(answer.promise);
+    await click("Discover clusters");
+    await visit("/tours");
+    await visit("/");
+    expect(button("Searching…").disabled).toBe(true);
+    await visit("/tours");
+    await act(async () => answer.resolve(FOUND));
+    await visit("/");
+    expect(cards()).toEqual(["true", "false"]);
+  });
+
+  it("finishes a plan that was under way", async () => {
+    startAt("clusters");
+    renderApp();
+    await findClusters();
+    const answer = answerLater<PlanResult>();
+    planLoop.mockReturnValueOnce(answer.promise);
+    await click(/^Plan cluster #1/);
+    await visit("/tours");
+    await visit("/");
+    expect(button("Planning…").disabled).toBe(true);
+    await visit("/tours");
+    await act(async () => answer.resolve(plan(4, [1, 2, 3])));
+    expect(page).toBe("/tours");
+    await visit("/");
+    expect(shownKm()).toBe("4.0 km");
+  });
+
+  it("shows a normal error when a cache of the cluster is gone", async () => {
+    startAt("clusters");
+    renderApp();
+    await findClusters();
+    await visit("/tours");
+    await visit("/");
+    planLoop.mockRejectedValueOnce(new Error("Caches not found: 4"));
+    await click(/^Plan cluster #1/);
+    await screen.findByText(/Caches not found: 4/);
+    expect(cards()).toHaveLength(2);
+    expect(button(/^Plan cluster #1/).disabled).toBe(false);
+  });
+
+  it("doesn't make a smaller search circle grow back", async () => {
+    // The clusters reach past this circle, so it grows to cover them.
+    localStorage.setItem(
+      "gctp:account:anna:search",
+      JSON.stringify({ center: [4.99, 52], radiusM: 500 }),
+    );
+    startAt("clusters");
+    renderApp();
+    await findClusters();
+    await planSecond(4);
+    await waitFor(() => expect(circle.params.radiusM).toBeGreaterThan(1000));
+    await act(async () => circle.onRadiusChange(600));
+    expect(circle.params.radiusM).toBe(600);
+
+    await visit("/tours");
+    await visit("/");
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(circle.params.radiusM).toBe(600);
+    expect(shownKm()).toBe("4.0 km");
+    // And the clusters are known to be of the larger circle.
+    await toClusters();
+    expect(button("Re-discover")).toBeTruthy();
+  });
+
+  it("keeps nothing for the next account, not even a late answer", async () => {
+    startAt("clusters");
+    renderApp();
+    await findClusters();
+    await planSecond(4);
+    const answer = answerLater<PlanResult>();
+    planLoop.mockReturnValueOnce(answer.promise);
+    await click("Replan");
+    await visit("/account");
+    act(() => {
+      startAccountEpoch();
+      setCurrentAccount(null);
+      localStorage.setItem("gctp:account:ben:ui:active-step", '"clusters"');
+      setCurrentAccount("ben");
+    });
+    await visit("/");
+    expect(cards()).toHaveLength(0);
+    await act(async () => answer.resolve(plan(1, [4, 5])));
+    expect(shownKm()).toBeNull();
+    expect(cards()).toHaveLength(0);
+    expect(button("Discover clusters").disabled).toBe(false);
+  });
+});

@@ -92,6 +92,10 @@ function Harness(): JSX.Element {
       <button onClick={() => s.openTour("t1")}>open</button>
       <button onClick={() => s.closeTour()}>close</button>
       <button onClick={() => s.markPreviewCaptured("t1")}>mark</button>
+      <span data-testid="name">{s.detail?.name ?? ""}</span>
+      <button onClick={() => s.tourRenamed("t1", "New name")}>rename</button>
+      <button onClick={() => s.tourDeleted("t1")}>delete</button>
+      <button onClick={() => s.tourDeleted("t2")}>delete another</button>
     </div>
   );
 }
@@ -172,6 +176,50 @@ describe("TourSessionProvider", () => {
       expect(screen.getByTestId("plan").textContent).toBe("plan"),
     );
     expect(screen.getByTestId("err").textContent).toBe("");
+  });
+
+  it("doesn't report an error before the offline copy was looked up", async () => {
+    mockOnline = false;
+    getTour.mockRejectedValue(new Error("offline"));
+    let found = (_: unknown) => {};
+    readCachedTourDetail.mockReturnValue(
+      new Promise((resolve) => (found = resolve)),
+    );
+    const { qc } = renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() =>
+      expect(qc.getQueryState(["tour", "t1"])?.status).toBe("error"),
+    );
+    expect(screen.getByTestId("err").textContent).toBe("");
+    await act(async () => found(detail("t1")));
+    expect(screen.getByTestId("plan").textContent).toBe("plan");
+    expect(screen.getByTestId("err").textContent).toBe("");
+  });
+
+  it("an open tour follows its new name, also as an offline copy", async () => {
+    getTour.mockRejectedValue(new Error("offline"));
+    readCachedTourDetail.mockResolvedValue(detail("t1"));
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() =>
+      expect(screen.getByTestId("name").textContent).toBe("t1"),
+    );
+    fireEvent.click(screen.getByText("rename"));
+    expect(screen.getByTestId("name").textContent).toBe("New name");
+  });
+
+  it("closes a tour that was deleted, not another one", async () => {
+    getTour.mockResolvedValue(detail("t1"));
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() =>
+      expect(screen.getByTestId("plan").textContent).toBe("plan"),
+    );
+    fireEvent.click(screen.getByText("delete another"));
+    expect(screen.getByTestId("id").textContent).toBe("t1");
+    fireEvent.click(screen.getByText("delete"));
+    expect(screen.getByTestId("id").textContent).toBe("");
+    expect(screen.getByTestId("plan").textContent).toBe("none");
   });
 
   it("online open failure → generic error", async () => {

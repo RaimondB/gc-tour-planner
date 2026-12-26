@@ -26,6 +26,17 @@ fast agent checklist in the [`frontend-pwa-offline`](../../.claude/skills/fronte
   (`openTour`/`closeTour`), persisted on **intent**. This replaced scattered
   `useState` + racing mount effects + router-history transport that lost tour
   context offline. (Scoped providers like this are not the banned global store.)
+- **The found clusters and the unsaved tour have one owner above the router**
+  ([FR-T22](../requirements/tour-planning.md)). `PlanningSessionProvider`, inside
+  `TourSessionProvider`, holds them and runs the search and plan requests, so
+  these finish when the map page is gone. The state changes only in named steps
+  of a pure reducer (`features/planning/planning-session.ts`): *clusters found*,
+  *plan ready*, *tour opened*, *renamed*, *deleted*, *cleared*. An answer counts
+  only while its request is still the one waited for. Pages open a saved tour
+  through `usePlanningSession().openTour`, which also decides what happens to an
+  unsaved one. It is in **memory only**, per account: a change of account clears
+  it in the same reset as the other account data (`subscribeCurrentAccount`), and
+  so does a reload.
 - **Auth status never derives from connectivity.** An errored `/auth/me` keeps
   the last-known user (cold-start offline restore); only a clean `401 → null`
   signs out. A probe flipping `online` must not flip identity.

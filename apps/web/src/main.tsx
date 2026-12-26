@@ -8,6 +8,7 @@ import { AppRouter } from "./AppRouter.js";
 import { AuthProvider } from "./features/auth/AuthProvider.js";
 import { ConnectivityProvider } from "./features/shell/ConnectivityProvider.js";
 import { TourSessionProvider } from "./features/tours/TourSessionProvider.js";
+import { PlanningSessionProvider } from "./features/planning/PlanningSessionProvider.js";
 import { LocationProvider } from "./features/location/LocationProvider.js";
 import { WalkSessionProvider } from "./features/walk/WalkSessionProvider.js";
 import { PwaUpdatePrompt } from "./features/shell/PwaUpdatePrompt.js";
@@ -46,13 +47,15 @@ createRoot(rootEl).render(
       <ConnectivityProvider>
         <AuthProvider>
           <TourSessionProvider>
-            <LocationProvider>
-              <WalkSessionProvider>
-                <PwaInstallProvider>
-                  <AppRouter />
-                </PwaInstallProvider>
-              </WalkSessionProvider>
-            </LocationProvider>
+            <PlanningSessionProvider>
+              <LocationProvider>
+                <WalkSessionProvider>
+                  <PwaInstallProvider>
+                    <AppRouter />
+                  </PwaInstallProvider>
+                </WalkSessionProvider>
+              </LocationProvider>
+            </PlanningSessionProvider>
           </TourSessionProvider>
         </AuthProvider>
         <PwaUpdatePrompt />

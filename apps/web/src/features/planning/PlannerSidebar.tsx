@@ -184,19 +184,12 @@ export interface PlannerSidebarProps {
   search: SearchParams;
   settings: PlanSettings;
   clusters: ClusterCandidate[] | null;
-  onClustersChange: (next: ClusterCandidate[] | null) => void;
   diagnostics: ClusterDiagnostics | null;
-  onDiagnosticsChange: (next: ClusterDiagnostics | null) => void;
   chosenClusterId: string | null;
-  onChosenClusterChange: (id: string | null) => void;
   focusedClusterId: string | null;
-  /**
-   * Notify the parent when the user hovers/focuses a cluster row, so the map
-   * can fly to it and render a cheap preview polyline. `null` clears focus.
-   */
-  onFocusClusterChange: (id: string | null) => void;
   result: PlanResult | null;
-  onResultChange: (next: PlanResult | null) => void;
+  /** Forget the found clusters and the unsaved tour. */
+  onClear: () => void;
   /** Caches currently in the search radius — used for the JSON debug export. */
   caches: readonly CacheSummaryDTO[] | undefined;
   /** Manually selected cache ids (shift-click on the map). Used by Cluster Lab. */
@@ -245,23 +238,13 @@ export interface PlannerSidebarProps {
    * to the Tools drawer behind the cog icon).
    */
   hideDebugOverlays?: boolean;
-  /**
-   * Plan-mutation wiring lifted to App.tsx so the map FAB can trigger
-   * the same plan request as the in-drawer candidate rows. PlannerSidebar
-   * no longer owns the mutation — it just calls this callback and reads
-   * the pending status to drive its row buttons.
-   */
+  /** Planning and searching run in `PlanningSessionProvider`; this only shows them. */
   onPlanCluster: (cluster: ClusterCandidate) => void;
   planPending: boolean;
   /** Cluster id currently being planned (null when idle). */
   planPendingClusterId: string | null;
   /** Last plan error to surface inline. `null` when there's no error. */
   planError: Error | null;
-  /**
-   * Same pattern for the discover mutation — lifted to App so the
-   * "Discover clusters" map FAB can call it without needing the
-   * PlannerSidebar to be mounted.
-   */
   onDiscover: () => void;
   discoverPending: boolean;
   discoverError: Error | null;
@@ -273,13 +256,9 @@ export function PlannerSidebar({
   search,
   settings,
   clusters,
-  onClustersChange,
   diagnostics,
-  onDiagnosticsChange,
-  onChosenClusterChange,
-  onFocusClusterChange,
   result,
-  onResultChange,
+  onClear,
   caches,
   selectedCacheIds,
   onSelectionChange,
@@ -308,17 +287,6 @@ export function PlannerSidebar({
   discoverError,
   online = true,
 }: PlannerSidebarProps) {
-  // discoverMutation lifted to App.tsx (FR-UX1 follow-up) — see
-  // `onDiscover` / `discoverPending` / `discoverError` props.
-
-  const clearAll = () => {
-    onClustersChange(null);
-    onDiagnosticsChange(null);
-    onChosenClusterChange(null);
-    onFocusClusterChange(null);
-    onResultChange(null);
-  };
-
   const exportJson = () => {
     const clusteredIds = new Set<number>();
     for (const c of clusters ?? [])
@@ -393,7 +361,7 @@ export function PlannerSidebar({
         </button>
         <button
           type="button"
-          onClick={clearAll}
+          onClick={onClear}
           disabled={clusters === null && result === null}
         >
           Clear
