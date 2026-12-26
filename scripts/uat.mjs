@@ -129,7 +129,9 @@ function run(
       if (canStop) stoppable = undefined;
       done(result);
     };
-    child.on("error", (e) => finish({ ok: false, out, error: e.message }));
+    child.on("error", (e) =>
+      finish({ ok: false, out, error: hideSettings(e.message) }),
+    );
     child.on("close", (code, signal) =>
       finish({
         ok: code === 0 && !ended,
@@ -187,20 +189,38 @@ function loadSettings() {
   // A value that is in the public example is no secret, and hiding "gctp"
   // everywhere would make errors unreadable.
   const known = new Set(
-    existsSync(example) ? readSettings(example).values() : [],
+    existsSync(example)
+      ? [...readSettings(example).values()].flatMap(withParts)
+      : [],
   );
-  const values = [...settings.values()].flatMap((value) => {
-    try {
-      const { password } = new URL(value);
-      return [value, password, decodeURIComponent(password)];
-    } catch {
-      return [value];
-    }
-  });
-  secrets = values
+  secrets = [...settings.values()]
+    .flatMap(withParts)
     .filter((value) => value.length > 3 && !known.has(value))
     .sort((a, b) => b.length - a.length);
 }
+
+/** A value and, when it is an address, everything in it that says something. */
+function withParts(value) {
+  if (!URL.canParse(value)) return [value];
+  const url = new URL(value);
+  const parts = [
+    ...[url.username, url.password, url.hostname, url.pathname.slice(1)],
+    ...url.searchParams.values(),
+  ];
+  return [value, ...parts, ...parts.map(decode)];
+}
+function decode(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
+}
+
+/**
+ * For what other programs say. Our own text holds only names, commits and
+ * errors that went through here, and must stay whole: people copy it.
+ */
 const hideSettings = (text) =>
   secrets.reduce((t, secret) => t.replaceAll(secret, "<setting>"), text);
 
@@ -753,7 +773,10 @@ function readJournal() {
   if (!existsSync(journalFile())) return undefined;
   try {
     const job = JSON.parse(readFileSync(journalFile(), "utf8"));
-    if (typeof job.line === "string" && job.old && job.new) return job;
+    // The line is shown as it is, so it must be one of ours.
+    const [pnpm, uat, ...args] = job.line.split(" ");
+    const ours = `${pnpm} ${uat}` === "pnpm uat" && command(args);
+    if (ours && job.old && job.new) return job;
   } catch {
     // Written with a rename, so never half a file.
   }
@@ -1390,8 +1413,9 @@ try {
   process.exitCode = await main();
 } catch (error) {
   // An unexpected error is a refusal too, never a pass.
-  const text = error instanceof Stop ? error.message : error.stack;
-  console.error(`✘ ${hideSettings(text)}`);
+  const text =
+    error instanceof Stop ? error.message : hideSettings(error.stack);
+  console.error(`✘ ${text}`);
   process.exitCode = 1;
 } finally {
   for (const dir of temporary) rmSync(dir, { recursive: true, force: true });
