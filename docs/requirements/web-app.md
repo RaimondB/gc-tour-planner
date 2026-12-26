@@ -106,6 +106,8 @@ See [design/frontend.md](../design/frontend.md) and
     - **Replan and Head back** buttons, and a log of what's been done.
     - **On the map:** the walk path, numbered stops, gray done stops, the return point "R", and a ring on the next stop.
   - **Replans** happen after each Found / DNF / Skip / Go here next, and automatically every few minutes or when the walker leaves the planned path (debounced; poor GPS fixes are ignored). Pace and time-at-cache are calibrated from the walk itself and sent with each replan.
+    - **After a failed replan** the last route stays and the app tries again by itself: after 20 s, then 40 s, then every minute. A success, a new walk or coming back online ends that wait, and the user's own taps don't wait.
+    - **After "too often" (429)** no replan is sent for a minute, or longer if the server asks for it, up to three. The next account on the same device doesn't wait. Taps are recorded at once and sent as one replan when that time is over.
   - **Resume and privacy.**
     - The whole walk is stored on the device (IndexedDB, written on every action). A reload, a killed PWA or a phone restart resumes it.
     - Signing out ends it. So does signing in with another account, when the walk was started by someone else.

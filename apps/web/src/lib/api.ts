@@ -128,6 +128,8 @@ export class ApiError extends Error {
     readonly status: number,
     readonly url: string,
     readonly body: string,
+    /** Seconds the server asks to wait (Retry-After), when it says so. */
+    readonly retryAfterS?: number,
   ) {
     super(`${status} ${url}: ${body.slice(0, 200)}`);
   }
@@ -193,7 +195,8 @@ async function request<T>(
     if (res.status === 401 && !path.startsWith("/auth/")) {
       onUnauthorized?.();
     }
-    throw new ApiError(res.status, path, text);
+    const retryAfterS = Number(res.headers.get("Retry-After")) || undefined;
+    throw new ApiError(res.status, path, text, retryAfterS);
   }
   return text ? (JSON.parse(text) as T) : (undefined as T);
 }

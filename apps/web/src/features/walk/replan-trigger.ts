@@ -11,11 +11,22 @@ import {
  * When should the walk ask the server for a new plan (FR-T18)? Events the user
  * caused (Found / DNF / Skip / Go here next / Replan) replan at once; the rest
  * — time drift, going off-plan — are automatic and debounced, so a jittery GPS
- * fix doesn't spam the (throttled) endpoint.
+ * fix doesn't spam the (throttled) endpoint. After a failed replan the automatic
+ * ones wait (`retryWaitMs`); after a 429 every replan does (`rateLimitWaitMs`).
  */
 
 /** Never replan automatically more often than this. */
 export const MIN_AUTO_INTERVAL_MS = 20_000;
+/** Wait at most this long after failed replans; a minute is ~70 m of walking. */
+export const MAX_RETRY_WAIT_MS = 60_000;
+/** The server counts replans per minute, and blocks for as long. */
+export const RATE_LIMIT_WAIT_MS = 60_000;
+/**
+ * Never longer after a 429, whatever the server asks: three of its windows. It
+ * blocks for one, so more is a mistake or another server's limit, and one
+ * request in three minutes harms neither.
+ */
+export const MAX_RATE_LIMIT_WAIT_MS = 3 * RATE_LIMIT_WAIT_MS;
 /** Refresh a plan this old so the times stay honest. */
 export const DRIFT_INTERVAL_MS = 3 * 60_000;
 /** Further than this from the planned path counts as off-plan … */
@@ -59,6 +70,43 @@ export function autoReplanReason(
     return "off-plan";
   }
   return null;
+}
+
+/** The wait before an automatic retry, after this many failures in a row. */
+export function retryWaitMs(failures: number): number {
+  return Math.min(
+    MIN_AUTO_INTERVAL_MS * 2 ** (failures - 1),
+    MAX_RETRY_WAIT_MS,
+  );
+}
+
+/** The wait after a 429, for every replan: a minute, or what the server asks. */
+export function rateLimitWaitMs(retryAfterS = 0): number {
+  return Math.min(
+    Math.max(retryAfterS * 1000, RATE_LIMIT_WAIT_MS),
+    MAX_RATE_LIMIT_WAIT_MS,
+  );
+}
+
+/** A wait of `ms`, over when the clock says `until`. */
+export interface Wait {
+  until: number;
+  readonly ms: number;
+}
+
+export function startWait(ms: number): Wait {
+  return { until: Date.now() + ms, ms };
+}
+
+/**
+ * What is left of it, 0 when it is over. A clock that was set back starts it
+ * again from now, so that it doesn't last until the old time comes around.
+ */
+export function waitLeft(wait: Wait | null): number {
+  if (!wait) return 0;
+  const now = Date.now();
+  wait.until = Math.min(wait.until, now + wait.ms);
+  return Math.max(wait.until - now, 0);
 }
 
 /** Shortest straight-line distance from `p` to a polyline (∞ without one). */
