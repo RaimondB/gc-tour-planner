@@ -696,6 +696,24 @@ async function backupProblems() {
     : [];
 }
 
+const DUMP_NAME = "gctp-uat-backup";
+
+/**
+ * Ending 'docker exec' doesn't end the program in the container, and a dump
+ * that runs on would block a migration. Only our dumps have this name, and we
+ * have the lock, so whatever runs with it is no longer wanted.
+ */
+async function endOldDump() {
+  try {
+    await query(
+      "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity " +
+        `WHERE application_name = '${DUMP_NAME}'`,
+    );
+  } catch (error) {
+    say(`! the dump may still run in UAT's postgres: ${error.message}`);
+  }
+}
+
 /** A dump that only the current user can read, and that was read back whole. */
 async function backUp(commit) {
   const stamp = new Date().toISOString().replace(/[-:.]/g, "");
@@ -703,11 +721,14 @@ async function backUp(commit) {
   const partial = `${file}.partial`;
   const id = await postgres();
   const inPostgres = async (what, command, options) =>
-    read(what, "docker", ["exec", "-i", id, "sh", "-c", command], {
-      ...options,
-      timeout: 60 * MINUTE,
-      canStop: true,
-    });
+    read(
+      ...[what, "docker"],
+      [
+        ...["exec", "-i", "-e", `PGAPPNAME=${DUMP_NAME}`],
+        ...[id, "sh", "-c", command],
+      ],
+      { ...options, timeout: 60 * MINUTE, canStop: true },
+    );
   try {
     const target = openSync(partial, "wx", 0o600);
     try {
@@ -735,6 +756,7 @@ async function backUp(commit) {
     renameSync(partial, file);
   } catch (error) {
     rmSync(partial, { force: true });
+    await endOldDump();
     throw error;
   }
   const names = readdirSync(backupDir()).filter((n) => /^uat-.*\.dump/.test(n));
@@ -1262,7 +1284,10 @@ async function deploy(branch, commit, replaces, migrations) {
   await keep(old);
   const previous = await prepare(old);
   const target = await prepare(next);
-  if (migrations.length > 0) await backUp(commit);
+  if (migrations.length > 0) {
+    await endOldDump(); // of a run that was killed hard
+    await backUp(commit);
+  }
   await requireSame(uat, applied);
   await carryOut(
     {
