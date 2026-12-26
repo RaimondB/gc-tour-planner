@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { accountEpoch } from "./account-epoch.js";
 import { currentAccount } from "./account-storage.js";
 import type { NamedBlob } from "./gpx-batch.js";
 
@@ -137,24 +138,37 @@ export async function deleteSharedBatchesOf(account: string): Promise<void> {
     if (b.account === account) await deleteSharedBatch(b.id);
 }
 
+/** This page's changes of account: when, and to which one. */
+const changes: { at: number; to: string | null }[] = [];
+
+/** Shared before a change to another account, or to nobody. */
+const hasEnded = (b: { sharedAt: number; account: string | null }) =>
+  changes.some(
+    ({ at, to }) => b.sharedAt <= at && (to === null || b.account !== to),
+  );
+
 /**
- * Files wait only while their account is signed in: remove all others. True
- * when one of `ended`, the account before, was among them.
+ * Files wait only while their account is signed in: remove those from before
+ * this change, except `account`'s own. However late the storage answers, files
+ * shared after the change stay. True when one of `ended`, the account before,
+ * was among the removed.
  */
 export async function keepSharedBatchesOf(
   account: string | null,
   ended: string | null,
+  now = Date.now(),
 ): Promise<boolean> {
-  const others = (await readBatches()).filter(
-    (b) => account === null || b.account !== account,
-  );
-  for (const b of others) await deleteSharedBatch(b.id);
-  return ended !== null && others.some((b) => b.account === ended);
+  changes.push({ at: now, to: account });
+  const old = (await readBatches()).filter(hasEnded);
+  for (const b of old) await deleteSharedBatch(b.id);
+  return ended !== null && old.some((b) => b.account === ended);
 }
 
 /** Batches from a version that didn't record the account: they go to `owner`. */
 export async function labelSharedBatches(owner: string | null): Promise<void> {
+  const since = accountEpoch();
   for (const b of await readBatches()) {
+    if (accountEpoch() !== since) return;
     if (b.account !== null) continue;
     if (owner === null) await deleteSharedBatch(b.id);
     else await stage(b.id, b.files, b.sharedAt, owner);
@@ -162,8 +176,8 @@ export async function labelSharedBatches(owner: string | null): Promise<void> {
 }
 
 /**
- * Drop batches that waited too long or were shared while nobody was signed in,
- * and return the signed-in account's own.
+ * Drop batches that waited too long, were shared while nobody was signed in or
+ * are from before a sign-out, and return the signed-in account's own.
  */
 export async function sweepSharedBatches(
   now = Date.now(),
@@ -171,7 +185,12 @@ export async function sweepSharedBatches(
   const me = currentAccount();
   const mine: SharedBatch[] = [];
   for (const { account, ...batch } of await readBatches()) {
-    if (account === "" || now - batch.sharedAt > SHARED_BATCH_MAX_AGE_MS)
+    const { sharedAt } = batch;
+    if (
+      account === "" ||
+      now - sharedAt > SHARED_BATCH_MAX_AGE_MS ||
+      hasEnded({ sharedAt, account })
+    )
       await deleteSharedBatch(batch.id);
     else if (me !== null && account === me) mine.push(batch);
   }

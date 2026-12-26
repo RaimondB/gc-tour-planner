@@ -126,6 +126,22 @@ describe("shared files", () => {
     expect(fake.stores.get(SHARED_CACHE)?.size).toBe(1);
   });
 
+  it("stay at a change to their own account, and when shared after it", async () => {
+    // Its own copy of the module, which remembers the change.
+    vi.resetModules();
+    const { keepSharedBatchesOf } = await import("./shared-files.js");
+    await stage("own", 1000, ["x.gpx"], "ben");
+    await stage("other", 1000, ["x.gpx"]);
+    await stage("later", 3000, ["x.gpx"], "ben");
+    expect(await keepSharedBatchesOf("ben", "anna", 2000)).toBe(true);
+    setCurrentAccount("ben");
+    expect(await ids(4000)).toEqual(["own", "later"]);
+    expect(fake.stores.get(SHARED_CACHE)?.size).toBe(2);
+    // A sign-out also ends the wait of the account's own.
+    expect(await keepSharedBatchesOf(null, "ben", 2000)).toBe(true);
+    expect(await ids(4000)).toEqual(["later"]);
+  });
+
   it("stages in-app picked files in the share layout and announces them", async () => {
     const win = new EventTarget();
     const heard = vi.fn();

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
+  accountEpoch,
   EPOCH_CACHE,
   markEpochForServiceWorker,
   markedAccount,
@@ -104,27 +105,43 @@ export async function clearAccountCopies(): Promise<void> {
   // slow IndexedDB.
   void pruneCachedTours([]);
   if (typeof caches === "undefined") return;
+  const since = accountEpoch();
+  const isLatest = nextMark();
   // The mark goes first: an answer still on its way isn't stored after this.
   // Without room for a new mark the old one must go, which is a change too.
-  await markEpochForServiceWorker(null).catch(removeMark);
+  await markEpochForServiceWorker(null, isLatest).catch(() =>
+    removeMark(isLatest),
+  );
+  // A later change of account clears for itself, before its account is visible.
+  if (accountEpoch() !== since) return;
   await Promise.all(
     [...ACCOUNT_CACHES, "gpx-downloads"].map((name) =>
       caches.delete(name).catch(() => false),
     ),
   );
-  void clearCacheTimes();
+  if (accountEpoch() === since) void clearCacheTimes();
 }
 
-const removeMark = () => caches.delete(EPOCH_CACHE).catch(() => false);
+let marks = 0;
+/** Take a turn to write the mark: tells whether nobody did so since. */
+function nextMark(): () => boolean {
+  const mine = ++marks;
+  return () => mine === marks;
+}
+
+async function removeMark(isLatest: () => boolean): Promise<void> {
+  if (isLatest()) await caches.delete(EPOCH_CACHE).catch(() => false);
+}
 
 /** Let the service worker know the account, before anything asks for it. */
 export async function tellServiceWorker(account: string | null): Promise<void> {
   if (typeof caches === "undefined") return;
+  const isLatest = nextMark();
   try {
     if ((await markedAccount()) !== (account ?? ""))
-      await markEpochForServiceWorker(account);
+      await markEpochForServiceWorker(account, isLatest);
   } catch {
-    await removeMark();
+    await removeMark(isLatest);
   }
 }
 
@@ -137,12 +154,13 @@ export async function labelStoredData(owner: string | null): Promise<void> {
   labelStoredItems(owner);
   void deleteUnlabelledTours();
   if (typeof caches === "undefined") return;
+  const since = accountEpoch();
   try {
     const cache = await caches.open("saved-tours");
     for (const req of await cache.keys())
       if (!new URL(req.url).searchParams.has("account"))
         await cache.delete(req);
-    await labelSharedBatches(owner);
+    if (accountEpoch() === since) await labelSharedBatches(owner);
   } catch {
     /* Cache Storage unavailable: nothing was stored in it either */
   }
