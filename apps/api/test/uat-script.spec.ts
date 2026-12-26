@@ -149,6 +149,8 @@ interface Options {
   env?: Record<string, string | undefined>;
   at?: number;
   event?: string;
+  /** An unexpected error, with its stack, is what the test is about. */
+  crash?: boolean;
   changes?: { after: string; merge: object }[];
 }
 
@@ -234,7 +236,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
     waiting.delete(id);
     if (!result) throw new Error(error);
     expect(result.stdout + result.stderr).not.toContain(SECRET);
-    expect(result.stderr).not.toContain("uat.mjs:"); // a stack: not expected
+    if (!options.crash) expect(result.stderr).not.toMatch(/uat\.mjs\?\d+:/);
     return result;
   }
 
@@ -831,6 +833,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(state.applied).toEqual([FIRST, SECOND]);
       const order = [
         " build ",
+        "pg_terminate_backend", // a dump that a killed run left
         "pg_dump",
         "pg_restore",
         " run --rm --no-deps",
@@ -1209,6 +1212,36 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expectUntouched(result);
     });
 
+    const keptName = `gctp-api:image-${oldImage.api.slice(7, 19)}`;
+    it("keeps the images that it replaces", async () => {
+      const { state } = await uat(BACK, kept);
+      expect(state.images[oldImage.api].names).toContain(keptName);
+    });
+
+    it("keeps them also when it finishes a killed run", async () => {
+      const { calls } = await uat(BACK, kept);
+      const at = calls.findIndex((call) => call.endsWith(" web")) + 1;
+      const { state, root } = await uat(BACK, kept, {
+        at,
+        event: "kill-before",
+      });
+      const old = state.images[oldImage.api];
+      old.names = old.names.filter((name) => name !== keptName);
+      const again = await runIn(root, BACK, state);
+      expect(again.status).toBe(0);
+      expect(again.state.images[oldImage.api].names).toContain(keptName);
+    });
+
+    it("doesn't take a build that failed for a kept image", async () => {
+      const { root, state } = await uat(DEPLOY, (w) => {
+        w.next = { api: { broken: true } };
+      });
+      expect(images(state)).toEqual(all(oldImage));
+      const { stderr, status } = await runIn(root, BACK, state);
+      expect(stderr).toContain(`there is no kept image of api for ${NEW}`);
+      expect(status).toBe(1);
+    });
+
     it("stops when UAT was changed just before the switch", async () => {
       const result = await uat(BACK, kept, {
         changes: [
@@ -1376,6 +1409,30 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
         restore();
       }
     });
+  });
+
+  it("leaves the source of a migration that still runs", async () => {
+    const { root } = mainFolder();
+    const source = join(root, ".git/gctp-uat/source-aB3xYz");
+    mkdirSync(source);
+    const state = { ...world(), migrating: "still-runs" };
+    kept(state);
+    const { stderr, status } = await runIn(root, BACK, state);
+    expect(stderr).toContain("a migration still runs on UAT");
+    expect(status).toBe(1);
+    expect(existsSync(source)).toBe(true);
+  });
+
+  it("hides settings in an error that it doesn't expect", async () => {
+    const { root, backups } = mainFolder();
+    symlinkSync("/nowhere", join(backups, "uat-lost.dump"));
+    const state = world();
+    withMigration(state);
+    const result = await runIn(root, MIGRATE, state, { crash: true });
+    expect(result.stderr).toMatch(/ENOENT.*<setting>\/uat-lost\.dump/);
+    expect(result.stderr).toMatch(/uat\.mjs\?\d+:/);
+    expect(result.stderr).not.toContain(backups);
+    expect(result.status).toBe(1);
   });
 
   it("removes what a killed run left, and nothing else", async () => {

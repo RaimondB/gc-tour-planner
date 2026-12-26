@@ -767,7 +767,8 @@ async function endOldDump() {
   try {
     await query(
       "SELECT count(pg_terminate_backend(pid)) FROM pg_stat_activity " +
-        `WHERE application_name = '${DUMP_NAME}'`,
+        `WHERE application_name = '${DUMP_NAME}' ` +
+        "AND usename = current_user AND datname = current_database()",
     );
   } catch (error) {
     say(`! the dump may still run in UAT's postgres: ${error.message}`);

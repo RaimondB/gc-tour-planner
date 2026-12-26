@@ -237,8 +237,12 @@ function exec(args, call, stdio) {
     if (!call.includes("default_transaction_read_only=on")) refuse("can write");
     const sql = args.at(-1);
     if (sql.includes("pg_terminate_backend")) {
-      if (!sql.includes("application_name = 'gctp-uat-backup'")) {
-        refuse("would end the work of others");
+      for (const part of [
+        "application_name = 'gctp-uat-backup'",
+        "usename = current_user",
+        "datname = current_database()",
+      ]) {
+        if (!sql.includes(part)) refuse("would end the work of others");
       }
       return world.dumpStays ? refuse("connection lost") : "1";
     }
