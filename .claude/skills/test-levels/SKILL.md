@@ -21,11 +21,14 @@ more deterministic, more precise about the cause. Don't climb a level for
      pure function and test that. Extraction is part of the fix.
 
 2. **Does it touch SQL / PostGIS / the routing cache?** → **Integration test.**
-   - `apps/api/test/integration/`, real PostGIS via Testcontainers, migrations
-     run on boot. **Never mock the DB** (hard rule — CLAUDE.md). Use fakes only
-     for the queue / compute pool / OSRM (`FakeOsrmClient`).
-   - Run: `pnpm --filter @gctp/api test:integration` (needs Docker). CI runs it
-     on merge to `main`, not every PR — run it before cutting a UAT version.
+   - `apps/api/test/integration/`, real PostGIS via Testcontainers: one server
+     per run, and `startPostgres()` gives each file a fresh, migrated database.
+     A test that changes something server-wide (a login) uses
+     `startOwnPostgres()`. **Never mock the DB** (hard rule — CLAUDE.md). Use
+     fakes only for the queue / compute pool / OSRM (`FakeOsrmClient`).
+   - Run: `pnpm --filter @gctp/api test:integration` (needs Docker); add a
+     file's path to run only that file. CI runs it on merge to `main`, not every
+     PR — run it before cutting a UAT version.
 
 3. **Is it a real user flow across the API↔web boundary** (upload → filter →
    discover → plan → save), or a MapLibre/runtime regression typecheck can't

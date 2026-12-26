@@ -113,5 +113,6 @@ jobs:
       # itself runs from TS source via vitest, so only its deps need building.)
       - run: pnpm --filter @gctp/db --filter @gctp/shared build
       # Testcontainers talks to the runner's Docker daemon (preinstalled on
-      # ubuntu-latest) and boots its own PostGIS per spec file.
+      # ubuntu-latest) and boots one PostGIS for the whole run; each spec file
+      # gets its own database on it.
       - run: pnpm --filter @gctp/api test:integration

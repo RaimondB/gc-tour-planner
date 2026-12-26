@@ -14,11 +14,7 @@ import { promisify } from "node:util";
 import { createDb } from "@gctp/db";
 import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import {
-  startPostgres,
-  stopPostgres,
-  type PostgresFixture,
-} from "./postgres-fixture.js";
+import { startOwnPostgres, type OwnPostgres } from "./postgres-fixture.js";
 
 const repo = fileURLToPath(new URL("../../../..", import.meta.url));
 
@@ -36,7 +32,7 @@ const WRITABLE =
   "SET default_transaction_read_only = off; SET transaction_read_only = off; ";
 
 describe("pnpm dev:sql on a real Postgres", () => {
-  let fix: PostgresFixture;
+  let fix: OwnPostgres;
   let root: string;
   let missingLogin: ReturnType<typeof devSql>;
 
@@ -68,7 +64,9 @@ describe("pnpm dev:sql on a real Postgres", () => {
   const admin = (command: string) => sql.raw(command).execute(fix.db);
 
   beforeAll(async () => {
-    fix = await startPostgres();
+    // Its own server: these tests create and change a login, which every
+    // database on a server shares.
+    fix = await startOwnPostgres();
     root = mkdtempSync(join(tmpdir(), "gctp-dev-sql-"));
     mkdirSync(join(root, "bin"));
     writeFileSync(join(root, "bin/docker"), DOCKER, { mode: 0o755 });
@@ -84,7 +82,7 @@ describe("pnpm dev:sql on a real Postgres", () => {
 
   afterAll(async () => {
     if (root) rmSync(root, { recursive: true, force: true });
-    await stopPostgres(fix);
+    await fix?.stop();
   });
 
   it("says to run pnpm dev when the login is missing", () => {
