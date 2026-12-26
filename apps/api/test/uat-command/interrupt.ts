@@ -22,6 +22,17 @@ declare module "vitest" {
  * process can be interrupted, crash or hang. It only knows the names made here, so
  * it can't reach a real UAT.
  *
+ * A hard kill (SIGKILL) of the main process itself leaves all of it behind. Once
+ * no program of the run is left, remove it by its name, `uat-script-test-<id>` in
+ * `docker ps -a`. This leaves the images alone that other stacks share:
+ *
+ *     docker compose -p uat-script-test-<id> down --volumes --remove-orphans
+ *     docker image ls --format '{{.Repository}}:{{.Tag}}' \
+ *       --filter 'reference=uat-script-test-<id>-*' | xargs docker image rm
+ *
+ * and its folder, the `gctp-uat-test-*` in `/tmp` with that name in
+ * `main/scripts/uat.mjs`.
+ *
  * No test covers this. To try it: start `test:uat-command`, and once `docker ps`
  * shows `uat-script-test-*` containers, press Ctrl-C, press it twice, send SIGTERM,
  * close the terminal or kill the test's process. When the run's `vitest` process
