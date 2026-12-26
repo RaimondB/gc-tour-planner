@@ -37,7 +37,10 @@ import {
   removeAccountData,
   tellServiceWorker,
 } from "../../lib/local-data.js";
-import { sweepSharedBatches } from "../../lib/shared-files.js";
+import {
+  deleteSharedBatchesOf,
+  sweepSharedBatches,
+} from "../../lib/shared-files.js";
 
 /** React Query key for the `GET /auth/me` session probe. */
 export const AUTH_ME_QUERY_KEY = ["auth", "me"] as const;
@@ -95,6 +98,11 @@ export interface AuthContextValue {
    */
   status: AuthStatus;
   isAuthenticated: boolean;
+  /**
+   * The session was over while a shared file waited. The file is gone, and the
+   * person signs in and shares it again.
+   */
+  shareDropped: boolean;
   login: (input: LoginInput) => Promise<void>;
   register: (input: RegisterInput, turnstileToken?: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -129,6 +137,7 @@ export function AuthProvider({
 }): JSX.Element {
   const qc = useQueryClient();
   const [resetting, setResetting] = useState(false);
+  const [shareDropped, setShareDropped] = useState(false);
   /** The account this tab works as; undefined until it is first known. */
   const working = useRef<string | null | undefined>(undefined);
   /** The last user in storage when this tab last looked. */
@@ -199,7 +208,13 @@ export function AuthProvider({
           const last = storedLastId();
           if (last !== asked.last && last !== (next?.id ?? null)) return false;
         }
-        await workAs(next);
+        const ended = working.current ?? storedLastId();
+        await workAs(next, undefined, async () => {
+          if (next) setShareDropped(false);
+          // `asked`: the server says it, so this isn't a sign-out.
+          else if (asked && ended && (await deleteSharedBatchesOf(ended)))
+            setShareDropped(true);
+        });
         writeCachedUser(next);
         seenLast.current = storedLastId();
         return true;
@@ -398,6 +413,7 @@ export function AuthProvider({
       user,
       status,
       isAuthenticated: status === "authenticated",
+      shareDropped,
       login,
       register,
       logout,
@@ -407,6 +423,7 @@ export function AuthProvider({
     };
   }, [
     resetting,
+    shareDropped,
     meQuery.data,
     meQuery.isPending,
     login,

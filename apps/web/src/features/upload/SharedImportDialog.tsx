@@ -37,8 +37,7 @@ function formatSize(bytes: number): string {
  * FR-I21 / ADR-0042 — review + import of files shared to GCTP from the
  * Android share sheet, or picked on the "back from geocaching.com" card. The
  * SW stages shares in Cache Storage and redirects to `/?share=<id>`; we also
- * pick up batches staged while logged out or before a reload, so the URL
- * param is only a hint.
+ * pick up batches staged before a reload, so the URL param is only a hint.
  */
 export function SharedImportDialog(): JSX.Element | null {
   const navigate = useNavigate();
@@ -66,8 +65,7 @@ export function SharedImportDialog(): JSX.Element | null {
       kind: "review",
       batch: next,
       files: await expandBatch(next.files),
-      // Shared while signed out: maybe not by this account, so always ask.
-      auto: skipReviewRef.current && !next.sharedSignedOut,
+      auto: skipReviewRef.current,
     });
   }, [reset]);
 

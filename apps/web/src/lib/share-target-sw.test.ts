@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { tellServiceWorker } from "./local-data.js";
 import { setCurrentAccount } from "./account-storage.js";
 import { fakeCacheStorage } from "./fake-cache-storage.js";
-import { sweepSharedBatches } from "./shared-files.js";
+import { SHARED_CACHE, sweepSharedBatches } from "./shared-files.js";
 
 /**
  * Runs public/share-target-sw.js in a fake SW global and drives its fetch
@@ -69,6 +69,7 @@ function share(files: File[]): Request {
 describe("share-target-sw.js", () => {
   it("stages shared files and redirects to the app with the batch id", async () => {
     setCurrentAccount("anna");
+    await tellServiceWorker("anna");
     const res = await dispatch(
       share([
         new File(["<gpx/>"], "123.zip", { type: "application/zip" }),
@@ -94,7 +95,18 @@ describe("share-target-sw.js", () => {
     expect(await sweepSharedBatches()).toHaveLength(1);
   });
 
+  it("stores nothing while nobody is signed in, also not the second time", async () => {
+    for (const signedOut of [false, true, true]) {
+      if (signedOut) await tellServiceWorker(null);
+      const res = await dispatch(share([new File(["<gpx/>"], "a.gpx")]));
+      expect(res?.status).toBe(303);
+      expect(res?.headers.get("location")).toBe(`${ORIGIN}/?share=failed`);
+      expect(fake.stores.get(SHARED_CACHE)?.size ?? 0).toBe(0);
+    }
+  });
+
   it("redirects with share=empty when no files arrived", async () => {
+    await tellServiceWorker("anna");
     const res = await dispatch(share([]));
     expect(new URL(res!.headers.get("location")!).search).toBe("?share=empty");
   });

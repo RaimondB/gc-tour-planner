@@ -6,7 +6,8 @@
 // cleared when the account changes, a late answer isn't stored after that, also
 // with two tabs or a restarted worker, and the same person still has the
 // session and tours offline. Also that a deleted account leaves nothing behind
-// when the page is gone before the answer.
+// when the page is gone before the answer, and that sharing a file needs
+// sign-in (FR-I21).
 // Run after `pnpm --filter @gctp/web build`:
 // `pnpm --filter @gctp/web check:pwa-account [folder for screenshots]`.
 // Serves dist/ with a stub API to Chromium (skill frontend-pwa-offline: the
@@ -578,7 +579,8 @@ for (const [status, how] of [
     await page.close();
     await next.goto(BASE);
   }
-  await next.waitForURL(/\/welcome$/);
+  // To the server the session is over, so the shared file goes (FR-I21).
+  await next.waitForURL(/\/(welcome|login\?share=again)$/);
   await wait(3500);
   // The answer has arrived; the next visit acts on it.
   await next.reload();
@@ -588,8 +590,8 @@ for (const [status, how] of [
   if (status === 204) check(`${what}: nothing of it stays`, anna === "");
   else
     check(
-      `${what}: its settings, shared file and find stay`,
-      ["settings", "shared", "find"].every((k) => anna.includes(k)),
+      `${what}: its settings and find stay, its shared file doesn't`,
+      anna === "settings find",
     );
   check(
     `${what}: the other account keeps its own`,
@@ -620,6 +622,108 @@ for (const [status, how] of [
     "account gone before: the other account keeps its own",
     (await keptFor(page, BEN)) === "settings shared find",
   );
+  await context.close();
+}
+
+// Sharing a file needs sign-in (FR-I21).
+/** Share a file like the system does: a form POST that opens a page. */
+async function share(page) {
+  const opened = page.waitForNavigation({ waitUntil: "load" });
+  await page.evaluate(() => {
+    const form = document.createElement("form");
+    form.method = "POST";
+    form.action = "/share-target";
+    form.enctype = "multipart/form-data";
+    const input = document.createElement("input");
+    input.type = "file";
+    input.name = "files";
+    const files = new DataTransfer();
+    files.items.add(new File(["<gpx/>"], "shared.gpx"));
+    input.files = files.files;
+    form.append(input);
+    document.body.append(form);
+    form.submit();
+  });
+  await opened;
+}
+const sharedFiles = (page) =>
+  page.evaluate(
+    async () => (await (await caches.open("shared-files")).keys()).length,
+  );
+/** The sign-in page with the message, and no file kept. */
+async function checkShareAgain(page, what) {
+  await page
+    .getByText("Sign in, then share the file again.", { exact: true })
+    .waitFor()
+    .catch(() => {});
+  check(
+    `${what}: the sign-in page asks to share again`,
+    new URL(page.url()).pathname === "/login" &&
+      (await text(page)).includes("Sign in, then share the file again."),
+  );
+  check(`${what}: the file isn't kept`, (await sharedFiles(page)) === 0);
+}
+/** The planner without a dialog or the message. */
+async function checkPlainPlanner(page, what) {
+  await wait(1500);
+  check(
+    `${what}: the map, without a dialog or the message`,
+    page.url() === `${BASE}/` &&
+      (await page.locator(".maplibregl-canvas").count()) === 1 &&
+      // On a phone the planner's own panel is a dialog too, but not a modal one.
+      (await page.locator('[aria-modal="true"]').count()) === 0 &&
+      !(await text(page)).includes("share the file again"),
+  );
+}
+for (const size of ["desktop", "phone"]) {
+  const { context, page } = await start(size);
+  const review = page.getByRole("dialog", { name: "Import shared files" });
+  const reviewed = async (what) => {
+    await review.waitFor().catch(() => {});
+    check(`${size}, ${what}: the review opens`, await review.isVisible());
+  };
+  await share(page);
+  await reviewed("signed in");
+  await page.reload();
+  await reviewed("signed in, reloaded");
+  await review.getByRole("button", { name: "Cancel" }).click();
+  await review.waitFor({ state: "hidden" });
+
+  down = true;
+  await share(page);
+  await reviewed("offline as the last user");
+  down = false;
+  await review.getByRole("button", { name: "Cancel" }).click();
+  await review.waitFor({ state: "hidden" });
+
+  await signOut(page, size);
+  await share(page);
+  await checkShareAgain(page, `${size}, signed out`);
+  await shoot(page, `${size}-share-again`);
+  await share(page);
+  await checkShareAgain(page, `${size}, signed out, twice`);
+  await page.reload();
+  await checkShareAgain(page, `${size}, signed out, reloaded`);
+  await fill(page, ANNA);
+  await checkPlainPlanner(page, `${size}, signed in after that`);
+  await page.goBack();
+  await checkPlainPlanner(page, `${size}, going back after that`);
+
+  // The page still knows the account; only the server knows that it is over.
+  session = null;
+  await share(page);
+  await checkShareAgain(page, `${size}, expired session`);
+  await fill(page, BEN);
+  await checkPlainPlanner(page, `${size}, another account after that`);
+
+  // A slow server: the stored answer opens the planner, until the server says
+  // that the session is over.
+  await page.reload();
+  await checkPlainPlanner(page, `${size}, reloaded`);
+  session = null;
+  me = 6000;
+  await share(page);
+  await checkShareAgain(page, `${size}, expired session, slow server`);
   await context.close();
 }
 

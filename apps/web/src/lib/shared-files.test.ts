@@ -11,7 +11,6 @@ import {
   SHARED_CACHE,
   SHARED_STAGED_EVENT,
   deleteSharedBatch,
-  UNCLAIMED_BATCH_MAX_AGE_MS as HOUR,
   labelSharedBatches,
   stageSharedFiles,
   sweepSharedBatches,
@@ -19,7 +18,7 @@ import {
 
 let fake: ReturnType<typeof fakeCacheStorage>;
 
-/** `account`: "" = nobody was signed in, null = from an older version. */
+/** `account` as older versions stored it: "" = nobody signed in, null = not recorded. */
 async function stage(
   id: string,
   at: number,
@@ -92,31 +91,29 @@ describe("shared files", () => {
     expect(await ids(2000)).toEqual(["a"]);
   });
 
-  it("shared while nobody is signed in go to who signs in within the hour", async () => {
-    await stage("a", 1000, ["x.gpx"], "");
-    expect(await ids(2000)).toEqual(["a"]);
-    setCurrentAccount("ben");
-    expect(await ids(2000)).toEqual([]);
-    setCurrentAccount("anna");
-    // Hers now, so for a day.
-    expect(await ids(HOUR + 2000)).toEqual(["a"]);
+  it("shared while nobody was signed in, in an older version, are removed", async () => {
+    await stage("waiting", 1000, ["x.gpx"], "");
+    // That version gave them to who signed in next, with this header.
+    const cache = await fake.storage.open(SHARED_CACHE);
+    await cache.put(
+      "/_shared/taken/0/y.gpx",
+      new Response("", {
+        headers: {
+          "X-Gctp-Shared-At": "1000",
+          "X-Gctp-Account": "anna",
+          "X-Gctp-Shared-Signed-Out": "1",
+        },
+      }),
+    );
+    await stage("own", 1000, ["z.gpx"]);
+    expect(await ids(1000)).toEqual(["own"]);
+    expect(fake.stores.get(SHARED_CACHE)?.size).toBe(1);
   });
 
-  it("remember that they were shared while nobody was signed in", async () => {
-    await stage("a", 1000, ["x.gpx"], "");
-    await stage("b", 1100, ["y.gpx"]);
-    const flags = async () =>
-      (await sweepSharedBatches(2000)).map((b) => b.sharedSignedOut);
-    expect(await flags()).toEqual([true, false]);
-    // Also after a reload, when they are the account's.
-    expect(await flags()).toEqual([true, false]);
-  });
-
-  it("and are removed after the hour", async () => {
-    await stage("a", 1000, ["x.gpx"], "");
+  it("aren't stored while nobody is signed in", async () => {
     setCurrentAccount(null);
-    expect(await ids(HOUR + 2000)).toEqual([]);
-    expect(fake.stores.get(SHARED_CACHE)?.size).toBe(0);
+    expect(await stageSharedFiles([new File(["x"], "x.gpx")])).toBe(false);
+    expect(fake.stores.get(SHARED_CACHE)?.size ?? 0).toBe(0);
   });
 
   it("from an older version go to the last user, or are removed", async () => {

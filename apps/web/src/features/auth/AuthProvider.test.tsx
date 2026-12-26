@@ -465,6 +465,62 @@ describe("AuthProvider account changes", () => {
     });
   });
 
+  describe("a shared file that waits for its review", () => {
+    const share = async (u: { id: string }) =>
+      (await caches.open("shared-files")).put(
+        `/_shared/${u.id}/0/a.gpx`,
+        new Response("", {
+          headers: {
+            "X-Gctp-Account": u.id,
+            "X-Gctp-Shared-At": String(Date.now()),
+          },
+        }),
+      );
+    const waiting = () =>
+      [...(fake.stores.get("shared-files")?.keys() ?? [])].map(
+        (url) => new URL(url).pathname.split("/")[2],
+      );
+
+    it("goes when the server says that the session is over, and only that account's", async () => {
+      session = ANNA;
+      open();
+      await shows("authenticated User 1");
+      await share(ANNA);
+      await share(BEN);
+      session = null;
+      await act(() => auth.sessionEnded());
+      await shows("unauthenticated");
+      expect(waiting()).toEqual([BEN.id]);
+      expect(auth.shareDropped).toBe(true);
+
+      await act(() => auth.login({ email: BEN.email, password: "x" }));
+      await shows("authenticated User 2");
+      expect(auth.shareDropped).toBe(false);
+      expect(waiting()).toEqual([BEN.id]);
+    });
+
+    it("stays for its account after a sign-out", async () => {
+      session = ANNA;
+      open();
+      await shows("authenticated User 1");
+      await share(ANNA);
+      await act(() => auth.logout());
+      await shows("unauthenticated");
+      expect(waiting()).toEqual([ANNA.id]);
+      expect(auth.shareDropped).toBe(false);
+    });
+
+    it("says nothing when the session ends without one", async () => {
+      session = ANNA;
+      open();
+      await shows("authenticated User 1");
+      session = null;
+      await act(() => auth.sessionEnded());
+      await shows("unauthenticated");
+      expect(auth.shareDropped).toBe(false);
+    });
+  });
+
   describe("when an account is deleted", () => {
     async function bensTab() {
       session = BEN;

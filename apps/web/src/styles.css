@@ -1817,6 +1817,16 @@ body,
   font-size: 0.85rem;
 }
 
+.auth-notice {
+  margin: 0;
+  padding: 0.55rem 0.7rem;
+  background: #eff6ff;
+  border: 1px solid #bfdbfe;
+  border-radius: 4px;
+  color: #1e40af;
+  font-size: 0.95rem;
+}
+
 .auth-success {
   margin: 0;
   padding: 0.55rem 0.7rem;

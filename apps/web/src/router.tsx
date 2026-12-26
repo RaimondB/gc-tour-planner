@@ -13,7 +13,7 @@ import App from "./App.js";
 import type { AuthContextValue } from "./features/auth/AuthProvider.js";
 import { AccountPage } from "./features/auth/AccountPage.js";
 import { GoogleLinkedNotice } from "./features/auth/GoogleLinkedNotice.js";
-import { LoginPage } from "./features/auth/LoginPage.js";
+import { LoginPage, type LoginSearch } from "./features/auth/LoginPage.js";
 import { RegisterPage } from "./features/auth/RegisterPage.js";
 import { LandingPage } from "./features/landing/LandingPage.js";
 import { WithdrawRegionRequestPage } from "./features/landing/WithdrawRegionRequestPage.js";
@@ -38,13 +38,26 @@ const rootRoute = createRootRouteWithContext<RouterContext>()({
   ),
 });
 
-/** Protected app shell. Anonymous visitors bounce to /welcome before render. */
+/** The sign-in page for who shared a file (FR-I21): it asks to share it again. */
+export const SIGN_IN_TO_SHARE = {
+  to: "/login",
+  search: { share: "again" },
+} as const;
+
+/**
+ * Protected app shell. Anonymous visitors bounce to /welcome before render, or
+ * to the sign-in page after a share (`/?share=…`).
+ */
 const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/",
-  beforeLoad: ({ context }) => {
+  beforeLoad: ({ context, location }) => {
     if (!context.auth.isAuthenticated) {
-      throw redirect({ to: "/welcome" });
+      throw redirect(
+        context.auth.shareDropped || "share" in location.search
+          ? SIGN_IN_TO_SHARE
+          : { to: "/welcome" },
+      );
     }
   },
   component: App,
@@ -60,6 +73,8 @@ const welcomeRoute = createRoute({
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
+  validateSearch: (search: Record<string, unknown>): LoginSearch =>
+    search.share === "again" ? { share: "again" } : {},
   component: LoginPage,
 });
 

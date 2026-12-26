@@ -12,14 +12,12 @@ import type { NamedBlob } from "./gpx-batch.js";
  */
 export const SHARED_CACHE = "shared-files";
 const SHARED_AT_HEADER = "X-Gctp-Shared-At";
-/** Id of the account that was signed in at the share; empty for nobody. */
+/** Id of the account that was signed in at the share. */
 const ACCOUNT_HEADER = "X-Gctp-Account";
-/** Set when an account took over files shared while nobody was signed in. */
+/** From an older version, on files that were shared while signed out. */
 const SIGNED_OUT_HEADER = "X-Gctp-Shared-Signed-Out";
 /** Abandoned shares are dropped after this long. */
 export const SHARED_BATCH_MAX_AGE_MS = 24 * 60 * 60 * 1000;
-/** One shared while nobody was signed in waits this long for a sign-in. */
-export const UNCLAIMED_BATCH_MAX_AGE_MS = 60 * 60 * 1000;
 
 /** `?share=` values the SW uses when nothing was staged. */
 export type ShareProblem = "failed" | "empty";
@@ -27,8 +25,6 @@ export type ShareProblem = "failed" | "empty";
 export interface SharedBatch {
   id: string;
   sharedAt: number;
-  /** Shared while nobody was signed in: whoever takes it over reviews it. */
-  sharedSignedOut: boolean;
   files: NamedBlob[];
 }
 
@@ -38,7 +34,10 @@ function available(): boolean {
   return typeof caches !== "undefined";
 }
 
-/** Every staged batch with its account (null: not recorded), oldest first, files as shared. */
+/**
+ * Every staged batch, oldest first, files as shared. `account` is null when it
+ * wasn't recorded and "" when nobody was signed in (both from older versions).
+ */
 async function readBatches(): Promise<
   (SharedBatch & { account: string | null })[]
 > {
@@ -49,7 +48,6 @@ async function readBatches(): Promise<
     {
       sharedAt: number;
       account: string | null;
-      sharedSignedOut: boolean;
       files: { i: number; f: NamedBlob }[];
     }
   >();
@@ -61,10 +59,9 @@ async function readBatches(): Promise<
     if (!res) continue;
     const entry = byId.get(id!) ?? {
       sharedAt: Number(res.headers.get(SHARED_AT_HEADER)) || 0,
-      account: res.headers.get(ACCOUNT_HEADER),
-      sharedSignedOut:
-        res.headers.get(ACCOUNT_HEADER) === "" ||
-        res.headers.has(SIGNED_OUT_HEADER),
+      account: res.headers.has(SIGNED_OUT_HEADER)
+        ? ""
+        : res.headers.get(ACCOUNT_HEADER),
       files: [],
     };
     entry.files.push({
@@ -90,7 +87,6 @@ async function stage(
   files: readonly NamedBlob[],
   sharedAt: number,
   account: string,
-  sharedSignedOut = false,
 ): Promise<void> {
   const cache = await caches.open(SHARED_CACHE);
   await Promise.all(
@@ -102,7 +98,6 @@ async function stage(
             "Content-Type": f.blob.type || "application/octet-stream",
             [SHARED_AT_HEADER]: String(sharedAt),
             [ACCOUNT_HEADER]: account,
-            ...(sharedSignedOut ? { [SIGNED_OUT_HEADER]: "1" } : {}),
           },
         }),
       ),
@@ -113,16 +108,17 @@ async function stage(
 /**
  * Stage files picked inside the app (the "back from geocaching.com" card) the
  * same way the SW stages a share, so both reach the same review dialog.
- * Returns false when Cache Storage isn't available.
+ * Returns false when nobody is signed in or Cache Storage isn't available.
  */
 export async function stageSharedFiles(
   files: readonly File[],
   now = Date.now(),
 ): Promise<boolean> {
-  if (!available() || files.length === 0) return false;
+  const account = currentAccount();
+  if (!available() || account === null || files.length === 0) return false;
   const id = `${now.toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
   const named = files.map((f, i) => ({ name: f.name || `file-${i}`, blob: f }));
-  await stage(id, named, now, currentAccount() ?? "");
+  await stage(id, named, now, account);
   window.dispatchEvent(new Event(SHARED_STAGED_EVENT));
   return true;
 }
@@ -135,10 +131,11 @@ export async function deleteSharedBatch(id: string): Promise<void> {
     if (new URL(req.url).pathname.startsWith(prefix)) await cache.delete(req);
 }
 
-/** All batches of one account. */
-export async function deleteSharedBatchesOf(account: string): Promise<void> {
-  for (const b of await readBatches())
-    if (b.account === account) await deleteSharedBatch(b.id);
+/** All batches of one account. True when there was one. */
+export async function deleteSharedBatchesOf(account: string): Promise<boolean> {
+  const own = (await readBatches()).filter((b) => b.account === account);
+  for (const b of own) await deleteSharedBatch(b.id);
+  return own.length > 0;
 }
 
 /** Batches from a version that didn't record the account: they go to `owner`. */
@@ -151,9 +148,8 @@ export async function labelSharedBatches(owner: string | null): Promise<void> {
 }
 
 /**
- * Drop batches that waited too long, and return the signed-in account's own.
- * It also takes the ones shared while nobody was signed in, if they are recent:
- * sharing first and signing in then is one action.
+ * Drop batches that waited too long or were shared while nobody was signed in,
+ * and return the signed-in account's own.
  */
 export async function sweepSharedBatches(
   now = Date.now(),
@@ -161,14 +157,9 @@ export async function sweepSharedBatches(
   const me = currentAccount();
   const mine: SharedBatch[] = [];
   for (const { account, ...batch } of await readBatches()) {
-    const maxAge =
-      account === "" ? UNCLAIMED_BATCH_MAX_AGE_MS : SHARED_BATCH_MAX_AGE_MS;
-    if (now - batch.sharedAt > maxAge) await deleteSharedBatch(batch.id);
-    else if (me !== null && (account === me || account === "")) {
-      if (account === "")
-        await stage(batch.id, batch.files, batch.sharedAt, me, true);
-      mine.push(batch);
-    }
+    if (account === "" || now - batch.sharedAt > SHARED_BATCH_MAX_AGE_MS)
+      await deleteSharedBatch(batch.id);
+    else if (me !== null && account === me) mine.push(batch);
   }
   return mine;
 }
