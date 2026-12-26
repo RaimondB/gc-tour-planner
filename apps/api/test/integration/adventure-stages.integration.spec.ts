@@ -189,6 +189,13 @@ describe("CachesRepository.findAdventureStages (FR-I16)", () => {
       adventureId: null,
       stageSequence: 1,
     });
+    // Another owner's stage with the same code must stay as it is.
+    await seedStage({
+      owner: otherOwnerId,
+      code: "MISS-1",
+      adventureId: null,
+      stageSequence: 1,
+    });
     const first = await repo.setAdventureIdIfMissing(
       ownerId,
       "MISS-1",
@@ -205,6 +212,8 @@ describe("CachesRepository.findAdventureStages (FR-I16)", () => {
     // No longer reported as missing; the id stuck at the first value.
     const stillMissing = await repo.findAlStagesMissingAdventureId(ownerId);
     expect(stillMissing.some((m) => m.code === "MISS-1")).toBe(false);
+    const theirs = await repo.findAlStagesMissingAdventureId(otherOwnerId);
+    expect(theirs.map((m) => m.code)).toEqual(["MISS-1"]);
   });
 
   it("dedupAdventureStages removes the duplicate row, keeping the non-hyphenated code", async () => {

@@ -26,6 +26,8 @@ more deterministic, more precise about the cause. Don't climb a level for
      A test that changes something server-wide (a login) uses
      `startOwnPostgres()`. **Never mock the DB** (hard rule — CLAUDE.md). Use
      fakes only for the queue / compute pool / OSRM (`FakeOsrmClient`).
+   - The tests in a file run in a random order: one that writes data starts with
+     its own user (`makeUser()`), and each proves its point without another test.
    - Run: `pnpm --filter @gctp/api test:integration` (needs Docker); add a
      file's path to run only that file. CI runs it on merge to `main`, not every
      PR — run it before cutting a UAT version.
