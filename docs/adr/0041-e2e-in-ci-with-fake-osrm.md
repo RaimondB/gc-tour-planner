@@ -1,7 +1,7 @@
-# ADR-0041 — E2E in CI for interface and deployment changes, against a fake OSRM
+# ADR-0041 — The full e2e run is in CI, on every PR with more than Markdown, against a fake OSRM
 
 - **Status:** Accepted
-- **Date:** 2026-11-30
+- **Date:** 2026-11-30; decisions 1, 4 and 5 amended 2026-12-26
 - **Deciders:** Raimond Brookman (owner)
 - **Related:** [ADR-0009](0009-osm2pgsql-replaces-overpass.md) (OSRM/OSM data pipeline), [ADR-0013](0013-walkable-cycleways-in-foot-profile.md) (foot profile); [testing.md](../sdlc/testing.md), [branching-and-prs.md](../sdlc/branching-and-prs.md).
 
@@ -26,24 +26,22 @@ refused connections from GitHub runners on most attempts, even with retries.
 ## Decision
 
 1. **A separate `e2e` workflow** (`.github/workflows/e2e.yml`) runs the full
-   suite on pushes to a PR into `main` (and to `main`) **only when an interface
-   between components or the deployment changes** — the workflow's path list:
-   - web ↔ api: `packages/shared/**` (wire schemas), `apps/web/src/lib/api.ts`,
-     the `/health` connectivity probe;
-   - api endpoints and request handling: `*.controller.ts`, `main.ts`,
-     `app.module.ts`, `auth/**`;
-   - api ↔ db / routing: `packages/db/migrations/**`, the OSRM HTTP client;
-   - deployment: `infra/**`, `apps/web/vite.config.ts`, `pnpm-lock.yaml`;
-   - the suite itself: `apps/web/e2e/**`, Playwright config, test helpers, and
-     how it is started: `apps/web/package.json`, `scripts/e2e.sh`,
-     `scripts/with-test-lock.sh`, `scripts/dev-slot.sh`, `scripts/lib/**`, and
-     the workflow itself.
+   suite on every push to a PR into `main` **that changes more than Markdown**
+   (`paths-ignore: ["**/*.md"]`).
+   - `pnpm land` refuses a PR without a green run, unless every changed file,
+     also under its old name, is Markdown. A test keeps that rule and the
+     workflow's the same.
+   - A test that fails and passes on the retry makes the run red
+     (`failOnFlakyTests`). The retry stays: it records the trace, and tells
+     flaky from broken.
+   - It doesn't run again on `main`: a PR lands only when it is up to date with
+     `main`, so the PR's run tested the same files.
+   - `concurrency: cancel-in-progress` cancels a stale run when a newer push
+     lands. The job is pinned to `ubuntu-24.04` (Playwright 1.60 can't install
+     Chromium on 26.04).
 
-   Everything else (component internals, UI, planner logic) is left to the
-   unit and integration levels, which should already catch it.
-   `concurrency: cancel-in-progress` cancels a stale run when a newer push
-   lands. The job is pinned to `ubuntu-24.04` (Playwright 1.60 can't install
-   Chromium on 26.04).
+   **Amended 2026-12-26.** Before, it ran only when an interface between
+   components or the deployment changed, by a list of paths, and also on `main`.
 2. **A fake OSRM over HTTP** (`infra/ci/fake-osrm.mjs`, zero dependencies)
    answers `/route`, `/table` and `/nearest` in OSRM's wire format with the
    same model as the integration tests' in-process `FakeOsrmClient`: straight
@@ -63,31 +61,38 @@ refused connections from GitHub runners on most attempts, even with retries.
    `TURNSTILE_SECRET` unset, because a captcha would refuse the sign-ups, and
    serves the web app with Vite in dev mode, the only mode with the
    `window.__gctp` helpers.
-5. **Local first.** Each push costs a full run, so the SDLC requires running
-   `pnpm test:e2e` locally before pushing and batching commits — no
-   push-fix-push loops on an open PR. Docs-only changes need only the docs-link
-   check, and tools that affect neither the app nor how tests or the dev
-   stack start skip e2e (2026-12-24,
-   [testing.md](../sdlc/testing.md#which-checks-a-change-needs)). Locally the
-   dev stack uses the real (shared) OSRM, so real routing still gets exercised
-   before every push that changes the app.
+5. **Locally only the affected browser tests.** Before a push, the builder runs
+   the specs that go through what changed
+   ([testing.md](../sdlc/testing.md#affected-browser-tests)). `pnpm verify` has
+   no browser tests. Each push still costs a full run on GitHub, so commits are
+   batched — no push-fix-push loops on an open PR. The dev stack uses the real
+   (shared) OSRM, so a change to routing or planning also runs the map, cluster
+   and plan spec locally, on real routes.
+
+   **Amended 2026-12-26.** Before, every push that changed the app needed the
+   full set locally first. That took a lock shared by all worktrees, so parallel
+   work waited for it, and GitHub then often ran the same tests again.
 
 ## Consequences
 
-- E2E regressions at component boundaries show up on the PR that causes
-  them; a change inside one component (e.g. a map layer) doesn't run e2e in
-  CI, so its bugs need unit/integration tests — the local `pnpm test:e2e`
-  before every push that changes the app still exercises the flows. No external
-  downloads, no data cache, deterministic routes. A run is install + build +
-  Chromium + suite, in parallel with `build`.
+- E2E regressions show up on the PR that causes them, also from a change inside
+  one component (e.g. a map layer). No OSM downloads, no data cache,
+  deterministic routes. A run is install + build + Chromium + suite, in parallel
+  with `build`.
+- **What it costs:** 8 to 11 minutes per push (December 2026), also for a PR
+  that can't affect the app, such as one to a separate tool. A failure outside
+  the affected specs is found only after the push, and then costs a second run.
+  The merge now depends on GitHub's runners.
+- **No full run on real routes is required any more.** What only real roads show
+  can slip through to UAT, unless a locally run spec finds it.
 - A bug that only reproduces with real road geometry can't be an e2e test in
   CI; reproduce it at the unit/integration level, or as a local e2e against the
   dev stack.
 - E2E specs must not assert routing details (exact metres, leg alternatives)
   that only real OSRM produces.
-- The workflow is path-filtered, so it **must not be a required check** in
-  branch protection as-is: a PR that skips it would wait forever. Making it
-  required means switching to an always-run job that decides inside the job.
+- The workflow doesn't start for a PR with only Markdown, so it **must not be a
+  required check** in branch protection: such a PR would wait forever. `pnpm land`
+  requires it instead, and is the only way to merge.
 
 ## Alternatives considered
 
@@ -100,8 +105,13 @@ refused connections from GitHub runners on most attempts, even with retries.
   rebuild on every miss. Rejected for weight.
 - **An env switch to an in-process fake inside the API:** puts test code in the
   production app and bypasses the real HTTP client. Rejected.
-- **Run on every PR push touching `apps/`/`packages/`/`infra/`** (the first
-  version): broad, but most changes are component-internal and already
-  covered lower down. Narrowed to interfaces + deployment.
+- **Run on every PR push** (the first version did, for `apps/`, `packages/` and
+  `infra/`): rejected at first, because most changes are inside one component and
+  already covered lower down. **Chosen after all on 2026-12-26:** it replaces the
+  full local run, so a PR gets one full run instead of one or two, and parallel
+  work no longer waits for the shared lock. It leaves out only Markdown instead
+  of listing folders, because a list can miss a file that matters.
+- **Keep the full local run and run nothing extra on GitHub:** the evidence is
+  then a pasted summary, which `pnpm land` can't check. Rejected.
 - **Run only on ready-for-review or with an `e2e` label:** drafts get no
   signal and labels get forgotten. Rejected.
