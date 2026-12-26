@@ -616,7 +616,8 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
                 t.origin === "adhoc" ? "ad hoc" : t.name,
                 walks
                   .filter((w) => w.tour_id === t.id)
-                  .map((w) => w.external_id),
+                  .map((w) => w.external_id)
+                  .sort(),
               ])
               .sort();
           };
@@ -689,6 +690,47 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
             ["Tour A", []],
             ["Tour C", ["3233"]],
           ]);
+        });
+
+        it("joins the same day's ad hoc tour it touches, remade from both walks", async () => {
+          const { me, push, landed } = await devices("garmin-again@gctp.local");
+          const northCache = await cache(me, "GCNORTH", 400, 400);
+          await tour(me, B, "Tour B");
+          // Two hours earlier, so no recording of the same outing.
+          const earlier = walkFixes().map(
+            ([t, lng, lat]): [number, number, number] => [
+              t - 2 * 3_600_000,
+              lng,
+              lat,
+            ],
+          );
+          await push("3271", earlier, true);
+          await push("3272", walkFixes(5000), false);
+          expect(await landed()).toEqual([
+            ["Tour B", ["3272"]],
+            ["ad hoc", ["3271"]],
+          ]);
+          const adhocCaches = async () =>
+            (
+              await pg.db
+                .selectFrom("tours")
+                .select("cache_ids")
+                .where("owner_id", "=", me)
+                .where("origin", "=", "adhoc")
+                .executeTakeFirstOrThrow()
+            ).cache_ids.map(Number);
+          const before = await adhocCaches();
+          expect(before).toHaveLength(1);
+
+          expect(await push("3273", north(), true)).toEqual({
+            result: "imported",
+            replaced: ["3272"],
+          });
+          expect(await landed()).toEqual([
+            ["Tour B", []],
+            ["ad hoc", ["3271", "3273"]],
+          ]);
+          expect(await adhocCaches()).toEqual([...before, northCache]);
         });
 
         it("gets an ad hoc tour of its own when no tour's route is near", async () => {
