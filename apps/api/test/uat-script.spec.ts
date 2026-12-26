@@ -1210,6 +1210,8 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(again.status).toBe(0);
       expectWhole(again);
       expect(again.journal).toBe(false);
+      const left = readdirSync(join(result.root, ".git/gctp-uat"));
+      expect(left).toEqual(["lock"]);
     };
 
     it("ends on one whole version when a call fails", async () => {
@@ -1242,6 +1244,34 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
         },
       );
     });
+  });
+
+  it("removes what a killed run left, and nothing else", async () => {
+    const { root, backups } = mainFolder();
+    const state = world();
+    withMigration(state);
+    const stamp = `uat-20260101T000000000Z-before-${OLD}.dump`;
+    const files = {
+      [`${stamp}.partial`]: false,
+      [stamp]: true,
+      [`uat-mine-${OLD}.dump.partial`]: true,
+    };
+    const folders = { "source-aB3xYz": false, "source-of-mine": true };
+    for (const file of Object.keys(files))
+      writeFileSync(join(backups, file), "");
+    const own = join(root, ".git/gctp-uat");
+    for (const folder of Object.keys(folders)) mkdirSync(join(own, folder));
+    const check = await runIn(root, "check claude/x", state);
+    expect(readdirSync(own)).toContain("source-aB3xYz");
+    const { stdout, status } = await runIn(root, MIGRATE, check.state);
+    expect(status).toBe(0);
+    for (const [file, stays] of Object.entries(files)) {
+      expect(readdirSync(backups).includes(file), file).toBe(stays);
+    }
+    expect(readdirSync(own).filter((f) => f.startsWith("source-"))).toEqual([
+      "source-of-mine",
+    ]);
+    expect(stdout).toContain("now has 2 backup(s)");
   });
 
   describe("after a kill halfway", () => {
