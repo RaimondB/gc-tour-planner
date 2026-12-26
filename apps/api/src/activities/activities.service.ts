@@ -178,11 +178,13 @@ export class ActivitiesService implements OnModuleInit {
    * before is never imported again. Only one per
    * outing: when it overlaps stored walks in time it replaces them if it is
    * the better recording ({@link betterRecording}) and they came from the
-   * same source — joining their tour — else it is ignored. A walk the user
-   * uploaded is never replaced. Otherwise it joins the planned tour it
-   * follows (≥ {@link AUTO_MATCH_OVERLAP}), else an ad hoc tour of the same
-   * day whose route it touches (a restarted recording), else becomes an ad
-   * hoc tour. An ad hoc tour it joins is remade from all its walks. Walks
+   * same source, else it is ignored. A walk the user uploaded is never
+   * replaced. It joins the ad hoc tour of a walk it replaces if it touches
+   * that route, else the planned tour it follows (≥
+   * {@link AUTO_MATCH_OVERLAP}), else the planned tour of a walk it replaces
+   * if it touches that route, else an ad hoc tour of the same day whose route
+   * it touches (a restarted recording), else becomes an ad hoc tour. An ad
+   * hoc tour it joins is remade from all its walks. Walks
    * and rides alike; the sport is kept. One already stored under this
    * external id is ignored.
    */
@@ -257,30 +259,10 @@ export class ActivitiesService implements OnModuleInit {
     )
       return ignored;
 
-    let tourId: string | null;
-    if (same.length > 0) {
-      tourId = same[0]!.tour_id;
-    } else {
-      // A planned tour the walk mostly follows; else an ad hoc tour of the
-      // same day it touches (the recording was stopped and started again).
-      // Ad hoc tours are one outing: another day never joins them.
-      const sample = sampleOf(walk);
-      const planned = (
-        await this.repo.matchTours(ownerId, sample, MATCH_RADIUS_M, 1, {
-          plannedOnly: true,
-        })
-      )[0];
-      tourId =
-        planned && planned.overlap >= AUTO_MATCH_OVERLAP
-          ? planned.id
-          : await this.repo.sameDayAdhocTour(
-              ownerId,
-              track.startedAt,
-              sample,
-              MATCH_RADIUS_M,
-            );
-      if (!tourId && !searched) return ignored;
-    }
+    const tourId = await this.tourForSynced(ownerId, walk, [
+      ...new Set(same.map((w) => w.tour_id)),
+    ]);
+    if (!tourId && !searched) return ignored;
     const rebuildAdhoc =
       tourId !== null && (await this.repo.isAdhoc(ownerId, tourId));
     try {
@@ -302,6 +284,50 @@ export class ActivitiesService implements OnModuleInit {
       result: "imported",
       replaced: same.flatMap((w) => (w.external_id ? [w.external_id] : [])),
     };
+  }
+
+  /**
+   * The tour a synced walk joins, or null for none. `replacedTourIds` are the
+   * tours of the recordings it replaces: those count only when the walk
+   * touches their route, the most touched first — a recording can be in a
+   * tour far from this one. A replaced ad hoc tour goes before a planned one:
+   * it was made from the recording that goes, so it would stay behind empty.
+   */
+  private async tourForSynced(
+    ownerId: string,
+    walk: ParsedWalk,
+    replacedTourIds: readonly string[],
+  ): Promise<string | null> {
+    const sample = sampleOf(walk);
+    const replaced =
+      replacedTourIds.length > 0
+        ? await this.repo.matchTours(
+            ownerId,
+            sample,
+            MATCH_RADIUS_M,
+            replacedTourIds.length,
+            { tourIds: replacedTourIds },
+          )
+        : [];
+    const adhoc = replaced.find((t) => t.origin === "adhoc");
+    if (adhoc) return adhoc.id;
+    // A planned tour the walk mostly follows.
+    const planned = (
+      await this.repo.matchTours(ownerId, sample, MATCH_RADIUS_M, 1, {
+        plannedOnly: true,
+      })
+    )[0];
+    if (planned && planned.overlap >= AUTO_MATCH_OVERLAP) return planned.id;
+    if (replaced[0]) return replaced[0].id;
+    // An ad hoc tour of the same day it touches (the recording was stopped
+    // and started again). Ad hoc tours are one outing: another day never
+    // joins them.
+    return this.repo.sameDayAdhocTour(
+      ownerId,
+      walk.track.startedAt,
+      sample,
+      MATCH_RADIUS_M,
+    );
   }
 
   /**

@@ -60,15 +60,22 @@ const at = (e: number, n = 0): [number, number] => [
   O[1] + n / 110_574,
 ];
 
-/** 1 Hz fixes: east 1.5 km at 1.25 m/s, searching `stopS` (5 min) at 400 m. */
-function walkFixes(offsetN = 0, stopS = 300): [number, number, number][] {
+/**
+ * 1 Hz fixes: 1.5 km at 1.25 m/s, searching `stopS` (5 min) at 400 m. East
+ * along `offsetN`, or where `place` puts each distance walked.
+ */
+function walkFixes(
+  offsetN = 0,
+  stopS = 300,
+  place = (m: number) => at(m, offsetN),
+): [number, number, number][] {
   const start = Date.UTC(2030, 5, 1, 9);
   const out: [number, number, number][] = [];
   let t = 0;
   for (let e = 0; e <= 1500; e += 1.25) {
     const pause = Math.abs(e - 400) < 0.6 ? stopS : 0;
     for (let s = 0; s <= pause; s += 1) {
-      const [lng, lat] = at(e, offsetN);
+      const [lng, lat] = place(e);
       out.push([start + (t + s) * 1000, lng, lat]);
     }
     t += pause + 1;
@@ -214,7 +221,11 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
     return Number(row.id);
   }
 
-  async function tour(owner: string, line: [number, number][]) {
+  async function tour(
+    owner: string,
+    line: [number, number][],
+    name = "Planned",
+  ) {
     const plan: Tours.PlanResult = {
       orderedCacheIds: [],
       droppedCacheIds: [],
@@ -230,7 +241,7 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       scoreBreakdown: {},
       legs: [],
     };
-    return (await tours.save(owner, { name: "Planned", plan })).id;
+    return (await tours.save(owner, { name, plan })).id;
   }
 
   const walksOf = (owner: string) =>
@@ -571,6 +582,160 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
           replaced: ["3201"],
         });
         expect(await stored()).toEqual([[planned, "3202"]]);
+      });
+
+      // A better recording went to the replaced one's tour without a look at
+      // its route, also when that tour was kilometres away (2026-12-26).
+      describe("chooses the tour from the better recording's route", () => {
+        const A: [number, number][] = [at(0), at(1500)];
+        const B: [number, number][] = [at(0, 5000), at(1500, 5000)];
+
+        /** A cache to search on route A and one on route B; no tours yet. */
+        async function devices(email: string) {
+          const me = await user(email);
+          await cache(me, "GCROUTA", 400, 5);
+          await cache(me, "GCROUTB", 400, 5005);
+          const push = (
+            garminId: string,
+            fixes: [number, number, number][],
+            heartRate: boolean,
+            name: string | null = null,
+          ) =>
+            garmin.importPushed({
+              userId: me,
+              garminId,
+              name,
+              fixes,
+              heartRate,
+            });
+          /** Every tour with its walks: `[tour, [walk, …]]`. */
+          const landed = async () => {
+            const walks = await walksOf(me);
+            return (await tours.list(me))
+              .map((t) => [
+                t.origin === "adhoc" ? "ad hoc" : t.name,
+                walks
+                  .filter((w) => w.tour_id === t.id)
+                  .map((w) => w.external_id),
+              ])
+              .sort();
+          };
+          return { me, push, landed };
+        }
+
+        it("joins the planned tour it follows, not the replaced one's", async () => {
+          const { me, push, landed } = await devices("garmin-route@gctp.local");
+          await tour(me, A, "Tour A");
+          await tour(me, B, "Tour B");
+          await push("3211", walkFixes(), false);
+          expect(await landed()).toEqual([
+            ["Tour A", ["3211"]],
+            ["Tour B", []],
+          ]);
+
+          expect(await push("3212", walkFixes(5000), true)).toEqual({
+            result: "imported",
+            replaced: ["3211"],
+          });
+          expect(await landed()).toEqual([
+            ["Tour A", []],
+            ["Tour B", ["3212"]],
+          ]);
+        });
+
+        // North from route A at 400 m: about 50 m of 1 500 m is near it.
+        const north = () => walkFixes(0, 300, (m) => at(400, m));
+
+        it("stays in the replaced one's tour when it only touches that route", async () => {
+          const { me, push, landed } = await devices("garmin-touch@gctp.local");
+          await cache(me, "GCNORTH", 400, 400);
+          await tour(me, A, "Tour A");
+          await push("3221", walkFixes(), false);
+
+          expect(await push("3222", north(), true)).toEqual({
+            result: "imported",
+            replaced: ["3221"],
+          });
+          expect(await landed()).toEqual([["Tour A", ["3222"]]]);
+        });
+
+        it("takes the most touched tour when it replaces several recordings", async () => {
+          const { me, push, landed } = await devices("garmin-most@gctp.local");
+          await cache(me, "GCNORTH", 400, 400);
+          await cache(me, "GCROUTC", 400, 1405);
+          await tour(me, A, "Tour A");
+          // The walk north crosses it, so more of the walk is near it.
+          await tour(me, [at(0, 1400), at(1500, 1400)], "Tour C");
+          const half = (offsetN: number, laterS: number) =>
+            walkFixes(offsetN)
+              .slice(0, 700)
+              .map(([t, lng, lat]): [number, number, number] => [
+                t + laterS * 1000,
+                lng,
+                lat,
+              ]);
+          await push("3231", half(0, 0), false);
+          await push("3232", half(1400, 750), false);
+          expect(await landed()).toEqual([
+            ["Tour A", ["3231"]],
+            ["Tour C", ["3232"]],
+          ]);
+
+          expect(await push("3233", north(), true)).toEqual({
+            result: "imported",
+            replaced: ["3231", "3232"],
+          });
+          expect(await landed()).toEqual([
+            ["Tour A", []],
+            ["Tour C", ["3233"]],
+          ]);
+        });
+
+        it("gets an ad hoc tour of its own when no tour's route is near", async () => {
+          const { me, push, landed } = await devices("garmin-none@gctp.local");
+          await tour(me, A, "Tour A");
+          await push("3241", walkFixes(), false);
+
+          expect(await push("3242", walkFixes(5000), true)).toEqual({
+            result: "imported",
+            replaced: ["3241"],
+          });
+          expect(await landed()).toEqual([
+            ["Tour A", []],
+            ["ad hoc", ["3242"]],
+          ]);
+        });
+
+        it("is ignored when no tour's route is near and it searched nowhere", async () => {
+          const { me, push, landed } = await devices("garmin-nosea@gctp.local");
+          await tour(me, A, "Tour A");
+          await push("3251", walkFixes(), false);
+
+          expect(await push("3252", walkFixes(5000, 0), true)).toEqual({
+            result: "ignored",
+            replaced: [],
+          });
+          expect(await landed()).toEqual([["Tour A", ["3251"]]]);
+        });
+
+        // Else the ad hoc tour, made from the replaced recording, would stay
+        // behind without a walk.
+        it("remakes the replaced one's ad hoc tour, also when a planned tour fits", async () => {
+          const { me, push, landed } = await devices("garmin-keepa@gctp.local");
+          await push("3261", walkFixes(), false, "Hillside Hiking");
+          const [made] = await tours.list(me);
+          await tour(me, A, "Tour A");
+
+          expect(
+            await push("3262", walkFixes(), true, "GC Hillside loop"),
+          ).toEqual({ result: "imported", replaced: ["3261"] });
+          expect(await landed()).toEqual([
+            ["Tour A", []],
+            ["ad hoc", ["3262"]],
+          ]);
+          const adhoc = (await tours.list(me)).find((t) => t.id === made!.id);
+          expect(adhoc!.name).toMatch(/^GC Hillside loop/);
+        });
       });
 
       it("else keeps the longer recording", async () => {

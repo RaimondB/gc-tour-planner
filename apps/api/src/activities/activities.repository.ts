@@ -32,6 +32,7 @@ export interface TourMatchRow {
   id: string;
   name: string;
   created_at: Date;
+  origin: "planned" | "adhoc";
   cache_ids: (string | number)[];
   overlap: number;
 }
@@ -259,16 +260,19 @@ export class ActivitiesRepository {
   /**
    * The user's saved tours a walk may belong to (FR-A2): the share of `sample`
    * points within `radiusM` of each tour's route, best first, tours with no
-   * point near left out.
+   * point near left out. `tourIds` limits it to those tours.
    */
   async matchTours(
     ownerId: string,
     sample: readonly [number, number][],
     radiusM: number,
     limit: number,
-    opts: { plannedOnly?: boolean } = {},
+    opts: { plannedOnly?: boolean; tourIds?: readonly string[] } = {},
   ): Promise<TourMatchRow[]> {
     if (sample.length === 0) return [];
+    const onlyIds = opts.tourIds
+      ? sql`AND t.id = ANY(${sql.val(opts.tourIds)}::uuid[])`
+      : sql``;
     const lngs = sample.map((p) => p[0]);
     const lats = sample.map((p) => p[1]);
     const res = await sql<TourMatchRow>`
@@ -277,12 +281,13 @@ export class ActivitiesRepository {
         FROM unnest(${sql.val(lngs)}::float8[], ${sql.val(lats)}::float8[]) AS u(x, y)
       )
       SELECT * FROM (
-        SELECT t.id, t.name, t.created_at, t.cache_ids,
+        SELECT t.id, t.name, t.created_at, t.origin, t.cache_ids,
           (SELECT count(*) FROM pts WHERE ST_DWithin(pts.g, t.geom, ${radiusM}))::float8
             / ${sample.length} AS overlap
         FROM tours t
         WHERE t.owner_id = ${ownerId}
           AND (${!opts.plannedOnly} OR t.origin <> 'adhoc')
+          ${onlyIds}
       ) m
       WHERE m.overlap > 0
       ORDER BY m.overlap DESC, m.created_at DESC
