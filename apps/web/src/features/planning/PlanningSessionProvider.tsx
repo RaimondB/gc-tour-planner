@@ -48,6 +48,12 @@ const NOTHING_HANDLED: Handled = {
 
 type Saving = "saving" | "preview" | null;
 
+/** "gone": the saved tour to change no longer exists, so a retry can't help. */
+interface FailedSave {
+  plan: PlanResult;
+  reason: "gone" | "other";
+}
+
 interface PlanningSessionValue extends FoundClusters {
   activeStep: JourneyStep;
   setActiveStep: (step: JourneyStep) => void;
@@ -78,10 +84,10 @@ interface PlanningSessionValue extends FoundClusters {
   /** How far saving is; it goes on when the user leaves the map. */
   saving: Saving;
   setSaving: (saving: Saving) => void;
-  /** The tour on screen couldn't be saved. */
-  saveFailed: boolean;
+  /** Why the tour on screen couldn't be saved; null when nothing failed. */
+  saveFailed: FailedSave["reason"] | null;
   /** The plan that couldn't be saved; null at a new try. */
-  setFailedSave: (plan: PlanResult | null) => void;
+  setFailedSave: (failed: FailedSave | null) => void;
   /** `plan` was saved as the new tour `id`, which is now the opened one. */
   savedAsNew: (plan: PlanResult, id: string) => void;
 
@@ -152,7 +158,7 @@ export function PlanningSessionProvider({
   );
   const [saving, setSaving] = useState<Saving>(null);
   const [failedOpen, setFailedOpen] = useState<string | null>(null);
-  const [failedSave, setFailedSave] = useState<PlanResult | null>(null);
+  const [failedSave, setFailedSave] = useState<FailedSave | null>(null);
   const [timesOpened, setTimesOpened] = useState(0);
 
   // Everything here belongs to the account and ends with it, in the same reset
@@ -332,7 +338,10 @@ export function PlanningSessionProvider({
       planError: state.planError,
       saving,
       setSaving,
-      saveFailed: failedSave !== null && failedSave === planOnScreen,
+      saveFailed:
+        failedSave !== null && failedSave.plan === planOnScreen
+          ? failedSave.reason
+          : null,
       setFailedSave,
       savedAsNew,
       openTour,

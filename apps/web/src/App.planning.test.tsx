@@ -43,6 +43,7 @@ import type {
   SavedTourDetail,
 } from "@gctp/shared/tours";
 import type * as ApiModule from "./lib/api.js";
+import { ApiError } from "./lib/api.js";
 import { startAccountEpoch } from "./lib/account-epoch.js";
 import { setCurrentAccount } from "./lib/account-storage.js";
 
@@ -691,6 +692,29 @@ describe("an unsaved tour and the saved tours", () => {
       await sees("3.0 km");
       await fail();
       expect(alert()).toBeNull();
+    });
+
+    it("says that a tour is gone, and saves it as a copy", async () => {
+      await tapTour(A);
+      await sees("3.0 km");
+      await replanTo(2);
+      tours.delete(A); // on another device
+      updateTour.mockRejectedValueOnce(new ApiError(404, "/tours", "{}"));
+      await click(/Save changes/);
+      expect(alert()).toBe("This tour no longer exists. Save it as a copy.");
+
+      vi.stubGlobal("prompt", (_: string, suggested: string) => suggested);
+      saveTour.mockRejectedValueOnce(new ApiError(404, "/tours", "{}"));
+      await click(/Save as a copy/);
+      expect(alert()).toBe(MESSAGE); // there is no saved tour to be gone
+
+      await click(/Save as a copy/);
+      await screen.findByText("Tour A (copy)");
+      expect(tours.get("tour-new")!.totalMeters).toBe(2000);
+      await visit("/");
+      await sees("2.0 km");
+      expect(alert()).toBeNull();
+      expect(button(/Save changes/).title).toContain("Tour A (copy)");
     });
 
     it("doesn't say so again when a tour is opened anew", async () => {

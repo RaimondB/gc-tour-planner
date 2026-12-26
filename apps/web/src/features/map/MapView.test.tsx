@@ -12,16 +12,31 @@ import { useEffect } from "react";
 //  2. `remove()` AND a WebGL context loss both null `style` while the map
 //     object stays alive (MapLibre's `webglcontextlost` handler runs
 //     `this.style.destroy(); this.style = null`).
+interface MapOptions {
+  container: HTMLElement;
+  center: [number, number];
+  zoom: number;
+}
+let loadsByItself = true;
 class FakeMap {
   style: { getLayer: (id: string) => undefined } | null = {
     getLayer: () => undefined,
   };
   private handlers = new Map<string, Set<(...a: unknown[]) => void>>();
   private canvas = document.createElement("canvas");
-  constructor(opts: { container: HTMLElement }) {
-    void opts;
+  center: [number, number];
+  zoom: number;
+  constructor(opts: MapOptions) {
+    this.center = opts.center;
+    this.zoom = opts.zoom;
     // Fire `load` asynchronously like the real map so `ready` flips true.
-    queueMicrotask(() => this.fire("load"));
+    if (loadsByItself) queueMicrotask(() => this.fire("load"));
+  }
+  /** A camera move that has ended. */
+  moveTo(center: [number, number], zoom: number): void {
+    this.center = center;
+    this.zoom = zoom;
+    this.fire("moveend");
   }
   on(event: string, cb: (...a: unknown[]) => void): this {
     if (!this.handlers.has(event)) this.handlers.set(event, new Set());
@@ -59,10 +74,10 @@ class FakeMap {
     return this.canvas;
   }
   getCenter(): { lng: number; lat: number } {
-    return { lng: 0, lat: 0 };
+    return { lng: this.center[0], lat: this.center[1] };
   }
   getZoom(): number {
-    return 11;
+    return this.zoom;
   }
   styleLoaded = true;
   isStyleLoaded(): boolean {
@@ -96,7 +111,7 @@ let lastMap: FakeMap | null = null;
 const setWorkerUrl = vi.hoisted(() => vi.fn());
 vi.mock("maplibre-gl", () => ({
   setWorkerUrl,
-  Map: function (opts: { container: HTMLElement }): FakeMap {
+  Map: function (opts: MapOptions): FakeMap {
     const m = new FakeMap(opts);
     lastMap = m;
     return m; // a constructor returning an object makes `new Map()` yield it
@@ -106,6 +121,7 @@ vi.mock("maplibre-gl/dist/maplibre-gl.css", () => ({}));
 
 beforeEach(() => {
   lastMap = null;
+  loadsByItself = true;
   vi.stubGlobal(
     "ResizeObserver",
     class {
@@ -172,6 +188,62 @@ describe("MapView teardown", () => {
     expect(() => {
       act(() => view.unmount());
     }).not.toThrow();
+  });
+});
+
+// The zoom to a tour that was just opened often ends before the map has loaded.
+describe("a map that is still loading", () => {
+  const START = { center: [5, 52] as [number, number], zoom: 11 };
+  const TOUR = { center: [5.2, 52.1] as [number, number], zoom: 15 };
+  const viewOf = (m: FakeMap | null) => ({ center: m!.center, zoom: m!.zoom });
+  let stored: typeof START;
+  const onPick = vi.fn();
+  const show = () =>
+    render(
+      <MapView
+        initialCenter={stored.center}
+        initialZoom={stored.zoom}
+        onViewportChange={(v) => (stored = v)}
+        onPickCenter={onPick}
+      />,
+    );
+  beforeEach(() => {
+    loadsByItself = false;
+    stored = START;
+  });
+
+  it("comes back at the view it had when the user left", () => {
+    const view = show();
+    act(() => lastMap!.moveTo(TOUR.center, TOUR.zoom));
+    act(() => lastMap!.fire("load"));
+    view.unmount();
+    show();
+    expect(viewOf(lastMap)).toEqual(TOUR);
+  });
+
+  it("keeps the stored view when it is only measured again", () => {
+    show();
+    // MapLibre ends a resize with a `moveend` too.
+    act(() => lastMap!.fire("moveend"));
+    expect(stored).toEqual(START);
+  });
+
+  it("is rebuilt at its last view when the context is lost", async () => {
+    show();
+    const first = lastMap!;
+    act(() => first.moveTo(TOUR.center, TOUR.zoom));
+    act(() => first.loseContext());
+    await act(async () => void window.dispatchEvent(new Event("focus")));
+    expect(lastMap).not.toBe(first);
+    expect(viewOf(lastMap)).toEqual(TOUR);
+    act(() => lastMap!.fire("moveend"));
+    expect(stored).toEqual(TOUR);
+  });
+
+  it("doesn't react to a tap yet", () => {
+    show();
+    act(() => lastMap!.fire("click"));
+    expect(onPick).not.toHaveBeenCalled();
   });
 });
 

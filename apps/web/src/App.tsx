@@ -21,6 +21,7 @@ import {
   type SavedTourSummary,
 } from "@gctp/shared/tours";
 import {
+  ApiError,
   augmentClusterLabs,
   listCaches,
   listCachesByIds,
@@ -613,8 +614,10 @@ export default function App(): JSX.Element {
         // keys are redundant — drop them so a reopen renders cleanly.
         prunePlanEditKeys(planSignature(plan));
         return detail.id;
-      } catch {
-        setFailedSave(planResult);
+      } catch (err) {
+        const gone =
+          target !== null && err instanceof ApiError && err.status === 404;
+        setFailedSave({ plan: planResult, reason: gone ? "gone" : "other" });
         return null;
       } finally {
         setSaving(null);
@@ -2038,7 +2041,9 @@ export default function App(): JSX.Element {
 
           {saveFailed && (
             <p className="error" role="alert">
-              Not saved. Check your connection and try again.
+              {saveFailed === "gone"
+                ? "This tour no longer exists. Save it as a copy."
+                : "Not saved. Check your connection and try again."}
             </p>
           )}
           <div className="gpx-quick">
