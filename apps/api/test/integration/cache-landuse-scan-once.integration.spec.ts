@@ -106,6 +106,10 @@ describe("populate_cache_landuse_in_bbox (scan-once)", () => {
   });
 
   it("picks up a cache added after the region was first scanned", async () => {
+    const early = await seedCache("GCEARLY", 5.004, 52.004);
+    await pop();
+    expect(await scannedAt(early)).not.toBeNull();
+
     const late = await seedCache("GCLATE", 5.006, 52.006);
     expect(await scannedAt(late)).toBeNull(); // fresh insert → unscanned
 

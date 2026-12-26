@@ -17,7 +17,7 @@
 import type { ConfigService } from "@nestjs/config";
 import type { Job } from "bullmq";
 import { sql } from "kysely";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { CacheLanduseRepository } from "../../src/caches/cache-landuse.repository.js";
 import { AffectedSetRepository } from "../../src/jobs/walking-precompute/affected-set.repository.js";
@@ -30,6 +30,7 @@ import { PrecomputeStateRepository } from "../../src/precompute-state/precompute
 import { OsrmVersionService } from "../../src/routing/osrm-version.service.js";
 import type { OsrmClient } from "../../src/routing/osrm.client.js";
 import { RoutingRepository } from "../../src/routing/routing.repository.js";
+import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -138,43 +139,35 @@ describe("Adventure Lab walking edges (full pairwise + repair)", () => {
       fakeConfig,
       new CacheLanduseRepository(pg.db),
     );
-    const u = await pg.db
-      .insertInto("users")
-      .values({ email: "al-edges@gctp.local", display_name: "AL Edges" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    ownerId = u.id;
   });
+
+  beforeEach(async () => {
+    ownerId = await makeUser(pg.db);
+  });
+
+  /**
+   * 3 stages ~10 km apart in latitude (0.09° ≈ 10 km) → none within the 4 km
+   * precompute radius of any other, so nearestNeighbors links zero pairs.
+   */
+  async function seedFarAdventure(): Promise<[number, number, number]> {
+    const stage = (n: number, lat: number) =>
+      seedStage({
+        owner: ownerId,
+        code: `FAR-${n}`,
+        adventureId: "ADV-FAR",
+        lng: 5.0,
+        lat,
+      });
+    return [await stage(1, 52.0), await stage(2, 52.09), await stage(3, 52.18)];
+  }
 
   afterAll(async () => {
     await stopPostgres(pg);
   });
 
   it("precomputes the full pairwise matrix for a touched adventure, even when stages are out of k-NN radius", async () => {
-    // 3 stages ~10 km apart in latitude (0.09° ≈ 10 km) → none within the 4 km
-    // precompute radius of any other, so nearestNeighbors links zero pairs.
-    const s1 = await seedStage({
-      owner: ownerId,
-      code: "FAR-1",
-      adventureId: "ADV-FAR",
-      lng: 5.0,
-      lat: 52.0,
-    });
-    const s2 = await seedStage({
-      owner: ownerId,
-      code: "FAR-2",
-      adventureId: "ADV-FAR",
-      lng: 5.0,
-      lat: 52.09,
-    });
-    const s3 = await seedStage({
-      owner: ownerId,
-      code: "FAR-3",
-      adventureId: "ADV-FAR",
-      lng: 5.0,
-      lat: 52.18,
-    });
-    const stages = [s1, s2, s3];
+    const stages = await seedFarAdventure();
+    const [s1] = stages;
 
     // Enqueue with just ONE stage as the newcomer — the job must pull in the
     // whole adventure and connect every pair.
@@ -192,38 +185,21 @@ describe("Adventure Lab walking edges (full pairwise + repair)", () => {
   });
 
   it("restores a relocated stage's sibling legs on the re-warm", async () => {
+    const stages = await seedFarAdventure();
+    const [s1, s2] = stages;
+    await runJob([s1]);
     // Simulate the upsert's relocation invalidation: drop every leg touching s2
     // (both directions), as gpx.repository does when a cache moves > 1 m.
-    const s2 = (
-      await pg.db
-        .selectFrom("caches")
-        .select("id")
-        .where("owner_id", "=", ownerId)
-        .where("code", "=", "FAR-2")
-        .executeTakeFirstOrThrow()
-    ).id;
     await pg.db
       .deleteFrom("route_legs")
       .where((eb) =>
-        eb.or([
-          eb("from_cache_id", "=", Number(s2)),
-          eb("to_cache_id", "=", Number(s2)),
-        ]),
+        eb.or([eb("from_cache_id", "=", s2), eb("to_cache_id", "=", s2)]),
       )
       .execute();
-
-    const stages = (
-      await pg.db
-        .selectFrom("caches")
-        .select("id")
-        .where("owner_id", "=", ownerId)
-        .where("adventure_id", "=", "ADV-FAR")
-        .execute()
-    ).map((r) => Number(r.id));
     expect(await pairwiseLegCount(stages)).toBe(2); // only s1↔s3 survive
 
     // Re-warm with the moved stage → full pairwise back.
-    await runJob([Number(s2)]);
+    await runJob([s2]);
     expect(await pairwiseLegCount(stages)).toBe(6);
   });
 

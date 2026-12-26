@@ -10,13 +10,22 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { Queue } from "bullmq";
 import { sql } from "kysely";
-import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from "vitest";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
 import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
 import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -92,19 +101,16 @@ describe("probably archived caches (ADR-0058)", () => {
   beforeAll(async () => {
     pg = await startPostgres();
     dir = await mkdtemp(join(tmpdir(), "gctp-probably-archived-"));
-    const user = await pg.db
-      .insertInto("users")
-      .values({ email: "pa@gctp.local", display_name: "PA" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    ownerId = user.id;
     caches = new CachesRepository(pg.db);
     service = new GpxService(
       new GpxRepository(pg.db),
       new GpxStorageService(dir),
       queueStub as unknown as Queue,
     );
+  });
 
+  beforeEach(async () => {
+    ownerId = await makeUser(pg.db);
     // May: the whole area.
     await service.ingest(
       ownerId,
@@ -190,12 +196,16 @@ describe("probably archived caches (ADR-0058)", () => {
     expect(tour?.stillToFind).toBe(0);
   });
 
-  it("a later import that has the cache again clears the mark", async () => {
-    await service.ingest(
+  /** January: the area again, now with the tour's cache back. */
+  const january = () =>
+    service.ingest(
       ownerId,
       "january.gpx",
       gpx("2027-01-05T08:00:00Z", [...NEIGHBOURS, IN_TOUR]),
     );
+
+  it("a later import that has the cache again clears the mark", async () => {
+    await january();
     expect((await row(IN_TOUR))?.probably_archived_at).toBeNull();
     expect(await searched()).toContain(IN_TOUR);
     // The others are still left out by the newest import.
@@ -203,6 +213,7 @@ describe("probably archived caches (ADR-0058)", () => {
   });
 
   it("a My Finds import judges nothing", async () => {
+    await january();
     await service.ingest(
       ownerId,
       "myfinds.gpx",

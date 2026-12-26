@@ -6,13 +6,17 @@
 // Testcontainers — no mocks.
 
 import { sql } from "kysely";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { Caches } from "@gctp/shared";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { CachesService } from "../../src/caches/caches.service.js";
 import { AL_SYNC_FILENAME } from "../../src/gpx/import-names.js";
 import { AdventureLabSyncCoverageRepository } from "../../src/sources/adventure-lab/al-sync-coverage.repository.js";
-import { fakeWalkingQueue, makeGpxService } from "./integration-helpers.js";
+import {
+  fakeWalkingQueue,
+  makeGpxService,
+  makeUser,
+} from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -43,17 +47,12 @@ describe("data freshness (FR-I22)", () => {
 
   beforeAll(async () => {
     pg = await startPostgres();
-    const ids = await pg.db
-      .insertInto("users")
-      .values([
-        { email: "fresh@gctp.local", display_name: "Fresh" },
-        { email: "other@gctp.local", display_name: "Other" },
-      ])
-      .returning("id")
-      .execute();
-    ownerId = ids[0]!.id;
-    otherId = ids[1]!.id;
     coverage = new AdventureLabSyncCoverageRepository(pg.db);
+  });
+
+  beforeEach(async () => {
+    ownerId = await makeUser(pg.db);
+    otherId = await makeUser(pg.db);
   });
 
   afterAll(async () => {
@@ -95,6 +94,12 @@ describe("data freshness (FR-I22)", () => {
     const gpxService = makeGpxService(pg.db);
     await gpxService.ingest(
       ownerId,
+      "loose.gpx",
+      gpx("GCFRESH2", 5.001, null),
+      {},
+    );
+    await gpxService.ingest(
+      ownerId,
       AL_SYNC_FILENAME,
       gpx("GCFRESH3", 5.002, "2026-06-01T08:00:00Z"),
       {},
@@ -134,11 +139,13 @@ describe("data freshness (FR-I22)", () => {
   });
 
   it("is per owner", async () => {
+    await coverage.record(ownerId, { center, radiusM: 1000 });
     const r = await coverage.coverage(otherId, { center, radiusM: 1000 }, 14);
     expect(r).toEqual({ coveredFraction: 0, lastSyncedAt: null });
   });
 
   it("a sync older than the window no longer covers, but still tells when", async () => {
+    await coverage.record(ownerId, { center, radiusM: 1000 });
     await sql`UPDATE adventure_lab_sync_areas SET synced_at = now() - interval '20 days' WHERE owner_id = ${ownerId}`.execute(
       pg.db,
     );
@@ -148,6 +155,8 @@ describe("data freshness (FR-I22)", () => {
   });
 
   it("drops rows past the 60-day retention on the next sync", async () => {
+    await coverage.record(ownerId, { center, radiusM: 1000 });
+    // Every row in this file's database, also those of the other tests.
     await sql`UPDATE adventure_lab_sync_areas SET synced_at = now() - interval '61 days'`.execute(
       pg.db,
     );

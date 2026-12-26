@@ -7,8 +7,9 @@
 // owner-scoped, resolved to full DTOs. Real PostGIS, no mocks (per CLAUDE.md).
 
 import { sql } from "kysely";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
+import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -56,18 +57,11 @@ describe("CachesRepository.findAdventureStages (FR-I16)", () => {
   beforeAll(async () => {
     pg = await startPostgres();
     repo = new CachesRepository(pg.db);
-    const u1 = await pg.db
-      .insertInto("users")
-      .values({ email: "al-owner@gctp.local", display_name: "AL Owner" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    ownerId = u1.id;
-    const u2 = await pg.db
-      .insertInto("users")
-      .values({ email: "al-other@gctp.local", display_name: "AL Other" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    otherOwnerId = u2.id;
+  });
+
+  beforeEach(async () => {
+    ownerId = await makeUser(pg.db);
+    otherOwnerId = await makeUser(pg.db);
   });
 
   afterAll(async () => {
@@ -132,6 +126,12 @@ describe("CachesRepository.findAdventureStages (FR-I16)", () => {
   });
 
   it("does not return another owner's stages", async () => {
+    await seedStage({
+      owner: ownerId,
+      code: "B-1",
+      adventureId: "ADV-B",
+      stageSequence: 1,
+    });
     const stages = await repo.findAdventureStages(otherOwnerId, ["ADV-B"]);
     expect(stages).toEqual([]);
   });
@@ -183,6 +183,19 @@ describe("CachesRepository.findAdventureStages (FR-I16)", () => {
   });
 
   it("setAdventureIdIfMissing fills only when missing and is owner-scoped + idempotent", async () => {
+    await seedStage({
+      owner: ownerId,
+      code: "MISS-1",
+      adventureId: null,
+      stageSequence: 1,
+    });
+    // Another owner's stage with the same code must stay as it is.
+    await seedStage({
+      owner: otherOwnerId,
+      code: "MISS-1",
+      adventureId: null,
+      stageSequence: 1,
+    });
     const first = await repo.setAdventureIdIfMissing(
       ownerId,
       "MISS-1",
@@ -199,6 +212,8 @@ describe("CachesRepository.findAdventureStages (FR-I16)", () => {
     // No longer reported as missing; the id stuck at the first value.
     const stillMissing = await repo.findAlStagesMissingAdventureId(ownerId);
     expect(stillMissing.some((m) => m.code === "MISS-1")).toBe(false);
+    const theirs = await repo.findAlStagesMissingAdventureId(otherOwnerId);
+    expect(theirs.map((m) => m.code)).toEqual(["MISS-1"]);
   });
 
   it("dedupAdventureStages removes the duplicate row, keeping the non-hyphenated code", async () => {

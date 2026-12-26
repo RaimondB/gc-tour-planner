@@ -145,7 +145,12 @@ const FILES: Record<string, string> = {
   "packages/db/migrations/1000000000001_first.sql": `${HEADER}CREATE TABLE first (id int);\n`,
 };
 
-describe("pnpm uat on a real stack", { timeout: 600_000 }, () => {
+// In the written order: one long scenario on one real stack, where each test goes
+// on from the version, images and backups the one before it left. A stack per
+// test would cost minutes.
+const SCENARIO = { timeout: 600_000, shuffle: false };
+
+describe("pnpm uat on a real stack", SCENARIO, () => {
   let top: string;
   let main: string;
   let stack: StartedDockerComposeEnvironment | undefined;

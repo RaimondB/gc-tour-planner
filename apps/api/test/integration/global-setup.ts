@@ -29,5 +29,11 @@ export default async function setup(
     await server.stop();
     throw error;
   }
-  return () => server.stop();
+  return async () => {
+    // Vitest prints the seed only at the start, far above a failure.
+    console.log(
+      `Order of the tests: --sequence.seed=${project.config.sequence.seed}`,
+    );
+    await server.stop();
+  };
 }

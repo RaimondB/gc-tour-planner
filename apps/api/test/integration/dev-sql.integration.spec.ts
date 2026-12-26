@@ -13,7 +13,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { createDb } from "@gctp/db";
 import { sql } from "kysely";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { startOwnPostgres, type OwnPostgres } from "./postgres-fixture.js";
 
 const repo = fileURLToPath(new URL("../../../..", import.meta.url));
@@ -137,45 +137,48 @@ describe("pnpm dev:sql on a real Postgres", () => {
     ]);
   });
 
-  it("refuses a write while the read-only setting is on", () => {
-    const { stderr, status } = devSql("INSERT INTO probe (v) VALUES ('x')");
-    expect(stderr).toContain("in a read-only transaction");
-    expect(status).toBe(1);
-  });
+  describe("leaves the data as it was", () => {
+    // After each test: which one runs last differs per run.
+    afterEach(async () => {
+      const { rows } = await sql`SELECT * FROM probe`.execute(fix.db);
+      expect(rows).toEqual([{ id: 1, v: "kept" }]);
+    });
 
-  const denied = /permission denied|must be owner/;
-  it.each([
-    ["INSERT INTO probe (v) VALUES ('x')", denied],
-    ["UPDATE probe SET v = 'x'", denied],
-    ["DELETE FROM probe", denied],
-    ["TRUNCATE probe", denied],
-    ["DROP TABLE probe", denied],
-    ["ALTER TABLE probe ADD COLUMN x int", denied],
-    ["CREATE TABLE mine (id int)", denied],
-    ["CREATE SCHEMA mine", denied],
-    ["CREATE DATABASE mine", /permission denied|transaction block/],
-    ["SELECT nextval('probe_id_seq')", denied],
-    ["SELECT setval('probe_id_seq', 99)", denied],
-    ["SELECT * FROM probe FOR UPDATE", denied],
-    ["SET ROLE gctp", denied],
-    ["SET SESSION AUTHORIZATION gctp", denied],
-    ["ALTER ROLE gctp_ro SUPERUSER", denied],
-    ["ALTER ROLE gctp_ro VALID UNTIL 'infinity'", denied],
-    ["GRANT gctp TO gctp_ro", denied],
-    ["COPY probe TO PROGRAM 'cat'", denied],
-    ["COPY probe TO '/tmp/probe'", denied],
-    ["COPY probe FROM PROGRAM 'id'", denied],
-    ["SELECT pg_read_file('/etc/passwd')", denied],
-    ["SELECT lo_import('/etc/passwd')", denied],
-  ])("cannot, with the setting off: %s", (query, message) => {
-    const { stderr, status } = devSql(WRITABLE + query);
-    expect(stderr).toMatch(message);
-    expect(status).toBe(1);
-  });
+    it("refuses a write while the read-only setting is on", () => {
+      const { stderr, status } = devSql("INSERT INTO probe (v) VALUES ('x')");
+      expect(stderr).toContain("in a read-only transaction");
+      expect(status).toBe(1);
+    });
 
-  it("left the data as it was", async () => {
-    const { rows } = await sql`SELECT id, v FROM probe`.execute(fix.db);
-    expect(rows).toEqual([{ id: 1, v: "kept" }]);
+    const denied = /permission denied|must be owner/;
+    it.each([
+      ["INSERT INTO probe (v) VALUES ('x')", denied],
+      ["UPDATE probe SET v = 'x'", denied],
+      ["DELETE FROM probe", denied],
+      ["TRUNCATE probe", denied],
+      ["DROP TABLE probe", denied],
+      ["ALTER TABLE probe ADD COLUMN x int", denied],
+      ["CREATE TABLE mine (id int)", denied],
+      ["CREATE SCHEMA mine", denied],
+      ["CREATE DATABASE mine", /permission denied|transaction block/],
+      ["SELECT nextval('probe_id_seq')", denied],
+      ["SELECT setval('probe_id_seq', 99)", denied],
+      ["SELECT * FROM probe FOR UPDATE", denied],
+      ["SET ROLE gctp", denied],
+      ["SET SESSION AUTHORIZATION gctp", denied],
+      ["ALTER ROLE gctp_ro SUPERUSER", denied],
+      ["ALTER ROLE gctp_ro VALID UNTIL 'infinity'", denied],
+      ["GRANT gctp TO gctp_ro", denied],
+      ["COPY probe TO PROGRAM 'cat'", denied],
+      ["COPY probe TO '/tmp/probe'", denied],
+      ["COPY probe FROM PROGRAM 'id'", denied],
+      ["SELECT pg_read_file('/etc/passwd')", denied],
+      ["SELECT lo_import('/etc/passwd')", denied],
+    ])("cannot, with the setting off: %s", (query, message) => {
+      const { stderr, status } = devSql(WRITABLE + query);
+      expect(stderr).toMatch(message);
+      expect(status).toBe(1);
+    });
   });
 
   // psql runs a -c value that starts with a backslash as its own command. The

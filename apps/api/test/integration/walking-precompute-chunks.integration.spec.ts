@@ -13,7 +13,7 @@
 import type { ConfigService } from "@nestjs/config";
 import type { Job } from "bullmq";
 import { sql } from "kysely";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { Admin } from "@gctp/shared";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { CacheLanduseRepository } from "../../src/caches/cache-landuse.repository.js";
@@ -30,6 +30,7 @@ import type {
   TableOptions,
 } from "../../src/routing/osrm.client.js";
 import { RoutingRepository } from "../../src/routing/routing.repository.js";
+import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -82,7 +83,7 @@ describe("walking precompute: row-only OSRM calls, per-chunk saves, progress", (
   let ownerId: string;
   let osrm: RecordingOsrm;
   let processor: WalkingPrecomputeProcessor;
-  const cacheIds: number[] = [];
+  let cacheIds: number[];
   const osrmVersion = new OsrmVersionService();
   // Two origins per chunk → 6 caches make 3 chunks.
   const config = {
@@ -134,6 +135,9 @@ describe("walking precompute: row-only OSRM calls, per-chunk saves, progress", (
 
   beforeAll(async () => {
     pg = await startPostgres();
+  });
+
+  beforeEach(async () => {
     osrm = new RecordingOsrm();
     processor = new WalkingPrecomputeProcessor(
       new CachesRepository(pg.db),
@@ -145,12 +149,8 @@ describe("walking precompute: row-only OSRM calls, per-chunk saves, progress", (
       config,
       new CacheLanduseRepository(pg.db),
     );
-    const u = await pg.db
-      .insertInto("users")
-      .values({ email: "chunks@gctp.local", display_name: "Chunks" })
-      .returning("id")
-      .executeTakeFirstOrThrow();
-    ownerId = u.id;
+    ownerId = await makeUser(pg.db);
+    cacheIds = [];
     // Six caches ~300 m apart: everyone is within 4 km of everyone.
     for (let i = 0; i < 6; i += 1) {
       const lng = 5.0 + (i % 3) * 0.0045;
@@ -210,6 +210,10 @@ describe("walking precompute: row-only OSRM calls, per-chunk saves, progress", (
   });
 
   it("a retry asks OSRM only for the origins still missing and reports progress to the end", async () => {
+    // The first try fails after chunk 1, as in the test above.
+    osrm.failFromCall = 3;
+    await expect(runJob([])).rejects.toThrow("other side closed");
+
     osrm.calls = [];
     osrm.failFromCall = Number.POSITIVE_INFINITY;
     const progress: unknown[] = [];

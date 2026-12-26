@@ -34,6 +34,7 @@ import { DeviceToursService } from "../../src/devices/device-tours.service.js";
 import { DevicesRepository } from "../../src/devices/devices.repository.js";
 import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
 import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -586,12 +587,13 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
   });
 
   it("keeps a cache since removed from the user's data, from the tour's saved copy (FR-D2.6)", async () => {
+    const user = await makeUser(pg.db);
     const gone = Number(
       (
         await pg.db
           .insertInto("caches")
           .values({
-            owner_id: ownerId,
+            owner_id: user,
             source: "gpx",
             source_id: "GCDEVGONE",
             code: "GCDEVGONE",
@@ -608,7 +610,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     const saved = await new SavedToursService(
       new SavedToursRepository(pg.db),
       new CachesRepository(pg.db),
-    ).save(ownerId, {
+    ).save(user, {
       name: "Tour with a removed cache",
       plan: { ...plan, orderedCacheIds: [gone] },
     });
@@ -618,9 +620,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
       new FakeCourseService(false),
       new CachesRepository(pg.db),
     );
-    const [c] = Gpx.parseGpx(
-      await tours.cachesGpx(ownerId, saved.id, 0),
-    ).caches;
+    const [c] = Gpx.parseGpx(await tours.cachesGpx(user, saved.id, 0)).caches;
     expect([c!.code, c!.type, c!.name, c!.difficulty]).toEqual([
       "GCDEVGONE",
       "Multi",
