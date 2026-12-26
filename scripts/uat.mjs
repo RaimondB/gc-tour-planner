@@ -620,33 +620,51 @@ async function branchMigrations(commit) {
   };
 }
 
-const textsFile = () => join(stateDir, "migrations.json");
-
-/** Migration → the text it had when this command ran it on UAT. */
-function readTexts() {
-  if (!existsSync(textsFile())) return {};
-  try {
-    return JSON.parse(readFileSync(textsFile(), "utf8"));
-  } catch {
-    return stop(`${textsFile()} can't be read, look at it by hand`);
+/** The commits that gave a file another text, newest first, and that text. */
+async function historyOf(commit, file) {
+  const answer = await git(
+    `the history of ${file} can't be read`,
+    ...["log", "--full-history", "--no-renames", "--raw", "--no-abbrev"],
+    ...["--format=%H", commit, "--", file],
+  );
+  const history = [];
+  let current;
+  for (const line of answer.split("\n")) {
+    if (/^[0-9a-f]{40}$/.test(line)) current = line;
+    const [, text] = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) /.exec(line) ?? [];
+    if (text && !/^0+$/.test(text)) history.push({ commit: current, text });
   }
+  return history;
 }
 
-/** Before they run: a kill or a failed switch must not lose what they were. */
-async function rememberTexts(commit, names) {
-  const { textOf } = await branchMigrations(commit);
-  const added = Object.fromEntries(names.map((name) => [name, textOf(name)]));
-  writeWhole(textsFile(), { ...readTexts(), ...added });
+/**
+ * For a migration that ran, but not from a version that UAT runs: a later step
+ * of that deploy failed, or UAT went back. Which text ran is then unknown. An
+ * edit stays in the history for good, so refusing would lock the branch out.
+ */
+async function warnAbout(commit, name, text) {
+  const file = `${MIGRATIONS}/${name}.sql`;
+  const history = await historyOf(commit, file);
+  const edited = history.some((one) => one.text !== text);
+  const commits = history.map((one) => one.commit.slice(0, 12)).join(", ");
+  return (
+    `${file} already ran on UAT, but the version UAT runs doesn't have it, so ` +
+    `this can't tell which text ran. ` +
+    (edited
+      ? `It was edited: ${commits}. Check that the text that ran is the ` +
+        `current one before you run the line`
+      : `The branch's history has only this text, but a rewritten history ` +
+        `hides an edit`)
+  );
 }
 
 /** Migrations that UAT ran with another text than the branch has. */
-async function changedMigrations(branch, applied, uat) {
+async function changedMigrations(commit, branch, applied, uat) {
   const problems = [];
   const commits = RUNNING.map((service) => uat[service].commit);
-  const remembered = readTexts();
-  const ran = [(name) => remembered[name]];
-  for (const commit of new Set(commits.filter(Boolean))) {
-    ran.push((await branchMigrations(commit)).textOf);
+  const ran = [];
+  for (const version of new Set(commits.filter(Boolean))) {
+    ran.push((await branchMigrations(version)).textOf);
   }
   const unknown = [];
   for (const name of applied) {
@@ -660,16 +678,13 @@ async function changedMigrations(branch, applied, uat) {
     }
   }
   if (commits.every(Boolean)) {
+    const warnings = [];
     for (const name of unknown) {
-      problems.push(
-        `the migration ${name} ran on UAT, but not from a version that UAT ` +
-          `runs, so this can't tell whether the branch changed it. Compare it ` +
-          `by hand, and then deploy by hand (docs/sdlc/release-and-deploy.md)`,
-      );
+      warnings.push(await warnAbout(commit, name, branch.textOf(name)));
     }
-    return { problems, notes: [] };
+    return { problems, warnings };
   }
-  const notes =
+  const warnings =
     unknown.length > 0
       ? [
           `${unknown.length} migration(s) of UAT's database can't be compared ` +
@@ -677,7 +692,7 @@ async function changedMigrations(branch, applied, uat) {
             `Check that the branch didn't change an old migration`,
         ]
       : [];
-  return { problems, notes };
+  return { problems, warnings };
 }
 
 async function migrationProblems(commit, uat) {
@@ -690,13 +705,15 @@ async function migrationProblems(commit, uat) {
   }
   const pending = files.filter((name) => !applied.includes(name));
   const changed = await changedMigrations(
-    ...[branch, applied.filter((name) => files.includes(name)), uat],
+    ...[commit, branch, applied.filter((name) => files.includes(name)), uat],
   );
   problems.push(...changed.problems);
   for (const name of applied.filter((name) => !files.includes(name))) {
     problems.push(
       `UAT's database has the migration ${name}, which the branch lacks: it ` +
-        `comes from another branch`,
+        `comes from another branch. Merge that branch first, or restore the ` +
+        `backup from before it with the owner's OK ` +
+        `(docs/sdlc/release-and-deploy.md)`,
     );
   }
   const newest = Math.max(...applied.map(time));
@@ -719,7 +736,7 @@ async function migrationProblems(commit, uat) {
     }
     problems.push(...(await backupProblems()));
   }
-  return { problems, pending, notes: changed.notes };
+  return { problems, pending, warnings: changed.warnings };
 }
 
 const backupDir = () => settings.get("UAT_BACKUP_DIR") ?? "";
@@ -867,12 +884,9 @@ function readJournal() {
   }
   return stop(`${journalFile()} can't be read, look at it by hand`);
 }
-const writeJournal = (job) => writeWhole(journalFile(), job);
-
-/** With a rename, so that a kill never leaves half a file. */
-function writeWhole(file, content) {
-  writeFileSync(`${file}.new`, JSON.stringify(content, null, 2));
-  renameSync(`${file}.new`, file);
+function writeJournal(job) {
+  writeFileSync(`${journalFile()}.new`, JSON.stringify(job, null, 2));
+  renameSync(`${journalFile()}.new`, journalFile());
 }
 
 /** What a killed change left: nothing to do, to finish, or changed by hand. */
@@ -1114,7 +1128,6 @@ async function migrate(job, todo, dir) {
 async function carryOut(job, target, previous, dir) {
   const applied = job.migrations.length > 0 ? await appliedMigrations() : [];
   const todo = job.migrations.filter((name) => !applied.includes(name));
-  if (todo.length > 0) await rememberTexts(job.new.api.commit, todo);
   writeJournal(job);
   if (todo.length > 0) await migrate(job, todo, dir);
 
@@ -1303,7 +1316,8 @@ async function examine(branch, uat) {
   const migrations = await migrationProblems(commit, uat);
   return {
     commit,
-    notes: [...compose.notes, ...migrations.notes],
+    notes: compose.notes,
+    warnings: migrations.warnings,
     pending: migrations.pending,
     problems: [...problems, ...compose.problems, ...migrations.problems],
   };
@@ -1317,6 +1331,11 @@ const deployLine = (branch, commit, replaces, migrations) =>
     ...migrations.map((name) => `--migration ${name}`),
   ].join(" ");
 
+/** What somebody has to look at before the line runs. */
+function warn(warnings) {
+  if (warnings.length > 0) say(`! Look at this first:${lines(warnings)}\n`);
+}
+
 async function check(branch) {
   const uat = await readUat();
   const job = readJournal();
@@ -1329,7 +1348,10 @@ async function check(branch) {
       `an earlier change stopped halfway. Finish it first, with:\n\n${job.line}`,
     );
   }
-  const { commit, problems, notes, pending } = await examine(branch, uat);
+  const { commit, problems, notes, warnings, pending } = await examine(
+    branch,
+    uat,
+  );
   if (runsCommit(uat, commit)) {
     say(`✔ UAT already runs the last commit of ${branch}: ${commit}`);
     return;
@@ -1348,6 +1370,7 @@ async function check(branch) {
   }
   if (problems.length > 0) {
     if (notes.length > 0) say(`Good to know:${lines(notes)}\n`);
+    warn(warnings);
     stop(`${branch} can't go to UAT yet:${lines(problems)}`);
   }
   const replaces = versionText(uat);
@@ -1358,7 +1381,9 @@ async function check(branch) {
     );
   }
   if (notes.length > 0) say(`Good to know:${lines(notes)}\n`);
-  say(`✔ ${branch} can go to UAT. The command, for the owner to approve:\n`);
+  say(`✔ ${branch} can go to UAT.\n`);
+  warn(warnings);
+  say("The command, for the owner to approve:\n");
   say(deployLine(branch, commit, replaces, pending));
 }
 
@@ -1390,6 +1415,7 @@ async function deploy(branch, commit, replaces, migrations) {
   if (problems.length > 0) {
     stop(`UAT not changed:${lines(problems)}`);
   }
+  warn(found.warnings);
   const applied = await appliedMigrations();
 
   const { dir, images } = await build(commit);
