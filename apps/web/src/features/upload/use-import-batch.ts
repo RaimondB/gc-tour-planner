@@ -11,6 +11,7 @@ import {
   type UploadGpxResult,
 } from "../../lib/api.js";
 import { orderBatch, type BatchFile } from "../../lib/gpx-batch.js";
+import { cachesChanged } from "../../lib/refresh.js";
 
 export type ImportItemStatus =
   | "pending"
@@ -48,8 +49,8 @@ function errorText(e: unknown): string {
 
 /**
  * Sequential upload of an import batch through `POST /gpx/upload`, one result
- * per file. A failing file doesn't stop the rest. Every `/caches` view is
- * invalidated once at the end if anything was written.
+ * per file. A failing file doesn't stop the rest. Everything that shows caches
+ * is refreshed once at the end if anything was written.
  */
 export function useImportBatch(): ImportBatch {
   const queryClient = useQueryClient();
@@ -125,6 +126,11 @@ export function useImportBatch(): ImportBatch {
     return wrote;
   };
 
+  const refresh = () => {
+    cachesChanged(queryClient);
+    void queryClient.invalidateQueries({ queryKey: ["latest-import"] });
+  };
+
   const run = useCallback(
     async (files: readonly BatchFile[], opts: ImportOptions) => {
       optsRef.current = opts;
@@ -140,17 +146,15 @@ export function useImportBatch(): ImportBatch {
       setRunning(true);
       let wrote = false;
       for (const unit of uploadUnits(ordered)) {
-        if (!mounted.current) return;
+        // The user left the page: send no more files, but show what was written.
+        if (!mounted.current) break;
         const changed =
           "zip" in unit
             ? await uploadZip(unit, ordered)
             : await uploadOne(ordered[unit.index]!, unit.index, false);
         if (changed) wrote = true;
       }
-      if (wrote) {
-        void queryClient.invalidateQueries({ queryKey: ["caches"] });
-        void queryClient.invalidateQueries({ queryKey: ["latest-import"] });
-      }
+      if (wrote) refresh();
       if (mounted.current) setRunning(false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -162,10 +166,7 @@ export function useImportBatch(): ImportBatch {
       const item = items[index];
       if (!item || running) return;
       setRunning(true);
-      if (await uploadOne(item.file, index, true)) {
-        void queryClient.invalidateQueries({ queryKey: ["caches"] });
-        void queryClient.invalidateQueries({ queryKey: ["latest-import"] });
-      }
+      if (await uploadOne(item.file, index, true)) refresh();
       if (mounted.current) setRunning(false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps

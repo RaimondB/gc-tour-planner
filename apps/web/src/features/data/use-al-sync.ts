@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AdventureLabSyncStatus } from "@gctp/shared/adventure-labs";
 import { getAdventureLabSyncStatus, syncAdventureLabs } from "../../lib/api.js";
+import { cachesChanged } from "../../lib/refresh.js";
 
 export interface AreaCircle {
   center: [number, number];
@@ -23,7 +24,7 @@ export interface AlSync {
  * One Adventure Lab area sync at a time (FR-I19, FR-I22), held above the
  * panel so the "Your caches" panel and the stale-data notice share its
  * progress, and closing the panel doesn't lose it. When the sync ends, the
- * caches and the coverage of every area are refetched.
+ * caches, the saved tours and the coverage of every area are refetched.
  */
 export function useAlSync(): AlSync {
   const queryClient = useQueryClient();
@@ -52,7 +53,7 @@ export function useAlSync(): AlSync {
   const finished = phase === "done" || phase === "failed";
   useEffect(() => {
     if (!finished) return;
-    void queryClient.invalidateQueries({ queryKey: ["caches"] });
+    cachesChanged(queryClient);
     void queryClient.invalidateQueries({ queryKey: ["al-coverage"] });
   }, [finished, queryClient]);
 
