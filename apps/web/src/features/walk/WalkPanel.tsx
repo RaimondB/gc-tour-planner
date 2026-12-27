@@ -5,6 +5,7 @@ import { useMemo, useState, type JSX } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Flag, Lock, Navigation, RefreshCw } from "lucide-react";
 import { listRouteProfiles, saveTour } from "../../lib/api.js";
+import { formatMinutes } from "../../lib/duration.js";
 import { parkingNavTarget, walkNavTarget } from "../../lib/maps.js";
 import { useAccountState } from "../../lib/persistent-state.js";
 import { useLocation } from "../location/LocationProvider.js";
@@ -270,7 +271,7 @@ export function WalkStartForm({
                 setBackBy(null);
               }}
             >
-              {m < 60 ? `${m} min` : `${m / 60} h`}
+              {formatMinutes(m)}
             </button>
           ))}
         </div>
@@ -291,8 +292,7 @@ export function WalkStartForm({
         </label>
         {!backBy && startChoice !== "here" && (
           <small className="muted">
-            The {duration < 60 ? `${duration} min` : `${duration / 60} h`} start
-            when you reach the start point.
+            The {formatMinutes(duration)} start when you reach the start point.
           </small>
         )}
       </div>
@@ -360,9 +360,7 @@ export function WalkStartForm({
           Start walk ·{" "}
           {backBy || startChoice === "here"
             ? `back by ${hhmm(shownBackBy)}`
-            : duration < 60
-              ? `${duration} min`
-              : `${duration / 60} h`}
+            : formatMinutes(duration)}
         </button>
         <button type="button" className="link-button" onClick={onCancel}>
           Cancel
@@ -417,11 +415,7 @@ export function WalkPeek({
       : null;
     const stops = s.plan?.order.length ?? 0;
     const length =
-      s.durationMinutes === null
-        ? null
-        : s.durationMinutes < 60
-          ? `${s.durationMinutes} min`
-          : `${s.durationMinutes / 60} h`;
+      s.durationMinutes === null ? null : formatMinutes(s.durationMinutes);
     return (
       <div className="walk-peek">
         <p className="walk-guard walk-guard--ok" role="status">
@@ -606,7 +600,7 @@ export function WalkBody(): JSX.Element | null {
       <h3 className="walk-heading">
         {s.profileName} ·{" "}
         {s.pendingStart && s.durationMinutes !== null
-          ? `${s.durationMinutes < 60 ? `${s.durationMinutes} min` : `${s.durationMinutes / 60} h`} from the start point`
+          ? `${formatMinutes(s.durationMinutes)} from the start point`
           : `back by ${hhmm(s.deadline)}`}
       </h3>
 

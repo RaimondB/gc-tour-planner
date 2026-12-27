@@ -1,6 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { formatMinutes } from "../../lib/duration.js";
 import type { QuickTweakKey, StartPreference } from "./planner-settings.js";
 
 export const STARTS: { value: StartPreference; label: string }[] = [
@@ -21,9 +22,5 @@ export const TWEAK_LABEL: Record<QuickTweakKey, string> = {
 
 export const km = (m: number) =>
   `${Number.isInteger(m / 1000) ? m / 1000 : (m / 1000).toFixed(1)} km`;
-export function hours(min: number | null): string {
-  if (min === null) return "No limit";
-  const h = Math.floor(min / 60);
-  const m = min % 60;
-  return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m}`;
-}
+export const hours = (min: number | null) =>
+  min === null ? "No limit" : formatMinutes(min);
