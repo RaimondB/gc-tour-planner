@@ -10,6 +10,10 @@ import { type Kysely, sql } from "kysely";
  * A find that is there stays, except that an official one takes over the source
  * of one marked in GCTP, so that it still counts when the user counts official
  * finds only (ADR-0057). The caller checks that the caches are the user's.
+ *
+ * The SQL function `relink_cache_refs` (migration 1790400000000) also decides
+ * which find wins, when a duplicate Adventure Lab stage is merged: the find of
+ * the stage that stays. Sharing the rule with it needs a migration.
  */
 export async function recordFinds(
   db: Kysely<Database>,
