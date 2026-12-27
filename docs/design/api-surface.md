@@ -541,7 +541,7 @@ Session + CSRF on every route except the public `GET /privacy/policy`; the polic
 
 Session + CSRF; owner-scoped (another user's walk or tour → `404`); bodies and positions are never logged. Design: [activities.md](activities.md).
 
-**Freshness check ([ADR-0053](../adr/0053-freshness-check-for-tour-and-walk-reads.md)).** `GET /tours`, `/tours/footprints`, `/tours/:id`, `/tours/:tourId/activities`, `/activities/outings` and `/activities/:id` send `ETag: W/"<user data version>"` and `Cache-Control: private, no-cache`; a request whose `If-None-Match` matches gets `304 Not Modified` without the read being built. The browser does this by itself.
+**Freshness check ([ADR-0053](../adr/0053-freshness-check-for-tour-and-walk-reads.md)).** `GET /tours`, `/tours/footprints`, `/tours/:id`, `/tours/:tourId/activities`, `/activities/outings` and `/activities/:id` send `ETag: W/"<user data version>"` and `Cache-Control: private, no-cache`; a request whose `If-None-Match` matches gets `304 Not Modified` without the read being built. The browser does this by itself. The version moves with every change to the caller's tours and walks, every import that writes a cache (also from a file older than their newest one), every new or removed find, a find marked by hand that an import makes official, a change in how many caches are probably archived, and the choice of which finds count. `FreshnessRepository.version` is the only place that decides this.
 
 | Method + path | Body → response |
 | --- | --- |

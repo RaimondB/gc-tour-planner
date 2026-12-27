@@ -3,8 +3,8 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { cachesChanged } from "../../lib/refresh.js";
 import { loadUnsentFinds, removeUnsentFind } from "../../lib/walk-store.js";
-import { refreshAfterFind } from "../map/refresh-after-find.js";
 import { sendFind } from "./walk-account.js";
 
 /**
@@ -29,7 +29,7 @@ export function useUnsentFinds(
         // One by one, so that none goes out after the account has changed.
         if (!live) return;
         if (!(await sendFind(userId, cacheId))) continue;
-        refreshAfterFind(queryClient, cacheId);
+        cachesChanged(queryClient, cacheId);
         await removeUnsentFind(userId, cacheId);
       }
     })();

@@ -6,7 +6,7 @@ How requests traverse the stack from the user action down to storage and back.
 
 1. User drags a GPX file → `POST /gpx/upload` (multipart).
 2. API: the upload waits for the account's turn, a worker thread reads the file with the shared parser ([FR-I25](../requirements/ingest.md)), and the `gpx` service upserts `caches` + `additional_waypoints`, scoped to `req.user.id`.
-3. Web invalidates the `/caches` query → markers re-render.
+3. Web refreshes everything that shows the user's caches (`cachesChanged`) → markers, the open tour and My Tours re-render.
 
 ### Machine ingestion (programmatic GPX upload, FR-I14 / ADR-0033)
 
