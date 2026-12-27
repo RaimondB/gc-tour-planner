@@ -5,6 +5,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { SavedTourFootprint } from "@gctp/shared/tours";
 import { listTourFootprints } from "../../lib/api.js";
+import { TOUR_FOOTPRINTS_KEY } from "../../lib/refresh.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 
 /** A saved tour as the map refers to it (ADR-0047). */
@@ -60,8 +61,6 @@ export function skippedBySavedTour(
     tours: [...counts.values()].sort((a, b) => b.count - a.count),
   };
 }
-
-export const TOUR_FOOTPRINTS_KEY = ["tour-footprints"] as const;
 
 /**
  * The user's saved-tour footprints (route + caches), online only. Fetched

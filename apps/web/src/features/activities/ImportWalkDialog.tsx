@@ -11,12 +11,12 @@ import {
   importWalk,
   previewWalk,
 } from "../../lib/api.js";
+import { formatMinutes } from "../../lib/duration.js";
 import { PRIVACY_STATUS_KEY } from "../privacy/PrivacySection.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import {
   OUTCOME_LABEL,
   OUTCOME_RULE,
-  formatDuration,
   km,
   tourWalksKey,
   visitLabel,
@@ -170,7 +170,7 @@ export function ImportWalkDialog({
             <p className="walk-import__summary">
               <strong>{p.name ?? "Walk"}</strong> · {walkDate(p.startedAt)}
               <br />
-              {km(p.meters)} · {formatDuration(p.seconds)}
+              {km(p.meters)} · {formatMinutes(p.seconds / 60)}
               {p.movingKmh !== null && <> · {p.movingKmh} km/h walking</>}
             </p>
 
