@@ -285,8 +285,22 @@ function renderApp(): void {
 }
 
 const visit = (to: Page) => act(async () => goTo(to));
-const button = (name: string | RegExp) =>
-  screen.getAllByRole("button", { name })[0] as HTMLButtonElement;
+/**
+ * The first button with this name that isn't hidden. `getAllByRole` works out
+ * the styles of the whole page for it, which took about half of the time of
+ * these tests.
+ */
+const button = (name: string | RegExp): HTMLButtonElement => {
+  const buttons =
+    document.querySelectorAll<HTMLButtonElement>("button:not([role])");
+  const found = [...buttons].find((b) => {
+    if (b.closest("[hidden], [aria-hidden='true'], [inert]")) return false;
+    const label = (b.getAttribute("aria-label") ?? b.textContent).trim();
+    return typeof name === "string" ? label === name : name.test(label);
+  });
+  if (!found) throw new Error(`There is no button ${name}`);
+  return found;
+};
 const click = (name: string | RegExp) =>
   act(async () => void fireEvent.click(button(name)));
 const shownKm = () =>
