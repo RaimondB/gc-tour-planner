@@ -76,7 +76,7 @@ export function useGoHereNext(): {
       preview &&
       !preview.feasible &&
       !window.confirm(
-        `Going there first gets you back about ${Math.round(preview.lateByMinutes ?? 0)} min late. Go anyway?`,
+        `Going there first gets you back about ${formatMinutes(preview.lateByMinutes ?? 0)} late. Go anyway?`,
       )
     ) {
       return;
@@ -374,12 +374,14 @@ export function WalkStartForm({
 
 function GuardLine({ guard }: { guard: GuardState }): JSX.Element {
   const slack = Math.round(guard.slackMinutes);
+  // Below zero when an older plan has used up its spare time.
+  const spare = slack < 0 ? `${slack} min` : formatMinutes(slack);
   const text =
     guard.status === "late"
-      ? `You're past your deadline — about ${Math.round(guard.minutesHome)} min home`
+      ? `You're past your deadline — about ${formatMinutes(guard.minutesHome)} home`
       : guard.status === "head-back"
-        ? `Head back now — about ${Math.round(guard.minutesHome)} min home`
-        : `Leave the last cache by ${hhmm(guard.leaveBy)} · ${slack} min spare`;
+        ? `Head back now — about ${formatMinutes(guard.minutesHome)} home`
+        : `Leave the last cache by ${hhmm(guard.leaveBy)} · ${spare} spare`;
   return (
     <p className={`walk-guard walk-guard--${guard.status}`} role="status">
       {text}
@@ -461,7 +463,7 @@ export function WalkPeek({
         <p className="walk-warning" role="alert">
           {s.plan.reason}
           {s.plan.lateByMinutes !== undefined &&
-            ` (~${Math.round(s.plan.lateByMinutes)} min late)`}
+            ` (~${formatMinutes(s.plan.lateByMinutes)} late)`}
         </p>
       )}
 

@@ -3,15 +3,18 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
+  renderHook,
   screen,
   within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { JSX } from "react";
 import { RouteProfileSettings } from "@gctp/shared/route-profiles";
+import type { GuardState, GuardStatus } from "./deadline-guard.js";
 import type { WalkSession } from "./walk-session.js";
 
 let profileMinutes = 120;
@@ -32,13 +35,30 @@ vi.mock("../location/LocationProvider.js", () => ({
 }));
 vi.mock("../shell/ConnectivityProvider.js", () => ({ useOnline: () => true }));
 let session: WalkSession | null = null;
+let guard: GuardState | null = null;
+const previewLock = vi.fn();
+const lockNext = vi.fn();
 vi.mock("./WalkSessionProvider.js", () => ({
-  useWalk: () => ({ session, guard: null, error: null, replanning: false }),
+  useWalk: () => ({
+    session,
+    guard,
+    error: null,
+    replanning: false,
+    previewLock,
+    lockNext,
+  }),
 }));
 
-const { WalkBody, WalkPeek, WalkStartForm } = await import("./WalkPanel.js");
+const { WalkBody, WalkPeek, WalkStartForm, useGoHereNext } = await import(
+  "./WalkPanel.js"
+);
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+  session = null;
+  guard = null;
+});
 
 const show = (ui: JSX.Element) =>
   render(
@@ -124,4 +144,92 @@ describe("the time for a walk", () => {
       );
     },
   );
+});
+
+describe("the time home, spare and late", () => {
+  const guardIn = (status: GuardStatus, minutes: number): GuardState => ({
+    status,
+    leaveBy: new Date(2030, 5, 1, 12),
+    slackMinutes: minutes,
+    minutesHome: minutes,
+    fromPlan: false,
+  });
+  const walking = (plan: unknown) =>
+    ({
+      pendingStart: false,
+      returnPoint: [5, 52],
+      lockedNextId: null,
+      atCache: null,
+      plan,
+      log: [],
+      knownStops: {},
+      pendingFinds: [],
+    }) as unknown as WalkSession;
+
+  it.each([
+    [44.6, "45 min"],
+    [172.4, "2 h 52 min"],
+    [250, "4 h 10 min"],
+    [0, "0 min"],
+  ])("%d minutes home reads %s", (minutes, text) => {
+    session = walking(null);
+    guard = guardIn("late", minutes);
+    show(<WalkPeek onShowPlanner={() => {}} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      `You're past your deadline — about ${text} home`,
+    );
+    cleanup();
+    guard = guardIn("head-back", minutes);
+    show(<WalkPeek onShowPlanner={() => {}} />);
+    expect(screen.getByRole("status").textContent).toBe(
+      `Head back now — about ${text} home`,
+    );
+  });
+
+  it.each([
+    [44.6, "45 min"],
+    [172.4, "2 h 52 min"],
+    [0, "0 min"],
+    // An older plan can have used up its spare time while home is still near.
+    [-7.2, "-7 min"],
+  ])("%d minutes spare reads %s", (minutes, text) => {
+    session = walking(null);
+    guard = guardIn("ok", minutes);
+    show(<WalkPeek onShowPlanner={() => {}} />);
+    expect(screen.getByRole("status").textContent).toMatch(
+      new RegExp(`^Leave the last cache by .+ · ${text} spare$`),
+    );
+  });
+
+  it.each([
+    [12.4, "12 min"],
+    [95, "1 h 35 min"],
+    [0, "0 min"],
+  ])("a plan that is %s minutes late reads %s", (minutes, text) => {
+    session = walking({
+      feasible: false,
+      reason: "Too far.",
+      order: [],
+      lateByMinutes: minutes,
+    });
+    show(<WalkPeek onShowPlanner={() => {}} />);
+    expect(screen.getByRole("alert").textContent).toBe(
+      `Too far. (~${text} late)`,
+    );
+  });
+
+  it.each([
+    [12.4, "12 min"],
+    [95, "1 h 35 min"],
+    [undefined, "0 min"],
+  ])("asks before going %s minutes late: %s", async (minutes, text) => {
+    previewLock.mockResolvedValue({ feasible: false, lateByMinutes: minutes });
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
+    const { result } = renderHook(() => useGoHereNext());
+    await act(() => result.current.goHereNext(7));
+    expect(confirm).toHaveBeenCalledWith(
+      `Going there first gets you back about ${text} late. Go anyway?`,
+    );
+    expect(lockNext).not.toHaveBeenCalled();
+  });
 });
