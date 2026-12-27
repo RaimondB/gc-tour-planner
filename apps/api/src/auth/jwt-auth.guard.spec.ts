@@ -44,7 +44,6 @@ const SESSION: SessionData = {
 const baseConfig: AuthConfig = {
   isProduction: false,
   devBypass: false,
-  sessionSecret: "x",
   cookieSecure: false,
   cookieDomain: undefined,
   postLoginRedirect: "/",

@@ -125,6 +125,7 @@ for (const device of DEVICES)
         ["login", "/login", /sign in|log in|welcome back/i],
         ["login-after-share", "/?share=failed", /sign in/i],
         ["login-session-ended", "/login?session=ended", /sign in/i],
+        ["login-google-failed", "/login?google=failed", /sign in/i],
         ["register", "/register", /account|register/i],
         ["privacy", "/privacy", /privacy/i],
         ["shared-tour-missing", "/shared/no-such-tour", null],
