@@ -8,11 +8,7 @@ import { expect, ownCalls, test } from "./account.js";
  * depends on how main.ts creates it; sign-in-requests.integration.spec covers
  * the other cases with an app of its own.
  */
-test("sign-in accepts only JSON", async ({
-  account,
-  playwright,
-  baseURL,
-}) => {
+test("sign-in accepts only JSON", async ({ account, playwright, baseURL }) => {
   const { email, password } = account;
   const api = await ownCalls(playwright, baseURL);
 
