@@ -97,7 +97,7 @@ The device routes must reach the API without a browser login, and a device can't
 
 ### 8. Build and test
 
-- **This repository:** pairing, device API, GPX courses, geocache GPX and the course-service client are tested like everything else: unit + integration in CI, and an e2e/contract test of the device endpoints (an interface change under ADR-0041) with a fake course service.
+- **This repository:** pairing, device API, GPX courses, geocache GPX and the course-service client are tested like everything else: unit + integration in CI, and an e2e/contract test of the device endpoints with a fake course service (e2e runs on every PR with more than Markdown, ADR-0041).
 - **Private repository:** the device app and the course service, built and tested there (Garmin's simulator, the owner's devices); Garmin's SDKs, device files and signing key stay out of every repository and image. The course service is tested against the contract above.
 - Distribution starts as a **sideloaded** build; Connect IQ Store publication (with privacy policy, opt-in location, no Groundspeak/Garmin marks) is a later decision.
 
