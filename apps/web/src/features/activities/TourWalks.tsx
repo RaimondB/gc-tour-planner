@@ -12,12 +12,12 @@ import {
 } from "@gctp/shared/activities";
 import type { PlanResult, TourCacheSnapshot } from "@gctp/shared/tours";
 import { deleteWalk, updateWalkOutcomes } from "../../lib/api.js";
+import { formatMinutes } from "../../lib/duration.js";
 import {
   OUTCOME_LABEL,
   OUTCOME_RULE,
   outingLine,
   sportWords,
-  formatDuration,
   km,
   tourWalksKey,
   visitLabel,
@@ -123,7 +123,8 @@ export function TourWalks({
                 </div>
                 <small className="muted">
                   {km(w.stats.meters)} {words.done} (planned{" "}
-                  {km(plan.totals.meters)}) · {formatDuration(w.stats.seconds)}
+                  {km(plan.totals.meters)}) ·{" "}
+                  {formatMinutes(w.stats.seconds / 60)}
                   {w.stats.movingKmh !== null &&
                     ` · ${w.stats.movingKmh} km/h ${words.moving}`}
                   {" · "}
@@ -188,7 +189,7 @@ export function TourWalks({
                               {nameOf.get(l.toCacheId)?.code}:{" "}
                               {Math.round(l.walkedMeters)} m walked,{" "}
                               {Math.round(l.plannedMeters)} m planned ·{" "}
-                              {formatDuration(l.walkedSeconds)}
+                              {formatMinutes(l.walkedSeconds / 60)}
                             </li>
                           ))}
                         </ul>

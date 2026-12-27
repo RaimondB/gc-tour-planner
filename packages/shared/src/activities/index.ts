@@ -282,10 +282,3 @@ export const CreatedActivity = z.object({
   tourCreated: z.boolean(),
 });
 export type CreatedActivity = z.infer<typeof CreatedActivity>;
-
-/** Seconds as "1 h 05 min" / "12 min". */
-export function formatDuration(seconds: number): string {
-  const m = Math.round(seconds / 60);
-  if (m < 60) return `${m} min`;
-  return `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, "0")} min`;
-}
