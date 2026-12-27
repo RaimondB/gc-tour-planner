@@ -28,6 +28,7 @@ At most half a page:
 - **Examples:** two to four concrete cases beyond the main flow, such as going back, reloading halfway or doing it twice, each with what should happen.
 - **Out of scope.**
 - **Done when:** things someone else can check.
+- **Modules:** the ones it changes, and the ones that can reach (`pnpm modules <folder>`). Much more than the goal explains? Look for a smaller design.
 - Any new dependency (with licence), migration or ADR change. Name each one, so the owner can say yes to it.
 
 Read [ux-strategy.md](../../../docs/design/ux-strategy.md) first; it says where new UI goes. If the brief has two independent parts, propose two features. Write no code before the owner approves the brief.

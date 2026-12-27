@@ -9,14 +9,16 @@
     "./tsconfig.node.json": "./tsconfig.node.json",
     "./tsconfig.react.json": "./tsconfig.react.json",
     "./eslint": "./eslint.config.mjs",
-    "./prettier": "./prettier.config.mjs"
+    "./prettier": "./prettier.config.mjs",
+    "./module-rule": "./module-rule.mjs"
   },
   "files": [
     "tsconfig.base.json",
     "tsconfig.node.json",
     "tsconfig.react.json",
     "eslint.config.mjs",
-    "prettier.config.mjs"
+    "prettier.config.mjs",
+    "module-rule.mjs"
   ],
   "scripts": {
     "lint": "echo '(config has no lint task)'",
