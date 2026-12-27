@@ -47,13 +47,13 @@ pnpm --filter @gctp/api dev
 pnpm --filter @gctp/web dev
 ```
 
-Quality gates (all must pass). Run them with `pnpm dev` running in another terminal, and paste the summary in your PR:
+Quality gates (all must pass). Run them and paste the summary in your PR:
 
 ```bash
 pnpm verify
 ```
 
-It lists the checks it had to skip, and why. Some changes need fewer checks, such as docs only: see [testing.md](docs/sdlc/testing.md#which-checks-a-change-needs).
+It lists the checks it had to skip, and why. The browser tests are not in it. Run the ones [your change affects](docs/sdlc/testing.md#affected-browser-tests), with `pnpm dev` running in another terminal; GitHub runs all of them on your PR. Some changes need fewer checks, such as docs only: see [testing.md](docs/sdlc/testing.md#which-checks-a-change-needs).
 
 ## Coding conventions
 
