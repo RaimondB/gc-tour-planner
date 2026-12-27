@@ -50,6 +50,56 @@ describe("CachePopup — a saved tour's unavailable cache", () => {
   });
 });
 
+describe("CachePopup — left out because of walking", () => {
+  const base = {
+    code: "GCTEST1",
+    name: "Test cache 1",
+    difficulty: null,
+    terrain: null,
+    foundByMe: false,
+    onToggleFound: vi.fn(),
+  };
+  const LAB =
+    "Skipped: not all stages of this Adventure Lab can be reached on foot.";
+
+  it("says of a lab's stage that the lab can't be reached whole", () => {
+    render(
+      <CachePopup {...base} type="Adventure Lab" dropReason="unreachable" />,
+    );
+    expect(screen.getByText(LAB)).toBeTruthy();
+  });
+
+  it("says of a lab's stage what it says of a cache when the tour has other stages of that lab", () => {
+    render(
+      <CachePopup
+        {...base}
+        type="Adventure Lab"
+        dropReason="unreachable"
+        labInTour
+      />,
+    );
+    expect(screen.queryByText(LAB)).toBeNull();
+    expect(screen.getByText(/couldn't be linked to the rest/)).toBeTruthy();
+  });
+
+  it("says of another cache what it said before", () => {
+    render(
+      <CachePopup {...base} type="Traditional" dropReason="unreachable" />,
+    );
+    expect(screen.queryByText(LAB)).toBeNull();
+    expect(screen.getByText(/couldn't be linked to the rest/)).toBeTruthy();
+  });
+
+  it("keeps the other reasons for a lab's stage", () => {
+    render(
+      <CachePopup {...base} type="Adventure Lab" dropReason="candidate-cap" />,
+    );
+    expect(
+      screen.getByText("Skipped: a tour holds up to 50 caches."),
+    ).toBeTruthy();
+  });
+});
+
 // Where a find comes from, said explicitly (ADR-0057).
 describe("CachePopup — find origin", () => {
   const base = {

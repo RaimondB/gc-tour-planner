@@ -113,7 +113,7 @@ kept behind `PLANNER_MARGINAL_BUDGET_AWARE=false`.
 | `PLANNER_MARGINAL_OUTLIER_FACTOR` | `2.0`   | Outlier floor as a multiple of `maxLinkMeters` (default ⇒ 3 km at the 1.5 km link cap). In budget-aware mode, a within-budget loop only loses caches whose detour exceeds this. Raise to keep more borderline caches; lower to prune fringe more aggressively. |
 
 Dropped caches surface in the `PlanResult.droppedCacheIds` field and
-get a gray-x marker on the map so the user can see they were trimmed
+get a gray marker on the map so the user can see they were trimmed
 deliberately, not just absent from the cluster.
 
 ## Pass 2 — Automatic start (default)
@@ -274,7 +274,7 @@ Pass-2 routing picks a planner **per request**:
 
 Two **per-tour** toggles (set in the tour-settings panel, both default **on**) shape the solver path:
 
-- **`completeAdventuresOnly`** — include an Adventure Lab whole or not at all. The solver enforces atomicity (HARD); the missing stages of any selected adventure are pulled in from the DB beforehand, and the AL-aware post-solve trim never orphans an adventure.
+- **`completeAdventuresOnly`** — include an Adventure Lab whole or not at all. All stages still to find of the selected adventures are added beforehand, and one whose stages don't all link on foot is left out; the solver enforces atomicity (HARD), and the AL-aware post-solve trim never orphans an adventure. Off: only the selected stages are planned.
 - **`adventureInterleave`** — when **off**, an adventure's stages must form one contiguous block in the visit order (HARD contiguity); when on, they may interleave with other caches for the shortest route.
 
 **Linear adventures** (FR-I18) need no toggle: a *linear* Adventure Lab (Lab2Gpx `linear: "mark"` → `[L]` prefix → `adventure_sequential`) is routed in ascending `stageSequence` order via a HARD ordering constraint, applied only to adventures flagged linear and orthogonal to `adventureInterleave`. Like atomicity, ordering is **solver-only** — a forced `TOUR_PLANNER=greedy` won't reorder linear stages (`auto` always routes AL sets to the solver). A separate **discovery** toggle, `includeAdventuresInClustering` (default on, FR-T15), decides whether Adventure Labs take part in Pass-1 cluster forming at all.

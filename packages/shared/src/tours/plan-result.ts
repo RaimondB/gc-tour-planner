@@ -113,15 +113,18 @@ export type PlanLeg = z.infer<typeof PlanLeg>;
  *                             (greedy post-leg-pick overlap trim).
  *  - `unreachable`          — couldn't be linked into the loop on foot within
  *                             `maxLinkMeters`: either no foot route at all, or one
- *                             only longer than the link cap. Sources: cohesion
- *                             gate (FR-T13), greedy/solver connected-component
- *                             filter, solver sentinel parking legs. UI copy must
- *                             not claim "no route exists" — a longer route may.
+ *                             only longer than the link cap. Also a whole lab
+ *                             of which a stage can't be linked. Sources: the
+ *                             choice before planning (FR-T3.1), greedy/solver
+ *                             connected-component filter, solver sentinel
+ *                             parking legs. UI copy must not claim "no route
+ *                             exists" — a longer route may.
  *  - `adventure-incomplete` — solver AL-aware orphan trim: dropped to keep an
  *                             Adventure Lab whole (FR-I16).
- *  - `candidate-cap`        — a whole adventure / trailing cache cut BEFORE
- *                             planning because the candidate set hit its cap
- *                             (`AUGMENT_MAX_CACHES` / `MAX_LOOP_CACHES`).
+ *  - `candidate-cap`        — left out BEFORE planning, because a tour holds
+ *                             `MAX_LOOP_CACHES` caches at most: farther from
+ *                             the centre than the ones chosen, or part of an
+ *                             Adventure Lab that didn't fit whole.
  *  - `found`                — already found (under the user's found-source
  *                             choice, ADR-0057), left out before planning.
  */

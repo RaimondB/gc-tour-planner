@@ -21,6 +21,7 @@ function cache(
     type,
     adventureId,
     foundByMe: found,
+    location: { type: "Point", coordinates: [5, 52] },
   } as unknown as Caches.CacheDTO;
 }
 
@@ -52,9 +53,8 @@ const PLAN: Tours.PlanResult = {
 
 /**
  * Fully-connected (or custom) walking matrix over the requested ids. Default
- * 100 m everywhere → every adventure passes the cohesion gate, so the existing
- * strategy-selection assertions are unaffected. A test can pass `unreachableIds`
- * to strand specific stages (no edge to anything).
+ * 100 m everywhere → everything links. A test can pass `unreachableIds` to
+ * strand specific stages (no edge to anything).
  */
 function makeMatrix(
   ids: readonly number[],
@@ -95,8 +95,15 @@ function makeService(opts: {
     get: vi.fn().mockReturnValue(opts.mode),
   } as unknown as ConfigService;
   const cachesRepo = {
-    findByIds: vi.fn().mockResolvedValue(opts.rows),
-    findAdventureStages: vi.fn().mockResolvedValue(opts.stages ?? []),
+    findByIds: vi.fn(async (_ownerId: string, ids: readonly number[]) =>
+      opts.rows.filter((c) => ids.includes(c.id)),
+    ),
+    findAdventureStages: vi.fn(
+      async (_ownerId: string, adventureIds: readonly string[]) =>
+        (opts.stages ?? opts.rows).filter((c) =>
+          adventureIds.includes(c.adventureId!),
+        ),
+    ),
   } as unknown as CachesRepository;
   const unreachable = new Set(opts.unreachableIds ?? []);
   const routing = {
@@ -127,7 +134,7 @@ function makeService(opts: {
     null as never, // adventureLab
     places,
   );
-  return { svc, greedy, solver };
+  return { svc, greedy, solver, routing };
 }
 
 const input: Tours.PlanLoopInput = {
@@ -161,21 +168,35 @@ describe("ToursService.planLoop — strategy selection", () => {
     expect(greedy.planLoop).not.toHaveBeenCalled();
   });
 
-  it("greedy override: never calls the solver, even with an Adventure Lab", async () => {
+  it("greedy override: never calls the solver, and gets the same lab whole", async () => {
     const { svc, greedy, solver } = makeService({
       mode: "greedy",
-      rows: [cache(1, "Adventure Lab", "A1")],
+      rows: [cache(1, "Adventure Lab", "A1"), cache(2, "traditional")],
+      stages: [
+        cache(1, "Adventure Lab", "A1"),
+        cache(3, "Adventure Lab", "A1"),
+      ],
     });
     await svc.planLoop(ownerId, input);
-    expect(greedy.planLoop).toHaveBeenCalledOnce();
+    expect(greedy.planLoop).toHaveBeenCalledExactlyOnceWith(
+      ownerId,
+      expect.objectContaining({ cacheIds: [1, 2, 3] }),
+    );
     expect(solver.planLoop).not.toHaveBeenCalled();
+  });
+
+  it("looks no distances up for a small set without a lab", async () => {
+    const { svc, routing } = makeService({
+      rows: [cache(1, "traditional"), cache(2, "traditional")],
+    });
+    await svc.planLoop(ownerId, input);
+    expect(routing.getMatrix).not.toHaveBeenCalled();
   });
 
   it("falls back to greedy when the solver is unavailable", async () => {
     const { svc, greedy, solver } = makeService({
       mode: "solver",
-      rows: [cache(1, "Adventure Lab", "A1")],
-      stages: [cache(1, "Adventure Lab", "A1")],
+      rows: [cache(1, "Adventure Lab", "A1"), cache(2, "traditional")],
       solverThrows: new ServiceUnavailableException("solver down"),
     });
     const res = await svc.planLoop(ownerId, input);
@@ -185,35 +206,9 @@ describe("ToursService.planLoop — strategy selection", () => {
     expect(res).toEqual(PLAN);
   });
 
-  it("surfaces adventures skipped at the candidate cap as `candidate-cap` drops", async () => {
-    // 50 non-AL caches already fill the cap, so adventure A1's stages can't fit
-    // and are skipped whole — they must come back as candidate-cap drops.
-    const fillers = Array.from({ length: 50 }, (_, i) =>
-      cache(100 + i, "traditional"),
-    );
-    const { svc, solver } = makeService({
-      mode: "auto",
-      rows: [...fillers, cache(1, "Adventure Lab", "A1")],
-      stages: [
-        cache(1, "Adventure Lab", "A1"),
-        cache(2, "Adventure Lab", "A1"),
-      ],
-    });
-    const res = await svc.planLoop(ownerId, input);
-    expect(solver.planLoop).toHaveBeenCalledOnce();
-    expect(res.droppedCaches).toEqual(
-      expect.arrayContaining([
-        { id: 1, reason: "candidate-cap" },
-        { id: 2, reason: "candidate-cap" },
-      ]),
-    );
-    expect(res.droppedCacheIds).toEqual(expect.arrayContaining([1, 2]));
-  });
-
-  it("excludes a non-cohesive touched adventure as `unreachable` (atomic)", async () => {
-    // Adventure A1's straggler stage 3 doesn't connect to the cluster's walking
-    // graph → the whole adventure (incl. the selected stage 1) is excluded.
-    const { svc } = makeService({
+  it("leaves out a lab with a stage that doesn't link, and reports what was asked for", async () => {
+    // Stage 3 links to nothing, so stage 1 goes too: a lab goes in whole.
+    const { svc, greedy, solver } = makeService({
       mode: "auto",
       rows: [
         cache(1, "Adventure Lab", "A1"),
@@ -226,16 +221,17 @@ describe("ToursService.planLoop — strategy selection", () => {
       ],
       unreachableIds: [3],
     });
-    const res = await svc.planLoop(ownerId, input);
-    expect(res.droppedCaches).toEqual(
-      expect.arrayContaining([
-        { id: 1, reason: "unreachable" },
-        { id: 3, reason: "unreachable" },
-      ]),
+    const res = await svc.planLoop(ownerId, { ...input, cacheIds: [1, 2, 4] });
+    expect(res.droppedCaches).toEqual([{ id: 1, reason: "unreachable" }]);
+    // No lab is left to plan, so the fast planner does it.
+    expect(solver.planLoop).not.toHaveBeenCalled();
+    expect(greedy.planLoop).toHaveBeenCalledWith(
+      ownerId,
+      expect.objectContaining({ cacheIds: [2, 4] }),
     );
   });
 
-  it("keeps the selected stage when completeAdventuresOnly is off", async () => {
+  it("plans exactly the selected stages when completeAdventuresOnly is off", async () => {
     const { svc, solver } = makeService({
       mode: "auto",
       rows: [cache(1, "Adventure Lab", "A1"), cache(2, "traditional")],
@@ -243,22 +239,115 @@ describe("ToursService.planLoop — strategy selection", () => {
         cache(1, "Adventure Lab", "A1"),
         cache(3, "Adventure Lab", "A1"),
       ],
-      unreachableIds: [3],
     });
-    const nonAtomic = {
+    const res = await svc.planLoop(ownerId, {
       ...input,
       completeAdventuresOnly: false,
-    } as unknown as Tours.PlanLoopInput;
-    const res = await svc.planLoop(ownerId, nonAtomic);
-    // The selected stage 1 stays in the plan; nothing is dropped as unreachable.
+    });
     expect(solver.planLoop).toHaveBeenCalledWith(
       ownerId,
-      expect.objectContaining({ cacheIds: expect.arrayContaining([1]) }),
+      expect.objectContaining({ cacheIds: [1, 2] }),
     );
-    expect(res.droppedCaches ?? []).not.toContainEqual({
-      id: 1,
-      reason: "unreachable",
+    expect(res.droppedCaches).toEqual([]);
+  });
+});
+
+describe("ToursService.planLoop — never more than a tour holds (FR-T3)", () => {
+  const placed = (c: Caches.CacheDTO, east: number): Caches.CacheDTO => ({
+    ...c,
+    location: { type: "Point", coordinates: [5 + east / 1000, 52] },
+  });
+  const ordinary = (n: number) =>
+    Array.from({ length: n }, (_, i) =>
+      placed(cache(i + 1, "Traditional"), (i % 2 ? 1 : -1) * (i + 1)),
+    );
+  const stage = (id: number, adventureId: string, east = 0, found = false) =>
+    placed(cache(id, "Adventure Lab", adventureId, found), east);
+  const planned = async (
+    opts: Parameters<typeof makeService>[0],
+    completeAdventuresOnly: boolean,
+  ) => {
+    const { svc, solver, greedy } = makeService(opts);
+    const res = await svc.planLoop(ownerId, {
+      ...input,
+      cacheIds: opts.rows.map((c) => c.id),
+      completeAdventuresOnly,
     });
+    const used = vi.mocked(solver.planLoop).mock.calls.length ? solver : greedy;
+    return {
+      ids: vi.mocked(used.planLoop).mock.calls[0]![1].cacheIds,
+      planner: used === solver ? "solver" : "greedy",
+      overLimit: res.droppedCaches
+        .filter((d) => d.reason === "candidate-cap")
+        .map((d) => d.id),
+    };
+  };
+
+  it("completes a partly selected lab near the centre, whichever stage was asked for", async () => {
+    const lab = [stage(101, "A"), stage(102, "A"), stage(103, "A")];
+    for (const asked of [[lab[0]!], [lab[2]!], [lab[1]!, lab[0]!], lab]) {
+      const { ids, overLimit } = await planned(
+        { rows: [...ordinary(48), ...asked], stages: lab },
+        true,
+      );
+      expect(ids).toHaveLength(50);
+      expect(ids).toEqual(expect.arrayContaining([101, 102, 103]));
+      // The farthest cache makes room.
+      expect(overLimit).toEqual([48]);
+    }
+  });
+
+  it("reports of a far lab only the stage that was asked for", async () => {
+    const lab = [stage(101, "A", 900), stage(102, "A", -900)];
+    const { ids, overLimit } = await planned(
+      { rows: [...ordinary(50), lab[0]!], stages: lab },
+      true,
+    );
+    expect(ids).toHaveLength(50);
+    expect(overLimit).toEqual([101]);
+  });
+
+  it("fills the tour with single stages when they may be split", async () => {
+    const lab = [stage(101, "A"), stage(102, "A"), stage(103, "A", 99)];
+    const { ids, planner, overLimit } = await planned(
+      { rows: [...ordinary(50), lab[0]!, lab[2]!], stages: lab },
+      false,
+    );
+    expect(planner).toBe("solver");
+    expect(ids).toHaveLength(50);
+    expect(ids).toContain(101);
+    expect(ids).not.toContain(102);
+    // Stage 103 pulls the centre to its side: cache 49 on the other is farthest.
+    expect(overLimit).toEqual([49, 103]);
+  });
+
+  it("uses the fast planner when the labs were left out", async () => {
+    const lab = [stage(101, "A", 99), stage(102, "A", -99)];
+    const { ids, planner, overLimit } = await planned(
+      { rows: [...ordinary(50), ...lab], stages: lab },
+      true,
+    );
+    expect(planner).toBe("greedy");
+    expect(ids).toHaveLength(50);
+    expect(overLimit).toEqual([101, 102]);
+  });
+
+  it("doesn't count found caches and stages", async () => {
+    const lab = [stage(101, "A"), stage(102, "A", 0, true)];
+    const found = placed(cache(300, "Traditional", null, true), 0);
+    const { ids, overLimit } = await planned(
+      { rows: [...ordinary(49), lab[0]!, found], stages: lab },
+      true,
+    );
+    expect(ids).toHaveLength(50);
+    expect(overLimit).toEqual([]);
+  });
+
+  it("says so when the only lab is larger than a tour", async () => {
+    const lab = Array.from({ length: 60 }, (_, i) => stage(i + 1, "A", i));
+    await expect(planned({ rows: lab, stages: lab }, true)).rejects.toThrow(
+      "Can't plan this: a tour holds up to 50 caches, and an Adventure Lab in it has more.",
+    );
   });
 });
 

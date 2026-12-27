@@ -327,6 +327,23 @@ describe("SolverTourPlanner — determinism", () => {
     });
   });
 
+  it("says why when no two caches link", async () => {
+    const none: Routing.Matrix = {
+      ...matrix,
+      legs: matrix.legs.map((row, i) =>
+        row.map((cell, j) => (i === j ? cell : null)),
+      ),
+    };
+    (
+      routingService.getMatrix as ReturnType<typeof vi.fn>
+    ).mockResolvedValueOnce(none);
+    await expect(planner.planLoop(ownerId, input)).rejects.toMatchObject({
+      status: 400,
+      message:
+        "Can't plan this: too few of these caches can be linked on foot.",
+    });
+  });
+
   it("fills a null-but-reachable matrix leg via the metric closure before solving", async () => {
     // Null the direct 101→103 leg. 101 and 103 stay connected through 102
     // (800 m + 900 m, both ≤ maxLink), so the metric closure refills the leg

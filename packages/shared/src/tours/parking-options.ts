@@ -3,15 +3,19 @@
 
 import { z } from "zod";
 import { GeoJsonLineString, LngLat } from "../geo/index.js";
+import { MAX_REQUESTED_CACHES, PlanLoopInput } from "./plan-loop-input.js";
 
 /**
  * Input to `POST /tours/parking-options` — preview the walking paths from
  * each parking candidate near a cluster, so the user can compare options
- * before committing to a tour. Bounded to 50 cacheIds so an accidental
- * "all caches in the world" request can't blow up the OSRM /route fan-out.
+ * before committing to a tour. Of more than `MAX_LOOP_CACHES` caches only the
+ * ones a plan would choose count, which also bounds the OSRM work.
  */
 export const ParkingOptionsInput = z.object({
-  cacheIds: z.array(z.number().int().positive()).min(1).max(50),
+  cacheIds: z
+    .array(z.number().int().positive())
+    .min(1)
+    .max(MAX_REQUESTED_CACHES),
   /**
    * Cap on the number of distinct parking candidates returned. Returned
    * options are sorted by walking distance ascending; setting this limit
@@ -25,8 +29,13 @@ export const ParkingOptionsInput = z.object({
    * Typically wired to the planner's `maxLinkMeters`.
    */
   maxWalkingMeters: z.number().positive().optional(),
+  /** The plan's own settings, so that both choose the same caches (FR-T3.1). */
+  completeAdventuresOnly: PlanLoopInput.shape.completeAdventuresOnly,
+  maxLinkMeters: PlanLoopInput.shape.maxLinkMeters,
 });
 export type ParkingOptionsInput = z.infer<typeof ParkingOptionsInput>;
+/** What a client sends: fields with a default may be left out. */
+export type ParkingOptionsRequest = z.input<typeof ParkingOptionsInput>;
 
 export const ParkingOption = z.object({
   /**

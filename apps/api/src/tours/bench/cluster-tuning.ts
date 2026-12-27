@@ -65,7 +65,7 @@ import {
 import { pickSeeds, resolveOwner } from "./corpus.js";
 
 const RETRACE_GRID_M = 25;
-const LOOP_CACHE_CAP = 50; // PlanLoopInput.cacheIds max (= Pass-2 MAX_LOOP_CACHES)
+const LOOP_CACHE_CAP = Tours.MAX_LOOP_CACHES;
 
 interface TuneConfig {
   label: string;

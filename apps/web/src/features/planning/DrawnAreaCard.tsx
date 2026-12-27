@@ -28,6 +28,7 @@ export function DrawnAreaCard({
   /** Null when no area is drawn. */
   candidate: AreaCandidate | null;
   loading: boolean;
+  /** Most caches a tour holds. */
   max: number;
   planning: boolean;
   /** Why Plan is unavailable (offline, start point missing), if it is. */
@@ -63,17 +64,18 @@ export function DrawnAreaCard({
       </button>
     );
   }
-  const n = candidate.ids.length;
+  const available = candidate.inside - candidate.leftOutSaved;
+  const n = Math.min(available, max);
   return (
     <section className="drawn-area" aria-label="Your area">
       <div className="drawn-area__head">
         <strong>Your area</strong> ·{" "}
         {loading ? "…" : `${n} ${n === 1 ? "cache" : "caches"}`}
       </div>
-      {candidate.capped > 0 && (
+      {available > max && (
         <p className="drawn-area__note">
-          {candidate.inside - candidate.leftOutSaved} caches inside — planning
-          the {max} nearest its centre. Draw a smaller area to choose.
+          {available} caches inside — planning the {max} nearest its centre.
+          Draw a smaller area to choose.
         </p>
       )}
       {candidate.leftOutSaved > 0 && (
