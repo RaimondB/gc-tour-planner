@@ -4537,6 +4537,10 @@ h1[tabindex="-1"] {
   align-items: center;
   gap: var(--space-2);
 }
+/* Fits "11 h 45 min", so that + stays in place while the time changes. */
+.profile-bar__time output {
+  min-width: 6.75rem;
+}
 .profile-bar__switch {
   min-height: 36px;
   padding: 0 0.9rem;
