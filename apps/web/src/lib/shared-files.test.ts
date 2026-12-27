@@ -4,6 +4,7 @@
 // @vitest-environment node
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { startAccountEpoch } from "./account-epoch.js";
 import { setCurrentAccount } from "./account-storage.js";
 import { fakeCacheStorage } from "./fake-cache-storage.js";
 import {
@@ -11,6 +12,7 @@ import {
   SHARED_CACHE,
   SHARED_STAGED_EVENT,
   deleteSharedBatch,
+  deleteSharedBatchesOf,
   labelSharedBatches,
   stageSharedFiles,
   sweepSharedBatches,
@@ -140,6 +142,79 @@ describe("shared files", () => {
     // A sign-out also ends the wait of the account's own.
     expect(await keepSharedBatchesOf(null, "ben", 2000)).toBe(true);
     expect(await ids(4000)).toEqual(["later"]);
+  });
+
+  it("come back complete and in the order they were shared, however many", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => `file ${i}.gpx`);
+    const cache = await fake.storage.open(SHARED_CACHE);
+    // They are stored at the same time, so in any order.
+    for (const i of [11, 2, 10, 0, 1, 9, 3, 8, 4, 7, 5, 6])
+      await cache.put(
+        `/_shared/a/${i}/${encodeURIComponent(names[i]!)}`,
+        new Response("", {
+          headers: { "X-Gctp-Shared-At": "1000", "X-Gctp-Account": "anna" },
+        }),
+      );
+    const [batch] = await sweepSharedBatches(2000);
+    expect(batch!.files.map((f) => f.name)).toEqual(names);
+  });
+
+  it("wait a day for their review, and no longer", async () => {
+    const hours = (n: number) => 1000 + n * 60 * 60 * 1000;
+    await stage("a", 1000, ["x.gpx"]);
+    expect(await ids(hours(23.9))).toEqual(["a"]);
+    expect(await ids(hours(24.1))).toEqual([]);
+    expect(fake.stores.get(SHARED_CACHE)?.size).toBe(0);
+  });
+
+  it("of an unknown account are offered to nobody, and go at a sign-out", async () => {
+    // Its own copy of the module, which remembers the change.
+    vi.resetModules();
+    const own = await import("./shared-files.js");
+    await stage("a", 1000, ["x.gpx"], null);
+    // Nobody is signed in for this copy.
+    expect(await own.sweepSharedBatches(2000)).toEqual([]);
+    expect(fake.stores.get(SHARED_CACHE)?.size).toBe(1);
+    await own.keepSharedBatchesOf(null, "anna", 2000);
+    expect(fake.stores.get(SHARED_CACHE)?.size).toBe(0);
+  });
+
+  it("of one account are all removed, also when another tab removes some of them meanwhile", async () => {
+    await stage("a", 1000, ["x.gpx"]);
+    await stage("b", 1000, ["y.gpx"]);
+    await stage("ben", 1000, ["z.gpx"], "ben");
+    const cache = await fake.storage.open(SHARED_CACHE);
+    vi.stubGlobal("caches", {
+      open: async () => ({
+        ...cache,
+        keys: async () => {
+          const found = await cache.keys();
+          await cache.delete("/_shared/a/0/x.gpx");
+          return found;
+        },
+      }),
+    });
+    await deleteSharedBatchesOf("anna");
+    expect([...fake.stores.get(SHARED_CACHE)!.keys()]).toEqual([
+      "https://app.test/_shared/ben/0/z.gpx",
+    ]);
+  });
+
+  it("from an older version get no owner any more once the account changes", async () => {
+    await stage("a", 1000, ["x.gpx"], null);
+    await stage("b", 1000, ["y.gpx"], null);
+    const cache = await fake.storage.open(SHARED_CACHE);
+    vi.stubGlobal("caches", {
+      open: async () => ({
+        ...cache,
+        put: async (key: string, res: Response) => {
+          await cache.put(key, res);
+          startAccountEpoch();
+        },
+      }),
+    });
+    await labelSharedBatches("anna");
+    expect(await ids(2000)).toEqual(["a"]);
   });
 
   it("stages in-app picked files in the share layout and announces them", async () => {

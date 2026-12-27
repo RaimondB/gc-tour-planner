@@ -133,6 +133,14 @@ describe("walkReducer", () => {
     expect(s.pendingFinds).toEqual([]);
   });
 
+  it("keeps the finds that weren't sent when others were", () => {
+    const s = walkReducer(session({ pendingFinds: [3, 4, 5] }), {
+      type: "findsFlushed",
+      cacheIds: [4],
+    });
+    expect(s.pendingFinds).toEqual([3, 5]);
+  });
+
   it("thins the GPS track to ~20 m steps", () => {
     let s = session();
     s = walkReducer(s, { type: "tracked", point: [...HOME, T0] });
