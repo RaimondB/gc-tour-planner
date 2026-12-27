@@ -135,6 +135,25 @@ describe("an opened tour after an import (ADR-0053)", () => {
     },
   );
 
+  it("shows a cache as available again when such a file says so", async () => {
+    await gpxService.ingest(
+      owner,
+      "archived.gpx",
+      gpx(IN_TOUR, OLDER, { archived: true }),
+    );
+    expect((await openTour()).unavailableCaches).toEqual([
+      { id: cacheId, status: "archived" },
+    ]);
+
+    await gpxService.ingest(
+      owner,
+      "back.gpx",
+      gpx(IN_TOUR, "2026-05-04T08:00:00Z"),
+    );
+
+    expect((await openTour()).unavailableCaches).toEqual([]);
+  });
+
   // Neither writes the cache itself, only the find's source: the My Finds file
   // is older than the stored cache, and an Adventure Lab completion never does.
   it.each([

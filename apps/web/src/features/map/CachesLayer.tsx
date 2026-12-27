@@ -21,6 +21,7 @@ import {
   unmarkCacheFound,
   type ListCachesParams,
 } from "../../lib/api.js";
+import { cachesChanged } from "../../lib/refresh.js";
 import type { TourCacheStatus } from "@gctp/shared/tours";
 import type { FoundSource } from "@gctp/shared/auth";
 import { mergeCachesById } from "../planning/halo-caches.js";
@@ -48,7 +49,6 @@ import { CachePopup } from "./CachePopup.js";
 import { PARKING_MIN_ZOOM } from "./parking-zoom.js";
 import { isDragGesture } from "./pointer-drag.js";
 import type { SavedTourRef } from "../tours/saved-tour-footprints.js";
-import { refreshAfterFind } from "./refresh-after-find.js";
 
 const CACHES_SOURCE = "gctp-caches";
 const CACHES_CIRCLE_LAYER = "gctp-caches-circle";
@@ -991,7 +991,7 @@ export function CachesLayer({
                 found = !found;
                 toggledSource = found ? (detail?.findSource ?? "manual") : null;
                 renderPopup();
-                refreshAfterFind(queryClient, id);
+                cachesChanged(queryClient, id);
               } catch (err) {
                 console.error("toggle found failed", err);
               }
