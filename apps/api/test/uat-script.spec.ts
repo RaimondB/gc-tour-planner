@@ -653,8 +653,8 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       it("says 'behind' once, and nothing about main's migrations", async () => {
         const result = await uat("check claude/x", (w) => {
           w.behind = 1;
-          w.migrations[MAIN] = [FIRST, SECOND];
-          w.migrations[NEW] = [FIRST, THIRD];
+          w.migrations[MAIN] = [FIRST, THIRD];
+          w.migrations[NEW] = [FIRST, SECOND];
           unfinished(w);
         });
         expect(result.stderr).toBe(
@@ -819,6 +819,23 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
         `can't run: give it a newer number`,
     ],
     [
+      "given a new migration older than main's last, which UAT lacks",
+      (w) => {
+        w.migrations[MAIN] = [FIRST, THIRD];
+        w.migrations[NEW] = [FIRST, SECOND, THIRD];
+      },
+      `the migration ${SECOND} is older than one on main: give it a newer number`,
+    ],
+    [
+      "given a new migration older than the last of both UAT and main",
+      (w) => {
+        w.migrations[MAIN] = w.migrations[OLD] = w.applied = [FIRST, THIRD];
+        w.migrations[NEW] = [FIRST, SECOND, THIRD];
+      },
+      `the migration ${SECOND} is older than one that UAT already has, so it ` +
+        `can't run: give it a newer number`,
+    ],
+    [
       "given a merged migration older than UAT's last",
       (w) => {
         w.migrations[MAIN] = [FIRST, SECOND];
@@ -883,6 +900,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
         w.migrations[MAIN] = [FIRST, SECOND];
         w.migrations[NEW] = [FIRST, SECOND];
         if (onUat) w.migrations[OLD] = w.applied = [FIRST, SECOND];
+        w.prs[0].unfinished = ["build"]; // no reason of its own next to this one
         change(w);
       };
       const reason =
@@ -898,6 +916,11 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
         [
           `given a branch that renames ${when}`,
           merged((w) => (w.migrations[NEW] = [FIRST, THIRD])),
+          reason,
+        ],
+        [
+          `given a branch that gives an older number to ${when}`,
+          merged((w) => (w.migrations[NEW] = ["1000000000000_second", FIRST])),
           reason,
         ],
         [
@@ -940,9 +963,17 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       { DATABASE_URL: `postgresql://gctp:${SECRET}@elsewhere/gctp` },
     ],
   ];
+  /** The one reason, and no other next to it. A "Stop" at once has no list. */
+  const expectOnly = (stderr: string, reason: string) => {
+    expect(stderr).toContain(reason);
+    const listed = stderr.match(/\n {2}- /g) ?? [];
+    expect(listed.length, stderr).toBe(
+      /yet:|not changed:/.test(stderr) ? 1 : 0,
+    );
+  };
   it.each(unfit)("refuses when %s", async (_, change, reason, env) => {
     const checked = await uat("check claude/x", change, { env });
-    expect(checked.stderr).toContain(reason);
+    expectOnly(checked.stderr, reason);
     expect(checked.stdout).not.toContain("pnpm uat deploy");
     expect(checked.status).toBe(1);
     const pending = world();
@@ -952,7 +983,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
     );
     const line = [DEPLOY, ...names.map((m) => `--migration ${m}`)].join(" ");
     const deployed = await uat(line, change, { env });
-    expect(deployed.stderr).toContain(reason);
+    expectOnly(deployed.stderr, reason);
     expect(deployed.status).toBe(1);
     expectUntouched(deployed);
     expect(deployed.calls.join()).not.toMatch(/ build | up |pg_dump/);

@@ -816,17 +816,31 @@ async function migrationProblems({ main, commit }, uat, isBehind) {
     );
   }
   const newest = Math.max(...applied.map(time));
+  const newestOnMain = Math.max(...merged.names.map(time));
+  // Next to a spoiled one, a new one can be the same migration under another
+  // name. Putting it back makes another commit, so the new ones wait for that.
+  const added =
+    spoiled.length > 0
+      ? []
+      : pending.filter((name) => !merged.names.includes(name));
   for (const name of pending) {
+    const isMerged = merged.names.includes(name);
+    if (!isMerged && !added.includes(name)) continue;
     if (!/^\d{13}_[\w-]+$/.test(name)) {
       problems.push(`the migration name ${JSON.stringify(name)} is not valid`);
     } else if (time(name) < newest) {
       problems.push(
-        merged.names.includes(name)
+        isMerged
           ? `the merged migration ${name} is older than one that UAT already ` +
               `has, so it can't run: UAT's backup from before that one must be ` +
               `restored first, with the owner's OK`
           : `the migration ${name} is older than one that UAT already has, so ` +
               `it can't run: give it a newer number`,
+      );
+    } else if (!isMerged && !isBehind && time(name) < newestOnMain) {
+      // Production can have main's newest already, and then refuses this one.
+      problems.push(
+        `the migration ${name} is older than one on main: give it a newer number`,
       );
     }
   }
@@ -839,7 +853,6 @@ async function migrationProblems({ main, commit }, uat, isBehind) {
     }
     problems.push(...(await backupProblems()));
   }
-  const added = pending.filter((name) => !merged.names.includes(name));
   return { problems, pending, added, warnings: changed.warnings };
 }
 

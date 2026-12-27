@@ -56,10 +56,11 @@ Keep PRs small enough to review in one sitting (~400 lines diff is a rough north
 - **0 required approvals** while this is a solo project: you can't approve your own PR, so `owner-approval` does that job. Raise this once there are collaborators.
 - Conversation resolution is required before merge.
 
-**A PR with a new migration first gets one extra look,** also when it skips UAT: run `pnpm uat check <branch>` in the main folder on the UAT host, just before step 1. It finds an edit [after UAT ran the migration](migrations.md#when-a-migration-is-final) and migrations that would merge in the wrong order. It only reads and needs no Allow. `pnpm land` doesn't do this for you.
+**A PR that changes anything in `packages/db/migrations/` first gets one extra look,** also when it skips UAT: run `pnpm uat check <branch>` in the main folder on the UAT host, just before step 1. It finds a changed [final migration](migrations.md#when-a-migration-is-final) and migrations that would merge in the wrong order. It only reads and needs no Allow. `pnpm land` doesn't do this for you.
 
 - Solve every reason that is about a migration before you go on. Its warnings under "Look at this first" are about migrations too: tell the owner.
-- For a PR that skips UAT, the other reasons don't count, such as a missing setting or a change to another service.
+- For a PR that skips UAT, these reasons don't count: a missing setting, a change to another service, a network or a volume, `api`, `jobs` or `web` that isn't running, and everything about `UAT_BACKUP_DIR`, the backup's space and `DATABASE_URL`.
+- When it stops without the list "can't go to UAT yet", such as when UAT's database isn't running, it hasn't looked at the migrations. Solve that and run it again.
 
 Land a PR with two commands ([scripts/land.mjs](../../scripts/land.mjs)):
 
