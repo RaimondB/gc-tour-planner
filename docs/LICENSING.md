@@ -164,7 +164,7 @@ If you find an incompatible license, or if the check fails, **don't skip it**. E
 | Inter font        | OFL 1.1                       | UI font                                                         |
 | Groundspeak data  | Proprietary                   | User-uploaded only, per-owner isolated                          |
 | Groundspeak icons | Proprietary                   | **Never bundled**                                               |
-| argon2 / jose     | MIT                           | M6 auth: password hashing + session signing (§3.10)            |
+| argon2 / jose     | MIT                           | M6 auth: password hashing + Google `id_token` checks (§3.10)   |
 | @nestjs/throttler | MIT                           | M6 auth: login rate limiting (§3.10)                            |
 | h3-js             | Apache-2.0                    | Data-age map: H3 hexagon binning in the API (ADR-0049)          |
 | @tanstack/react-router | MIT                      | M6 web routing: public vs. protected views (§3.10)             |

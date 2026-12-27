@@ -364,12 +364,13 @@ describe("sign-in requests (PostGIS + Valkey via Testcontainers)", () => {
     async (path) => {
       const email = newEmail();
       if (path === "/auth/login") await register(email);
-      const res = await http()
-        .post(path)
-        .type("form")
-        .send({ email, password: PASSWORD, displayName: "Person" });
-      expect(res.status).toBe(400);
-      expect(res.headers["set-cookie"]).toBeUndefined();
+      const fields = { email, password: PASSWORD, displayName: "Person" };
+      const urlencoded = await http().post(path).type("form").send(fields);
+      const multipart = await http().post(path).field(fields);
+      for (const res of [urlencoded, multipart]) {
+        expect(res.status).toBe(400);
+        expect(res.headers["set-cookie"]).toBeUndefined();
+      }
     },
   );
 });

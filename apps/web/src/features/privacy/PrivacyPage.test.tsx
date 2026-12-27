@@ -129,7 +129,7 @@ describe("other services in the policy follow the configuration", () => {
     expect(
       screen.getByText(/^Technical data:/).parentElement?.textContent,
     ).toContain(
-      "both strictly necessary. While you sign in with Google there is a third cookie, for at most 10 minutes. It checks that you finish in the same browser. A sign-in session ends",
+      "until you sign out, for up to 180 days. While you sign in with Google there is a third cookie, for at most 10 minutes. It checks that you finish in the same browser. To stop abuse",
     );
     expect(
       screen.getByText(/Garmin \(Garmin Connect app\):/).parentElement

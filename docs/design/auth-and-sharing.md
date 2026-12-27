@@ -33,7 +33,7 @@ FR-P4 originally specified "JWT in httpOnly cookie". Valkey is already a load-be
 
 Double-submit cookie (stateless, fits the `SameSite=Lax` defense-in-depth posture): a non-httpOnly `csrf` cookie is read by the client and echoed in an `X-CSRF-Token` header; the server compares the two. Required on all state-changing methods (POST/PATCH/DELETE). Exempt: every `GET`, plus `GET /shared/:slug` and `GET /auth/me`. `SameSite=Lax` already blocks cross-site POST; the token is belt-and-suspenders (NFR-11).
 
-Sign-in and sign-up have no token to compare yet. They accept only JSON: the app is created without Nest's own body parsers (`APP_OPTIONS`), and `useBodyParsers` adds JSON, and WebP for the tour picture. Any other body, such as a form, isn't read, so these routes answer `400`. File uploads are read by their own routes.
+Sign-in and sign-up accept only JSON: the app is created without Nest's own body parsers (`APP_OPTIONS`), and `useBodyParsers` adds JSON, and WebP for the tour picture. Any other body, such as a form, isn't read, so these routes answer `400`. File uploads are read by their own routes.
 
 ## 5. Password hashing
 

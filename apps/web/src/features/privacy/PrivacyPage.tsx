@@ -255,21 +255,22 @@ export function PrivacyPolicy({
         </li>
         <li>
           <strong>Technical data:</strong> two cookies — your sign-in session
-          and a security token — both strictly necessary.{" "}
+          and a security token — both strictly necessary. A sign-in session ends
+          after {days(SESSION_IDLE_DAYS)} without use, and{" "}
+          {days(SESSION_MAX_DAYS)} after you signed in at the latest. The
+          cookies stay in your browser until you sign out, for up to{" "}
+          {days(SESSION_MAX_DAYS)}.{" "}
           {facts.services.googleSignIn && (
             <>
               While you sign in with Google there is a third cookie, for at most
               10 minutes. It checks that you finish in the same browser.{" "}
             </>
           )}
-          A sign-in session ends after {days(SESSION_IDLE_DAYS)} without use,
-          and {days(SESSION_MAX_DAYS)} after you signed in at the latest. The
-          cookies stay in your browser until you sign out, for up to{" "}
-          {days(SESSION_MAX_DAYS)}. To stop abuse, requests are counted per IP
-          address for a few minutes. The web server logs each request with a{" "}
-          <em>shortened</em> IP address (its last part removed), the page
-          requested and, from a watch app, the app version and watch model;
-          these logs are deleted after {days(facts.logRetentionDays)}.{" "}
+          To stop abuse, requests are counted per IP address for a few minutes.
+          The web server logs each request with a <em>shortened</em> IP address
+          (its last part removed), the page requested and, from a watch app, the
+          app version and watch model; these logs are deleted after{" "}
+          {days(facts.logRetentionDays)}.{" "}
           {facts.services.googleSignIn && (
             <>
               If a first Google sign-in is interrupted, we remember for at most
