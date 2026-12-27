@@ -12,6 +12,7 @@ import type { Database } from "@gctp/db";
 import { type Kysely } from "kysely";
 import { DatabaseModule } from "../database/database.module.js";
 import { KYSELY } from "../database/database.tokens.js";
+import { FileReadingModule } from "../file-reading/file-reading.module.js";
 import { GpxModule } from "../gpx/gpx.module.js";
 import { IngestController } from "./ingest.controller.js";
 import {
@@ -59,7 +60,7 @@ class IngestOwnerCheck implements OnApplicationBootstrap {
  * ingest; adds only the bearer-auth surface for external source adapters.
  */
 @Module({
-  imports: [DatabaseModule, GpxModule],
+  imports: [DatabaseModule, FileReadingModule, GpxModule],
   controllers: [IngestController],
   providers: [
     ingestConfigProvider,

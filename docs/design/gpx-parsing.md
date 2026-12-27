@@ -1,8 +1,9 @@
 # GPX parsing
 
-Lives at `packages/shared/src/gpx/parse.ts`. Pure function, used identically from `apps/api` (upload) and potentially from `apps/web` (preview).
+Lives at `packages/shared/src/gpx/parse.ts`. Pure function. The API runs it in a worker thread, one file at a time ([ADR-0014](../adr/0014-planner-compute-worker-pool.md)).
 
-- Streams via `sax` / `htmlparser2` — never buffers > 1 MB.
+- Reads the whole file at once with `fast-xml-parser`. A realistic file of 62 MB needs about 370 MB of memory.
+- Limits ([FR-I25](../requirements/ingest.md), values in `batch.ts`): the `<wpt` tags are counted first, and a file with more than 20,000 is refused without parsing it. Names are cut at 200 characters, hints and waypoint notes at 5,000. A cache or waypoint with a code over 100 characters is skipped with a warning. At most 100 warnings are kept, plus one with the total.
 - Recognized extensions: `groundspeak:cache`, `groundspeak:attributes`, `groundspeak:short_description`, `groundspeak:long_description`.
 - Additional waypoints: any `<wpt>` whose name starts with `PK` / `RP` / `ST` etc. _or_ whose `<sym>` is one of {`Parking Area`, `Reference Point`, `Stages of a Multicache`, `Trailhead`, `Final Location`, `Question to Answer`}. Map symbol → internal `type`.
 - Output: `{ caches: ParsedCache[]; waypoints: ParsedWaypoint[]; warnings: string[] }`. No DB side effects — the caller upserts.

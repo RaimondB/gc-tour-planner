@@ -20,7 +20,7 @@ import {
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
-import { makeUser } from "./integration-helpers.js";
+import { gpxReader, makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -65,6 +65,7 @@ describe("GPX staleness guard + upload stats (PR2)", () => {
       new GpxRepository(pg.db),
       new GpxStorageService(dir),
       queueStub as unknown as Queue,
+      gpxReader,
     );
   });
 

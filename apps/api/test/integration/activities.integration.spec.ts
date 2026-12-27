@@ -24,6 +24,7 @@ import { UsersRepository } from "../../src/auth/users.repository.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { FreshnessRepository } from "../../src/freshness/freshness.repository.js";
 import type { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
+import { gpxReader } from "./integration-helpers.js";
 import { PlacesRepository } from "../../src/osm/places.repository.js";
 import { PrivacyRepository } from "../../src/privacy/privacy.repository.js";
 import {
@@ -154,6 +155,7 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
       new PlacesRepository(pg.db),
       privacy,
       registry,
+      gpxReader,
     );
     service.onModuleInit();
   }, 120_000);
@@ -492,6 +494,7 @@ describe("imported walks (ADR-0044, PostGIS via Testcontainers)", () => {
       } as unknown as PlacesRepository,
       privacy,
       new ConsentPurgeRegistry(),
+      gpxReader,
     );
     const unnamed = xml.replace("<name>Test walk</name>", "");
     const created = await failing.create(me, unnamed, "gpx", { outcomes: [] });

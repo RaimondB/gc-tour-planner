@@ -25,7 +25,7 @@ import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
 import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
 import { SavedToursService } from "../../src/tours/saved-tours.service.js";
-import { makeUser } from "./integration-helpers.js";
+import { gpxReader, makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -106,6 +106,7 @@ describe("probably archived caches (ADR-0058)", () => {
       new GpxRepository(pg.db),
       new GpxStorageService(dir),
       queueStub as unknown as Queue,
+      gpxReader,
     );
   });
 

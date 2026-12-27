@@ -10,6 +10,7 @@ import {
   type OnModuleInit,
 } from "@nestjs/common";
 import { Activities, type Tours } from "@gctp/shared";
+import { GpxReader } from "../file-reading/gpx-reader.service.js";
 import { PlacesRepository } from "../osm/places.repository.js";
 import {
   ConsentPurgeRegistry,
@@ -88,6 +89,7 @@ export class ActivitiesService implements OnModuleInit {
     private readonly places: PlacesRepository,
     private readonly privacy: PrivacyService,
     private readonly purges: ConsentPurgeRegistry,
+    private readonly reader: GpxReader,
   ) {}
 
   onModuleInit(): void {
@@ -99,9 +101,9 @@ export class ActivitiesService implements OnModuleInit {
   /** Parse and analyse a walk; stores nothing, so needs no consent. */
   async preview(
     ownerId: string,
-    xml: string,
+    gpx: string | Uint8Array,
   ): Promise<Activities.ActivityPreview> {
-    const walk = await this.analyse(ownerId, xml);
+    const walk = await this.analyse(ownerId, gpx);
     const matches = await this.matches(ownerId, walk);
     const byId = new Map(walk.near.map((c) => [Number(c.id), c]));
     const startedMs = Date.parse(walk.track.startedAt);
@@ -149,7 +151,7 @@ export class ActivitiesService implements OnModuleInit {
    */
   async create(
     ownerId: string,
-    xml: string,
+    gpx: string | Uint8Array,
     source: Activities.ActivitySource,
     fields: Activities.CreateActivityFields,
   ): Promise<Activities.CreatedActivity> {
@@ -159,7 +161,7 @@ export class ActivitiesService implements OnModuleInit {
         code: "walks_consent_required",
       });
     }
-    const walk = await this.analyse(ownerId, xml);
+    const walk = await this.analyse(ownerId, gpx);
     if (fields.tourId && !(await this.tours.findById(ownerId, fields.tourId)))
       throw new NotFoundException("Tour not found");
     return this.store(ownerId, walk, {
@@ -614,15 +616,14 @@ export class ActivitiesService implements OnModuleInit {
     });
   }
 
-  private async analyse(ownerId: string, xml: string): Promise<ParsedWalk> {
-    let track: Activities.ParsedTrack;
-    try {
-      track = Activities.parseGpxTrack(xml);
-    } catch (err) {
-      if (err instanceof Activities.TrackParseError)
-        throw new BadRequestException(err.message);
-      throw err;
-    }
+  private async analyse(
+    ownerId: string,
+    gpx: string | Uint8Array,
+  ): Promise<ParsedWalk> {
+    const reading = await this.reader.readTrack(ownerId, gpx);
+    if (reading.status === "unreadable")
+      throw new BadRequestException(reading.message);
+    const { track } = reading;
     if (track.points.length > MAX_POINTS)
       throw new BadRequestException("This walk is too long to import.");
     return this.analyseTrack(ownerId, track);

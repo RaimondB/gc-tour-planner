@@ -26,7 +26,7 @@ import {
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
-import { makeUser } from "./integration-helpers.js";
+import { gpxReader, makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -64,7 +64,12 @@ describe("GPX upload dedup (FR-I12)", () => {
     xml = await readFile(SAMPLE_GPX, "utf8");
     const repo = new GpxRepository(pg.db);
     const storage = new GpxStorageService(dir);
-    service = new GpxService(repo, storage, queueStub as unknown as Queue);
+    service = new GpxService(
+      repo,
+      storage,
+      queueStub as unknown as Queue,
+      gpxReader,
+    );
   });
 
   beforeEach(async () => {

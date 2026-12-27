@@ -19,17 +19,12 @@ import {
   ApiSecurity,
   ApiTags,
 } from "@nestjs/swagger";
+import { GPX_MAX_FILE_BYTES } from "@gctp/shared/gpx";
 import { MachineAuth } from "../auth/machine-auth.decorator.js";
+import { AccountTurn } from "../file-reading/account-turn.interceptor.js";
 import { GpxService, type GpxUploadResult } from "../gpx/gpx.service.js";
 import { CurrentIngestActor, IngestAuthGuard } from "./ingest-auth.guard.js";
 import type { IngestActor } from "./ingest-token-resolver.js";
-
-/**
- * Hard cap on raw GPX size, matching the browser upload endpoint
- * (`gpx.controller.ts`). A 1000-cache PQ lands ~10-30 MB and a full "My Finds"
- * ~40-60 MB, so 64 MB covers realistic Groundspeak exports with headroom.
- */
-const MAX_GPX_BYTES = 64 * 1024 * 1024;
 
 /**
  * Machine ingestion API (FR-I14, ADR-0033). Lets a trusted non-browser client
@@ -70,8 +65,15 @@ export class IngestController {
     description:
       "GPX parsed and caches upserted under the token owner. Returns the upload id, counts, and any parser warnings.",
   })
+  @ApiResponse({
+    status: 429,
+    description:
+      "`code: too_many_imports`: too many uploads of the owner wait already, or this one waited too long (FR-I25).",
+  })
+  // The owner's turn and the size limits as in the browser, but no hourly limit.
   @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: MAX_GPX_BYTES } }),
+    AccountTurn((req) => req.ingestActor!.ownerId),
+    FileInterceptor("file", { limits: { fileSize: GPX_MAX_FILE_BYTES } }),
   )
   async upload(
     @CurrentIngestActor() actor: IngestActor,
@@ -82,12 +84,11 @@ export class IngestController {
   ): Promise<GpxUploadResult> {
     if (!file)
       throw new BadRequestException('Multipart field "file" is required');
-    const xml = file.buffer.toString("utf8");
     const markAsFound = markAsFoundRaw === "true" || markAsFoundRaw === "1";
     const force = forceRaw === "true" || forceRaw === "1";
     const solvedCoordinates =
       solvedCoordinatesRaw === "true" || solvedCoordinatesRaw === "1";
-    return this.gpx.ingest(actor.ownerId, file.originalname, xml, {
+    return this.gpx.ingest(actor.ownerId, file.originalname, file.buffer, {
       markAsFound,
       force,
       solvedCoordinates,

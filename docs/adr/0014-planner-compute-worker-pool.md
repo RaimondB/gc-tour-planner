@@ -62,6 +62,36 @@ structuredClone-safe (TSP ≤ 50×50 ≈ 20 KB; cluster context ≈ 150 KB incl.
   `pool.destroy()`); `main.ts` gains `app.enableShutdownHooks()` so SIGTERM drains
   instead of hard-killing workers mid-task.
 
+### Addition (2026-12-27): file reading in a separate worker
+
+Unzipping and parsing an uploaded file is CPU work too: seconds for a large
+one. `GpxReader` (`apps/api/src/file-reading/`) does it in a second piscina
+pool, with **one thread**, **768 MB** of heap and **30 s** per file. It reads
+GPX files, the files of a zip, and recorded walks.
+
+- **Not the planner's pool.** A large file would hold up plans, and the memory
+  limit should hold for reading only. A file that needs more time or memory
+  ends its worker; the next file gets a new one.
+- **Why 768 MB.** A realistic file of 62 MB needs about 370 MB of heap. It
+  failed with 256 MB and worked with 512 MB. The worker stops after a minute
+  without work, which frees the memory.
+- **Bytes are handed over, not copied.** An opened zip is shared memory, so
+  each of its files can be read without sending the zip again.
+- **Turns.** `Turns` gives an account one upload at a time, before the request's
+  body is received, so waiting uploads aren't in memory. Another `Turns` lets
+  the worker read one file at a time with the accounts in rotation. Both count
+  in the process, which is enough because one API process runs. With more
+  processes, each would have its own turns; the hourly limit is in Valkey and
+  would still hold ([FR-I25](../requirements/ingest.md)).
+- **Saving stays on the main thread**, because it mostly waits for Postgres.
+  Before the check of
+  [ADR-0058](0058-caches-probably-archived-by-staleness.md), the import asks
+  Postgres how many caches it expects this account to have. When that is less
+  than half of what the account has (from 1,000 caches on), the import runs
+  `ANALYZE caches`; otherwise the check would compare all of them with each
+  other. It takes about a second and blocks no reads or writes. Going by the
+  size of the import isn't enough: an account can also grow by many small files.
+
 ## Consequences
 
 ### Wins

@@ -9,6 +9,7 @@ Each module is a folder under `apps/api/src/`; most export a `*.module.ts`. DI k
 | `config` | Settings from env that more than one module reads. A setting of one module stays in that module. |
 | `database` | The Kysely connection and its DI token. |
 | `queues` | The BullMQ queues: names, connection, retry settings, and the payload types that the sender and the worker share. |
+| `file-reading` | Reads uploaded files in a worker thread, and gives uploads their turns ([ADR-0014](../adr/0014-planner-compute-worker-pool.md), [FR-I25](../requirements/ingest.md)). |
 
 **The features.**
 
@@ -16,7 +17,7 @@ Each module is a folder under `apps/api/src/`; most export a `*.module.ts`. DI k
 |---|---|---|
 | `auth` | Local (argon2id) + Google OAuth. **Valkey-backed sessions** keyed by an opaque id in an httpOnly `SameSite=Lax` cookie + double-submit CSRF. A **global `JwtAuthGuard`** (M6-α, live) authenticates every route by default; `@Public()` exempts the enumerated no-auth set. The old `DevUserMiddleware` is replaced by an `AUTH_DEV_BYPASS=1` path in the guard (non-prod only, for dev + e2e), for requests without a valid session. | Holds no third-party API creds; no OAuth tokens persisted (OAuth uses `jose` + native `fetch`, no extra library). Session model + the public-endpoint inventory: [design/auth-and-sharing.md](../design/auth-and-sharing.md), [ADR-0021](../adr/0021-auth-and-session-strategy.md). GC partner key lives in env, injected only into `sources/gc-com`. |
 | `caches` | `GET /caches` — spatial+filter query against PostGIS; returns rows + a `clustersHint` grid bucket. | Hard filters → SQL `WHERE`. Soft preferences → not applied here; the planner consumes them. |
-| `gpx` | `POST /gpx/upload` multipart. Streams to the shared parser, upserts caches + additional waypoints. | Parser lives in `packages/shared/gpx/`. Per-user ownership enforced in the service, not the parser. |
+| `gpx` | `POST /gpx/upload` and `/gpx/upload-zip`. Upserts caches + additional waypoints, keeps the originals, counts files for the hourly limit. | Parser lives in `packages/shared/gpx/`, and `file-reading` runs it. Per-user ownership enforced in the service, not the parser. |
 | `ingest` | Machine ingestion: GPX uploads with a bearer token instead of a session ([ADR-0033](../adr/0033-machine-ingestion-api.md)). | The owner comes from the token, never from the request. The import itself is `gpx`. |
 | `osm` | Landuse, parking facilities, car roads and place names from OpenStreetMap. | Read-only: one osm2pgsql pass outside the API fills the tables ([ADR-0009](../adr/0009-osm2pgsql-replaces-overpass.md), [ADR-0011](../adr/0011-osm-parking-facilities.md)). |
 | `routing` | OSRM client. Legs and matrices, both with `route_legs` memoization. | All OSRM calls go through here so the cache is centralized. |

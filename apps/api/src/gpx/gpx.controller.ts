@@ -8,6 +8,7 @@ import {
   Get,
   Post,
   UploadedFile,
+  UseFilters,
   UseInterceptors,
 } from "@nestjs/common";
 import { FileInterceptor } from "@nestjs/platform-express";
@@ -21,26 +22,40 @@ import {
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthUser } from "../auth/auth.types.js";
 import {
+  GPX_MAX_FILE_BYTES,
   isZipBytes,
   type GpxZipUploadResult,
   type LatestImport,
 } from "@gctp/shared/gpx";
+import { AccountTurn } from "../file-reading/account-turn.interceptor.js";
 import { GpxService, type GpxUploadResult } from "./gpx.service.js";
+import { ImportHourFullFilter, ImportHourInterceptor } from "./import-hour.js";
+import { UploadsService } from "./uploads.service.js";
 
 /**
- * Hard cap on raw GPX upload size. PQ files scale roughly with cache
- * count × ~10-50 KB per cache (logs + attributes + waypoints), so a
- * 1000-cache PQ lands around 10-30 MB and a full "My Finds" can push
- * 40-60 MB. 64 MB covers realistic Groundspeak exports with headroom
- * and stays well within Nest's in-memory multer buffer comfort zone
- * on a 1 GB-capped api container.
+ * In front of an upload, in this order: the account's turn, room in its hour,
+ * and only then the body (FR-I25).
  */
-const MAX_GPX_BYTES = 64 * 1024 * 1024;
+const UPLOAD_INTERCEPTORS = [
+  AccountTurn((req) => req.user!.id),
+  ImportHourInterceptor,
+  FileInterceptor("file", { limits: { fileSize: GPX_MAX_FILE_BYTES } }),
+];
+
+const TOO_MANY_RESPONSE = {
+  status: 429,
+  description:
+    "`code: import_hour_full`: the account imported its files for this hour; `Retry-After` has the seconds to wait. `code: too_many_imports`: too many uploads of the account wait already, or this one waited too long (FR-I25).",
+};
 
 @ApiTags("gpx")
 @Controller("gpx")
+@UseFilters(ImportHourFullFilter)
 export class GpxController {
-  constructor(private readonly service: GpxService) {}
+  constructor(
+    private readonly service: GpxService,
+    private readonly uploads: UploadsService,
+  ) {}
 
   @Get("latest-import")
   @ApiOperation({
@@ -94,9 +109,8 @@ export class GpxController {
     description:
       "GPX parsed and caches upserted. Returns the upload id, counts (caches, waypoints, finds), and any parser warnings.",
   })
-  @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: MAX_GPX_BYTES } }),
-  )
+  @ApiResponse(TOO_MANY_RESPONSE)
+  @UseInterceptors(...UPLOAD_INTERCEPTORS)
   async upload(
     @CurrentUser() user: AuthUser,
     @UploadedFile() file: Express.Multer.File | undefined,
@@ -106,12 +120,11 @@ export class GpxController {
   ): Promise<GpxUploadResult> {
     if (!file)
       throw new BadRequestException('Multipart field "file" is required');
-    const xml = file.buffer.toString("utf8");
     const markAsFound = markAsFoundRaw === "true" || markAsFoundRaw === "1";
     const force = forceRaw === "true" || forceRaw === "1";
     const solvedCoordinates =
       solvedCoordinatesRaw === "true" || solvedCoordinatesRaw === "1";
-    return this.service.ingest(user.id, file.originalname, xml, {
+    return this.uploads.uploadFile(user.id, file.originalname, file.buffer, {
       markAsFound,
       force,
       solvedCoordinates,
@@ -143,9 +156,8 @@ export class GpxController {
       "`{ files: [{ name, kind, status: done|error|rejected, result, message }] }` — `result` has the POST /gpx/upload shape.",
   })
   @ApiResponse({ status: 400, description: "Not a zip, or a corrupt zip." })
-  @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: MAX_GPX_BYTES } }),
-  )
+  @ApiResponse(TOO_MANY_RESPONSE)
+  @UseInterceptors(...UPLOAD_INTERCEPTORS)
   async uploadZip(
     @CurrentUser() user: AuthUser,
     @UploadedFile() file: Express.Multer.File | undefined,
@@ -154,14 +166,9 @@ export class GpxController {
   ): Promise<GpxZipUploadResult> {
     if (!file)
       throw new BadRequestException('Multipart field "file" is required');
-    const bytes = new Uint8Array(
-      file.buffer.buffer,
-      file.buffer.byteOffset,
-      file.buffer.byteLength,
-    );
-    if (!isZipBytes(bytes))
+    if (!isZipBytes(file.buffer))
       throw new BadRequestException("The uploaded file is not a zip");
-    return this.service.ingestZip(user.id, file.originalname, bytes, {
+    return this.uploads.uploadZip(user.id, file.originalname, file.buffer, {
       markAsFound: markAsFoundRaw === "true" || markAsFoundRaw === "1",
       solvedCoordinates:
         solvedCoordinatesRaw === "true" || solvedCoordinatesRaw === "1",

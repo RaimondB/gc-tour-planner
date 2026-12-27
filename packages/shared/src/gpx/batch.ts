@@ -10,13 +10,71 @@ import { unzipSync } from "fflate";
  * strings in, no Blob/Buffer/IO.
  */
 
-/** Per-GPX cap: the server's multipart limit on `POST /gpx/upload`. */
+/*
+ * The limits on imports. This is the only place that sets them; the docs
+ * explain them in FR-I25.
+ */
+
+/**
+ * Per GPX file, and per upload request. The web server in front of the API has
+ * the same limit of its own (`client_max_body_size` in infra/nginx.conf).
+ */
 export const GPX_MAX_FILE_BYTES = 64 * 1024 * 1024;
 export const GPX_MAX_ZIP_MEMBERS = 20;
 /** Uncompressed total per zip (and per browser batch). */
 export const GPX_MAX_BATCH_BYTES = 128 * 1024 * 1024;
 /** How much of a file is sniffed to classify it. */
 export const GPX_SNIFF_BYTES = 64 * 1024;
+/** Caches and waypoints in one file, together. */
+export const GPX_MAX_POINTS = 20_000;
+/** Warnings listed per file; one more line gives the total. */
+export const GPX_MAX_WARNINGS = 100;
+/** A longer name is cut here. */
+export const GPX_MAX_NAME_LENGTH = 200;
+/** A longer hint or waypoint note is cut here. */
+export const GPX_MAX_TEXT_LENGTH = 5_000;
+/** A cache or waypoint with a longer code is skipped, with a warning. */
+export const GPX_MAX_CODE_LENGTH = 100;
+/** Caches per account, all files together. */
+export const MAX_CACHES_PER_ACCOUNT = 100_000;
+/** Files per account in {@link IMPORT_WINDOW_MS}, from the first file on. */
+export const IMPORT_FILES_PER_HOUR = 100;
+export const IMPORT_WINDOW_MS = 60 * 60 * 1000;
+/** Original files kept per account, compressed; the oldest go first. */
+export const MAX_ORIGINALS_BYTES = 500 * 1024 * 1024;
+
+const written = (n: number): string => n.toLocaleString("en-US");
+
+/** What a user sees when a limit refuses a file or a request. */
+export const IMPORT_TEXTS = {
+  tooManyPoints: `Too big: a file can hold up to ${written(GPX_MAX_POINTS)} caches and waypoints. Split it into smaller files.`,
+  tooSlow: "This file takes too long to read. Split it into smaller files.",
+  accountFull: `Not imported: an account can hold up to ${written(MAX_CACHES_PER_ACCOUNT)} caches, and this file would go over that.`,
+  /** The web app adds when to go on, from the answer's `Retry-After`. */
+  hourFull: `You can import ${IMPORT_FILES_PER_HOUR} files an hour.`,
+  tooManyWaiting:
+    "Too many imports at once. Wait until one is ready, then try again.",
+};
+
+/**
+ * The `code` of a 429 answer to an upload. `import_hour_full` comes with
+ * `Retry-After` in seconds.
+ */
+export const IMPORT_REFUSALS = {
+  hourFull: "import_hour_full",
+  tooManyWaiting: "too_many_imports",
+} as const;
+
+/**
+ * More caches and waypoints than one file may hold? Counts the `<wpt` tags, so
+ * a file that is too big is refused without parsing it.
+ */
+export function hasTooManyPoints(gpx: string): boolean {
+  let count = 0;
+  for (let i = gpx.indexOf("<wpt"); i !== -1; i = gpx.indexOf("<wpt", i + 4))
+    if (++count > GPX_MAX_POINTS) return true;
+  return false;
+}
 
 export type GpxFileKind = "caches" | "waypoints" | "rejected";
 

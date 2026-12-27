@@ -3,6 +3,7 @@
 
 import { Injectable, Logger } from "@nestjs/common";
 import { parseGpx } from "@gctp/shared/gpx";
+import { AccountFullException } from "../../gpx/gpx.service.js";
 import { AdventureLabEnricher } from "./al-enricher.service.js";
 import { AdventureLabSyncCoverageRepository } from "./al-sync-coverage.repository.js";
 import { initialTiles, splitCircle, type Circle } from "./sync-tiles.js";
@@ -123,12 +124,20 @@ export class AdventureLabAreaSync {
       let cutShort = fetched.kind === "error";
       if (fetched.kind === "ok") {
         progress("importing");
-        const r = await this.enricher.importAreaGpx(
-          ownerId,
-          fetched.gpx,
-          gcUserGuid,
-          () => progress("completion"),
-        );
+        let r: Awaited<ReturnType<AdventureLabEnricher["importAreaGpx"]>>;
+        try {
+          r = await this.enricher.importAreaGpx(
+            ownerId,
+            fetched.gpx,
+            gcUserGuid,
+            () => progress("completion"),
+          );
+        } catch (err) {
+          if (!(err instanceof AccountFullException)) throw err;
+          // Other parts may hold only stages the account has already.
+          complete = false;
+          continue;
+        }
         importedCaches += r.importedCaches;
         crossedOff += r.crossedOff;
         cutShort = adventureCount(fetched.gpx) >= TILE_LIMIT_ADVENTURES;

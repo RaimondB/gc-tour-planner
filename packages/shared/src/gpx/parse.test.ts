@@ -382,6 +382,53 @@ describe("parseGpx", () => {
     expect(caches.find((c) => c.code === "LCDONE1")?.found).toBe(false);
     expect(caches.find((c) => c.code === "LCDONE2")?.found).toBe(true);
   });
+
+  describe("long texts", () => {
+    const gpx = (wpts: string) => `<?xml version="1.0"?>
+      <gpx xmlns="http://www.topografix.com/GPX/1/0"
+           xmlns:groundspeak="http://www.groundspeak.com/cache/1/0/1">${wpts}</gpx>`;
+    const cache = (code: string, name: string, hint = "") => `
+      <wpt lat="52" lon="5"><name>${code}</name><sym>Geocache</sym>
+        <groundspeak:cache id="1"><groundspeak:name>${name}</groundspeak:name>
+          <groundspeak:type>Traditional Cache</groundspeak:type>
+          <groundspeak:encoded_hints>${hint}</groundspeak:encoded_hints>
+        </groundspeak:cache></wpt>`;
+    const parking = (name: string, desc = "") =>
+      `<wpt lat="52" lon="5"><name>${name}</name><desc>${desc}</desc><sym>Parking Area</sym></wpt>`;
+
+    it("cuts names, hints and notes", () => {
+      const { caches, waypoints } = parseGpx(
+        gpx(
+          cache("GC1", "n".repeat(300), "h".repeat(6000)) +
+            parking("PK GC1", "d".repeat(6000)),
+        ),
+      );
+      expect(caches[0]?.name).toBe("n".repeat(200));
+      expect(caches[0]?.hint).toBe("h".repeat(5000));
+      expect(waypoints[0]?.note).toBe("d".repeat(5000));
+    });
+
+    it("skips a cache or waypoint whose code is over 100 characters", () => {
+      const { caches, waypoints, warnings } = parseGpx(
+        gpx(
+          cache("G".repeat(101), "Too long") +
+            cache("G".repeat(100), "Just fits") +
+            parking("P".repeat(101)),
+        ),
+      );
+      expect(caches.map((c) => c.name)).toEqual(["Just fits"]);
+      expect(waypoints).toEqual([]);
+      expect(warnings).toHaveLength(2);
+    });
+
+    it("lists the first 100 warnings and the total", () => {
+      const { warnings } = parseGpx(
+        gpx(`<wpt lat="52" lon="5"><name>??</name></wpt>`.repeat(150)),
+      );
+      expect(warnings).toHaveLength(101);
+      expect(warnings.at(-1)).toMatch(/^150 warnings in total/);
+    });
+  });
 });
 
 describe("stripHtml", () => {

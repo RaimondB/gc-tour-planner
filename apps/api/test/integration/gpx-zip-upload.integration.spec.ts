@@ -27,7 +27,9 @@ import {
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
-import { makeUser } from "./integration-helpers.js";
+import type { ImportCount } from "../../src/gpx/import-count.service.js";
+import { UploadsService } from "../../src/gpx/uploads.service.js";
+import { gpxReader, makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -49,9 +51,14 @@ describe("GPX zip upload (FR-I21)", () => {
   let pg: PostgresFixture;
   let dir: string;
   let ownerId: string;
-  let service: GpxService;
+  let service: UploadsService;
   let caches: string;
   const queueStub = { add: vi.fn().mockResolvedValue(undefined) };
+  // The hourly count has its own tests (import-limits).
+  const countStub = {
+    reserve: vi.fn().mockResolvedValue("hour"),
+    giveBack: vi.fn().mockResolvedValue(undefined),
+  };
 
   const pqZip = (cachesXml = caches) =>
     zipSync({
@@ -65,10 +72,15 @@ describe("GPX zip upload (FR-I21)", () => {
     pg = await startPostgres();
     dir = await mkdtemp(join(tmpdir(), "gctp-zip-int-"));
     caches = await readFile(SAMPLE_GPX, "utf8");
-    service = new GpxService(
-      new GpxRepository(pg.db),
-      new GpxStorageService(dir),
-      queueStub as unknown as Queue,
+    service = new UploadsService(
+      new GpxService(
+        new GpxRepository(pg.db),
+        new GpxStorageService(dir),
+        queueStub as unknown as Queue,
+        gpxReader,
+      ),
+      gpxReader,
+      countStub as unknown as ImportCount,
     );
   });
 
@@ -82,7 +94,7 @@ describe("GPX zip upload (FR-I21)", () => {
   });
 
   it("ingests caches before waypoints, one result and one upload row per member", async () => {
-    const { files } = await service.ingestZip(ownerId, "4242.zip", pqZip());
+    const { files } = await service.uploadZip(ownerId, "4242.zip", pqZip());
 
     expect(files.map((f) => [f.name, f.kind, f.status])).toEqual([
       ["4242.gpx", "caches", "done"],
@@ -115,19 +127,19 @@ describe("GPX zip upload (FR-I21)", () => {
   });
 
   it("re-uploading the same zip is a duplicate per member", async () => {
-    await service.ingestZip(ownerId, "4242.zip", pqZip());
-    const { files } = await service.ingestZip(ownerId, "4242.zip", pqZip());
+    await service.uploadZip(ownerId, "4242.zip", pqZip());
+    const { files } = await service.uploadZip(ownerId, "4242.zip", pqZip());
     expect(files.map((f) => f.result?.duplicate)).toEqual([true, true]);
   });
 
   it("reports a member that fails to parse and still ingests the rest", async () => {
-    await service.ingestZip(ownerId, "4242.zip", pqZip());
+    await service.uploadZip(ownerId, "4242.zip", pqZip());
     const bad = zipSync({
       // Sniffs as a GPX, but the parser throws on the unclosed comment.
       "broken.gpx": strToU8(`<gpx>\n<wpt lat="1" lon="1"></wpt><!-- `),
       "ok-wpts.gpx": strToU8(WPTS.replace("zip test", "zip test 2")),
     });
-    const { files } = await service.ingestZip(ownerId, "bad.zip", bad);
+    const { files } = await service.uploadZip(ownerId, "bad.zip", bad);
     expect(files.find((f) => f.name === "broken.gpx")).toMatchObject({
       status: "error",
       result: null,
@@ -137,7 +149,7 @@ describe("GPX zip upload (FR-I21)", () => {
 
   it("rejects a corrupt zip with 400", async () => {
     await expect(
-      service.ingestZip(
+      service.uploadZip(
         ownerId,
         "x.zip",
         new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3]),
