@@ -9,6 +9,7 @@ import {
   type ResolvedOutcome,
 } from "@gctp/shared/activities";
 import { ApiError } from "../../lib/api.js";
+import { TOUR_WALKS_KEY } from "../../lib/refresh.js";
 
 export const OUTCOME_LABEL: Record<ResolvedOutcome, string> = {
   found: "Found",
@@ -82,4 +83,4 @@ export function walkErrorMessage(err: unknown): string {
 }
 
 export const tourWalksKey = (tourId: string | null) =>
-  ["tour-walks", tourId] as const;
+  [...TOUR_WALKS_KEY, tourId] as const;

@@ -1,41 +1,38 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { cachesChanged } from "./refresh.js";
 
+// The complete list, written out: each once, and nothing else.
 describe("cachesChanged", () => {
-  const shown = [
-    ["caches", { radiusM: 1000 }],
-    ["cache-detail", 7],
-    ["tour", "open"],
-    ["tour", "opened-before"],
-    ["tours"],
-    ["tour-footprints"],
-  ];
-  const otherCache = ["cache-detail", 8];
-  const unrelated = ["landuse"];
-
-  function staleAfter(change: (qc: QueryClient) => void) {
+  function refreshedBy(change: (qc: QueryClient) => void) {
     const qc = new QueryClient();
-    for (const key of [...shown, otherCache, unrelated])
-      qc.setQueryData(key, {});
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
     change(qc);
-    return (key: unknown[]) => qc.getQueryState(key)?.isInvalidated;
+    return invalidate.mock.calls;
   }
 
-  it("after a find: refreshes every read that shows it, and nothing else", () => {
-    const stale = staleAfter((qc) => cachesChanged(qc, 7));
-    expect(shown.map(stale)).toEqual(shown.map(() => true));
-    expect([otherCache, unrelated].map(stale)).toEqual([false, false]);
+  it("after a find: refreshes every read that shows that cache", () => {
+    expect(refreshedBy((qc) => cachesChanged(qc, 7))).toEqual([
+      [{ queryKey: ["caches"] }],
+      [{ queryKey: ["cache-detail", 7] }],
+      [{ queryKey: ["tour"] }],
+      [{ queryKey: ["tours"] }],
+      [{ queryKey: ["tour-footprints"] }],
+      [{ queryKey: ["tour-walks"] }],
+    ]);
   });
 
-  it("when any cache may have changed: also refreshes every cache's details", () => {
-    const stale = staleAfter((qc) => cachesChanged(qc));
-    expect([...shown, otherCache].map(stale)).toEqual(
-      [...shown, otherCache].map(() => true),
-    );
-    expect(stale(unrelated)).toBe(false);
+  it("when any cache may have changed: refreshes every cache's details", () => {
+    expect(refreshedBy((qc) => cachesChanged(qc))).toEqual([
+      [{ queryKey: ["caches"] }],
+      [{ queryKey: ["cache-detail"] }],
+      [{ queryKey: ["tour"] }],
+      [{ queryKey: ["tours"] }],
+      [{ queryKey: ["tour-footprints"] }],
+      [{ queryKey: ["tour-walks"] }],
+    ]);
   });
 });

@@ -33,6 +33,7 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
+import type { ActivityDetail, ResolvedOutcome } from "@gctp/shared/activities";
 import type { SavedTourDetail } from "@gctp/shared/tours";
 import type * as ApiModule from "./lib/api.js";
 import type * as GpxBatchModule from "./lib/gpx-batch.js";
@@ -107,6 +108,7 @@ vi.mock("./lib/gpx-batch.js", async (orig) => ({
 
 // ── The server ─────────────────────────────────────────────────────────
 let tours: Map<string, SavedTourDetail>;
+let walks: Map<string, ActivityDetail>;
 const uploadGpx = vi.fn<(file: File) => Promise<unknown>>();
 const syncStatus = vi.fn<() => Promise<unknown>>();
 vi.mock("./lib/api.js", async (orig) => ({
@@ -116,6 +118,7 @@ vi.mock("./lib/api.js", async (orig) => ({
   getTour: async (id: string) => tours.get(id),
   listTours: async () => [...tours.values()],
   listTourFootprints: async () => [],
+  listTourWalks: async (id: string) => (walks.has(id) ? [walks.get(id)] : []),
   fetchWalkOutings: async () => [],
   fetchLatestImport: async () => null,
   fetchAdventureLabCoverage: async () => ({
@@ -172,6 +175,38 @@ const archiveOneOf = (id: string) =>
   });
 const findOneOf = (id: string) =>
   change(id, { foundCount: 1, stillToFind: 1, foundCacheIds: [1] });
+
+/** A walk that stopped at one cache of the tour. */
+function walk(tourId: string, outcome: ResolvedOutcome): ActivityDetail {
+  return {
+    id: `walk-${tourId}`,
+    tourId,
+    name: null,
+    source: "gpx",
+    sport: "walking",
+    startedAt: "2026-06-02T10:00:00.000Z",
+    endedAt: "2026-06-02T11:00:00.000Z",
+    points: [],
+    stats: {
+      statsVersion: 1,
+      meters: 3000,
+      seconds: 3600,
+      movingSeconds: 3000,
+      movingKmh: 3.6,
+      stopSeconds: 600,
+      visits: [
+        {
+          cacheId: 1,
+          arriveS: 600,
+          leaveS: 900,
+          passed: false,
+          outcome,
+          outcomeBy: "auto",
+        },
+      ],
+    },
+  } as unknown as ActivityDetail;
+}
 
 /** The server's answer to a file it has imported. */
 const imported = {
@@ -250,6 +285,8 @@ const findStatus = () =>
   document.querySelector(".tour-find-status")?.textContent ?? "";
 const notice = () =>
   document.querySelector(".tour-cache-notice")?.textContent ?? "";
+const walkList = () =>
+  document.querySelector(".tour-walks__list")?.textContent ?? "";
 const row = async (name: string) =>
   (await screen.findByText(name)).closest("li")!.textContent;
 
@@ -283,6 +320,7 @@ beforeEach(() => {
     ["a", tour("a", "Tour A")],
     ["b", tour("b", "Tour B")],
   ]);
+  walks = new Map();
   vi.stubGlobal("fetch", () => Promise.reject(new Error("no server")));
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
@@ -320,6 +358,26 @@ describe("after an import, without a reload", () => {
 
     await waitFor(() => expect(notice()).toContain("1 cache archived"));
     expect(findStatus()).toContain("1 already found");
+  });
+
+  it("a walk of the open tour shows its new result", async () => {
+    walks.set("a", walk("a", "pending"));
+    renderApp();
+    await openTour("a");
+    await waitFor(() =>
+      expect(walkList()).toContain("0 found · 1 not synced yet"),
+    );
+
+    uploadGpx.mockImplementation(async () => {
+      findOneOf("a");
+      walks.set("a", walk("a", "found"));
+      return { ...imported, myFinds: true, findsRecorded: 1 };
+    });
+    await importFiles("my-finds.gpx");
+
+    await waitFor(() => expect(findStatus()).toContain("1 already found"));
+    await waitFor(() => expect(walkList()).toContain("1 found"));
+    expect(walkList()).not.toContain("not synced yet");
   });
 
   it("so does a tour that was opened before", async () => {
