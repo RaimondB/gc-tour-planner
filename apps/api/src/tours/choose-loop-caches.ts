@@ -25,8 +25,7 @@ interface Unit {
  *
  * `stages` are all stages still to find of the labs in `caches`; pass none to
  * choose stage by stage. The ones not in `caches` count for the room and the
- * centre. So planning the stops and the left-out caches of an earlier plan,
- * which has them too, chooses the same caches again.
+ * centre, so asking for them too, as replanning does, gives the same choice.
  */
 export function chooseLoopCaches(
   caches: readonly LoopCache[],

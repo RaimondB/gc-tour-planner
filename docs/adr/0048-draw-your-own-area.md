@@ -48,7 +48,10 @@ cluster, so that raising the distance or time lets more of the area in.
    or a hand-picked set can be larger too, and the app used to send all of it,
    which the server refused. The server now takes up to 2 000 ids and plans the
    50 nearest their centre itself ([FR-T3.1](../requirements/tour-planning.md)).
-   An area keeps its own cut, because only the app knows the outline.
+   An area keeps its own cut, because only the app knows the outline. The caches
+   it cuts aren't sent, so they get no gray marker, and it cuts cache by cache,
+   so it can split an Adventure Lab. The server then adds the missing stages
+   where they fit, so planning the saved tour again can choose other caches.
 5. **Kept in this browser, for the account.** The outline is stored in local
    storage (`drawn-area`, under the account's id) until cleared, so it survives a reload and a step
    change. It is drawn (orange dashed, the cluster accent) in *Pick a cluster*
