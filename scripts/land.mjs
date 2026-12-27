@@ -20,6 +20,9 @@ const NAME = "gc-tour-planner";
 const REPO = `${OWNER}/${NAME}`;
 const MARK = "owner-approval";
 const REQUIRED = ["build", "licenses"];
+// Also required, unless only Markdown changes: then its workflow doesn't start.
+const E2E = "e2e";
+const MAX_FILES = 300; // GitHub lists no more, so a list this long can be cut off
 const ACTIONS_APP = 15368; // GitHub Actions; another app can't stand in for our CI
 const GREEN = ["success", "neutral", "skipped"]; // what GitHub counts as passed
 
@@ -149,6 +152,22 @@ function differences(pr, commit, title) {
   return problems;
 }
 
+const validFile = (file) =>
+  isText(file?.filename) &&
+  (file.previous_filename === undefined
+    ? file.status !== "renamed"
+    : isText(file.previous_filename));
+
+/** Whether all these files, also under their old names, surely are Markdown. */
+const onlyMarkdown = (files) =>
+  files.length > 0 &&
+  files.length < MAX_FILES &&
+  files.every((file) =>
+    [file.filename, file.previous_filename ?? file.filename].every((name) =>
+      name.endsWith(".md"),
+    ),
+  );
+
 /** Why this commit can't land: behind main, or a check that isn't green. */
 async function commitProblems(commit) {
   const problems = [];
@@ -157,15 +176,22 @@ async function commitProblems(commit) {
   if (!Number.isInteger(behind)) unexpected("main");
   if (behind !== 0)
     problems.push(`the branch is ${behind} commit(s) behind main`);
+  const { files } = compared;
+  if (!Array.isArray(files) || !files.every(validFile)) unexpected("main");
+  const required = onlyMarkdown(files) ? REQUIRED : [...REQUIRED, E2E];
 
   const runs = await list(
     `commits/${commit}/check-runs`,
     "check_runs",
     (run) => isText(run.name) && validCheck(run),
   );
-  for (const name of REQUIRED) {
+  for (const name of required) {
     const own = runs.filter((r) => r.name === name && r.app.id === ACTIONS_APP);
-    if (own.length === 0) problems.push(`the check '${name}' did not run`);
+    if (own.length === 0) {
+      const hint =
+        name === E2E ? " (how to start it: docs/sdlc/testing.md)" : "";
+      problems.push(`the check '${name}' did not run${hint}`);
+    }
     // Skipped and neutral count as passed on GitHub, but then nothing was proved.
     for (const { conclusion } of own) {
       if (conclusion === "skipped" || conclusion === "neutral") {
