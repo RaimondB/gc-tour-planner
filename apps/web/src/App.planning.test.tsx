@@ -882,6 +882,18 @@ describe("an unsaved tour and the saved tours", () => {
       saysSoBy(/^Plan this set/, ".selected-set");
     });
 
+    it("no longer says so once a cache is taken out of that selection", async () => {
+      startAt("clusters");
+      renderApp();
+      await findClusters();
+      await act(async () => selectOnMap(new Set([1, 2, 3])));
+      await failTo(/^Plan this set/);
+      saysSoBy(/^Plan this set/, ".selected-set");
+      await click("✕");
+      expect(button("Plan this set (2)").disabled).toBe(false);
+      expect(alert()).toBeNull();
+    });
+
     it("says so by the button of a drawn area", async () => {
       startAt("clusters");
       renderApp();
