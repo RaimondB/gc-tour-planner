@@ -45,7 +45,7 @@ These reflect deliberate decisions. Do not "improve" without an ADR.
 - **Nest classes:** `PascalCase`, decorator-driven, DI via constructor.
 - **Zod schemas:** single source of truth in `packages/shared`. Never duplicate a wire-DTO shape between client and server.
 - **PostGIS:** in Kysely, use `sql\`ST_DWithin(...)\`` fragments. Document the index that supports each spatial query in the migration.
-- **Migrations:** plain SQL via `node-pg-migrate`. One change per file. Never edit a merged migration.
+- **Migrations:** plain SQL via `node-pg-migrate`. One change per file. A migration is [final](docs/sdlc/migrations.md#when-a-migration-is-final) just before its first UAT deploy, or at the merge when it skips UAT; after that, make a new one. A PR that changes anything in `packages/db/migrations/` gets `pnpm uat check <branch>` just before `pnpm land:check`.
 - **tsconfig `extends`:** any package Vite or Vitest compiles (`apps/web`, `packages/shared`, `apps/api`) must use a **relative** `extends` (e.g. `../../packages/config/tsconfig.node.json`), **not** the `@gctp/config/*` specifier. Vite 8's oxc transform resolves a nested `extends` against the pnpm symlink dir and fails with `Tsconfig not found` — while plain `tsc` stays green (that's the tell). `packages/db` is the lone tsc-only package and keeps the specifier. The moment a package gains Vitest, convert its `extends` in the same PR.
 - **Tests:**
   - Unit tests for pure functions (GPX parser, TSP, clustering, filter SQL builder).

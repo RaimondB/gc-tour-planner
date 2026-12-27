@@ -60,7 +60,7 @@ It lists the checks it had to skip, and why. The browser tests are not in it. Ru
 - Filenames: `kebab-case.ts`. React components `PascalCase`. Nest classes `PascalCase`.
 - **Layering:** `controller → service → repository → Kysely`. Controllers never touch SQL.
 - **Zod schemas** in `packages/shared` — single source of truth for wire DTOs.
-- **Migrations** in `packages/db/migrations/` as plain SQL via `node-pg-migrate`. One change per file. Never edit a merged migration.
+- **Migrations** in `packages/db/migrations/` as plain SQL via `node-pg-migrate`. One change per file. Never edit a [final migration](docs/sdlc/migrations.md#when-a-migration-is-final).
 - **Tests** co-located as `*.spec.ts`. Integration tests use Testcontainers PostGIS — **do not mock the DB**.
 - **Comments**: only when the _why_ is non-obvious. Don't restate code in prose.
 
