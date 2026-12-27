@@ -29,8 +29,9 @@ export const ParkingOptionsInput = z.object({
    * Typically wired to the planner's `maxLinkMeters`.
    */
   maxWalkingMeters: z.number().positive().optional(),
-  /** The plan's own setting, so that both choose the same caches (FR-T3). */
+  /** The plan's own settings, so that both choose the same caches (FR-T3.1). */
   completeAdventuresOnly: PlanLoopInput.shape.completeAdventuresOnly,
+  maxLinkMeters: PlanLoopInput.shape.maxLinkMeters,
 });
 export type ParkingOptionsInput = z.infer<typeof ParkingOptionsInput>;
 /** What a client sends: fields with a default may be left out. */

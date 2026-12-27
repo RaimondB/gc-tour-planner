@@ -102,12 +102,13 @@ const visitsAll: SolverClient = {
 describe("planning more caches than a tour holds (FR-T3)", () => {
   let pg: PostgresFixture;
   let controller: ToursController;
+  let cachesRepo: CachesRepository;
   let getMatrix: ReturnType<typeof vi.spyOn>;
   let user: AuthUser;
 
   beforeAll(async () => {
     pg = await startPostgres();
-    const cachesRepo = new CachesRepository(pg.db);
+    cachesRepo = new CachesRepository(pg.db);
     const caches = makeCachesService(pg.db);
     const cacheLanduse = new CacheLanduseRepository(pg.db);
     const routingRepo = new RoutingRepository(pg.db);
@@ -198,18 +199,32 @@ describe("planning more caches than a tour holds (FR-T3)", () => {
   const plan = (cacheIds: number[], more: object = {}) =>
     controller.plan(user, { cacheIds, distanceBudgetMeters: 25_000, ...more });
 
-  const overLimit = (p: Tours.PlanResult) =>
-    p.droppedCaches
-      .filter((d) => d.reason === "candidate-cap")
-      .map((d) => d.id);
+  const left = (p: Tours.PlanResult, reason: Tours.DropReason) =>
+    p.droppedCaches.filter((d) => d.reason === reason).map((d) => d.id);
+  const overLimit = (p: Tours.PlanResult) => left(p, "candidate-cap");
+  const unreachable = (p: Tours.PlanResult) => left(p, "unreachable");
   /** What the planner got: in the tour, or trimmed from it for another reason. */
   const chosen = (p: Tours.PlanResult) => {
-    const left = new Set(overLimit(p));
+    const out = new Set([
+      ...overLimit(p),
+      ...unreachable(p),
+      ...left(p, "found"),
+    ]);
     return [...p.orderedCacheIds, ...p.droppedCacheIds].filter(
-      (id) => !left.has(id),
+      (id) => !out.has(id),
     );
   };
   const sorted = (ids: readonly number[]) => [...ids].sort((a, b) => a - b);
+  /** What Replan of a saved tour sends: its stops and its left-out caches. */
+  const replan = (p: Tours.PlanResult, more: object = {}) =>
+    plan([...p.orderedCacheIds, ...p.droppedCacheIds], more);
+  const expectSameChoice = (a: Tours.PlanResult, b: Tours.PlanResult) => {
+    expect(sorted(chosen(b))).toEqual(sorted(chosen(a)));
+    expect(sorted(overLimit(b))).toEqual(sorted(overLimit(a)));
+    expect(sorted(unreachable(b))).toEqual(sorted(unreachable(a)));
+  };
+  /** Farther from everything else than caches may be linked (1500 m). */
+  const FAR = 4_000;
 
   it("plans the 50 nearest the centre of a cluster of 64 and names the other 14", async () => {
     const ids = await addAround(32);
@@ -222,16 +237,111 @@ describe("planning more caches than a tour holds (FR-T3)", () => {
   it("chooses the same caches again, also from the plan's own caches", async () => {
     const ids = await addAround(32);
     const first = await plan(ids);
-    const again = await plan([...ids].reverse());
-    // What Replan of a saved tour sends: its stops and its left-out caches.
-    const replanned = await plan([
-      ...first.orderedCacheIds,
-      ...first.droppedCacheIds,
-    ]);
-    for (const other of [again, replanned]) {
-      expect(sorted(chosen(other))).toEqual(sorted(chosen(first)));
-      expect(sorted(overLimit(other))).toEqual(sorted(overLimit(first)));
+    expectSameChoice(first, await plan([...ids].reverse()));
+    expectSameChoice(first, await replan(first));
+  });
+
+  it("takes a lab in the middle whole, with the 45 caches nearest it", async () => {
+    const ordinary = await addAround(30);
+    const lab = [];
+    for (const [east, north] of [
+      [0, 0],
+      [5, 0],
+      [-5, 0],
+      [0, 5],
+      [0, -5],
+    ] as const)
+      lab.push(await addCache(at(east, north), "lab"));
+    // The 45th and 46th are equally near: the lowest id goes first.
+    const farther = [ordinary[44]!, ...ordinary.slice(46)];
+    const first = await plan([...ordinary, ...lab]);
+    expect(sorted(overLimit(first))).toEqual(sorted(farther));
+    expect(chosen(first)).toHaveLength(LIMIT);
+    expect(chosen(first)).toEqual(expect.arrayContaining(lab));
+    expectSameChoice(first, await replan(first));
+  });
+
+  it("takes a lab near the centre whole, also when its other stages pass 50", async () => {
+    const ordinary = await addAround(24);
+    const lab = [
+      await addCache(at(5, 0), "lab"),
+      await addCache(at(-5, 5), "lab"),
+      await addCache(at(0, -5), "lab"),
+    ];
+    const first = await plan([...ordinary, lab[0]!]);
+    expect(chosen(first)).toHaveLength(LIMIT);
+    expect(chosen(first)).toEqual(expect.arrayContaining(lab));
+    expect(overLimit(first)).toHaveLength(1);
+    expect(ordinary.slice(46)).toContain(overLimit(first)[0]);
+    expectSameChoice(first, await replan(first));
+  });
+
+  it("gives labs that can't be reached whole no places", async () => {
+    // 47 caches and one stage each of three labs with a stage too far to walk.
+    const ordinary = (await addAround(24)).slice(0, 47);
+    const near: number[] = [];
+    for (const [i, name] of ["lab-a", "lab-b", "lab-c"].entries()) {
+      near.push(await addCache(at(5 * i, 5), name));
+      await addCache(at(FAR * (i - 1), FAR), name);
     }
+    const first = await plan([...ordinary, ...near]);
+    expect(sorted(chosen(first))).toEqual(sorted(ordinary));
+    // Only what was asked for: the panel counts these.
+    expect(sorted(unreachable(first))).toEqual(sorted(near));
+    expect(overLimit(first)).toEqual([]);
+    expectSameChoice(first, await replan(first));
+  });
+
+  it("plans a small set with a lab whole, without a word about the limit", async () => {
+    const ordinary = await addAround(15);
+    const lab = [
+      await addCache(at(5, 0), "lab"),
+      await addCache(at(-5, 0), "lab"),
+      await addCache(at(0, 700), "lab"),
+    ];
+    const first = await plan([...ordinary, ...lab]);
+    expect(sorted(chosen(first))).toEqual(sorted([...ordinary, ...lab]));
+    expect(first.droppedCaches).toEqual([]);
+  });
+
+  it("says why when only a lab is left that can't be reached whole", async () => {
+    const lab = [
+      await addCache(at(0, 0), "lab"),
+      await addCache(at(50, 0), "lab"),
+      await addCache(at(FAR, 0), "lab"),
+    ];
+    await expect(plan(lab)).rejects.toThrow(
+      "Can't plan this: not all stages of its Adventure Lab can be reached on foot.",
+    );
+    // Without the setting, the stages that link are a tour.
+    const some = await plan(lab, { completeAdventuresOnly: false });
+    expect(sorted(chosen(some))).toEqual(sorted(lab.slice(0, 2)));
+    expect(unreachable(some)).toEqual([lab[2]]);
+  });
+
+  it("gives the places of found caches to caches left out before", async () => {
+    const ids = await addAround(32);
+    const first = await plan(ids);
+    const found = ids.slice(4, 9);
+    for (const id of found) await cachesRepo.markFound(user.id, id);
+    const second = await replan(first);
+    expect(sorted(left(second, "found"))).toEqual(sorted(found));
+    expect(chosen(second)).toHaveLength(LIMIT);
+    expect(overLimit(second)).toHaveLength(64 - 5 - LIMIT);
+    expect(chosen(second).filter((id) => found.includes(id))).toEqual([]);
+  });
+
+  it("adds no stages when labs may be split", async () => {
+    const ordinary = await addAround(5);
+    const lab = [
+      await addCache(at(5, 0), "lab"),
+      await addCache(at(-5, 0), "lab"),
+      await addCache(at(0, 5), "lab"),
+    ];
+    const result = await plan([...ordinary, lab[0]!], {
+      completeAdventuresOnly: false,
+    });
+    expect(sorted(chosen(result))).toEqual(sorted([...ordinary, lab[0]!]));
   });
 
   it("takes an Adventure Lab whole, with the stages that weren't sent", async () => {
@@ -252,9 +362,11 @@ describe("planning more caches than a tour holds (FR-T3)", () => {
     expect(sorted(overLimit(result))).toEqual(
       sorted([...ordinary.slice(LIMIT - lab.length), ...farLab]),
     );
-    // The walking distances are only looked up for the chosen caches.
-    for (const [, matrixIds] of getMatrix.mock.calls as [string, number[]][])
-      expect(matrixIds.length).toBeLessThanOrEqual(LIMIT);
+    // The walking distances of all of them are looked up once, for the choice.
+    const sizes = (getMatrix.mock.calls as [string, number[]][]).map(
+      ([, matrixIds]) => matrixIds.length,
+    );
+    expect(sizes.filter((n) => n > LIMIT)).toEqual([58]);
   });
 
   it("still refuses ids that aren't the user's", async () => {

@@ -162,7 +162,7 @@ const saveTour = vi.fn();
 let tours: Map<string, SavedTourDetail>;
 vi.mock("./lib/api.js", async (orig) => ({
   ...(await orig<typeof ApiModule>()),
-  listCaches: async () => ({ caches: CACHES, total: CACHES.length }),
+  listCaches: async () => ({ caches: listed, total: listed.length }),
   listCachesByIds: async () => ({ caches: [] }),
   planLoop: (input: PlanLoopInput) => planLoop(input),
   discoverClusters: (input: unknown) => discoverClusters(input),
@@ -178,13 +178,16 @@ vi.mock("./lib/api.js", async (orig) => ({
   deleteTour: async (id: string) => void tours.delete(id),
 }));
 
-const CACHES = [1, 2, 3, 4, 5, 6].map((id) => ({
+const testCache = (id: number, lng: number) => ({
   id,
   code: `GCTEST${id}`,
   name: `Test cache ${id}`,
   type: "Traditional",
-  location: { type: "Point", coordinates: [5 + id / 1000, 52] },
-}));
+  location: { type: "Point", coordinates: [lng, 52] },
+});
+const CACHES = [1, 2, 3, 4, 5, 6].map((id) => testCache(id, 5 + id / 1000));
+/** What the server has. */
+let listed = CACHES;
 
 /** A plan is recognized by its length: "3.0 km". */
 function plan(km: number, cacheIds: number[]): PlanResult {
@@ -376,6 +379,7 @@ beforeEach(() => {
   setCurrentAccount("anna");
   page = "/";
   online = true;
+  listed = CACHES;
   tours = new Map([
     [A, tour(A, "Tour A", plan(3, [1, 2]))],
     [B, tour(B, "Tour B", plan(5, [3, 4]))],
@@ -467,6 +471,51 @@ describe("a cluster and the 50 caches of a tour (FR-T3.1)", () => {
     await findOne(64);
     await click(/Plan & export/);
     expect(describedBy(button("Plan"))).toBe(NOTE);
+  });
+
+  it("sends the 200 nearest of a drawn area, and still says that 50 are planned", async () => {
+    listed = Array.from({ length: 230 }, (_, i) =>
+      testCache(i + 1, 5 + i / 100_000),
+    );
+    startAt("clusters");
+    renderApp();
+    await act(async () =>
+      drawOnMap([
+        [4.99, 51.99],
+        [5.01, 51.99],
+        [5.01, 52.01],
+        [4.99, 52.01],
+      ]),
+    );
+    await waitFor(() => expect(button("Plan your area").disabled).toBe(false));
+    const card = document.querySelector(".drawn-area")!;
+    expect(card.textContent).toContain("Your area · 50 caches");
+    expect(card.textContent).toContain(
+      "230 caches inside — planning the 50 nearest its centre. Draw a smaller area to choose.",
+    );
+    planLoop.mockResolvedValueOnce(plan(4, ids(50)));
+    await click("Plan your area");
+    await sees("4.0 km");
+    expect(planLoop.mock.calls[0]![0].cacheIds).toEqual(ids(200));
+  });
+
+  it("copies the 50 nearest of a drawn area to edit by hand", async () => {
+    listed = Array.from({ length: 60 }, (_, i) =>
+      testCache(i + 1, 5 + i / 100_000),
+    );
+    startAt("clusters");
+    renderApp();
+    await act(async () =>
+      drawOnMap([
+        [4.99, 51.99],
+        [5.01, 51.99],
+        [5.01, 52.01],
+        [4.99, 52.01],
+      ]),
+    );
+    await waitFor(() => expect(button("Edit by hand").disabled).toBe(false));
+    await click("Edit by hand");
+    expect(button("Plan this set (50)")).toBeTruthy();
   });
 
   it("says it for a set picked by hand, without the advice to draw", async () => {
@@ -932,30 +981,35 @@ describe("an unsaved tour and the saved tours", () => {
       saysSoBy("Replan", ".command-panel__peek");
     });
 
-    it("says by the button that an Adventure Lab is too large, without the server's codes", async () => {
-      startAt("clusters");
-      renderApp();
-      await findClusters();
-      const sentence =
-        "Can't plan this: a tour holds up to 50 caches, and an Adventure Lab in it has more.";
-      planLoop.mockRejectedValueOnce(
-        new ApiError(
-          400,
-          "/tours/plan",
-          JSON.stringify({
-            message: sentence,
-            error: "Bad Request",
-            statusCode: 400,
-          }),
-        ),
-      );
-      await click(/^Plan cluster #1/);
-      expect(alert()).toBe(sentence);
-      expect(
-        screen.getByRole("alert").closest(".command-panel__peek"),
-      ).not.toBeNull();
-      expect(screen.queryByText(/400|Bad Request/)).toBeNull();
-    });
+    it.each([
+      "Can't plan this: a tour holds up to 50 caches, and an Adventure Lab in it has more.",
+      "Can't plan this: not all stages of its Adventure Lab can be reached on foot.",
+      "Can't plan this: too few of these caches can be linked on foot.",
+    ])(
+      "says by the button, without the server's codes: %s",
+      async (sentence) => {
+        startAt("clusters");
+        renderApp();
+        await findClusters();
+        planLoop.mockRejectedValueOnce(
+          new ApiError(
+            400,
+            "/tours/plan",
+            JSON.stringify({
+              message: sentence,
+              error: "Bad Request",
+              statusCode: 400,
+            }),
+          ),
+        );
+        await click(/^Plan cluster #1/);
+        expect(alert()).toBe(sentence);
+        expect(
+          screen.getByRole("alert").closest(".command-panel__peek"),
+        ).not.toBeNull();
+        expect(screen.queryByText(/400|Bad Request/)).toBeNull();
+      },
+    );
 
     it("shows any other refusal as before, below the buttons", async () => {
       renderApp();

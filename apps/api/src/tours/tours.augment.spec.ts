@@ -22,11 +22,10 @@ function cache(
   } as unknown as Caches.CacheDTO;
 }
 
-/** Fully-connected (100 m) walking matrix, minus any stranded ids. */
-function makeMatrix(
-  ids: readonly number[],
-  unreachable: ReadonlySet<number>,
-): Routing.Matrix {
+type Links = (a: number, b: number) => boolean;
+
+/** 100 m between caches that link, no route between others. */
+function makeMatrix(ids: readonly number[], links: Links): Routing.Matrix {
   const list = [...ids];
   return {
     profile: "foot",
@@ -35,9 +34,9 @@ function makeMatrix(
       list.map((b) =>
         a === b
           ? { meters: 0, seconds: 0 }
-          : unreachable.has(a) || unreachable.has(b)
-            ? null
-            : { meters: 100, seconds: 100 },
+          : links(a, b)
+            ? { meters: 100, seconds: 100 }
+            : null,
       ),
     ),
   };
@@ -49,6 +48,8 @@ function makeService(opts: {
   clusterRows: Caches.CacheDTO[];
   nearbyLabs: Caches.CacheDTO[];
   unreachableIds?: number[];
+  /** Instead of `unreachableIds`: which caches link. */
+  links?: Links;
 }) {
   const enrich = vi.fn().mockResolvedValue({ importedCaches: 0 });
   const adventureLab = {
@@ -62,11 +63,13 @@ function makeService(opts: {
     find: vi.fn().mockResolvedValue(opts.nearbyLabs),
   } as unknown as CachesRepository;
   const unreachable = new Set(opts.unreachableIds ?? []);
+  const links =
+    opts.links ?? ((a, b) => !unreachable.has(a) && !unreachable.has(b));
   const routing = {
     getMatrix: vi
       .fn()
       .mockImplementation(async (_ownerId: string, ids: number[]) =>
-        makeMatrix(ids, unreachable),
+        makeMatrix(ids, links),
       ),
   } as unknown as RoutingService;
 
@@ -152,6 +155,53 @@ describe("ToursService.augmentClusterWithLabs", () => {
     expect(res.added).toBe(1);
     expect(res.skipped).toBe(1);
     expect(res.skippedOverLimit).toBe(0);
+  });
+
+  it("adds the labs it added before the choice of a tour shared its rule", async () => {
+    // The rule as it was: every stage can be reached from the cluster, step by
+    // step, also over stages of other nearby labs.
+    const addedBefore = (labs: number[][], links: Links) => {
+      const todo = new Set(labs.flat());
+      const reached = [1, 2];
+      for (const a of reached)
+        for (const b of todo)
+          if (links(a, b)) {
+            todo.delete(b);
+            reached.push(b);
+          }
+      return labs.filter((stages) => stages.every((id) => !todo.has(id)));
+    };
+    const clusterRows = [cache(1, 5.0, 52.0), cache(2, 5.001, 52.0)];
+    let some = 0;
+    for (let seed = 1; seed <= 200; seed++) {
+      // Five labs of three stages; about one in six pairs links.
+      const labs = [10, 20, 30, 40, 50].map((id) => [id, id + 1, id + 2]);
+      const links: Links = (a, b) => {
+        if (a + b === 3) return true; // the cluster itself is linked
+        const [low, high] = [Math.min(a, b), Math.max(a, b)];
+        const x = Math.sin(low * 12.9898 + high * 78.233 + seed) * 43_758.5453;
+        return x - Math.floor(x) < 0.17;
+      };
+      const { svc } = makeService({
+        enabled: true,
+        clusterRows,
+        nearbyLabs: labs.flatMap((stages, i) =>
+          stages.map((id) => cache(id, 5.002 + i / 1000, 52.0, `lab-${i}`)),
+        ),
+        links,
+      });
+      const before = addedBefore(labs, links);
+      const res = await svc.augmentClusterWithLabs("o1", AUGMENT_INPUT);
+      expect(res, `seed ${seed}`).toEqual({
+        cacheIds: [1, 2, ...before.flat()],
+        added: before.length * 3,
+        skipped: labs.length - before.length,
+        skippedOverLimit: 0,
+      });
+      if (before.length > 0 && before.length < labs.length) some++;
+    }
+    // Otherwise it proves nothing: all or none of the labs.
+    expect(some).toBeGreaterThan(50);
   });
 
   it("tells a lab that doesn't fit the limit from one that doesn't connect", async () => {

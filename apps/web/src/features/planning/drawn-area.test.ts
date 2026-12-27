@@ -61,8 +61,17 @@ describe("drawn area (ADR-0048)", () => {
       cache(5, 5.121, 52.091), // in a saved tour
       cache(1, 5.12, 52.09), // duplicate
     ];
-    const r = areaCandidate(box, caches, { skipIds: new Set([5]), max: 2 });
-    expect(r).toEqual({ ids: [1, 2], inside: 4, leftOutSaved: 1, capped: 1 });
+    const r = areaCandidate(box, caches, { skipIds: new Set([5]) });
+    expect(r).toEqual({ ids: [1, 2, 3], inside: 4, leftOutSaved: 1 });
+  });
+
+  it("holds the 200 nearest the centre of a larger area", () => {
+    const caches = Array.from({ length: 201 }, (_, i) =>
+      cache(i + 1, 5.12 + i / 100_000, 52.09),
+    );
+    const r = areaCandidate(box, [...caches].reverse());
+    expect(r.ids).toEqual(caches.slice(0, 200).map((c) => c.id));
+    expect(r.inside).toBe(201);
   });
 
   it("thins a freehand stroke", () => {

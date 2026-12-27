@@ -39,19 +39,19 @@ cluster, so that raising the distance or time lets more of the area in.
    ([FR-T13]). **Replan** of an area plan sends the whole area again, not only
    the caches the last plan kept, so after raising the distance or time
    (quick tweaks, ADR-0046) more of the area joins the tour.
-4. **The 50-cache cap is applied on the client, nearest the centre.**
+4. **The server applies the 50-cache cap, from the centre outward.**
    A tour holds at most 50 caches (`MAX_LOOP_CACHES`, exported from
-   `@gctp/shared`). An area holding more sends the 50 nearest its
-   centroid, and the card says so (*120 caches inside — planning the 50
-   nearest its centre. Draw a smaller area to choose.*).
-   *Changed 2026-12-27:* this holds for a drawn area only. A discovered cluster
-   or a hand-picked set can be larger too, and the app used to send all of it,
-   which the server refused. The server now takes up to 2 000 ids and plans the
-   50 nearest their centre itself ([FR-T3.1](../requirements/tour-planning.md)).
-   An area keeps its own cut, because only the app knows the outline. The caches
-   it cuts aren't sent, so they get no gray marker, and it cuts cache by cache,
-   so it can split an Adventure Lab. The server then adds the missing stages
-   where they fit, so planning the saved tour again can choose other caches.
+   `@gctp/shared`). For an area holding more the card says so (*120 caches
+   inside — planning the 50 nearest its centre. Draw a smaller area to
+   choose.*). The app sends the 200 nearest the outline's centroid and the
+   server chooses, as for a large cluster or hand-picked set
+   ([FR-T3.1](../requirements/tour-planning.md)): caches that link on foot,
+   Adventure Labs whole. The ones left out get a gray marker with the reason,
+   and planning the saved tour again chooses the same caches.
+   *Changed 2026-12-27:* until then the app sent only the 50 nearest. The
+   others got no gray marker, and the cut could split an Adventure Lab. The
+   limit of 200 keeps the request and the saved plan small; caches beyond it
+   get no gray marker and aren't counted.
 5. **Kept in this browser, for the account.** The outline is stored in local
    storage (`drawn-area`, under the account's id) until cleared, so it survives a reload and a step
    change. It is drawn (orange dashed, the cluster accent) in *Pick a cluster*

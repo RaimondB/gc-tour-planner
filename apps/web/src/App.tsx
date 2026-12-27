@@ -1027,7 +1027,6 @@ export default function App(): JSX.Element {
             skipIds: planSettings.excludeSavedTourCaches
               ? new Set(savedTours.byCacheId.keys())
               : undefined,
-            max: MAX_LOOP_CACHES,
           })
         : null,
     [
@@ -1759,7 +1758,9 @@ export default function App(): JSX.Element {
           onStartDrawing={() => setDrawingArea(true)}
           onCancelDrawing={stopDrawing}
           onPlan={planArea}
-          onEditByHand={() => selectCaches(new Set(areaIds ?? []))}
+          onEditByHand={() =>
+            selectCaches(new Set(areaIds?.slice(0, MAX_LOOP_CACHES)))
+          }
           onClear={() => setDrawnArea(null)}
         />
       );
@@ -2752,7 +2753,7 @@ export default function App(): JSX.Element {
             />
             <ParkingPreviewLayer
               cacheIds={parkingPreviewCacheIds}
-              maxWalkingMeters={planSettings.maxLinkMeters}
+              maxLinkMeters={planSettings.maxLinkMeters}
               completeAdventuresOnly={planSettings.completeAdventuresOnly}
               onParkingSelect={setSelectedParking}
             />

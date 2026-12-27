@@ -23,28 +23,35 @@ it("asks for the parking of the caches that a plan with this setting takes", asy
   const client = new QueryClient();
   // Not ready, so nothing is drawn: this is about what the server is asked.
   const map = {} as maplibregl.Map;
-  const layer = (completeAdventuresOnly: boolean) => (
+  const layer = (settings: {
+    completeAdventuresOnly: boolean;
+    maxLinkMeters: number;
+  }) => (
     <QueryClientProvider client={client}>
       <MapContext.Provider value={{ map, ready: false }}>
-        <ParkingPreviewLayer
-          cacheIds={[1, 2]}
-          completeAdventuresOnly={completeAdventuresOnly}
-        />
+        <ParkingPreviewLayer cacheIds={[1, 2]} {...settings} />
       </MapContext.Provider>
     </QueryClientProvider>
   );
-  const view = render(layer(true));
-  for (const setting of [true, false]) {
+  const settings = [
+    { completeAdventuresOnly: true, maxLinkMeters: 1500 },
+    { completeAdventuresOnly: false, maxLinkMeters: 1500 },
+    { completeAdventuresOnly: false, maxLinkMeters: 800 },
+  ];
+  const view = render(layer(settings[0]!));
+  for (const setting of settings) {
     // A changed setting asks again.
     view.rerender(layer(setting));
     await waitFor(() =>
       expect(fetchParkingOptions).toHaveBeenLastCalledWith(
         expect.objectContaining({
           cacheIds: [1, 2],
-          completeAdventuresOnly: setting,
+          ...setting,
+          // Farther than this is no real walk to a parking either.
+          maxWalkingMeters: setting.maxLinkMeters,
         }),
       ),
     );
   }
-  expect(fetchParkingOptions).toHaveBeenCalledTimes(2);
+  expect(fetchParkingOptions).toHaveBeenCalledTimes(3);
 });

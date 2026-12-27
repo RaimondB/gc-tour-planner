@@ -22,16 +22,20 @@ import { StartPreference } from "./plan-input.js";
  */
 /**
  * Most caches one loop plans (the planners' Pass-2 cap). Of a larger set the
- * server plans the caches nearest its centre and returns the rest as
- * `candidate-cap` drops (FR-T3).
+ * server plans linked caches near its centre and returns the rest as
+ * `candidate-cap` or `unreachable` drops (FR-T3.1).
  */
 export const MAX_LOOP_CACHES = 50;
 
 /**
- * Why a plan is refused when an Adventure Lab, which goes in whole, leaves
- * fewer than two caches. The web shows this text of the server as it is.
+ * Why a plan is refused when fewer than two caches can be chosen. The web shows
+ * these texts of the server as they are.
  */
 export const LAB_TOO_LARGE_MESSAGE = `Can't plan this: a tour holds up to ${MAX_LOOP_CACHES} caches, and an Adventure Lab in it has more.`;
+export const LAB_NOT_REACHABLE_MESSAGE =
+  "Can't plan this: not all stages of its Adventure Lab can be reached on foot.";
+export const TOO_FEW_LINKED_MESSAGE =
+  "Can't plan this: too few of these caches can be linked on foot.";
 
 /** Most ids a request may name: only a safety limit, far above any cluster. */
 export const MAX_REQUESTED_CACHES = 2_000;
@@ -66,10 +70,11 @@ export const PlanLoopInput = z.object({
     .partialRecord(CacheType, z.number().int().nonnegative().max(240))
     .default({}),
   /**
-   * Adventure-Lab solver toggle (FR-I16): when an Adventure is in scope, include
-   * it **completely or not at all** — never a partial adventure. The solver pulls
-   * in missing stages and drops a whole adventure if it can't fit the budget.
-   * Default true. Only consulted on the solver path (AL in scope).
+   * FR-I16: include an Adventure Lab **completely or not at all**. The server
+   * adds the stages still to find that weren't asked for, and leaves out a lab
+   * whose stages can't all be linked on foot; the solver drops a whole lab that
+   * doesn't fit the budget. False: exactly the stages asked for, each a cache of
+   * its own. Default true.
    */
   completeAdventuresOnly: z.boolean().default(true),
   /**

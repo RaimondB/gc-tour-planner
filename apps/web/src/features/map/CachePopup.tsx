@@ -12,6 +12,10 @@ import type { SavedTourRef } from "../tours/saved-tour-footprints.js";
 import type { CacheWalkVisit } from "../activities/use-tour-walks.js";
 import { OUTCOME_LABEL } from "../activities/walk-format.js";
 
+/** `unreachable` of a lab's stage: a lab goes in whole or not at all. */
+const LAB_UNREACHABLE_COPY =
+  "Skipped: not all stages of this Adventure Lab can be reached on foot.";
+
 /**
  * Human copy for why a cache was left out of the current tour. `null` when the
  * cache is in the tour (no block rendered). The budget hint is only meaningful
@@ -269,7 +273,9 @@ export function CachePopup({
       )}
       {dropReason && (
         <div className="cache-popup__meta cache-popup__drop-reason">
-          {dropReasonCopy(dropReason, neededBudgetMeters, neededMinutes)}
+          {dropReason === "unreachable" && type === "Adventure Lab"
+            ? LAB_UNREACHABLE_COPY
+            : dropReasonCopy(dropReason, neededBudgetMeters, neededMinutes)}
         </div>
       )}
       {savedTours.map((t) => (
