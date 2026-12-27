@@ -4144,7 +4144,8 @@ button.danger:hover:not(:disabled) {
   border-color: #15803d;
   background: #dcfce7;
   color: #14532d;
-  font-weight: 600;
+  /* Looks bold but takes no extra room, so choosing one moves nothing. */
+  -webkit-text-stroke: 0.045em currentcolor;
 }
 .walk-backby {
   display: flex;
