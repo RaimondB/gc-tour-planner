@@ -17,6 +17,7 @@ import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import {
   fakeWalkingQueue,
+  gpxReader,
   makeCachesService,
   makeUser,
 } from "./integration-helpers.js";
@@ -92,6 +93,7 @@ describe("GPX solved / corrected coordinates (FR-I13)", () => {
       new GpxRepository(pg.db),
       new GpxStorageService(dir),
       fakeWalkingQueue(),
+      gpxReader,
     );
   });
 

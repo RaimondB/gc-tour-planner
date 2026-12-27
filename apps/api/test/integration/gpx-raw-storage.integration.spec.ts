@@ -25,7 +25,7 @@ import {
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
-import { makeUser } from "./integration-helpers.js";
+import { gpxReader, makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -49,7 +49,12 @@ describe("GPX raw storage + reprocess (PR1)", () => {
     dir = await mkdtemp(join(tmpdir(), "gctp-uploads-int-"));
     const repo = new GpxRepository(pg.db);
     const storage = new GpxStorageService(dir);
-    service = new GpxService(repo, storage, queueStub as unknown as Queue);
+    service = new GpxService(
+      repo,
+      storage,
+      queueStub as unknown as Queue,
+      gpxReader,
+    );
   });
 
   beforeEach(async () => {

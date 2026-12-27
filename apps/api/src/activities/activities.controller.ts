@@ -26,11 +26,24 @@ import {
 import { Activities } from "@gctp/shared";
 import { CurrentUser } from "../auth/current-user.decorator.js";
 import type { AuthUser } from "../auth/auth.types.js";
+import { AccountTurn } from "../file-reading/account-turn.interceptor.js";
 import { FreshnessInterceptor } from "../freshness/freshness.interceptor.js";
 import { ActivitiesService } from "./activities.service.js";
 
 /** A day's walk recorded every second is a few MB of GPX. */
 const MAX_TRACK_BYTES = 25 * 1024 * 1024;
+
+/** The account's turn, then the body. Walks have no hourly limit (FR-I25). */
+const UPLOAD_INTERCEPTORS = [
+  AccountTurn((req) => req.user!.id),
+  FileInterceptor("file", { limits: { fileSize: MAX_TRACK_BYTES } }),
+];
+
+const TOO_MANY_RESPONSE = {
+  status: 429,
+  description:
+    "`code: too_many_imports`: too many uploads of the account wait already, or this one waited too long (FR-I25).",
+};
 
 const fileBody = (extra: Record<string, unknown> = {}) => ({
   schema: {
@@ -59,14 +72,13 @@ export class ActivitiesController {
   @ApiConsumes("multipart/form-data")
   @ApiBody(fileBody())
   @ApiResponse({ status: 200, description: "ActivityPreview." })
-  @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: MAX_TRACK_BYTES } }),
-  )
+  @ApiResponse(TOO_MANY_RESPONSE)
+  @UseInterceptors(...UPLOAD_INTERCEPTORS)
   async preview(
     @CurrentUser() user: AuthUser,
     @UploadedFile() file: Express.Multer.File | undefined,
   ): Promise<Activities.ActivityPreview> {
-    return this.service.preview(user.id, trackXml(file));
+    return this.service.preview(user.id, trackGpx(file));
   }
 
   @Post("activities")
@@ -86,16 +98,15 @@ export class ActivitiesController {
   )
   @ApiResponse({ status: 201, description: "CreatedActivity." })
   @ApiResponse({ status: 403, description: "No walks consent." })
-  @UseInterceptors(
-    FileInterceptor("file", { limits: { fileSize: MAX_TRACK_BYTES } }),
-  )
+  @ApiResponse(TOO_MANY_RESPONSE)
+  @UseInterceptors(...UPLOAD_INTERCEPTORS)
   async create(
     @CurrentUser() user: AuthUser,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body("tourId") tourId?: string,
     @Body("outcomes") outcomesRaw?: string,
   ): Promise<Activities.CreatedActivity> {
-    const xml = trackXml(file);
+    const gpx = trackGpx(file);
     let outcomes: unknown = [];
     if (outcomesRaw) {
       try {
@@ -109,7 +120,7 @@ export class ActivitiesController {
       outcomes,
     });
     if (!fields.success) throw new BadRequestException(fields.error.flatten());
-    return this.service.create(user.id, xml, "gpx", fields.data);
+    return this.service.create(user.id, gpx, "gpx", fields.data);
   }
 
   @Get("tours/:tourId/activities")
@@ -170,12 +181,12 @@ export class ActivitiesController {
   }
 }
 
-function trackXml(file: Express.Multer.File | undefined): string {
+function trackGpx(file: Express.Multer.File | undefined): Uint8Array {
   if (!file)
     throw new BadRequestException('Multipart field "file" is required');
   if (/\.fit$/i.test(file.originalname) || /\.zip$/i.test(file.originalname))
     throw new BadRequestException(
       "FIT files aren't supported yet — export the walk as GPX.",
     );
-  return file.buffer.toString("utf8");
+  return file.buffer;
 }

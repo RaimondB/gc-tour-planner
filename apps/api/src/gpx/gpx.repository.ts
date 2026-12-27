@@ -8,7 +8,7 @@ import {
   type ParsedWaypoint,
 } from "@gctp/shared/gpx";
 import type { Database } from "@gctp/db";
-import { type Kysely, sql } from "kysely";
+import { type Kysely, sql, type Transaction } from "kysely";
 import { KYSELY } from "../database/database.tokens.js";
 
 /**
@@ -80,6 +80,35 @@ export interface UpsertFromGpxOptions {
   markSolved?: boolean;
 }
 
+/** An upload whose caches are saved. */
+export interface ParsedUpload {
+  id: string;
+  exportedAt: Date | null;
+}
+
+/** Gives every cache the attributes of the file, instead of those it had. */
+async function replaceAttributes(
+  tx: Transaction<Database>,
+  attributesByCache: ReadonlyMap<number, ParsedCache["attributes"]>,
+): Promise<void> {
+  if (attributesByCache.size === 0) return;
+  await sql`
+    DELETE FROM cache_attributes
+     WHERE cache_id = ANY(${[...attributesByCache.keys()]}::bigint[])
+  `.execute(tx);
+  const rows = [...attributesByCache].flatMap(([cacheId, attributes]) =>
+    attributes.map((a) => ({ cacheId, ...a })),
+  );
+  await sql`
+    INSERT INTO cache_attributes (cache_id, attr_id, positive)
+    SELECT * FROM unnest(
+      ${rows.map((r) => r.cacheId)}::bigint[],
+      ${rows.map((r) => r.id)}::int[],
+      ${rows.map((r) => r.positive)}::boolean[]
+    )
+  `.execute(tx);
+}
+
 @Injectable()
 export class GpxRepository {
   constructor(@Inject(KYSELY) private readonly db: Kysely<Database>) {}
@@ -122,6 +151,7 @@ export class GpxRepository {
       const cacheIdByCode = new Map<string, number>();
       const outcome = new Map<string, CacheUpsertOutcome>();
       const relocatedCacheIds: number[] = [];
+      const attributesByCache = new Map<number, ParsedCache["attributes"]>();
 
       // Bulk-fetch existing rows so the staleness guard can be applied
       // per-cache without per-iteration round-trips. Source is always
@@ -142,7 +172,7 @@ export class GpxRepository {
               ])
               .where("owner_id", "=", ownerId)
               .where("source", "=", "gpx")
-              .where("source_id", "in", incomingCodes)
+              .where(sql<boolean>`source_id = ANY(${incomingCodes}::text[])`)
               .execute()
           : [];
       const existingBySourceId = new Map<
@@ -348,24 +378,10 @@ export class GpxRepository {
           relocatedCacheIds.push(existing.id);
         }
 
-        // Replace attributes for this cache.
-        await tx
-          .deleteFrom("cache_attributes")
-          .where("cache_id", "=", row.id)
-          .execute();
-        if (c.attributes.length > 0) {
-          await tx
-            .insertInto("cache_attributes")
-            .values(
-              c.attributes.map((a) => ({
-                cache_id: Number(row.id),
-                attr_id: a.id,
-                positive: a.positive,
-              })),
-            )
-            .execute();
-        }
+        attributesByCache.set(Number(row.id), c.attributes);
       }
+
+      await replaceAttributes(tx, attributesByCache);
 
       // Resolve parent caches for incoming waypoints. PQs ship caches in
       // foo.gpx and additional waypoints in foo-wpts.gpx as separate files,
@@ -415,17 +431,17 @@ export class GpxRepository {
       let waypointsInserted = 0;
 
       if (matchedWaypoints.length > 0) {
-        await tx
-          .insertInto("additional_waypoints")
-          .values(
-            matchedWaypoints.map(({ w, cacheId }) => ({
-              cache_id: cacheId,
-              type: w.type,
-              location: sql<string>`ST_SetSRID(ST_MakePoint(${w.location[0]}, ${w.location[1]}), 4326)::geography`,
-              note: w.note,
-            })),
-          )
-          .execute();
+        await sql`
+          INSERT INTO additional_waypoints (cache_id, type, location, note)
+          SELECT cache_id, type, ST_SetSRID(ST_MakePoint(lng, lat), 4326)::geography, note
+            FROM unnest(
+              ${matchedWaypoints.map((m) => m.cacheId)}::bigint[],
+              ${matchedWaypoints.map((m) => m.w.type)}::text[],
+              ${matchedWaypoints.map((m) => m.w.location[0])}::float8[],
+              ${matchedWaypoints.map((m) => m.w.location[1])}::float8[],
+              ${matchedWaypoints.map((m) => m.w.note)}::text[]
+            ) AS w(cache_id, type, lng, lat, note)
+        `.execute(tx);
         waypointsInserted = matchedWaypoints.length;
       }
 
@@ -505,12 +521,9 @@ export class GpxRepository {
     if (cacheIds.length === 0) return 0;
     const inserted = await this.db
       .insertInto("cache_finds")
-      .values(
-        cacheIds.map((cache_id) => ({
-          cache_id,
-          user_id: userId,
-          source,
-        })),
+      .columns(["cache_id", "user_id", "source"])
+      .expression(
+        sql`SELECT cache_id, ${userId}::uuid, ${source}::text FROM unnest(${cacheIds}::bigint[]) AS c(cache_id)`,
       )
       // An official find takes over a find marked in GCTP, so it still counts
       // when the user counts official finds only (ADR-0057).
@@ -592,9 +605,8 @@ export class GpxRepository {
   }
 
   /**
-   * Transition to `failed` with the parser's error message. We keep the
-   * raw file on disk so a future parser fix can be re-applied via the
-   * reprocess endpoint without asking the user to re-upload.
+   * Transition to `failed` with why. The file of a new upload that fails is not
+   * kept (FR-I9).
    */
   markFailed(uploadId: string, error: string): Promise<void> {
     return this.db
@@ -609,29 +621,95 @@ export class GpxRepository {
   }
 
   /**
-   * FR-I12 dedup lookup: the most recent *successfully parsed* upload by
-   * this owner whose raw bytes hash to `sha256`. Used to skip re-storing +
-   * re-processing a byte-identical re-upload. Scoped to `owner_id` (the
-   * per-user isolation rule), matches only `status = 'parsed'` (a prior
-   * failed/partial upload should not suppress a retry), and ignores rows
-   * with a NULL `raw_sha256` (predate raw storage). `gpx_uploads` stays
-   * tiny (< 1k rows lifetime) so no dedicated index is warranted.
+   * FR-I12 — the owner's parsed uploads by the SHA-256 of their file, the
+   * latest per hash: a file that is among them needn't be imported again. A
+   * failed or partial upload isn't, so that one can be repeated.
    */
-  async findParsedUploadByHash(
-    ownerId: string,
-    sha256: string,
-  ): Promise<{ id: string; exportedAt: Date | null } | null> {
-    const row = await this.db
+  async parsedUploads(ownerId: string): Promise<Map<string, ParsedUpload>> {
+    const rows = await this.db
       .selectFrom("gpx_uploads")
-      .select(["id", "exported_at"])
+      .select(["id", "exported_at", "raw_sha256"])
       .where("owner_id", "=", ownerId)
-      .where("raw_sha256", "=", sha256)
+      .where("raw_sha256", "is not", null)
       .where("status", "=", "parsed")
-      .orderBy("uploaded_at", "desc")
-      .limit(1)
-      .executeTakeFirst();
-    if (!row) return null;
-    return { id: row.id, exportedAt: row.exported_at };
+      .orderBy("uploaded_at")
+      .execute();
+    return new Map(
+      rows.map((r) => [r.raw_sha256!, { id: r.id, exportedAt: r.exported_at }]),
+    );
+  }
+
+  /**
+   * How many caches the owner has, and how many Postgres expects them to have
+   * when it plans a query.
+   */
+  async storedAndExpectedCaches(
+    ownerId: string,
+  ): Promise<{ stored: number; expected: number }> {
+    const ofOwner = this.db
+      .selectFrom("caches")
+      .where("owner_id", "=", ownerId);
+    const { stored } = await ofOwner
+      .select(sql<number>`count(*)::int`.as("stored"))
+      .executeTakeFirstOrThrow();
+    const [explained] = await ofOwner
+      .select("id")
+      .explain<{ "QUERY PLAN": { Plan: { "Plan Rows": number } }[] }>("json");
+    return {
+      stored,
+      expected: explained!["QUERY PLAN"][0]!.Plan["Plan Rows"],
+    };
+  }
+
+  /** How many caches the owner has, and how many `codes` would add. */
+  async countCachesWith(
+    ownerId: string,
+    codes: readonly string[],
+  ): Promise<{ stored: number; added: number }> {
+    const { rows } = await sql<{ stored: number; added: number }>`
+      SELECT
+        (SELECT count(*)::int FROM caches WHERE owner_id = ${ownerId}) AS stored,
+        (SELECT count(*)::int FROM (
+           SELECT unnest(${codes}::text[])
+           EXCEPT
+           SELECT source_id FROM caches
+            WHERE owner_id = ${ownerId} AND source = 'gpx'
+         ) AS new_codes) AS added
+    `.execute(this.db);
+    return rows[0]!;
+  }
+
+  /**
+   * Update Postgres' statistics of the caches table. It takes a sample, and
+   * reads and writes go on meanwhile.
+   */
+  async refreshCacheStatistics(): Promise<void> {
+    await sql`ANALYZE caches`.execute(this.db);
+  }
+
+  /**
+   * The owner's uploads whose original doesn't fit in `maxBytes`, counting from
+   * the newest back.
+   */
+  async originalsOver(ownerId: string, maxBytes: number): Promise<string[]> {
+    const { rows } = await sql<{ id: string }>`
+      SELECT id FROM (
+        SELECT id, sum(raw_size_bytes) OVER (ORDER BY uploaded_at DESC, id) AS bytes
+          FROM gpx_uploads
+         WHERE owner_id = ${ownerId} AND raw_size_bytes IS NOT NULL
+      ) AS kept
+      WHERE bytes > ${maxBytes}
+    `.execute(this.db);
+    return rows.map((r) => r.id);
+  }
+
+  /** Records that an upload has no original any more; the hash stays. */
+  async markOriginalRemoved(uploadId: string): Promise<void> {
+    await this.db
+      .updateTable("gpx_uploads")
+      .set({ raw_size_bytes: null })
+      .where("id", "=", uploadId)
+      .execute();
   }
 
   /**
@@ -721,12 +799,13 @@ export class GpxRepository {
   ): Promise<{
     id: string;
     filename: string;
+    status: string;
     rawSizeBytes: bigint | null;
     rawSha256: string | null;
   } | null> {
     const row = await this.db
       .selectFrom("gpx_uploads")
-      .select(["id", "filename", "raw_size_bytes", "raw_sha256"])
+      .select(["id", "filename", "status", "raw_size_bytes", "raw_sha256"])
       .where("id", "=", uploadId)
       .where("owner_id", "=", ownerId)
       .executeTakeFirst();
@@ -734,6 +813,7 @@ export class GpxRepository {
     return {
       id: row.id,
       filename: row.filename,
+      status: row.status,
       rawSizeBytes: row.raw_size_bytes,
       rawSha256: row.raw_sha256,
     };

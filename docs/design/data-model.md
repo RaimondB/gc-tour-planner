@@ -273,8 +273,9 @@ CREATE TABLE gpx_uploads (
   error          TEXT,
   uploaded_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
   -- Raw GPX bytes preservation (migration 1779650000000). NULL when
-  -- no raw file is stored (rows predating the feature, or storage
-  -- failure path). When set, the gzipped XML lives at
+  -- no raw file is stored: rows predating the feature, files that
+  -- couldn't be read, and the oldest above 500 MB per account (FR-I9;
+  -- those keep raw_sha256). When set, the gzipped XML lives at
   -- `{UPLOADS_DIR}/{id}.gpx.gz` — see docker volume `gctp-uploads`.
   -- raw_sha256 (SHA-256 of the *uncompressed* XML) also backs the
   -- FR-I12 upload dedup: a re-upload whose hash matches this owner's

@@ -1,7 +1,6 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { createHash } from "node:crypto";
 import { InjectQueue } from "@nestjs/bullmq";
 import {
   BadRequestException,
@@ -10,24 +9,26 @@ import {
   NotFoundException,
 } from "@nestjs/common";
 import {
-  classifyGpxText,
-  GPX_SNIFF_BYTES,
-  listZipGpxMembers,
-  orderGpxFiles,
-  parseGpx,
-  readZipMember,
   type GpxFileKind,
   type GpxUploadResult,
   type GpxZipMemberResult,
-  type GpxZipUploadResult,
+  IMPORT_TEXTS,
+  type LatestImport,
+  MAX_CACHES_PER_ACCOUNT,
+  MAX_ORIGINALS_BYTES,
   type ParsedGpx,
   type UploadStats,
-  type LatestImport,
 } from "@gctp/shared/gpx";
 import type { Queue } from "bullmq";
+import { GpxReader } from "../file-reading/gpx-reader.service.js";
+import type { GpxReading } from "../file-reading/reading.worker.js";
 import type { WalkingPrecomputeJobData } from "../queues/walking-precompute.types.js";
 import { QUEUE_WALKING_PRECOMPUTE } from "../queues/queue.tokens.js";
-import { type CacheUpsertOutcome, GpxRepository } from "./gpx.repository.js";
+import {
+  type CacheUpsertOutcome,
+  GpxRepository,
+  type ParsedUpload,
+} from "./gpx.repository.js";
 import { AL_SYNC_FILENAME } from "./import-names.js";
 import { GpxStorageService } from "./gpx-storage.service.js";
 import { PhaseTimer } from "./phase-timer.js";
@@ -61,6 +62,19 @@ export interface IngestOptions {
   solvedCoordinates?: boolean;
 }
 
+/** The file would give the account too many caches. */
+export class AccountFullException extends BadRequestException {
+  constructor() {
+    super(IMPORT_TEXTS.accountFull);
+  }
+}
+
+/**
+ * An account with fewer caches does without fresh statistics: comparing a
+ * thousand caches with each other takes at most 2 s.
+ */
+const REFRESH_STATISTICS_FROM_CACHES = 1_000;
+
 @Injectable()
 export class GpxService {
   private readonly logger = new Logger(GpxService.name);
@@ -70,6 +84,7 @@ export class GpxService {
     private readonly storage: GpxStorageService,
     @InjectQueue(QUEUE_WALKING_PRECOMPUTE)
     private readonly walkingQueue: Queue<WalkingPrecomputeJobData>,
+    private readonly reader: GpxReader,
   ) {}
 
   /** The latest cache import (Adventure Lab syncs excluded), FR-I22. */
@@ -85,135 +100,167 @@ export class GpxService {
       : null;
   }
 
+  /** Imports one file. When `gpx` is bytes, they are gone afterwards. */
   async ingest(
     ownerId: string,
     filename: string,
-    xml: string,
+    gpx: string | Uint8Array,
     opts: IngestOptions = {},
   ): Promise<GpxUploadResult> {
     const timer = new PhaseTimer();
-    const result = await this.ingestTimed(ownerId, filename, xml, opts, timer);
-    this.logTiming("ingest", filename, xml, result, timer);
-    return result;
-  }
-
-  private async ingestTimed(
-    ownerId: string,
-    filename: string,
-    xml: string,
-    opts: IngestOptions,
-    timer: PhaseTimer,
-  ): Promise<GpxUploadResult> {
-    // FR-I12 — hash the bytes once up front. If this owner already has a
-    // successfully-parsed upload of the same bytes, skip the work: don't
-    // store a second copy, don't re-parse, don't re-upsert. `force`
-    // re-processes the *existing* upload instead (no new file on disk).
-    const sha256 = createHash("sha256")
-      .update(Buffer.from(xml, "utf8"))
-      .digest("hex");
-    timer.mark("hash");
-    const existing = await this.repo.findParsedUploadByHash(ownerId, sha256);
-    timer.mark("dedup");
-    if (existing) {
-      if (!opts.force) return duplicateResult(existing);
-      return this.parseAndUpsert(ownerId, existing.id, xml, opts, timer);
-    }
-
-    // Insert the upload row first so we have a stable id to name the
-    // raw file with. The status is `received` until parse + upsert
-    // complete; if anything below throws, the row is left in
-    // `received` (and re-runnable via reprocess once the raw is on
-    // disk). Errors before `markRawStored` leave no on-disk artifact.
-    const uploadId = await this.repo.insertReceivedUpload(ownerId, filename);
-
-    // Persist the raw XML before parsing. This is the whole point of
-    // the feature — preserve the original so a future schema bump can
-    // reparse without asking the user to re-upload. On filesystem
-    // failure we propagate the error (the upload row will linger in
-    // `received`; operator can re-upload). We pass the precomputed hash
-    // so the bytes aren't re-hashed.
-    const { sizeBytes } = await this.storage.save(uploadId, xml, sha256);
-    await this.repo.markRawStored(uploadId, sizeBytes, sha256);
-    timer.mark("store");
-
-    return this.parseAndUpsert(ownerId, uploadId, xml, opts, timer);
+    const uploads = await this.repo.parsedUploads(ownerId);
+    const reading = await this.reader.readGpx(
+      ownerId,
+      gpx,
+      hashesToSkip(uploads, opts),
+    );
+    timer.mark("read");
+    return this.saveReading(ownerId, filename, reading, uploads, opts, timer);
   }
 
   /**
-   * FR-I21 — a Pocket Query zip (`<id>.gpx` caches + `<id>-wpts.gpx`
-   * waypoints, or any set of `*.gpx`). Each member goes through `ingest`
-   * unchanged (own upload row, dedup, raw storage), cache files before
-   * waypoint files so waypoints find their parent caches. Members are
-   * inflated one at a time — twice: once to classify, once to ingest — so
-   * the peak is one member, not the whole zip. A failing member doesn't stop
-   * the rest. Throws `BadRequestException` for a corrupt zip.
+   * Imports one file of a zip that {@link GpxReader.openZip} opened. Returns
+   * the error of a file that can't be imported, and `null` for a waypoint file
+   * when those are postponed.
    */
-  async ingestZip(
+  async ingestZipMember(
     ownerId: string,
-    zipName: string,
     zip: Uint8Array,
-    opts: IngestOptions = {},
-  ): Promise<GpxZipUploadResult> {
-    const timer = new PhaseTimer();
-    const decoder = new TextDecoder();
-    let listing: ReturnType<typeof listZipGpxMembers>;
+    member: { path: string; name: string },
+    opts: IngestOptions,
+    postponeWaypoints: boolean,
+  ): Promise<GpxZipMemberResult | null> {
+    const { name } = member;
+    let kind: GpxFileKind = "rejected";
     try {
-      listing = listZipGpxMembers(zip);
+      const timer = new PhaseTimer();
+      const uploads = await this.repo.parsedUploads(ownerId);
+      const reading = await this.reader.readZipMember(
+        ownerId,
+        zip,
+        member.path,
+        { known: hashesToSkip(uploads, opts), postponeWaypoints },
+      );
+      timer.mark("read");
+      if (reading.status === "postponed") return null;
+      if (reading.status === "rejected")
+        return {
+          name,
+          kind,
+          status: "rejected",
+          result: null,
+          message: reading.message,
+        };
+      if ("kind" in reading) kind = reading.kind;
+      const result = await this.saveReading(
+        ownerId,
+        name,
+        reading,
+        uploads,
+        opts,
+        timer,
+      );
+      return { name, kind, status: "done", result, message: null };
     } catch (err) {
-      throw new BadRequestException(
-        err instanceof Error ? err.message : String(err),
+      const message = err instanceof Error ? err.message : String(err);
+      return { name, kind, status: "error", result: null, message };
+    }
+  }
+
+  /**
+   * What is done with a file once it is read (FR-I9, FR-I12). A file that was
+   * imported before is skipped; with `force` it is saved again on its existing
+   * upload, without a second copy on disk. A refused file leaves a `failed`
+   * upload without its original.
+   */
+  private async saveReading(
+    ownerId: string,
+    filename: string,
+    reading: GpxReading,
+    uploads: ReadonlyMap<string, ParsedUpload>,
+    opts: IngestOptions,
+    timer: PhaseTimer,
+  ): Promise<GpxUploadResult> {
+    if (reading.status === "known") {
+      const result = duplicateResult(uploads.get(reading.sha256)!);
+      this.logTiming("ingest", filename, result, timer);
+      return result;
+    }
+    const refusal =
+      reading.status === "unreadable"
+        ? new BadRequestException(reading.message)
+        : await this.refusalWhenFull(ownerId, reading.parsed);
+    if (reading.status === "unreadable" || refusal !== null) {
+      const failed = await this.repo.insertReceivedUpload(ownerId, filename);
+      await this.repo.markFailed(failed, refusal!.message);
+      throw refusal!;
+    }
+
+    let uploadId = uploads.get(reading.sha256)?.id;
+    if (uploadId === undefined) {
+      // The row comes first: its id names the original on disk. It stays
+      // `received` until everything is saved, so a failure below can be
+      // repeated with `reprocess`.
+      uploadId = await this.repo.insertReceivedUpload(ownerId, filename);
+      const { sizeBytes } = await this.storage.save(
+        uploadId,
+        reading.gpx,
+        reading.sha256,
+      );
+      await this.repo.markRawStored(uploadId, sizeBytes, reading.sha256);
+      timer.mark("store");
+    }
+    const result = await this.saveParsed(
+      ownerId,
+      uploadId,
+      reading.parsed,
+      opts,
+      timer,
+    );
+    await this.removeOldOriginals(ownerId);
+    this.logTiming("ingest", filename, result, timer);
+    return result;
+  }
+
+  /** The refusal of a file that would give the account too many caches. */
+  private async refusalWhenFull(
+    ownerId: string,
+    parsed: ParsedGpx,
+  ): Promise<AccountFullException | null> {
+    const { stored, added } = await this.repo.countCachesWith(
+      ownerId,
+      parsed.caches.map((c) => c.sourceId),
+    );
+    // At the limit, a file that only updates caches is still welcome.
+    return added > 0 && stored + added > MAX_CACHES_PER_ACCOUNT
+      ? new AccountFullException()
+      : null;
+  }
+
+  /**
+   * Keeps an account's originals within {@link MAX_ORIGINALS_BYTES}: the oldest
+   * go. Their caches stay, and so does their hash, so the same file still counts
+   * as imported. The import itself is saved by now, so this never fails it: an
+   * original that can't be removed now is tried again after the next import.
+   */
+  private async removeOldOriginals(ownerId: string): Promise<void> {
+    try {
+      const old = await this.repo.originalsOver(ownerId, MAX_ORIGINALS_BYTES);
+      for (const id of old) await this.removeOriginal(id);
+    } catch (err) {
+      this.logger.warn(`finding old originals failed: ${String(err)}`);
+    }
+  }
+
+  private async removeOriginal(uploadId: string): Promise<void> {
+    try {
+      await this.storage.delete(uploadId);
+      await this.repo.markOriginalRemoved(uploadId);
+    } catch (err) {
+      this.logger.warn(
+        `removing the original of upload ${uploadId} failed: ${String(err)}`,
       );
     }
-    const classified: { path: string; name: string; kind: GpxFileKind }[] = [];
-    const files: GpxZipMemberResult[] = listing.rejected.map((r) => ({
-      name: r.name,
-      kind: "rejected",
-      status: "rejected",
-      result: null,
-      message: r.reason,
-    }));
-    for (const m of listing.members) {
-      try {
-        const head = decoder.decode(
-          readZipMember(zip, m.path).subarray(0, GPX_SNIFF_BYTES),
-        );
-        const c = classifyGpxText(head);
-        if (c.kind === "rejected")
-          files.push({
-            name: m.name,
-            kind: "rejected",
-            status: "rejected",
-            result: null,
-            message: c.reason,
-          });
-        else classified.push({ path: m.path, name: m.name, kind: c.kind });
-      } catch (err) {
-        files.push(memberError(m.name, "rejected", err));
-      }
-    }
-    timer.mark("unzip");
-
-    const processed: GpxZipMemberResult[] = [];
-    for (const m of orderGpxFiles(classified)) {
-      try {
-        const xml = decoder.decode(readZipMember(zip, m.path));
-        processed.push({
-          name: m.name,
-          kind: m.kind,
-          status: "done",
-          result: await this.ingest(ownerId, m.name, xml, opts),
-          message: null,
-        });
-      } catch (err) {
-        processed.push(memberError(m.name, m.kind, err));
-      }
-    }
-    timer.mark("members");
-    this.logger.log(
-      `gpx zip file="${zipName}" bytes=${zip.byteLength} members=${listing.members.length} ` +
-        `rejected=${files.length} ${timer.format()}`,
-    );
-    return { files: [...processed, ...files] };
   }
 
   /**
@@ -241,7 +288,7 @@ export class GpxService {
     }
     if (meta.rawSizeBytes === null) {
       throw new BadRequestException(
-        `Upload ${uploadId} has no raw bytes stored — predates the raw-storage feature.`,
+        `Upload ${uploadId} has no raw bytes stored: its original was removed, or never kept.`,
       );
     }
     let xml: string;
@@ -254,22 +301,32 @@ export class GpxService {
       );
     }
     const timer = new PhaseTimer();
+    const reading = await this.reader.readGpx(ownerId, xml);
     timer.mark("read");
-    const result = await this.parseAndUpsert(
+    if (reading.status !== "read") {
+      // Without hashes to skip, it is either read or unreadable.
+      const message = "message" in reading ? reading.message : reading.status;
+      // Read before, so its caches are saved: that stays true.
+      if (meta.status !== "parsed")
+        await this.repo.markFailed(uploadId, message);
+      throw new BadRequestException(message);
+    }
+    const refusal = await this.refusalWhenFull(ownerId, reading.parsed);
+    if (refusal !== null) throw refusal;
+    const result = await this.saveParsed(
       ownerId,
       uploadId,
-      xml,
+      reading.parsed,
       opts,
       timer,
     );
-    this.logTiming("reprocess", meta.filename, xml, result, timer);
+    this.logTiming("reprocess", meta.filename, result, timer);
     return result;
   }
 
   private logTiming(
     op: "ingest" | "reprocess",
     filename: string,
-    xml: string,
     result: GpxUploadResult,
     timer: PhaseTimer,
   ): void {
@@ -277,31 +334,18 @@ export class GpxService {
       ? "duplicate"
       : `caches=${result.stats.total} waypoints=${result.waypointsInserted}`;
     this.logger.log(
-      `gpx ${op} file="${filename}" chars=${xml.length} ${outcome} ${timer.format()}`,
+      `gpx ${op} file="${filename}" ${outcome} ${timer.format()}`,
     );
   }
 
-  /**
-   * Shared parse + upsert + status-transition path. Both `ingest` and
-   * `reprocess` end here once the raw bytes are in hand.
-   */
-  private async parseAndUpsert(
+  /** Saves a file that was read. Both `ingest` and `reprocess` end here. */
+  private async saveParsed(
     ownerId: string,
     uploadId: string,
-    xml: string,
+    parsed: ParsedGpx,
     opts: IngestOptions,
     timer: PhaseTimer,
   ): Promise<GpxUploadResult> {
-    let parsed: ParsedGpx;
-    try {
-      parsed = parseGpx(xml);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : String(err);
-      await this.repo.markFailed(uploadId, message);
-      throw new BadRequestException(`Failed to parse GPX: ${message}`);
-    }
-    timer.mark("parse");
-
     const exportedAtDate =
       parsed.exportedAt !== null ? new Date(parsed.exportedAt) : null;
     const { insertedOrUpdated, waypointsInserted, cacheIdByCode, outcome } =
@@ -337,6 +381,8 @@ export class GpxService {
       opts.solvedCoordinates !== true &&
       listed.length > 0
     ) {
+      await this.refreshStatisticsFor(ownerId);
+      timer.mark("statistics");
       probablyArchived = await this.repo.judgeProbablyArchived(
         ownerId,
         bboxOf(listed.map((c) => c.location)),
@@ -375,6 +421,29 @@ export class GpxService {
       myFinds: parsed.isMyFinds,
       duplicate: false,
     };
+  }
+
+  /**
+   * Lets Postgres know of the caches just saved, when judging them would be
+   * slow otherwise. While it expects hardly any caches of this account, it
+   * compares each cache in the area with all of the account's instead of looking
+   * around it on the map: 50 s for 5,000 caches, against 2 s. It keeps
+   * statistics by itself too, but only some time after a big change.
+   *
+   * What Postgres expects decides, not the size of the import: an account can
+   * also grow by many small files, and one it knows needs no refresh.
+   */
+  private async refreshStatisticsFor(ownerId: string): Promise<void> {
+    try {
+      const { stored, expected } =
+        await this.repo.storedAndExpectedCaches(ownerId);
+      if (stored < REFRESH_STATISTICS_FROM_CACHES || expected >= stored / 2)
+        return;
+      await this.repo.refreshCacheStatistics();
+    } catch (err) {
+      // The caches are saved: at worst, judging them takes longer.
+      this.logger.warn(`refreshing statistics failed: ${String(err)}`);
+    }
   }
 
   /**
@@ -508,17 +577,10 @@ function buildUploadStats(
   };
 }
 
-function memberError(
-  name: string,
-  kind: GpxFileKind,
-  err: unknown,
-): GpxZipMemberResult {
-  const message = err instanceof Error ? err.message : String(err);
-  return {
-    name,
-    kind,
-    status: kind === "rejected" ? "rejected" : "error",
-    result: null,
-    message,
-  };
+/** FR-I12 — files imported before needn't be parsed, unless with `force`. */
+function hashesToSkip(
+  uploads: ReadonlyMap<string, ParsedUpload>,
+  opts: IngestOptions,
+): string[] {
+  return opts.force ? [] : [...uploads.keys()];
 }

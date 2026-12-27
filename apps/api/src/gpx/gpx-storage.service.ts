@@ -4,8 +4,12 @@
 import { createHash } from "node:crypto";
 import { mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { gunzipSync, gzipSync } from "node:zlib";
+import { promisify } from "node:util";
+import { gunzip, gzip, type ZlibOptions } from "node:zlib";
 import { Inject, Injectable, Logger } from "@nestjs/common";
+
+const gzipAsync = promisify<string | Uint8Array, ZlibOptions, Buffer>(gzip);
+const gunzipAsync = promisify<Uint8Array, Buffer>(gunzip);
 
 /**
  * DI token for the directory raw GPX uploads live in. Bound from
@@ -32,9 +36,10 @@ export const UPLOADS_DIR = Symbol("UPLOADS_DIR");
  *
  * Why gzip:
  *   * GPX is XML, compresses 5-10x. A 30 MB PQ becomes ~3-4 MB on disk.
- *   * Node's `zlib.gzipSync` is sync but fast enough at our sizes
- *     (single-user, low concurrency); not worth the streaming
- *     complexity. Revisit when we have multiple concurrent users.
+ *   * It runs in Node's thread pool, so other requests go on meanwhile.
+ *
+ * An account's oldest originals go when they pass `MAX_ORIGINALS_BYTES`
+ * (GpxService.removeOldOriginals, FR-I9).
  *
  * Naming: `{uploadId}.gpx.gz` is deterministic from the DB row — no
  * separate `raw_path` column needed. The `raw_size_bytes` column
@@ -61,21 +66,18 @@ export class GpxStorageService {
    */
   async save(
     uploadId: string,
-    xml: string,
+    gpx: string | Uint8Array,
     /**
-     * Precomputed SHA-256 of the uncompressed XML. The ingest path hashes
-     * the bytes once up front (for the FR-I12 dedup lookup) and passes it
-     * here to avoid hashing the same multi-MB buffer twice. Omitted callers
-     * fall back to computing it.
+     * SHA-256 of the uncompressed bytes, when the caller has it already
+     * (reading an import computes it, for FR-I12).
      */
     precomputedSha256?: string,
   ): Promise<{ sizeBytes: number; sha256: string }> {
     await this.ensureDir();
     const path = this.pathFor(uploadId);
-    const xmlBuf = Buffer.from(xml, "utf8");
     const sha256 =
-      precomputedSha256 ?? createHash("sha256").update(xmlBuf).digest("hex");
-    const gz = gzipSync(xmlBuf, { level: 9 });
+      precomputedSha256 ?? createHash("sha256").update(gpx).digest("hex");
+    const gz = await gzipAsync(gpx, { level: 9 });
     await writeFile(path, gz);
     return { sizeBytes: gz.byteLength, sha256 };
   }
@@ -88,7 +90,7 @@ export class GpxStorageService {
   async read(uploadId: string): Promise<string> {
     const path = this.pathFor(uploadId);
     const gz = await readFile(path);
-    return gunzipSync(gz).toString("utf8");
+    return (await gunzipAsync(gz)).toString("utf8");
   }
 
   /**
