@@ -20,17 +20,22 @@ const ROOT = fileURLToPath(new URL('../..', import.meta.url));
  * - `base`: modules that import no other module than each other
  * - `skip`: folders in `src` that aren't checked, besides tests and `bench`
  * - `tests`: folders outside `src` whose mocks are checked too
+ * - `combiner`: what combines modules there, for the advice in a message
  */
 export const PACKAGES = {
-  web: { src: 'apps/web/src', base: ['lib'], skip: [], tests: [] },
+  web: { src: 'apps/web/src', base: ['lib'], skip: [], tests: [], combiner: 'a page' },
   api: {
     src: 'apps/api/src',
     base: ['config', 'database', 'queues'],
     skip: ['scripts'],
     tests: ['apps/api/test'],
+    combiner: 'a service',
   },
-  shared: { src: 'packages/shared/src', base: [], skip: [], tests: [] },
+  shared: { src: 'packages/shared/src', base: [], skip: [], tests: [], combiner: 'code' },
 };
+
+/** The calls of `vi` that take the path of a file. */
+const MOCK_CALLS = ['mock', 'doMock', 'importActual'];
 
 const SHARED = '@gctp/shared';
 const CODE = /\.[cm]?[jt]sx?$/;
@@ -77,7 +82,7 @@ function follow(fromFile, specifier) {
 
 /**
  * Every import, re-export, import type and `import()` in a file, and every path
- * given to `vi.mock` or `vi.doMock`. `specifier` is null when it isn't a plain
+ * given to one of `MOCK_CALLS`. `specifier` is null when it isn't a plain
  * text; `names` are the names taken from it, null for all or unknown.
  */
 function readFile(ts, file) {
@@ -111,7 +116,7 @@ function readFile(ts, file) {
       ts.isPropertyAccessExpression(node.expression) &&
       ts.isIdentifier(node.expression.expression) &&
       node.expression.expression.text === 'vi' &&
-      ['mock', 'doMock'].includes(node.expression.name.text)
+      MOCK_CALLS.includes(node.expression.name.text)
     ) {
       const [path] = node.arguments;
       add(mocks, node, path && isImportCall(path) ? path.arguments[0] : path);
@@ -156,7 +161,9 @@ function readPackage(ts, settings, root) {
         continue;
       }
       if (/^@gctp\/(web|api)(\/|$)/.test(specifier)) {
-        problems.push(`${where} imports "${specifier}". Nothing imports an app.`);
+        problems.push(
+          `${where} imports "${specifier}". Nothing imports an app by name. Within an app, use a relative path; move code that packages share to packages/shared.`,
+        );
         continue;
       }
       if (specifier === SHARED || specifier.startsWith(`${SHARED}/`)) {
@@ -268,7 +275,7 @@ function circleMessage({ path, group }, { settings, uses }) {
     ? `a base module (${settings.base.join(', ')})`
     : 'a module that both import';
   lines.push(
-    `  Remove one of these imports, type-only ones too: move what both sides need to ${base}, or give a page that combines modules its own folder. Why: docs/adr/0060-modules-without-circles.md`,
+    `  Remove one of these imports, type-only ones too: move what both sides need to ${base}, or give ${settings.combiner} that combines modules its own folder. Why: docs/adr/0060-modules-without-circles.md`,
   );
   return lines.join('\n');
 }
@@ -278,30 +285,34 @@ export function moduleProblems(ts, settings, root = ROOT) {
   const pkg = readPackage(ts, settings, root);
   const problems = [...pkg.problems];
   const isBase = (m) => settings.base.includes(m);
+  const baseUsesFeature = (u) => isBase(u.fromModule) && !isBase(u.toModule);
 
-  for (const { fromModule, toModule, file, line, to } of pkg.uses)
-    if (isBase(fromModule) && !isBase(toModule))
-      problems.push(
-        `${settings.src}/${file}:${line} imports ${to}. ${fromModule} is a base module and never imports a feature, type-only imports included. Move what it needs to ${fromModule}, or move this file to the feature.`,
-      );
+  for (const { fromModule, file, line, to } of pkg.uses.filter(baseUsesFeature))
+    problems.push(
+      `${settings.src}/${file}:${line} imports ${to}. ${fromModule} is a base module and never imports a feature, type-only imports included. Move what it needs to ${fromModule}, or move this file to the feature.`,
+    );
 
+  // Without the imports reported above: most features use the base, so each of
+  // those would also tie them all together in a circle.
+  const allowed = pkg.uses.filter((u) => !baseUsesFeature(u));
   const next = (from) =>
-    new Set(pkg.uses.filter((u) => u.fromModule === from).map((u) => u.toModule));
+    new Set(allowed.filter((u) => u.fromModule === from).map((u) => u.toModule));
   for (const circle of findCircles(pkg.modules, next)) problems.push(circleMessage(circle, pkg));
 
   // A mock of a path that doesn't exist does nothing: the test silently runs
   // the real file.
+  const mockCall = new RegExp(`\\bvi\\s*\\.\\s*(${MOCK_CALLS.join('|')})\\b`);
   const withMocks = [
     ...pkg.all.map((f) => `${settings.src}/${f}`),
     ...settings.tests.flatMap((dir) => codeFilesIn(join(root, dir)).map((f) => `${dir}/${f}`)),
   ];
   for (const file of withMocks) {
     const path = join(root, file);
-    if (!readFileSync(path, 'utf8').includes('ock(')) continue;
+    if (!mockCall.test(readFileSync(path, 'utf8'))) continue;
     for (const { specifier, line } of readFile(ts, path).mocks)
       if (specifier?.startsWith('.') && follow(path, specifier) === null)
         problems.push(
-          `${file}:${line} mocks "${specifier}", which doesn't exist, so the test runs the real file. Correct the path.`,
+          `${file}:${line} mocks or loads "${specifier}", which doesn't exist. A mock of it does nothing: the test runs the real file. Correct the path.`,
         );
   }
   return problems;

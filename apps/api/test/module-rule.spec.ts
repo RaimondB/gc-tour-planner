@@ -137,6 +137,49 @@ describe("the module check finds", () => {
     ]);
   });
 
+  it("only that import, not also the circles it makes with features that use the base", () => {
+    const files = {
+      "features/map/map.ts": 'import "../../lib/api.js";',
+      "features/walk/walk.ts": 'import "../map/map.js";',
+      "lib/store.ts": 'import "../features/walk/walk.js";',
+    };
+    const reported = expect.stringContaining("lib is a base module");
+    expect(web(files)).toEqual([reported]);
+
+    // A circle between the features themselves is another mistake.
+    const back = { "features/map/back.ts": 'import "../walk/walk.js";' };
+    const [base, circle, ...others] = web({ ...files, ...back });
+    expect(base).toEqual(reported);
+    expect(circle).toContain("features/map → features/walk → features/map");
+    expect(circle).not.toContain("Tied together");
+    expect(others).toEqual([]);
+  });
+
+  it("a circle between base modules", () => {
+    write({
+      "apps/api/src/config/c.ts": 'import "../database/d.js";',
+      "apps/api/src/database/d.ts": 'import "../config/c.js";',
+      "apps/api/src/queues/q.ts": "",
+    });
+    expect(moduleProblems(ts, PACKAGES.api, root)).toEqual([
+      expect.stringMatching(
+        /config → database → config[^]*give a service that/,
+      ),
+    ]);
+  });
+
+  it("a circle in the shared package, with advice that fits it", () => {
+    write({
+      "packages/shared/src/geo/g.ts": 'import "../tours/t.js";',
+      "packages/shared/src/tours/t.ts": 'import "../geo/g.js";',
+    });
+    expect(moduleProblems(ts, PACKAGES.shared, root)).toEqual([
+      expect.stringMatching(
+        /move what both sides need to a module that both import, or give code that combines/,
+      ),
+    ]);
+  });
+
   it("a base module of the API that imports a feature, but not another base module", () => {
     write({
       "apps/api/src/config/c.ts": "",
@@ -156,7 +199,7 @@ describe("the module check finds", () => {
         'import "@gctp/web";\nimport { Tours } from "@gctp/shared";',
     });
     expect(moduleProblems(ts, PACKAGES.shared, root)).toEqual([
-      expect.stringContaining("Nothing imports an app"),
+      expect.stringMatching(/Nothing imports an app.*move .* packages\/shared/),
       expect.stringContaining("imports its own package by name"),
     ]);
   });
@@ -222,11 +265,14 @@ describe("a mock of a file that doesn't exist is found", () => {
     ["over several lines", 'vi.mock(\n  "./gone.js",\n  () => ({}),\n);'],
     ["with doMock", 'vi.doMock("./gone.js");'],
     ["with import()", 'vi.mock(import("./gone.js"));'],
+    ["with a type", 'vi.mock<typeof import("./map.js")>("./gone.js");'],
+    ["with importActual", 'await vi.importActual("./gone.js");'],
+    ["with importActual and a type", 'vi.importActual<object>("./gone.js");'],
   ])("%s", (_, mock) => {
     const problems = web({ "features/map/map.test.tsx": `\n${mock}` });
     expect(problems).toEqual([
       expect.stringMatching(
-        /^apps\/web\/src\/features\/map\/map\.test\.tsx:2 mocks "\.\/gone\.js"/,
+        /^apps\/web\/src\/features\/map\/map\.test\.tsx:2 mocks or loads "\.\/gone\.js"/,
       ),
     ]);
   });

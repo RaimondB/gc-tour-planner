@@ -45,8 +45,9 @@ folder can reach.
 - **Not covered:** a module that writes to another module's tables (the API's
   `activities` removes tours, for example), and calls from web to the API. The
   reach list says so too.
-- A file named at runtime with `new URL(…)`, such as the planner's worker, isn't
-  seen as an import.
+- **Not seen as an import:** a file named with `new URL(…)`, such as the planner's
+  worker, and `require(…)`, `import.meta.glob(…)` and imports in JSDoc comments. Of
+  these, the checked code uses only `new URL(…)`.
 
 ## Alternatives considered
 
