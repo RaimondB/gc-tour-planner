@@ -9,6 +9,8 @@ import {
 } from "@gctp/shared/gpx";
 import type { Database } from "@gctp/db";
 import { type Kysely, sql, type Transaction } from "kysely";
+import { clearPrecomputeOfMoved } from "../caches/moved-caches.js";
+import { recordFinds } from "../caches/record-finds.js";
 import { KYSELY } from "../database/database.tokens.js";
 
 /**
@@ -58,11 +60,9 @@ export interface UpsertCachesResult {
   /**
    * Ids of *existing* caches whose stored `location` actually moved in this
    * upload (a solved upload writing corrected coords, or a normal PQ that
-   * shifted a non-solved cache). Their `route_legs` + `cache_landuse` rows
-   * were invalidated inside the transaction so the precompute re-warm
-   * recomputes them — the OSRM precompute skips pairs it thinks are already
-   * fresh, so stale legs must be deleted, not merely re-enqueued. New rows
-   * are excluded (they have no precompute to invalidate).
+   * shifted a non-solved cache), so their precompute was cleared in the same
+   * transaction (`clearPrecomputeOfMoved`). New rows are excluded (they have
+   * no precompute to clear).
    */
   relocatedCacheIds: readonly number[];
 }
@@ -445,35 +445,8 @@ export class GpxRepository {
         waypointsInserted = matchedWaypoints.length;
       }
 
-      // Invalidate location-derived precompute for relocated caches. The
-      // walking-precompute job skips OSRM pairs it thinks are already fresh,
-      // so a moved cache's stale `route_legs` must be deleted to force a
-      // refetch; `cache_landuse` membership is recomputed by the same job's
-      // bbox populate once the stale rows are gone. The precompute re-warm is
-      // enqueued by the service for every cache in the upload, so the moved
-      // caches are back in scope.
-      if (relocatedCacheIds.length > 0) {
-        await tx
-          .deleteFrom("route_legs")
-          .where((eb) =>
-            eb.or([
-              eb("from_cache_id", "in", relocatedCacheIds),
-              eb("to_cache_id", "in", relocatedCacheIds),
-            ]),
-          )
-          .execute();
-        await tx
-          .deleteFrom("cache_landuse")
-          .where("cache_id", "in", relocatedCacheIds)
-          .execute();
-        // Reset the landuse scan stamp so the re-warm populate re-scans these
-        // moved caches (their old membership was just deleted; 1779720000000).
-        await tx
-          .updateTable("caches")
-          .set({ landuse_scanned_at: null })
-          .where("id", "in", relocatedCacheIds)
-          .execute();
-      }
+      // The service queues the precompute for every cache in the upload.
+      await clearPrecomputeOfMoved(tx, relocatedCacheIds);
 
       return {
         insertedOrUpdated,
@@ -508,36 +481,13 @@ export class GpxRepository {
     return rows[0] ?? { marked: 0, cleared: 0, deleted: 0 };
   }
 
-  /**
-   * Idempotently mark a batch of caches as found by `userId`. Returns the
-   * number of new find rows written; an existing row is left alone, except
-   * that an official find replaces a manual one's source (ADR-0057).
-   */
-  async recordFinds(
+  /** Records the finds of an import, and returns how many are new. */
+  recordFinds(
     userId: string,
     cacheIds: readonly number[],
     source: "manual" | "gpx-finds-import",
   ): Promise<number> {
-    if (cacheIds.length === 0) return 0;
-    const inserted = await this.db
-      .insertInto("cache_finds")
-      .columns(["cache_id", "user_id", "source"])
-      .expression(
-        sql`SELECT cache_id, ${userId}::uuid, ${source}::text FROM unnest(${cacheIds}::bigint[]) AS c(cache_id)`,
-      )
-      // An official find takes over a find marked in GCTP, so it still counts
-      // when the user counts official finds only (ADR-0057).
-      .onConflict((oc) =>
-        source === "manual"
-          ? oc.columns(["cache_id", "user_id"]).doNothing()
-          : oc
-              .columns(["cache_id", "user_id"])
-              .doUpdateSet({ source: (eb) => eb.ref("excluded.source") })
-              .where("cache_finds.source", "=", "manual"),
-      )
-      .returning(sql<boolean>`(xmax = 0)`.as("inserted"))
-      .execute();
-    return inserted.filter((r) => r.inserted).length;
+    return recordFinds(this.db, userId, cacheIds, source);
   }
 
   /**
