@@ -606,7 +606,7 @@ export class GpxRepository {
 
   /**
    * Transition to `failed` with why. The file of a new upload that fails is not
-   * kept (FR-I9); a stored one that fails to `reprocess` stays.
+   * kept (FR-I9).
    */
   markFailed(uploadId: string, error: string): Promise<void> {
     return this.db
@@ -640,9 +640,28 @@ export class GpxRepository {
   }
 
   /**
-   * How many caches the owner has, and how many `codes` would add. `codes` can
-   * be empty.
+   * How many caches the owner has, and how many Postgres expects them to have
+   * when it plans a query.
    */
+  async storedAndExpectedCaches(
+    ownerId: string,
+  ): Promise<{ stored: number; expected: number }> {
+    const ofOwner = this.db
+      .selectFrom("caches")
+      .where("owner_id", "=", ownerId);
+    const { stored } = await ofOwner
+      .select(sql<number>`count(*)::int`.as("stored"))
+      .executeTakeFirstOrThrow();
+    const [explained] = await ofOwner
+      .select("id")
+      .explain<{ "QUERY PLAN": { Plan: { "Plan Rows": number } }[] }>("json");
+    return {
+      stored,
+      expected: explained!["QUERY PLAN"][0]!.Plan["Plan Rows"],
+    };
+  }
+
+  /** How many caches the owner has, and how many `codes` would add. */
   async countCachesWith(
     ownerId: string,
     codes: readonly string[],
@@ -684,13 +703,12 @@ export class GpxRepository {
     return rows.map((r) => r.id);
   }
 
-  /** Records that these uploads have no original any more; the hash stays. */
-  async markOriginalsRemoved(uploadIds: readonly string[]): Promise<void> {
-    if (uploadIds.length === 0) return;
+  /** Records that an upload has no original any more; the hash stays. */
+  async markOriginalRemoved(uploadId: string): Promise<void> {
     await this.db
       .updateTable("gpx_uploads")
       .set({ raw_size_bytes: null })
-      .where("id", "in", uploadIds)
+      .where("id", "=", uploadId)
       .execute();
   }
 
@@ -781,12 +799,13 @@ export class GpxRepository {
   ): Promise<{
     id: string;
     filename: string;
+    status: string;
     rawSizeBytes: bigint | null;
     rawSha256: string | null;
   } | null> {
     const row = await this.db
       .selectFrom("gpx_uploads")
-      .select(["id", "filename", "raw_size_bytes", "raw_sha256"])
+      .select(["id", "filename", "status", "raw_size_bytes", "raw_sha256"])
       .where("id", "=", uploadId)
       .where("owner_id", "=", ownerId)
       .executeTakeFirst();
@@ -794,6 +813,7 @@ export class GpxRepository {
     return {
       id: row.id,
       filename: row.filename,
+      status: row.status,
       rawSizeBytes: row.raw_size_bytes,
       rawSha256: row.raw_sha256,
     };

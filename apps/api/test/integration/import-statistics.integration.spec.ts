@@ -70,6 +70,39 @@ it("doesn't compare every cache of a new account with all others", async () => {
   expect(read).toBeLessThan((CACHES * CACHES) / 10);
 });
 
+it("doesn't do so either when the account grows by small files", async () => {
+  const owner = await makeUser(db);
+  const files = 8;
+  const add = (i: number) =>
+    makeGpxService(db).ingest(
+      owner,
+      "small.gpx",
+      largeGpx({ caches: CACHES / files, prefix: `${i}` }),
+    );
+  for (let i = 1; i < files; i++) await add(i);
+  const before = await rowsReadByAccount();
+  await add(files);
+  expect((await rowsReadByAccount()) - before).toBeLessThan(
+    (CACHES * CACHES) / 10,
+  );
+});
+
+it("refreshes the statistics only when they are far off", async () => {
+  const refresh = vi.spyOn(GpxRepository.prototype, "refreshCacheStatistics");
+  const owner = await makeUser(db);
+  const add = (caches: number, prefix: string, shift = 0) =>
+    makeGpxService(db).ingest(
+      owner,
+      "a.gpx",
+      largeGpx({ caches, prefix, shift }),
+    );
+  await add(CACHES, "A");
+  expect(refresh).toHaveBeenCalledTimes(1);
+  await add(100, "B"); // new ones, in a large account
+  await add(CACHES, "A", 0.1); // all moved
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
 it("imports a file also when the statistics can't be refreshed", async () => {
   vi.spyOn(GpxRepository.prototype, "refreshCacheStatistics").mockRejectedValue(
     new Error("no"),

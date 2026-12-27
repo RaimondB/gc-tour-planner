@@ -164,7 +164,7 @@ API answers them. The turns hold for every endpoint that takes such a file:
 
 | When | Answer |
 |---|---|
-| Ten uploads of the account are waiting, or this one waited 100 seconds | `429` with `code: "too_many_imports"` |
+| Ten uploads of the account are waiting, or this one waited 60 seconds | `429` with `code: "too_many_imports"` |
 | The hour is full (`/gpx/upload` and `/gpx/upload-zip` only) | `429` with `code: "import_hour_full"` and `Retry-After` in seconds |
 | One file has too many points, takes too long to read, or would give the account too many caches | `400` with the reason as `message`; in a zip, that file's `status` is `error` with the reason, and the request answers `201` |
 
@@ -224,7 +224,7 @@ FR-I13 — remove a cache's solved coordinate, reverting `location = COALESCE(pu
 
 ## `POST /admin/uploads/:id/reprocess`
 
-Re-runs the GPX parser against the stored raw bytes for an upload and re-upserts. Used after the parser learns about a new field — e.g. once the upcoming `disabled` parsing lands, replaying yesterday's uploads back-fills the column. Body: optional `{ markAsFound?: boolean }`. Returns the same shape as `POST /gpx/upload`. Per-owner isolation: cross-tenant ids return 404. Uploads without an original (`raw_size_bytes` IS NULL: older than FR-I9, unreadable, or removed above 500 MB) return 400 with a "no raw bytes stored" message.
+Re-runs the GPX parser against the stored raw bytes for an upload and re-upserts. Used after the parser learns about a new field — e.g. once the upcoming `disabled` parsing lands, replaying yesterday's uploads back-fills the column. Body: optional `{ markAsFound?: boolean }`. Returns the same shape as `POST /gpx/upload`. Per-owner isolation: cross-tenant ids return 404. Uploads without an original (`raw_size_bytes` IS NULL: older than FR-I9, unreadable, or removed above 500 MB) return 400 with a "no raw bytes stored" message. An upload that was imported keeps its status `parsed` when reading it again fails.
 
 ## `POST /tours/clusters` + `POST /tours/plan`
 

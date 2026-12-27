@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { AccountFullException } from "../../gpx/gpx.service.js";
 import {
   AdventureLabAreaSync,
   MAX_REQUESTS,
@@ -52,7 +53,7 @@ function setup(answer: (tile: Circle, n: number) => Answer) {
   } as unknown as AdventureLabSyncCoverageRepository;
   const sync = new AdventureLabAreaSync(enricher, coverage);
   sync.sleep = async () => {};
-  return { sync, fetched, recorded };
+  return { sync, enricher, fetched, recorded };
 }
 
 const small: Circle = { center: [5.66, 52.04], radiusM: 2000 };
@@ -108,6 +109,29 @@ describe("AdventureLabAreaSync", () => {
     const r = await sync.sync("u", small);
     expect(fetched).toHaveLength(3);
     expect(r.complete).toBe(false);
+  });
+
+  it("skips a part that doesn't fit in a full account, and goes on", async () => {
+    const { sync, enricher, fetched, recorded } = setup(() => ({
+      kind: "ok",
+      gpx: gpxWith(2),
+    }));
+    vi.spyOn(enricher, "importAreaGpx").mockRejectedValueOnce(
+      new AccountFullException(),
+    );
+    const r = await sync.sync("u", { ...small, radiusM: 9000 });
+    expect(fetched.length).toBeGreaterThan(1);
+    expect(recorded).toEqual(fetched.slice(1));
+    expect(r).toMatchObject({
+      importedCaches: 3 * recorded.length,
+      complete: false,
+    });
+  });
+
+  it("stops when an import fails for another reason", async () => {
+    const { sync, enricher } = setup(() => ({ kind: "ok", gpx: gpxWith(2) }));
+    vi.spyOn(enricher, "importAreaGpx").mockRejectedValueOnce(new Error("no"));
+    await expect(sync.sync("u", small)).rejects.toThrow("no");
   });
 
   it("doesn't split on a refusal", async () => {

@@ -62,11 +62,18 @@ export interface IngestOptions {
   solvedCoordinates?: boolean;
 }
 
+/** The file would give the account too many caches. */
+export class AccountFullException extends BadRequestException {
+  constructor() {
+    super(IMPORT_TEXTS.accountFull);
+  }
+}
+
 /**
- * Imported caches × the account's caches from where fresh statistics are worth
- * their time. Comparing a million pairs takes almost 2 s.
+ * An account with fewer caches does without fresh statistics: comparing a
+ * thousand caches with each other takes at most 2 s.
  */
-const REFRESH_STATISTICS_FROM_PAIRS = 1_000_000;
+const REFRESH_STATISTICS_FROM_CACHES = 1_000;
 
 @Injectable()
 export class GpxService {
@@ -181,12 +188,12 @@ export class GpxService {
     }
     const refusal =
       reading.status === "unreadable"
-        ? reading.message
+        ? new BadRequestException(reading.message)
         : await this.refusalWhenFull(ownerId, reading.parsed);
     if (reading.status === "unreadable" || refusal !== null) {
       const failed = await this.repo.insertReceivedUpload(ownerId, filename);
-      await this.repo.markFailed(failed, refusal!);
-      throw new BadRequestException(refusal);
+      await this.repo.markFailed(failed, refusal!.message);
+      throw refusal!;
     }
 
     let uploadId = uploads.get(reading.sha256)?.id;
@@ -219,29 +226,40 @@ export class GpxService {
   private async refusalWhenFull(
     ownerId: string,
     parsed: ParsedGpx,
-  ): Promise<string | null> {
+  ): Promise<AccountFullException | null> {
     const { stored, added } = await this.repo.countCachesWith(
       ownerId,
       parsed.caches.map((c) => c.sourceId),
     );
     // At the limit, a file that only updates caches is still welcome.
     return added > 0 && stored + added > MAX_CACHES_PER_ACCOUNT
-      ? IMPORT_TEXTS.accountFull
+      ? new AccountFullException()
       : null;
   }
 
   /**
    * Keeps an account's originals within {@link MAX_ORIGINALS_BYTES}: the oldest
    * go. Their caches stay, and so does their hash, so the same file still counts
-   * as imported. The import itself is saved by now, so this never fails it.
+   * as imported. The import itself is saved by now, so this never fails it: an
+   * original that can't be removed now is tried again after the next import.
    */
   private async removeOldOriginals(ownerId: string): Promise<void> {
     try {
       const old = await this.repo.originalsOver(ownerId, MAX_ORIGINALS_BYTES);
-      for (const id of old) await this.storage.delete(id);
-      await this.repo.markOriginalsRemoved(old);
+      for (const id of old) await this.removeOriginal(id);
     } catch (err) {
-      this.logger.warn(`removing old originals failed: ${String(err)}`);
+      this.logger.warn(`finding old originals failed: ${String(err)}`);
+    }
+  }
+
+  private async removeOriginal(uploadId: string): Promise<void> {
+    try {
+      await this.storage.delete(uploadId);
+      await this.repo.markOriginalRemoved(uploadId);
+    } catch (err) {
+      this.logger.warn(
+        `removing the original of upload ${uploadId} failed: ${String(err)}`,
+      );
     }
   }
 
@@ -288,11 +306,13 @@ export class GpxService {
     if (reading.status !== "read") {
       // Without hashes to skip, it is either read or unreadable.
       const message = "message" in reading ? reading.message : reading.status;
-      await this.repo.markFailed(uploadId, message);
+      // Read before, so its caches are saved: that stays true.
+      if (meta.status !== "parsed")
+        await this.repo.markFailed(uploadId, message);
       throw new BadRequestException(message);
     }
     const refusal = await this.refusalWhenFull(ownerId, reading.parsed);
-    if (refusal !== null) throw new BadRequestException(refusal);
+    if (refusal !== null) throw refusal;
     const result = await this.saveParsed(
       ownerId,
       uploadId,
@@ -361,7 +381,7 @@ export class GpxService {
       opts.solvedCoordinates !== true &&
       listed.length > 0
     ) {
-      await this.refreshStatisticsFor(ownerId, listed.length);
+      await this.refreshStatisticsFor(ownerId);
       timer.mark("statistics");
       probablyArchived = await this.repo.judgeProbablyArchived(
         ownerId,
@@ -405,18 +425,20 @@ export class GpxService {
 
   /**
    * Lets Postgres know of the caches just saved, when judging them would be
-   * slow otherwise. Without statistics on this account it expects hardly any
-   * caches, and then compares each imported one with all of the account's
-   * instead of looking around it on the map: 50 s for 5,000 caches, against 2 s.
-   * It keeps statistics by itself too, but only some time after a big change.
+   * slow otherwise. While it expects hardly any caches of this account, it
+   * compares each cache in the area with all of the account's instead of looking
+   * around it on the map: 50 s for 5,000 caches, against 2 s. It keeps
+   * statistics by itself too, but only some time after a big change.
+   *
+   * What Postgres expects decides, not the size of the import: an account can
+   * also grow by many small files, and one it knows needs no refresh.
    */
-  private async refreshStatisticsFor(
-    ownerId: string,
-    imported: number,
-  ): Promise<void> {
+  private async refreshStatisticsFor(ownerId: string): Promise<void> {
     try {
-      const { stored } = await this.repo.countCachesWith(ownerId, []);
-      if (imported * stored < REFRESH_STATISTICS_FROM_PAIRS) return;
+      const { stored, expected } =
+        await this.repo.storedAndExpectedCaches(ownerId);
+      if (stored < REFRESH_STATISTICS_FROM_CACHES || expected >= stored / 2)
+        return;
       await this.repo.refreshCacheStatistics();
     } catch (err) {
       // The caches are saved: at worst, judging them takes longer.

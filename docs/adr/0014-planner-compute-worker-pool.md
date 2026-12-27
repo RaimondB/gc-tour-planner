@@ -84,11 +84,13 @@ GPX files, the files of a zip, and recorded walks.
   processes, each would have its own turns; the hourly limit is in Valkey and
   would still hold ([FR-I25](../requirements/ingest.md)).
 - **Saving stays on the main thread**, because it mostly waits for Postgres.
-  When imported caches × the account's caches reach a million, the import runs
-  `ANALYZE caches` before the check of
-  [ADR-0058](0058-caches-probably-archived-by-staleness.md): Postgres knows
-  nothing yet of the caches just saved, and would compare all of them with each
-  other. It takes about a second and blocks no reads or writes.
+  Before the check of
+  [ADR-0058](0058-caches-probably-archived-by-staleness.md), the import asks
+  Postgres how many caches it expects this account to have. When that is less
+  than half of what the account has (from 1,000 caches on), the import runs
+  `ANALYZE caches`; otherwise the check would compare all of them with each
+  other. It takes about a second and blocks no reads or writes. Going by the
+  size of the import isn't enough: an account can also grow by many small files.
 
 ## Consequences
 

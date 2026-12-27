@@ -15,6 +15,7 @@ import type { DynamicModule, INestApplication } from "@nestjs/common";
 import { ConfigModule } from "@nestjs/config";
 import { Test } from "@nestjs/testing";
 import {
+  GPX_MAX_FILE_BYTES,
   GPX_MAX_POINTS,
   type GpxUploadResult,
   type GpxZipUploadResult,
@@ -23,7 +24,7 @@ import {
   MAX_CACHES_PER_ACCOUNT,
   MAX_ORIGINALS_BYTES,
 } from "@gctp/shared/gpx";
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import { strToU8, zipSync } from "fflate";
 import { type Redis } from "ioredis";
 import { sql } from "kysely";
@@ -52,7 +53,10 @@ import type { Turns } from "../../src/file-reading/turns.js";
 import { FreshnessModule } from "../../src/freshness/freshness.module.js";
 import { GpxModule } from "../../src/gpx/gpx.module.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
+import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
 import { ImportCount } from "../../src/gpx/import-count.service.js";
+import { AL_SYNC_FILENAME } from "../../src/gpx/import-names.js";
+import { UploadsService } from "../../src/gpx/uploads.service.js";
 import { HealthModule } from "../../src/health/health.module.js";
 import { IngestModule } from "../../src/ingest/ingest.module.js";
 import { QUEUE_WALKING_PRECOMPUTE } from "../../src/queues/queue.tokens.js";
@@ -89,6 +93,8 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
   /** Uploads with this token count as this account's. */
   let ingestOwner: string;
   const env = { ...process.env };
+  /** Requests whose connection the server saw closing before an answer. */
+  let closedUnanswered = 0;
   let n = 0;
   /** A small file unlike any other. */
   const smallGpx = (caches = 1) => {
@@ -124,11 +130,17 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
       ],
       controllers: [ActivitiesController],
       providers: [
-        { provide: ActivitiesService, useValue: { preview: async () => ({}) } },
+        {
+          provide: ActivitiesService,
+          useValue: { preview: async () => ({}), create: async () => ({}) },
+        },
       ],
     }).compile();
     app = ref.createNestApplication({ logger: false });
-    app.use((req: Request, _res: unknown, next: () => void) => {
+    app.use((req: Request, res: Response, next: () => void) => {
+      res.on("close", () => {
+        if (!res.writableFinished) closedUnanswered++;
+      });
       const id = req.header("x-account");
       if (id) req.user = { id } as Request["user"];
       next();
@@ -266,8 +278,34 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
     expect(slowest).toBeLessThan(reading / 3);
   });
 
+  /**
+   * Whose file was read, in the order in which reading ended. (Not the order of
+   * the uploads: a small file can be saved before a large one read earlier.)
+   */
+  function readsOf(method: "readGpx" | "readZipMember") {
+    const reader = app.get(GpxReader);
+    const order: string[] = [];
+    const follow = (name: "readGpx" | "readZipMember") => {
+      const original = reader[name].bind(reader) as (
+        ...args: unknown[]
+      ) => Promise<unknown>;
+      return vi
+        .spyOn(reader as unknown as Record<string, typeof original>, name)
+        .mockImplementation(async (...args) => {
+          const reading = await original(...args);
+          order.push(args[0] as string);
+          return reading;
+        });
+    };
+    const spies = {
+      readGpx: follow("readGpx"),
+      readZipMember: follow("readZipMember"),
+    };
+    return { order, read: spies[method] };
+  }
+
   it("reads another account's file after the first file of a zip", async () => {
-    const read = vi.spyOn(app.get(GpxReader), "readZipMember");
+    const { order, read } = readsOf("readZipMember");
     const zip = uploadZip(me, {
       "a1.gpx": largeGpx({ caches: 2_000, descriptionBytes: 8_000 }),
       "a2.gpx": smallGpx(),
@@ -276,17 +314,11 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
     await vi.waitFor(() => expect(read).toHaveBeenCalled(), 20_000);
     await upload(other, smallGpx(), "b1.gpx").expect(201);
     expect((await zip).status).toBe(201);
-
-    expect((await uploadsOf(me, other)).map((u) => u.filename)).toEqual([
-      "a1.gpx",
-      "b1.gpx",
-      "a2.gpx",
-      "a3.gpx",
-    ]);
+    expect(order).toEqual([me, other, me, me]);
   });
 
   it("reads another account's file after the first of two loose ones", async () => {
-    const read = vi.spyOn(app.get(GpxReader), "readGpx");
+    const { order, read } = readsOf("readGpx");
     const first = upload(
       me,
       largeGpx({ caches: 2_000, descriptionBytes: 8_000 }),
@@ -296,12 +328,7 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
     const second = upload(me, smallGpx(), "a2.gpx").then((res) => res);
     await upload(other, smallGpx(), "b1.gpx").expect(201);
     await Promise.all([first, second]);
-
-    expect((await uploadsOf(me, other)).map((u) => u.filename)).toEqual([
-      "a1.gpx",
-      "b1.gpx",
-      "a2.gpx",
-    ]);
+    expect(order).toEqual([me, other, me]);
   });
 
   it("lets ten uploads wait; closed ones leave the line and don't count", async () => {
@@ -339,6 +366,126 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
     // And nobody still holds the turn.
     await upload(me, smallGpx()).expect(201);
   });
+
+  /** Closes the connection, and waits until the server has seen it. */
+  async function close(uploading: { close: () => void }) {
+    const before = closedUnanswered;
+    uploading.close();
+    await vi.waitFor(() => expect(closedUnanswered).toBe(before + 1));
+  }
+
+  /** Holds up the first call of a method until `release`. */
+  function holdUp<T extends object>(service: T, method: keyof T & string) {
+    const original = (
+      service[method] as (...args: unknown[]) => Promise<unknown>
+    ).bind(service);
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    const spy = vi
+      .spyOn(service as Record<string, () => Promise<unknown>>, method)
+      .mockImplementationOnce(async (...args: unknown[]) => {
+        await released;
+        return original(...args);
+      });
+    return { spy, release };
+  }
+
+  it("frees the turn of an upload that closes while its hour is checked", async () => {
+    const { spy, release } = holdUp(app.get(ImportCount), "check");
+    const uploading = startUpload(me, smallGpx());
+    uploading.finish();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    await close(uploading);
+    release();
+
+    await upload(me, smallGpx()).timeout(5_000).expect(201);
+    expect(await filesCounted(me)).toBe(1);
+  });
+
+  it("frees the turn of an upload that closes halfway its body", async () => {
+    const checked = vi.spyOn(app.get(ImportCount), "check");
+    const uploading = startUpload(me, smallGpx());
+    await vi.waitFor(() => expect(checked).toHaveBeenCalledTimes(1));
+    await checked.mock.results[0]!.value;
+    await close(uploading);
+
+    await upload(me, smallGpx()).timeout(5_000).expect(201);
+    expect(await filesCounted(me)).toBe(1);
+  });
+
+  it("keeps the turn of an upload that closes while it is imported", async () => {
+    const { spy, release } = holdUp(app.get(UploadsService), "uploadFile");
+    const take = vi.spyOn(app.get<Turns>(ACCOUNT_TURNS), "take");
+    const uploading = startUpload(me, smallGpx());
+    uploading.finish();
+    await vi.waitFor(() => expect(spy).toHaveBeenCalledTimes(1));
+    await close(uploading);
+
+    const next = upload(me, smallGpx()).then((res) => res.status);
+    await vi.waitFor(() => expect(take).toHaveBeenCalledTimes(2));
+    await upload(other, smallGpx()).expect(201);
+    expect(spy).toHaveBeenCalledTimes(2); // the first of mine, and the other's
+    release();
+    expect(await next).toBe(201);
+    expect(await filesCounted(me)).toBe(2);
+  });
+
+  it("gives the turn back after a file over 64 MB and after an error", async () => {
+    const large = Buffer.alloc(GPX_MAX_FILE_BYTES + 1, " ").toString();
+    await upload(me, large).expect(413);
+    await upload(me, smallGpx()).timeout(5_000).expect(201);
+
+    vi.spyOn(app.get(UploadsService), "uploadFile").mockRejectedValueOnce(
+      new Error("made up"),
+    );
+    await upload(me, smallGpx()).expect(500);
+    await upload(me, smallGpx()).timeout(5_000).expect(201);
+  });
+
+  const addresses: { path: string; zip?: boolean; ingest?: boolean }[] = [
+    { path: "/gpx/upload" },
+    { path: "/gpx/upload-zip", zip: true },
+    { path: "/ingest/gpx", ingest: true },
+    { path: "/activities/preview" },
+    { path: "/activities" },
+  ];
+  it.each(addresses)(
+    "$path waits for the account's turn, and not for another's",
+    async ({ path, zip, ingest }) => {
+      const send = (account: string) => {
+        const gpx = Buffer.from(smallGpx());
+        const req = http().post(path);
+        // This address knows one account only, from its token.
+        if (ingest) req.set("Authorization", `Bearer ${INGEST_KEY}`);
+        else req.set("x-account", account);
+        return req
+          .attach(
+            "file",
+            zip ? Buffer.from(zipSync({ "a.gpx": gpx })) : gpx,
+            zip ? "a.zip" : "a.gpx",
+          )
+          .then((res) => res.status);
+      };
+      const mine = ingest ? ingestOwner : me;
+      const turns = app.get<Turns>(ACCOUNT_TURNS);
+
+      const giveBackOther = await turns.take(other);
+      expect(await send(mine)).toBeLessThan(300);
+      giveBackOther();
+
+      const giveBack = await turns.take(mine);
+      const take = vi.spyOn(turns, "take");
+      let answered = false;
+      const waiting = send(mine).finally(() => (answered = true));
+      await vi.waitFor(() =>
+        expect(take).toHaveBeenCalledWith(mine, expect.anything()),
+      );
+      await upload(other, smallGpx()).expect(201);
+      expect(answered).toBe(false);
+      giveBack();
+      expect(await waiting).toBeLessThan(300);
+    },
+  );
 
   // ---- the hour ----------------------------------------------------------------
 
@@ -533,5 +680,85 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
     expect(await cachesOf(me)).toBe(3);
     const again = await upload(me, files[0]!).expect(201);
     expect((again.body as GpxUploadResult).duplicate).toBe(true);
+  });
+
+  /** Imports a file as `filename`, and pretends that its original is `bytes`. */
+  async function importOf(bytes: number, filename = "a.gpx"): Promise<string> {
+    const { uploadId } = await app
+      .get(GpxService)
+      .ingest(me, filename, smallGpx());
+    await pg.db
+      .updateTable("gpx_uploads")
+      .set({ raw_size_bytes: BigInt(bytes) })
+      .where("id", "=", uploadId)
+      .execute();
+    return uploadId;
+  }
+
+  /** Per upload, oldest first: is its original recorded, and is it on disk? */
+  async function originalsKept(): Promise<boolean[][]> {
+    const stored = await readdir(uploadsDir);
+    return (await uploadsOf(me)).map((u) => [
+      u.raw_size_bytes !== null,
+      stored.includes(`${u.id}.gpx.gz`),
+    ]);
+  }
+  const KEPT = [true, true];
+  const REMOVED = [false, false];
+
+  it("keeps originals of exactly 500 MB together", async () => {
+    const gpx = smallGpx();
+    const { uploadId } = await app.get(GpxService).ingest(me, "size", gpx);
+    const newest = Number((await uploadsOf(me))[0]!.raw_size_bytes);
+    await pg.db.deleteFrom("gpx_uploads").where("id", "=", uploadId).execute();
+
+    await importOf(MAX_ORIGINALS_BYTES - newest);
+    await upload(me, gpx).expect(201); // the same file, so the same size
+    expect(await originalsKept()).toEqual([KEPT, KEPT]);
+  });
+
+  it("counts the original of a lab update", async () => {
+    await importOf(1);
+    await importOf(MAX_ORIGINALS_BYTES, AL_SYNC_FILENAME);
+    await upload(me, smallGpx()).expect(201);
+    expect(await originalsKept()).toEqual([REMOVED, REMOVED, KEPT]);
+  });
+
+  it("removes the other originals when one can't be removed", async () => {
+    const ids = [await importOf(1), await importOf(1), await importOf(1)];
+    await importOf(MAX_ORIGINALS_BYTES);
+    const storage = app.get(GpxStorageService);
+    const remove = storage.delete.bind(storage);
+    vi.spyOn(storage, "delete").mockImplementation((id) =>
+      id === ids[1] ? Promise.reject(new Error("made up")) : remove(id),
+    );
+    await upload(me, smallGpx()).expect(201);
+    expect(await originalsKept()).toEqual([
+      REMOVED,
+      KEPT,
+      REMOVED,
+      REMOVED,
+      KEPT,
+    ]);
+
+    vi.restoreAllMocks();
+    await importOf(MAX_ORIGINALS_BYTES);
+    await upload(me, smallGpx()).expect(201);
+    expect((await originalsKept())[1]).toEqual(REMOVED); // tried again
+  });
+
+  it("leaves an imported file imported when reading it again takes too long", async () => {
+    const { uploadId } = (await upload(me, smallGpx()).expect(201))
+      .body as GpxUploadResult;
+    vi.spyOn(app.get(GpxReader), "readGpx").mockResolvedValueOnce({
+      status: "unreadable",
+      message: IMPORT_TEXTS.tooSlow,
+    });
+    await expect(app.get(GpxService).reprocess(me, uploadId)).rejects.toThrow(
+      IMPORT_TEXTS.tooSlow,
+    );
+    expect(await uploadsOf(me)).toMatchObject([
+      { status: "parsed", error: null },
+    ]);
   });
 });
