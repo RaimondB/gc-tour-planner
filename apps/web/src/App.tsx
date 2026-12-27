@@ -16,20 +16,19 @@ import {
   MAX_LOOP_CACHES,
   deadTourCaches,
   tourDone,
+  tourNeedsUpdate,
   type ClusterCandidate,
-  type ClusterDiagnostics,
-  type PlanResult,
   type SavedTourDetail,
   type SavedTourSummary,
 } from "@gctp/shared/tours";
 import {
+  ApiError,
   augmentClusterLabs,
-  discoverClusters,
   listCaches,
   listCachesByIds,
-  planLoop,
   saveTour,
   saveTourPreview,
+  serverUnavailable,
   tourPreviewUrl,
   updateTour,
 } from "./lib/api.js";
@@ -126,13 +125,18 @@ import {
 } from "./features/walk/WalkPanel.js";
 import { nextStopId } from "./features/walk/walk-session.js";
 import { WalkLayer } from "./features/map/WalkLayer.js";
-import { timeBudgetMinutes } from "@gctp/shared/route-profiles";
 import {
   PlannerSidebar,
   PlanResultPanel,
   TourSettingsPanel,
-  type PlanSettings,
 } from "./features/planning/PlannerSidebar.js";
+import {
+  discoverInputKey,
+  discoverRequest,
+  planLoopSettingsKey,
+  planRequest,
+} from "./features/planning/plan-request.js";
+import { usePlanningSession } from "./features/planning/PlanningSessionProvider.js";
 import { ClusterCarousel } from "./features/planning/ClusterCarousel.js";
 import { replanCacheIds } from "./features/planning/replan-cache-ids.js";
 import { missingPlanCacheIds } from "./features/planning/missing-plan-cache-ids.js";
@@ -203,92 +207,6 @@ import { AdminToolsPanel } from "./features/shell/AdminToolsPanel.js";
 import { JOURNEY_LABELS, type JourneyStep } from "./features/shell/journey.js";
 import { useAuth } from "./features/auth/AuthProvider.js";
 
-/**
- * Stable key over just the settings (+ user-supplied start) that feed
- * `planLoop`. Used to detect when the Tour step's controls have drifted from
- * the settings the current `planResult` was built with, so we can surface a
- * "settings changed → Replan" affordance. `avgWalkingKmh` only counts while a
- * time budget is set (it then feeds the plan's time model); otherwise it's a
- * client-side display factor (tour stats recompute live, no replan needed).
- */
-function planLoopSettingsKey(
-  s: PlanSettings,
-  pickedStart: readonly [number, number] | null,
-): string {
-  return JSON.stringify({
-    distanceBudgetMeters: s.distanceBudgetMeters,
-    timePerCacheMinutes: s.timePerCacheMinutes,
-    alStageVisitMinutes: s.alStageVisitMinutes,
-    completeAdventuresOnly: s.completeAdventuresOnly,
-    adventureInterleave: s.adventureInterleave,
-    toolBonusMinutes: s.toolBonusMinutes,
-    startPreference: s.startPreference,
-    maxLinkMeters: s.maxLinkMeters,
-    fringeTrimMeters: s.fringeTrimMeters,
-    osmParkingAccessFilter: [...s.osmParkingAccessFilter].sort(),
-    osmParkingFeeFilter: s.osmParkingFeeFilter,
-    visitMinutesByType: Object.entries(s.visitMinutesByType).sort(([a], [b]) =>
-      a.localeCompare(b),
-    ),
-    timeBudgetMinutes: planTimeBudget(s) ?? null,
-    walkingKmh: planTimeBudget(s) === undefined ? null : s.avgWalkingKmh,
-    // The start rides on the map-picked point now (not the search center), so
-    // re-picking a start flags the plan stale.
-    userStart: s.startPreference === "user-supplied-point" ? pickedStart : null,
-  });
-}
-
-/** The plan's time budget: time available minus the buffer, or none. */
-function planTimeBudget(s: PlanSettings): number | undefined {
-  return timeBudgetMinutes({
-    distanceBudgetMeters: s.distanceBudgetMeters,
-    durationMinutes: s.durationMinutes,
-    bufferMinutes: s.bufferMinutes,
-  });
-}
-
-/**
- * Stable key over EVERY input to `discoverClusters` — the search params that
- * define the cluster pool plus the discovery-influencing plan settings. When
- * this drifts after clusters were discovered, the discovered clusters no longer
- * match the inputs → we mark them stale and prompt a re-discover (so a moved
- * circle, a tighter filter, or a changed clustering knob all surface the
- * "Re-discover" affordance).
- */
-function discoverInputKey(p: SearchParams, s: PlanSettings): string {
-  return JSON.stringify({
-    // Search pool
-    center: p.center,
-    radiusM: p.radiusM,
-    types: [...p.types].sort(),
-    excludeFound: p.excludeFound,
-    contexts: [...p.contexts].sort(),
-    includeDisabled: p.includeDisabled,
-    solvedMysteriesOnly: p.solvedMysteriesOnly,
-    multiSubtype: p.multiSubtype,
-    hideToolCaches: p.hideToolCaches,
-    difficulty: narrowRange(p.difficulty),
-    terrain: narrowRange(p.terrain),
-    // Discovery settings (all feed discoverClusters)
-    minClusterSize: s.minClusterSize,
-    maxLinkMeters: s.maxLinkMeters,
-    distanceBudgetMeters: s.distanceBudgetMeters,
-    clusteringStrategy: s.clusteringStrategy,
-    includeAdventuresInClustering: s.includeAdventuresInClustering,
-    topNClusters: s.topNClusters,
-    landuseWeight: s.landuseWeight,
-    centerProximityWeight: s.centerProximityWeight,
-    varietyWeight: s.varietyWeight,
-    preferredTypes: [...s.preferredTypes].sort(),
-    preferredTypeWeight: s.preferredTypeWeight,
-    excludeSavedTourCaches: s.excludeSavedTourCaches,
-    landuseProfileId: s.landuseProfileId ?? null,
-    startPreference: s.startPreference,
-    osmParkingAccessFilter: [...s.osmParkingAccessFilter].sort(),
-    osmParkingFeeFilter: s.osmParkingFeeFilter,
-  });
-}
-
 /** Shared tooltip for online-only controls disabled while offline. */
 const OFFLINE_REASON = "Unavailable offline — reconnect to continue.";
 
@@ -322,40 +240,54 @@ export default function App(): JSX.Element {
     "reticle-hint-seen",
     false,
   );
-  const [clusters, setClusters] = useState<ClusterCandidate[] | null>(null);
-  const [diagnostics, setDiagnostics] = useState<ClusterDiagnostics | null>(
-    null,
-  );
-  const [chosenClusterId, setChosenClusterId] = useState<string | null>(null);
-  const [focusedClusterId, setFocusedClusterId] = useState<string | null>(null);
-  // "Already covered the search circle for this …" guards (coverSearchCircle),
-  // so a cover runs once per opened tour / selected cluster — not on every
-  // re-render. Reset to re-cover (e.g. after an AL pull-in grows the cluster).
-  const coveredTourRef = useRef<string | null>(null);
-  const coveredClusterRef = useRef<string | null>(null);
-  // Discover-input key captured when clusters were discovered. Compared against
-  // the live inputs to light up the "Re-discover" stale guard.
-  const [discoveredInputKey, setDiscoveredInputKey] = useState<string | null>(
-    null,
-  );
-  // `planLoopSettingsKey` snapshot captured at the start of the request that
-  // produced the current `planResult`. Compared against the live settings to
-  // light up the Tour step's "Replan" affordance when they drift.
-  const pendingPlanKeyRef = useRef<string | null>(null);
-  const [plannedKey, setPlannedKey] = useState<string | null>(null);
+  // The found clusters and the unsaved tour outlive this page (FR-T22); see
+  // `PlanningSessionProvider`.
+  const {
+    clusters,
+    diagnostics,
+    chosenClusterId,
+    focusedClusterId,
+    selectedCacheIds,
+    discoveredInputKey,
+    discover,
+    searching,
+    searchError,
+    pickCluster,
+    focusCluster,
+    growCluster,
+    selectCaches,
+    searchAreaChanged,
+    searchAreaCovered,
+    unsavedPlan,
+    plannedKey,
+    pickedStart,
+    pickStart,
+    editingTour,
+    plan,
+    planning,
+    planError,
+    saving,
+    setSaving,
+    saveFailed,
+    setFailedSave,
+    savedAsNew,
+    openTour,
+    timesOpened,
+    opening,
+    openError,
+    dismissOpenError,
+    tourDeleted,
+    activeStep,
+    setActiveStep,
+    clear: clearPlanning,
+    firstTime,
+  } = usePlanningSession();
   /**
    * Most recently clicked parking spot — drives the yellow dotted line to
    * the cache that listed it.
    */
   const [selectedParking, setSelectedParking] =
     useState<SelectedParking | null>(null);
-  // Ephemeral, online-only output of the live planning flow (discover → plan).
-  // The OTHER source of a renderable plan — an opened *saved* tour — is owned by
-  // `TourSessionProvider` (durable, offline). The two are reconciled into a
-  // single `planResult` below.
-  const [plannedResult, setPlannedResultRaw] = useState<PlanResult | null>(
-    null,
-  );
   /**
    * Authoritative connectivity (probes `/api/health`), decoupled from tile
    * rendering so cached tiles can't make it flap. When offline, an opened tour
@@ -365,8 +297,8 @@ export default function App(): JSX.Element {
   const recheckConnectivity = useRecheckConnectivity();
   /**
    * The opened saved tour — single source of truth (persisted id + IndexedDB +
-   * React Query). Everything tour-related (`tourCaches`, the snapshot flag, the
-   * open error) is derived here, not scattered through App state/effects.
+   * React Query). Everything tour-related (`tourCaches`, the snapshot flag) is
+   * derived here, not scattered through App state/effects.
    */
   const {
     openTourId,
@@ -374,15 +306,11 @@ export default function App(): JSX.Element {
     planResult: openedPlan,
     tourCaches,
     openedTour,
-    error: tourError,
-    closeTour,
     markPreviewCaptured,
-    openTour,
   } = useTourSession();
-  // A freshly planned cluster wins over an opened tour (matches the old
-  // clear-on-plan behaviour — now a derivation, not a side-effect).
-  const planResult = plannedResult ?? openedPlan;
-  const viewingOpenedTour = plannedResult === null && openedPlan !== null;
+  // Never both: an opened tour hides the unsaved plan.
+  const planResult = unsavedPlan ?? openedPlan;
+  const viewingOpenedTour = openedPlan !== null;
   // The opened tour's imported walks (ADR-0044): its Walks section, the walked
   // track on the map and the visit line in cache popups.
   const tourWalks = useTourWalks(openTourId, viewingOpenedTour && online);
@@ -392,19 +320,6 @@ export default function App(): JSX.Element {
     name: string;
   } | null>(null);
 
-  // The saved tour the current plan belongs to (FR-P2.4), so "Save changes" can
-  // overwrite it. Set when a tour is opened; preserved across a re-plan *of that
-  // tour* (captured in `setPlannedResult` before the session closes); cleared
-  // when a plan is made with no tour open (a genuinely fresh tour). Survives only
-  // within the planner session — leaving the route (App unmount) resets it.
-  const [editingTour, setEditingTour] = useState<{
-    id: string;
-    name: string;
-  } | null>(null);
-  useEffect(() => {
-    if (openedDetail)
-      setEditingTour({ id: openedDetail.id, name: openedDetail.name });
-  }, [openedDetail]);
   /** The drawn area (lasso, ADR-0048), kept for the account until cleared. */
   const [drawnArea, setDrawnArea] = useAccountState<Ring | null>(
     "drawn-area",
@@ -418,10 +333,6 @@ export default function App(): JSX.Element {
       setDrawingArea(false);
     },
     [setDrawnArea],
-  );
-  /** Manual cluster selection (shift-click markers) — drives the Cluster Lab. */
-  const [selectedCacheIds, setSelectedCacheIds] = useState<ReadonlySet<number>>(
-    () => new Set(),
   );
   /** Toggleable debug overlay — the actual OSRM walking edges the planner sees. */
   const [showWalkingGraph, setShowWalkingGraph] = useState(false);
@@ -512,13 +423,6 @@ export default function App(): JSX.Element {
 
   // ── Manual plan-edit state (FR-E2..E6) ──────────────────────────────
   const [editMode, setEditMode] = useAccountState<boolean>("edit-mode", false);
-  // ── Journey step (map-first overhaul) ────────────────────────────────
-  // The mandatory flow: Find caches → Pick a cluster → Plan & export.
-  // Persisted so a reload doesn't bounce the user back to step 1 mid-edit.
-  const [activeStep, setActiveStep] = useAccountState<JourneyStep>(
-    "ui:active-step",
-    "caches",
-  );
   // Drawing belongs to Pick a cluster: leaving the step ends it.
   const [drawingStep, setDrawingStep] = useState(activeStep);
   if (drawingStep !== activeStep) {
@@ -532,9 +436,6 @@ export default function App(): JSX.Element {
   // PWA install (FR-W1): surfaced as a menu/header item, not an intrusive toast.
   const { canInstall, promptInstall } = usePwaInstall();
   const [selectedLegIndex, setSelectedLegIndex] = useState<number | null>(null);
-  // Map-picked start point ([lng, lat]) for startPreference="user-supplied-point".
-  // Set by clicking the map; replaces the old "use search center" auto-fill.
-  const [pickedStart, setPickedStart] = useState<[number, number] | null>(null);
   // "Pick a point on the map" is selected but the user hasn't clicked yet —
   // block planning (the API requires userSuppliedStart for this mode).
   const needsPickedStart =
@@ -556,30 +457,12 @@ export default function App(): JSX.Element {
 
   const isAdmin = user?.isAdmin === true;
 
-  // A fresh plan jumps the user into the Tour step so the result is in view.
-  // Setting a planned result supersedes any opened tour (see `planResult`
-  // derivation), so also drop the opened-tour session here.
-  const setPlannedResult = useCallback(
-    (next: PlanResult | null) => {
-      setPlannedResultRaw(next);
-      if (next) {
-        setActiveStep("tour");
-        // If a saved tour was open, this re-plan is an *edit of that tour* —
-        // keep it as the "Save changes" target. A plan with no tour open is a
-        // brand-new tour, so clear any stale editing target.
-        setEditingTour(
-          openedDetail
-            ? { id: openedDetail.id, name: openedDetail.name }
-            : null,
-        );
-        closeTour();
-      }
-      setSelectedLegIndex(null);
-      setPreviewAlternativeIndex(null);
-      setViaDrag(null);
-    },
-    [setActiveStep, closeTour, openedDetail],
-  );
+  // The leg being edited was one of the plan before.
+  useEffect(() => {
+    setSelectedLegIndex(null);
+    setPreviewAlternativeIndex(null);
+    setViaDrag(null);
+  }, [unsavedPlan]);
 
   const startViaDrag = useCallback(
     (legIndex: number, position: [number, number]) => {
@@ -598,75 +481,28 @@ export default function App(): JSX.Element {
   );
   const cancelViaDrag = useCallback(() => setViaDrag(null), []);
 
-  // ── Plan-loop mutation ───────────────────────────────────────────────
+  // ── Plan a loop ──────────────────────────────────────────────────────
   // Plans an arbitrary id set, so the same path serves a discovered cluster and
   // a hand-built / edited selection. Manual sets use the synthetic id "manual".
-  const planMutation = useMutation({
-    mutationFn: async ({
-      clusterId,
-      cacheIds,
-    }: {
-      clusterId: string;
-      cacheIds: readonly number[];
-    }) => {
-      setChosenClusterId(clusterId);
-      pendingPlanKeyRef.current = planLoopSettingsKey(
-        planSettings,
-        pickedStart,
-      );
-      return planLoop({
-        cacheIds: [...cacheIds],
-        distanceBudgetMeters: planSettings.distanceBudgetMeters,
-        timePerCacheMinutes: planSettings.timePerCacheMinutes,
-        alStageVisitMinutes: planSettings.alStageVisitMinutes,
-        completeAdventuresOnly: planSettings.completeAdventuresOnly,
-        adventureInterleave: planSettings.adventureInterleave,
-        toolBonusMinutes: planSettings.toolBonusMinutes,
-        startPreference: planSettings.startPreference,
-        maxLinkMeters: planSettings.maxLinkMeters,
-        fringeTrimMeters: planSettings.fringeTrimMeters,
-        ...(planSettings.startPreference === "user-supplied-point" &&
-        pickedStart
-          ? { userSuppliedStart: pickedStart }
-          : {}),
-        osmParkingAccessFilter: [...planSettings.osmParkingAccessFilter],
-        osmParkingFeeFilter: planSettings.osmParkingFeeFilter,
-        visitMinutesByType: { ...planSettings.visitMinutesByType },
-        walkingKmh: planSettings.avgWalkingKmh,
-        timeBudgetMinutes: planTimeBudget(planSettings),
-      });
-    },
-    onSuccess: (res) => {
-      setPlannedKey(pendingPlanKeyRef.current);
-      // `setPlannedResult` supersedes any opened tour (closeTour) and jumps to
-      // the Tour step — see its definition.
-      setPlannedResult(res);
-    },
-  });
-  const planCluster = useCallback(
-    (cluster: ClusterCandidate) => {
+  const planIds = useCallback(
+    (clusterId: string, cacheIds: readonly number[]) => {
       if (!online) return;
-      planMutation.mutate({
-        clusterId: cluster.clusterId,
-        cacheIds: cluster.cacheIds,
-      });
+      void plan(planRequest(clusterId, cacheIds, planSettings, pickedStart));
     },
-    [online, planMutation],
+    [online, plan, planSettings, pickedStart],
+  );
+  const planCluster = useCallback(
+    (cluster: ClusterCandidate) => planIds(cluster.clusterId, cluster.cacheIds),
+    [planIds],
   );
   /** Plan the current hand-built / edited selection (FR — manual clusters). */
   const planSelection = useCallback(() => {
-    if (!online || selectedCacheIds.size < 2) return;
-    planMutation.mutate({
-      clusterId: "manual",
-      cacheIds: [...selectedCacheIds],
-    });
-  }, [online, planMutation, selectedCacheIds]);
+    if (selectedCacheIds.size >= 2) planIds("manual", [...selectedCacheIds]);
+  }, [planIds, selectedCacheIds]);
   /** Seed the editable selection from a discovered cluster (leaves it untouched). */
   const editClusterSelection = useCallback(
-    (cluster: ClusterCandidate) => {
-      setSelectedCacheIds(new Set(cluster.cacheIds));
-    },
-    [setSelectedCacheIds],
+    (cluster: ClusterCandidate) => selectCaches(new Set(cluster.cacheIds)),
+    [selectCaches],
   );
 
   // FR-I15: pull nearby Adventure Lab stages into the chosen cluster. The server
@@ -680,19 +516,10 @@ export default function App(): JSX.Element {
         maxLinkMeters: planSettings.maxLinkMeters,
       }),
     onSuccess: (res, cluster) => {
-      setClusters((prev) =>
-        prev
-          ? prev.map((c) =>
-              c.clusterId === cluster.clusterId
-                ? { ...c, cacheIds: res.cacheIds }
-                : c,
-            )
-          : prev,
-      );
+      // The grown cluster is covered again, so the search circle expands to
+      // include the pulled-in stages once their coords load.
+      growCluster(cluster.clusterId, res.cacheIds);
       void queryClient.invalidateQueries({ queryKey: ["caches"] });
-      // The cluster grew (pulled-in AL stages) → re-cover so the search circle
-      // expands to include them once their coords load.
-      coveredClusterRef.current = null;
     },
   });
 
@@ -701,7 +528,6 @@ export default function App(): JSX.Element {
   // is deterministic: the tour is persisted, its preview captured + uploaded,
   // and the My Tours cache reconciled — all BEFORE we navigate. No fire-and-
   // forget preview race, and the list row + thumbnail are present on arrival.
-  const [saving, setSaving] = useState<"saving" | "preview" | null>(null);
   const [justSaved, setJustSaved] = useState(false);
   useEffect(() => {
     if (!justSaved) return;
@@ -731,13 +557,18 @@ export default function App(): JSX.Element {
     createdAt: detail.createdAt,
   });
 
+  /** The saved tour's id, or null when it wasn't saved. */
   const persistTour = useCallback(
-    async (target: { id: string; name: string } | null, name: string) => {
-      if (!planResult) return;
+    async (
+      target: { id: string; name: string } | null,
+      name: string,
+    ): Promise<string | null> => {
+      if (!planResult) return null;
       // Bake the user's per-leg edits (alt/via picks) into what gets stored so a
       // reopened tour re-renders them (FR-P2.4 / FR-E2..E5).
       const plan = applyLegEdits(planResult, legPicks);
       setJustSaved(false);
+      setFailedSave(null);
       setSaving("saving");
       try {
         const detail = target
@@ -784,11 +615,17 @@ export default function App(): JSX.Element {
         // The stored plan carries the baked edits, so the new signature's edit
         // keys are redundant — drop them so a reopen renders cleanly.
         prunePlanEditKeys(planSignature(plan));
+        return detail.id;
+      } catch (err) {
+        const gone =
+          target !== null && err instanceof ApiError && err.status === 404;
+        setFailedSave({ plan: planResult, reason: gone ? "gone" : "other" });
+        return null;
       } finally {
         setSaving(null);
       }
     },
-    [planResult, legPicks, queryClient],
+    [planResult, legPicks, queryClient, setSaving, setFailedSave],
   );
 
   // Save as a brand-new tour (POST) — first save, or an explicit copy.
@@ -801,29 +638,32 @@ export default function App(): JSX.Element {
       : suggestTourName(planResult);
     const name = window.prompt("Name this tour", suggested)?.trim();
     if (!name) return;
-    await persistTour(null, name);
+    const id = await persistTour(null, name);
+    if (id === null) return;
+    savedAsNew(planResult, id);
     void navigate({ to: "/tours" });
-  }, [planResult, saving, online, editingTour, persistTour, navigate]);
+  }, [
+    planResult,
+    saving,
+    online,
+    editingTour,
+    persistTour,
+    savedAsNew,
+    navigate,
+  ]);
 
   // Overwrite the tour being edited (PUT), keeping its name. Stays on the tour
   // view with a transient "Saved ✓" — the user is mid-edit, not done browsing.
   const onSaveChanges = useCallback(async () => {
     if (!planResult || saving || !online || !editingTour) return;
-    await persistTour(editingTour, editingTour.name);
-    setJustSaved(true);
+    if ((await persistTour(editingTour, editingTour.name)) !== null)
+      setJustSaved(true);
   }, [planResult, saving, online, editingTour, persistTour]);
 
   // ── Opened saved tour (M6-γ, FR-P2.2 / FR-W3) ────────────────────────
   // Opening, resuming, switching and the offline-durable data all live in
-  // `TourSessionProvider`; `MyToursPage` calls `openTour(id)`. Here we only
-  // react to a tour becoming the active view: drop ephemeral planning context
-  // and surface it on the Tour step. Single trigger, no refs/mount-guards.
-  useEffect(() => {
-    if (!openedPlan) return;
-    setPlannedResultRaw(null);
-    setChosenClusterId(null);
-    setActiveStep("tour");
-  }, [openTourId, openedPlan, setActiveStep]);
+  // `TourSessionProvider`; what opening does to the unsaved tour and the step
+  // is in `PlanningSessionProvider`.
 
   // Backfill a missing offline snapshot for a freshly opened tour (saved before
   // FR-W4 or whose capture failed). Online only — offline has no fresh tiles.
@@ -866,88 +706,15 @@ export default function App(): JSX.Element {
       programmaticSearchRef.current = false;
       return;
     }
-    closeTour();
-  }, [params.center, params.radiusM, closeTour]);
+    searchAreaChanged();
+  }, [params.center, params.radiusM, searchAreaChanged]);
 
-  // Picking a cluster makes it the Tour context (and clears a stale result
-  // from a previously-picked cluster) WITHOUT switching steps — the user
-  // advances by pressing "Plan", which jumps to the Tour step on success.
-  const pickCluster = useCallback(
-    (cluster: ClusterCandidate) => {
-      if (cluster.clusterId !== chosenClusterId) {
-        setPlannedResultRaw(null);
-        setPlannedKey(null);
-      }
-      setChosenClusterId(cluster.clusterId);
-    },
-    [chosenClusterId],
-  );
-
-  // ── Discover-clusters mutation ───────────────────────────────────────
-  const discoverMutation = useMutation({
-    mutationFn: async () => {
-      return discoverClusters({
-        center: params.center,
-        radiusM: params.radiusM,
-        minClusterSize: planSettings.minClusterSize,
-        maxLinkMeters: planSettings.maxLinkMeters,
-        distanceBudgetMeters: planSettings.distanceBudgetMeters,
-        hardFilters: {
-          types: params.types.length > 0 ? params.types : undefined,
-          solvedMysteriesOnly: params.solvedMysteriesOnly || undefined,
-          multiSubtype:
-            params.multiSubtype !== "all" ? params.multiSubtype : undefined,
-          hideToolCaches: params.hideToolCaches || undefined,
-          contexts: params.contexts.length > 0 ? params.contexts : undefined,
-          difficulty: narrowRange(params.difficulty),
-          terrain: narrowRange(params.terrain),
-        },
-        softPreferences: {
-          clusterDensityWeight: 1,
-          loopCompactnessWeight: 1,
-          landuseWeight: planSettings.landuseWeight,
-          centerProximityWeight: planSettings.centerProximityWeight,
-          varietyWeight: planSettings.varietyWeight,
-          preferredTypes: [...planSettings.preferredTypes],
-          preferredTypeWeight: planSettings.preferredTypeWeight,
-          ...(planSettings.landuseProfileId
-            ? { landuseProfileId: planSettings.landuseProfileId }
-            : {}),
-        },
-        startPreference: planSettings.startPreference,
-        clusteringStrategy: planSettings.clusteringStrategy,
-        includeAdventuresInClustering:
-          planSettings.includeAdventuresInClustering,
-        excludeSavedTourCaches: planSettings.excludeSavedTourCaches,
-        topNClusters: planSettings.topNClusters,
-        // Cluster discovery (Pass 1) doesn't use the start point — it's a
-        // Pass-2 parking concern — so we no longer send it here. The map-picked
-        // start rides only on planLoop.
-        osmParkingAccessFilter: [...planSettings.osmParkingAccessFilter],
-        osmParkingFeeFilter: planSettings.osmParkingFeeFilter,
-      });
-    },
-    onSuccess: (res) => {
-      setClusters(res.candidates);
-      setDiagnostics(res.diagnostics);
-      setPlannedKey(null);
-      // Discovering a new pool abandons any planned result and opened tour.
-      setPlannedResultRaw(null);
-      closeTour();
-      setDiscoveredInputKey(discoverInputKey(params, planSettings));
-      // Pre-pick the top candidate so the "Pick a cluster" peek shows the
-      // carousel + an active "Plan cluster #1" button by default (no camera
-      // move — framing happens when the user taps/swipes a card).
-      const first = res.candidates[0]?.clusterId ?? null;
-      setChosenClusterId(first);
-      setFocusedClusterId(first);
-    },
-  });
+  const [searchedInPanel, setSearchedInPanel] = useState(false);
   const onDiscover = useCallback(() => {
     if (!online) return;
-    setActiveStep("clusters");
-    discoverMutation.mutate();
-  }, [online, discoverMutation, setActiveStep]);
+    setSearchedInPanel(false);
+    void discover(discoverRequest(params, planSettings));
+  }, [online, discover, params, planSettings]);
 
   // Cache IDs feeding the parking-preview layer.
   const parkingPreviewCacheIds = useMemo<readonly number[]>(() => {
@@ -1183,17 +950,22 @@ export default function App(): JSX.Element {
       setCenterAndRadius(next.center, next.radiusM);
       // Keep already-discovered clusters valid: this is an auto-frame, not a new
       // search, so re-stamp the key the stale guard compares against.
-      setDiscoveredInputKey((prev) =>
-        prev === null
-          ? prev
-          : discoverInputKey(
-              { ...params, center: next.center, radiusM: next.radiusM },
-              planSettings,
-            ),
+      searchAreaCovered(
+        discoverInputKey(params, planSettings),
+        discoverInputKey(
+          { ...params, center: next.center, radiusM: next.radiusM },
+          planSettings,
+        ),
       );
       fitToCoordinates(coords);
     },
-    [params, planSettings, setCenterAndRadius, fitToCoordinates],
+    [
+      params,
+      planSettings,
+      setCenterAndRadius,
+      searchAreaCovered,
+      fitToCoordinates,
+    ],
   );
 
   // Union the radius-bounded set with the boundary halo so every cluster member
@@ -1260,9 +1032,8 @@ export default function App(): JSX.Element {
   /** Plan the drawn area's candidate (ADR-0048). */
   const areaIds = areaCand?.ids;
   const planArea = useCallback(() => {
-    if (!online || !areaIds || areaIds.length < 2) return;
-    planMutation.mutate({ clusterId: "area", cacheIds: areaIds });
-  }, [online, areaIds, planMutation]);
+    if (areaIds && areaIds.length >= 2) planIds("area", areaIds);
+  }, [planIds, areaIds]);
   // ── Your caches: import + update, and the freshness of the planned area
   // (FR-I22, ADR-0049). "The area" is the search circle; in Pick a cluster
   // the drawn area or the chosen cluster when there is one.
@@ -1509,30 +1280,23 @@ export default function App(): JSX.Element {
   // search area (the "weird behavior" on open). Once per opened tour;
   // coverSearchCircle marks it programmatic so the tour isn't auto-closed.
   useEffect(() => {
-    if (!openedPlan || !openTourId) {
-      coveredTourRef.current = null;
-      return;
-    }
-    if (coveredTourRef.current === openTourId) return;
-    coveredTourRef.current = openTourId;
+    if (!openedPlan || !firstTime("coveredTour", openTourId)) return;
     coverSearchCircle(
       openedPlan.polyline.coordinates as ReadonlyArray<[number, number]>,
       { recenter: true },
     );
-  }, [openTourId, openedPlan, coverSearchCircle]);
+  }, [openTourId, openedPlan, coverSearchCircle, firstTime]);
 
   // Grow the search circle to cover a new plan's route: the planner can route
   // caches beyond it (a replanned tour's skipped caches, Adventure Lab stages
   // added to complete an adventure). Grow-only, once per plan.
-  const coveredPlanRef = useRef<PlanResult | null>(null);
   useEffect(() => {
-    if (!plannedResult || coveredPlanRef.current === plannedResult) return;
-    coveredPlanRef.current = plannedResult;
+    if (!unsavedPlan || !firstTime("coveredPlan", unsavedPlan)) return;
     coverSearchCircle(
-      plannedResult.polyline.coordinates as ReadonlyArray<[number, number]>,
+      unsavedPlan.polyline.coordinates as ReadonlyArray<[number, number]>,
       { recenter: false },
     );
-  }, [plannedResult, coverSearchCircle]);
+  }, [unsavedPlan, coverSearchCircle, firstTime]);
 
   // Grow the search circle to cover the SELECTED cluster (incl. AL stages pulled
   // in via "Add Adventure Labs") so edge members beyond the original
@@ -1541,7 +1305,6 @@ export default function App(): JSX.Element {
   // coords (halo query) before acting.
   useEffect(() => {
     if (!chosenClusterId || !clusters || !caches) return;
-    if (coveredClusterRef.current === chosenClusterId) return;
     const target = clusters.find((c) => c.clusterId === chosenClusterId);
     if (!target) return;
     const byId = new Map(caches.map((c) => [c.id, c]));
@@ -1551,17 +1314,17 @@ export default function App(): JSX.Element {
       if (c) coords.push(c.location.coordinates as [number, number]);
     }
     if (coords.length === 0) return; // members not loaded yet — retry on update
-    coveredClusterRef.current = chosenClusterId;
+    if (!firstTime("coveredCluster", target)) return;
     coverSearchCircle(coords, { recenter: false });
-  }, [chosenClusterId, clusters, caches, coverSearchCircle]);
+  }, [chosenClusterId, clusters, caches, coverSearchCircle, firstTime]);
 
   // Explicit "frame this cluster" — the ONLY place a cluster tap moves the
-  // camera. Sets emphasis + picks it as the Tour context. Hover does NOT
-  // call this (it only sets `focusedClusterId` for styling).
+  // camera. Picks it as the Tour context WITHOUT switching steps — the user
+  // advances by pressing "Plan", which jumps to the Tour step on success.
+  // Hover does NOT call this (it only sets `focusedClusterId` for styling).
   const frameCluster = useCallback(
     (cluster: ClusterCandidate) => {
-      setFocusedClusterId(cluster.clusterId);
-      pickCluster(cluster);
+      pickCluster(cluster.clusterId);
       if (caches) {
         const byId = new Map(caches.map((c) => [c.id, c]));
         const coords: [number, number][] = [];
@@ -1585,14 +1348,15 @@ export default function App(): JSX.Element {
   // ── Derivations ──────────────────────────────────────────────────────
   const cacheCount = caches?.length ?? 0;
   const clustersStepEnabled = cacheCount > 0;
-  const tourStepEnabled = planResult !== null || chosenClusterId !== null;
+  const tourStepEnabled =
+    planResult !== null || chosenClusterId !== null || opening;
   const chosenCluster =
     clusters?.find((c) => c.clusterId === chosenClusterId) ?? null;
   const chosenClusterRank = chosenCluster
     ? (clusters?.findIndex((c) => c.clusterId === chosenClusterId) ?? -1) + 1
     : 0;
   const planStale =
-    planResult !== null &&
+    unsavedPlan !== null &&
     plannedKey !== null &&
     planLoopSettingsKey(planSettings, pickedStart) !== plannedKey;
   const clustersStale =
@@ -1600,9 +1364,9 @@ export default function App(): JSX.Element {
     clusters.length > 0 &&
     discoveredInputKey !== null &&
     discoverInputKey(params, planSettings) !== discoveredInputKey;
-  // Replan the live cluster when there is one; otherwise (an opened saved tour,
-  // or after a reload — discovered clusters are session-only) replan the
-  // current plan's own candidate set, so Replan never depends on discovery.
+  // Replan the picked cluster when there is one; otherwise (an opened saved
+  // tour, which ends the pick) replan the current plan's own candidate set, so
+  // Replan never depends on discovery.
   // An opened tour's archived / gone caches are left out (ADR-0056): replanning
   // it is how the user updates it ("Replan without them").
   const openedDeadIds = useMemo(
@@ -1639,17 +1403,40 @@ export default function App(): JSX.Element {
   const replan = useCallback(() => {
     if (replanArea) planArea();
     else if (chosenCluster) planCluster(chosenCluster);
-    else if (online && fallbackReplanIds.length >= 2)
-      planMutation.mutate({ clusterId: "manual", cacheIds: fallbackReplanIds });
+    else if (fallbackReplanIds.length >= 2)
+      planIds("manual", fallbackReplanIds);
   }, [
     replanArea,
     planArea,
     chosenCluster,
     planCluster,
-    online,
     fallbackReplanIds,
-    planMutation,
+    planIds,
   ]);
+
+  // Where a failed plan or search is told: by the button that asked for it.
+  // After a visit to another page that is the top of the panel, which is always
+  // in view.
+  const [replannedInNotice, setReplannedInNotice] = useState(false);
+  const toldInNotice =
+    replannedInNotice &&
+    viewingOpenedTour &&
+    openedDetail !== null &&
+    tourNeedsUpdate(openedDetail);
+  const notPlanned = serverUnavailable(planError) ? (
+    <p className="error" role="alert">
+      Not planned. Check your connection and try again.
+    </p>
+  ) : null;
+  const searchFailed = serverUnavailable(searchError) ? (
+    <p className="error" role="alert">
+      Search failed. Check your connection and try again.
+    </p>
+  ) : null;
+  const searchFailedOnTop = searchedInPanel ? null : searchFailed;
+  /** Any other reason, as the server gave it. */
+  const planRefusal = notPlanned ? null : planError;
+  const searchRefusal = searchFailed ? null : searchError;
 
   // "Find clusters →" on the Find step: navigate straight to the carousel when
   // clusters already exist and are fresh (no recompute); otherwise discover.
@@ -1794,7 +1581,7 @@ export default function App(): JSX.Element {
   frameStepRef.current = frameStep;
   const mapBottomInsetRef = useRef(mapBottomInset);
   mapBottomInsetRef.current = mapBottomInset;
-  const didMountRef = useRef(false);
+  const framedStepRef = useRef(activeStep);
   const reframeUntilRef = useRef(0);
   const settleTimerRef = useRef<number | undefined>(undefined);
   const frameWhenSettled = useCallback(() => {
@@ -1811,10 +1598,8 @@ export default function App(): JSX.Element {
   }, []);
   useEffect(() => () => window.clearTimeout(settleTimerRef.current), []);
   useEffect(() => {
-    if (!didMountRef.current) {
-      didMountRef.current = true;
-      return;
-    }
+    if (framedStepRef.current === activeStep) return;
+    framedStepRef.current = activeStep;
     reframeUntilRef.current = performance.now() + 1000;
     frameWhenSettled();
   }, [activeStep, frameWhenSettled]);
@@ -1856,20 +1641,22 @@ export default function App(): JSX.Element {
     };
   }, [toolsOpen]);
 
-  // Refit the tour when a REPLAN changes its geometry while already on the Tour
-  // step. (Entry-framing is handled by the phase-change effect above; mount is
-  // skipped so a reload honors the persisted viewport.)
-  const lastPlanRef = useRef(planResult);
+  // Frame a tour that is new on the map while already on the Tour step: a
+  // replan, or one that was opened (also again) or planned while the user was on
+  // another page. Coming back to the same tour keeps the view as it was left.
+  // (A change of step is framed by the effect above.) A walk hides the tour, so
+  // it is framed again after one. In a timer, so that StrictMode's first map,
+  // which is thrown away, doesn't count.
+  const shownTour = walkMode ? null : planResult;
   useEffect(() => {
-    const changed = lastPlanRef.current !== planResult;
-    lastPlanRef.current = planResult;
-    if (!changed) return;
-    if (activeStep === "tour" && planResult) {
-      fitToCoordinates(
-        planResult.polyline.coordinates as ReadonlyArray<[number, number]>,
-      );
-    }
-  }, [planResult, activeStep, fitToCoordinates]);
+    const t = window.setTimeout(() => {
+      if (!mapRef.current || !firstTime("framedPlan", shownTour)) return;
+      if (!shownTour || activeStepRef.current !== "tour") return;
+      reframeUntilRef.current = performance.now() + 1000;
+      frameWhenSettled();
+    }, 0);
+    return () => window.clearTimeout(t);
+  }, [shownTour, timesOpened, firstTime, frameWhenSettled]);
 
   // ── Journey-rail state ───────────────────────────────────────────────
   // Find + cluster discovery hit the live API; offline they're locked. The tour
@@ -1947,7 +1734,7 @@ export default function App(): JSX.Element {
           candidate={areaCand}
           loading={areaCachesQuery.isFetching && !areaCachesQuery.data}
           max={MAX_LOOP_CACHES}
-          planning={planMutation.isPending}
+          planning={planning}
           planDisabledReason={
             !online
               ? OFFLINE_REASON
@@ -1955,10 +1742,11 @@ export default function App(): JSX.Element {
                 ? "Pick a start point first"
                 : null
           }
+          notPlanned={chosenClusterId === "area" ? notPlanned : null}
           onStartDrawing={() => setDrawingArea(true)}
           onCancelDrawing={stopDrawing}
           onPlan={planArea}
-          onEditByHand={() => setSelectedCacheIds(new Set(areaIds ?? []))}
+          onEditByHand={() => selectCaches(new Set(areaIds ?? []))}
           onClear={() => setDrawnArea(null)}
         />
       );
@@ -1967,10 +1755,10 @@ export default function App(): JSX.Element {
           type="button"
           className="primary"
           onClick={onDiscover}
-          disabled={discoverMutation.isPending || !online}
+          disabled={searching || !online}
           title={!online ? OFFLINE_REASON : undefined}
         >
-          {discoverMutation.isPending ? "Searching…" : "Discover clusters"}
+          {searching ? "Searching…" : "Discover clusters"}
         </button>
       );
       // Before discovery the area button is just a button: it sits beside
@@ -1983,6 +1771,7 @@ export default function App(): JSX.Element {
         selectedCacheIds.size === 0;
       return (
         <div className="step-peek step-peek--stack">
+          {drawPairsWithDiscover && searchFailedOnTop}
           {drawPairsWithDiscover ? (
             <div className="button-row">
               {drawnAreaCard}
@@ -2010,7 +1799,7 @@ export default function App(): JSX.Element {
                         onClick={() => {
                           const next = new Set(selectedCacheIds);
                           next.delete(id);
-                          setSelectedCacheIds(next);
+                          selectCaches(next);
                         }}
                       >
                         ✕
@@ -2022,6 +1811,7 @@ export default function App(): JSX.Element {
                   <li className="muted">+{selectedCacheIds.size - 8} more…</li>
                 )}
               </ul>
+              {chosenClusterId === "manual" && notPlanned}
               <div className="selected-set__actions">
                 <button
                   type="button"
@@ -2029,7 +1819,7 @@ export default function App(): JSX.Element {
                   onClick={planSelection}
                   disabled={
                     selectedCacheIds.size < 2 ||
-                    planMutation.isPending ||
+                    planning ||
                     needsPickedStart ||
                     !online
                   }
@@ -2041,14 +1831,14 @@ export default function App(): JSX.Element {
                         : undefined
                   }
                 >
-                  {planMutation.isPending
+                  {planning
                     ? "Planning…"
                     : `Plan this set (${selectedCacheIds.size})`}
                 </button>
                 <button
                   type="button"
                   className="secondary"
-                  onClick={() => setSelectedCacheIds(new Set())}
+                  onClick={() => selectCaches(new Set())}
                 >
                   Clear
                 </button>
@@ -2061,17 +1851,19 @@ export default function App(): JSX.Element {
           {clustersStale && (
             <div className="stale-banner">
               Search area changed — clusters may be out of date.
+              {searchFailedOnTop}
               <button
                 type="button"
                 className="primary"
                 onClick={onDiscover}
-                disabled={discoverMutation.isPending || !online}
+                disabled={searching || !online}
                 title={!online ? OFFLINE_REASON : undefined}
               >
-                {discoverMutation.isPending ? "Searching…" : "Re-discover"}
+                {searching ? "Searching…" : "Re-discover"}
               </button>
             </div>
           )}
+          {!clustersStale && !drawPairsWithDiscover && searchFailedOnTop}
           {!hasClusters && !clustersStale && !drawPairsWithDiscover && discover}
           {hasClusters && (
             <>
@@ -2080,22 +1872,21 @@ export default function App(): JSX.Element {
                 chosenClusterId={chosenClusterId}
                 focusedClusterId={focusedClusterId}
                 onPick={frameCluster}
-                onFocus={setFocusedClusterId}
+                onFocus={focusCluster}
                 avgWalkingKmh={planSettings.avgWalkingKmh}
                 timePerCacheMinutes={planSettings.timePerCacheMinutes}
               />
               {chosenCluster ? (
                 <>
+                  {notPlanned}
                   <button
                     type="button"
                     className="primary"
                     onClick={() => planCluster(chosenCluster)}
-                    disabled={
-                      planMutation.isPending || needsPickedStart || !online
-                    }
+                    disabled={planning || needsPickedStart || !online}
                     title={!online ? OFFLINE_REASON : undefined}
                   >
-                    {planMutation.isPending
+                    {planning
                       ? "Planning…"
                       : needsPickedStart
                         ? "Pick your start on the map"
@@ -2163,7 +1954,7 @@ export default function App(): JSX.Element {
               {formatMinutes(totalMin)}
               <span className="tour-peek__sep">·</span>
               {planResult.orderedCacheIds.length} caches
-              {planStale && !planMutation.isPending && (
+              {planStale && !planning && (
                 <span className="badge badge--stale">settings changed</span>
               )}
             </span>
@@ -2173,11 +1964,14 @@ export default function App(): JSX.Element {
                 // Save is the step's one primary; Replan leads only once the
                 // plan no longer matches the settings.
                 className={planStale ? "primary" : "secondary"}
-                onClick={replan}
-                disabled={planMutation.isPending || needsPickedStart || !online}
+                onClick={() => {
+                  setReplannedInNotice(false);
+                  replan();
+                }}
+                disabled={planning || needsPickedStart || !online}
                 title={!online ? OFFLINE_REASON : undefined}
               >
-                {planMutation.isPending
+                {planning
                   ? "Planning…"
                   : needsPickedStart
                     ? "Set start"
@@ -2185,6 +1979,7 @@ export default function App(): JSX.Element {
               </button>
             )}
           </div>
+          {!toldInNotice && notPlanned}
           <div className="button-row">
             <a
               className="tour-peek__navigate"
@@ -2282,6 +2077,13 @@ export default function App(): JSX.Element {
             )}
           </div>
 
+          {saveFailed && (
+            <p className="error" role="alert">
+              {saveFailed === "gone"
+                ? "This tour no longer exists. Save it as a copy."
+                : "Not saved. Check your connection and try again."}
+            </p>
+          )}
           <div className="gpx-quick">
             {editingTour ? (
               <>
@@ -2358,6 +2160,7 @@ export default function App(): JSX.Element {
         </div>
       );
     }
+    if (opening) return <span className="muted">Loading…</span>;
     if (chosenCluster) {
       return (
         <div className="step-peek step-peek--stack">
@@ -2370,16 +2173,17 @@ export default function App(): JSX.Element {
               type="button"
               className="primary"
               onClick={replan}
-              disabled={planMutation.isPending || needsPickedStart || !online}
+              disabled={planning || needsPickedStart || !online}
               title={!online ? OFFLINE_REASON : undefined}
             >
-              {planMutation.isPending
+              {planning
                 ? "Planning…"
                 : needsPickedStart
                   ? "Set start on map"
                   : "Plan"}
             </button>
           </div>
+          {notPlanned}
         </div>
       );
     }
@@ -2429,18 +2233,14 @@ export default function App(): JSX.Element {
             hideClusterLab
             hideDebugOverlays
             clusters={clusters}
-            onClustersChange={setClusters}
             diagnostics={diagnostics}
-            onDiagnosticsChange={setDiagnostics}
             chosenClusterId={chosenClusterId}
-            onChosenClusterChange={setChosenClusterId}
             focusedClusterId={focusedClusterId}
-            onFocusClusterChange={setFocusedClusterId}
             result={planResult}
-            onResultChange={setPlannedResult}
+            onClear={clearPlanning}
             caches={caches}
             selectedCacheIds={selectedCacheIds}
-            onSelectionChange={setSelectedCacheIds}
+            onSelectionChange={selectCaches}
             showWalkingGraph={showWalkingGraph}
             onShowWalkingGraphChange={setShowWalkingGraph}
             walkingGraphStats={walkingGraphStats}
@@ -2459,14 +2259,16 @@ export default function App(): JSX.Element {
             onCancelViaDrag={cancelViaDrag}
             hideResultPanel
             onPlanCluster={frameCluster}
-            planPending={planMutation.isPending}
-            planPendingClusterId={
-              planMutation.isPending ? chosenClusterId : null
-            }
-            planError={(planMutation.error as Error) ?? null}
-            onDiscover={onDiscover}
-            discoverPending={discoverMutation.isPending}
-            discoverError={(discoverMutation.error as Error) ?? null}
+            planPending={planning}
+            planPendingClusterId={planning ? chosenClusterId : null}
+            planError={planRefusal}
+            onDiscover={() => {
+              onDiscover();
+              setSearchedInPanel(true);
+            }}
+            discoverPending={searching}
+            searchFailed={searchedInPanel ? searchFailed : null}
+            discoverError={searchRefusal}
             online={online}
           />
         </>
@@ -2479,11 +2281,9 @@ export default function App(): JSX.Element {
         <TourSettingsPanel
           startPreference={planSettings.startPreference}
           pickedStart={pickedStart}
-          onClearPickedStart={() => setPickedStart(null)}
+          onClearPickedStart={() => pickStart(null)}
         />
-        {planMutation.error && (
-          <p className="error">{(planMutation.error as Error).message}</p>
-        )}
+        {planRefusal && <p className="error">{planRefusal.message}</p>}
         {viewingOpenedTour && openedDetail && (
           <TourFindStatus tour={openedDetail} />
         )}
@@ -2492,9 +2292,13 @@ export default function App(): JSX.Element {
             tour={openedDetail}
             online={online}
             canReplan={canReplan}
-            replanPending={planMutation.isPending}
-            onReplan={replan}
-            onDeleted={closeTour}
+            replanPending={planning}
+            notPlanned={toldInNotice ? notPlanned : null}
+            onReplan={() => {
+              setReplannedInNotice(true);
+              replan();
+            }}
+            onDeleted={() => tourDeleted(openedDetail.id)}
           />
         )}
         {planResult ? (
@@ -2514,9 +2318,9 @@ export default function App(): JSX.Element {
             onStartViaDrag={startViaDrag}
             onCancelViaDrag={cancelViaDrag}
           />
-        ) : planMutation.isPending ? (
+        ) : planning ? (
           <p className="muted">Planning your loop…</p>
-        ) : chosenCluster ? (
+        ) : opening ? null : chosenCluster ? (
           <p className="muted">
             Press <strong>Plan</strong> above to route this cluster.
           </p>
@@ -2746,13 +2550,13 @@ export default function App(): JSX.Element {
 
         <OfflineBanner />
 
-        {tourError && (
+        {openError && (
           <div className="open-tour-error" role="alert">
-            <span>{tourError}</span>
+            <span>{openError}</span>
             <button
               type="button"
               className="open-tour-error__dismiss"
-              onClick={() => closeTour()}
+              onClick={dismissOpenError}
               aria-label="Dismiss"
             >
               ✕
@@ -2778,7 +2582,7 @@ export default function App(): JSX.Element {
                   ? location.setSimulatedPosition
                   : !walkMode &&
                       planSettings.startPreference === "user-supplied-point"
-                    ? setPickedStart
+                    ? pickStart
                     : undefined
             }
             pickAnywhere={
@@ -2835,7 +2639,7 @@ export default function App(): JSX.Element {
               extraCaches={extraMapCaches}
               selectedCacheIds={selectedCacheIds}
               tourOwnedIds={tourOwnedIds}
-              onSelectionChange={setSelectedCacheIds}
+              onSelectionChange={selectCaches}
               onParkingSelect={setSelectedParking}
               online={online}
               droppedById={droppedById}
@@ -2861,10 +2665,11 @@ export default function App(): JSX.Element {
               chosenClusterId={chosenClusterId}
               deEmphasized={planResult !== null}
               onCentroidClick={frameClusterById}
-              onCentroidHover={setFocusedClusterId}
+              onCentroidHover={focusCluster}
             />
             <TourLayer
-              result={walkMode ? null : planResult}
+              result={shownTour}
+              autoFit={false}
               caches={caches}
               editMode={editMode}
               legPicks={legPicks}
@@ -3206,7 +3011,7 @@ export default function App(): JSX.Element {
           onShowWalkingGraphChange={setShowWalkingGraph}
           walkingGraphStats={walkingGraphStats}
           selectedCacheIds={selectedCacheIds}
-          onSelectionChange={setSelectedCacheIds}
+          onSelectionChange={selectCaches}
           testRoute={testRoute}
           onTestRouteChange={setTestRoute}
         />

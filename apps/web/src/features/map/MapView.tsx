@@ -191,6 +191,8 @@ export function MapView({
         zoom: map.getZoom(),
       });
     };
+    // Not in "load": the zoom to a tour just opened often ends before that.
+    map.on("moveend", onMoveEnd);
     // Tile-failure hint: tally tile/source load errors per render cycle and, if
     // any occurred, ping the caller ONCE at `idle` to re-check connectivity.
     // This only nudges an authoritative probe — it never decides offline itself
@@ -306,7 +308,6 @@ export function MapView({
     map.on("load", () => {
       logEvent(`load styleLoaded=${map.isStyleLoaded()}`);
       map.on("click", clickHandler);
-      map.on("moveend", onMoveEnd);
       setApi({ map, ready: true });
     });
     setApi({ map, ready: false });

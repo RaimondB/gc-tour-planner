@@ -4,6 +4,7 @@
 import { useEffect } from "react";
 import type * as maplibregl from "maplibre-gl";
 import { useSavedTourFootprints } from "../tours/saved-tour-footprints.js";
+import { usePlanningSession } from "../planning/PlanningSessionProvider.js";
 import { useTourSession } from "../tours/TourSessionProvider.js";
 import { applyLayerOrder } from "./map-layers.js";
 import { tourNeedsUpdate } from "@gctp/shared/tours";
@@ -78,7 +79,8 @@ export function SavedToursLayer({
   editingTourId?: string | null;
 }): null {
   const { map, ready } = useMap();
-  const { openTourId, openTour } = useTourSession();
+  const { openTourId } = useTourSession();
+  const { openTour } = usePlanningSession();
   const { footprints } = useSavedTourFootprints();
 
   // --- Source + layers ---------------------------------------------------

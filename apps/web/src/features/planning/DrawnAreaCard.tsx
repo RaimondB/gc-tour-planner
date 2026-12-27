@@ -17,6 +17,7 @@ export function DrawnAreaCard({
   max,
   planning,
   planDisabledReason,
+  notPlanned,
   onStartDrawing,
   onCancelDrawing,
   onPlan,
@@ -31,6 +32,8 @@ export function DrawnAreaCard({
   planning: boolean;
   /** Why Plan is unavailable (offline, start point missing), if it is. */
   planDisabledReason: string | null;
+  /** The message that planning this area failed, if it did. */
+  notPlanned: JSX.Element | null;
   onStartDrawing: () => void;
   onCancelDrawing: () => void;
   onPlan: () => void;
@@ -84,6 +87,7 @@ export function DrawnAreaCard({
         The tour is trimmed to your distance and time; raise them and Replan to
         fit more of the area in.
       </p>
+      {notPlanned}
       <div className="drawn-area__actions">
         <button
           type="button"

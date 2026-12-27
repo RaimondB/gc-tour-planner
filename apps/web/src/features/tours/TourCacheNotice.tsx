@@ -25,6 +25,7 @@ export function TourCacheNotice({
   online,
   canReplan,
   replanPending,
+  notPlanned,
   onReplan,
   onDeleted,
 }: {
@@ -35,6 +36,8 @@ export function TourCacheNotice({
   online: boolean;
   canReplan: boolean;
   replanPending: boolean;
+  /** The message that the replan asked for here failed, if it did. */
+  notPlanned: JSX.Element | null;
   onReplan: () => void;
   onDeleted: () => void;
 }): JSX.Element | null {
@@ -85,6 +88,7 @@ export function TourCacheNotice({
           {disabled.startsWith("1 ") ? "it" : "them"} back.
         </p>
       )}
+      {update && notPlanned}
       {update && (
         <div className="tour-cache-notice__actions">
           <button
