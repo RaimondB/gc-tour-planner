@@ -4,6 +4,7 @@
 import { Inject, Injectable } from "@nestjs/common";
 import type { Database } from "@gctp/db";
 import { type Kysely, sql } from "kysely";
+import { DATA_AT } from "../caches/data-date.js";
 import { KYSELY } from "../database/database.tokens.js";
 
 /**
@@ -33,10 +34,10 @@ export class FreshnessRepository {
         (SELECT count(*) || '@' || coalesce(max(found_at)::text, '')
                 || '~' || count(*) FILTER (WHERE source = 'manual')
            FROM cache_finds WHERE user_id = ${ownerId}),
-        (SELECT count(*) || '@' || coalesce(max(COALESCE(source_exported_at, last_seen_at))::text, '')
+        (SELECT count(*) || '@' || coalesce(max(${DATA_AT})::text, '')
                 || '~' || coalesce(max(last_seen_at)::text, '')
                 || '~' || count(probably_archived_at)
-           FROM caches WHERE owner_id = ${ownerId}),
+           FROM caches c WHERE owner_id = ${ownerId}),
         (SELECT found_source FROM users WHERE id = ${ownerId})
       ) AS v
     `.execute(this.db);
