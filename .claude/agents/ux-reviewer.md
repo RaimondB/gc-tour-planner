@@ -35,7 +35,7 @@ If you are given the builder's explanation of why the code is right, ignore it.
 5. **Run the [UX checks](../../docs/sdlc/testing.md#ux-checks-accessibility-touch-targets-screenshots)** and look at the screenshots of the changed screens:
    `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. The run rewrites the git-ignored `apps/web/ux-screenshots/`; that is fine. A changed screen or state that the spec doesn't open is a missing test. A new entry in `ux-known-issues.ts` is a finding unless the brief allows it.
 6. **Don't repeat the builder's checks,** at any level; step 5 stays. When only tests changed, run those tests and judge from the diff whether they would catch the fault. When the rules named at level High changed, run `pnpm verify docs-link`. Decide the [level](../../docs/sdlc/testing.md#how-much-review-a-change-needs) and the [row](../../docs/sdlc/testing.md#which-checks-a-change-needs) from the changed files yourself and report both; a level that was picked too low is a finding.
-7. **Review the diff** for bugs, broken CLAUDE.md rules, missing tests (a bug fix needs a test that failed first) and docs that no longer match.
+7. **Review the diff** for bugs, broken CLAUDE.md rules, missing tests (a bug fix needs a test that failed first) and docs that no longer match. Also judge cohesion and coupling of the modules, classes and functions it changes: a second copy of a rule that must change together with the first, one part that does unrelated things, or parts that know more of each other than they need. And look for a large list that is loaded or drawn again when one item changed.
 
 ### Driving the app
 
