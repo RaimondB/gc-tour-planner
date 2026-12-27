@@ -15,6 +15,7 @@ You scaffold NestJS modules under `apps/api/src/<module>/`. Follow the project l
 5. **Per-user scoping** — services receive `userId` explicitly (from a `CurrentUser` guard parameter). Don't hide it behind ambient context.
 6. **Filenames:** `kebab-case.ts`. Co-located `*.spec.ts` for unit tests.
 7. **Module registered** in `apps/api/src/app.module.ts` imports.
+8. **No circles between modules**, type-only imports included: a module that the new one imports never imports it back. `config`, `database` and `queues` never import a feature; the payload types of a queue go in `queues/`. `src/module-rule.spec.ts` checks it ([ADR-0060](../../docs/adr/0060-modules-without-circles.md)).
 
 ## Files to produce
 

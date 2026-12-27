@@ -22,7 +22,7 @@ import { WalkingPrecomputeProcessor } from "../../src/jobs/walking-precompute/wa
 import type {
   WalkingPrecomputeJobData,
   WalkingPrecomputeJobResult,
-} from "../../src/jobs/walking-precompute/walking-precompute.types.js";
+} from "../../src/queues/walking-precompute.types.js";
 import { PrecomputeStateRepository } from "../../src/precompute-state/precompute-state.repository.js";
 import { OsrmVersionService } from "../../src/routing/osrm-version.service.js";
 import type {

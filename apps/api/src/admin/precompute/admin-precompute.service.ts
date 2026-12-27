@@ -13,7 +13,7 @@ import { PrecomputeStateRepository } from "../../precompute-state/precompute-sta
 import { QUEUE_WALKING_PRECOMPUTE } from "../../queues/queue.tokens.js";
 import { OsrmVersionService } from "../../routing/osrm-version.service.js";
 import { RoutingRepository } from "../../routing/routing.repository.js";
-import type { WalkingPrecomputeJobData } from "../../jobs/walking-precompute/walking-precompute.types.js";
+import type { WalkingPrecomputeJobData } from "../../queues/walking-precompute.types.js";
 import { toQueueStatus } from "./precompute-queue-status.js";
 
 /** Default TTL beyond which a 'fresh' row is considered stale. */

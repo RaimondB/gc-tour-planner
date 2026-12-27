@@ -25,7 +25,7 @@ import {
   type LatestImport,
 } from "@gctp/shared/gpx";
 import type { Queue } from "bullmq";
-import type { WalkingPrecomputeJobData } from "../jobs/walking-precompute/walking-precompute.types.js";
+import type { WalkingPrecomputeJobData } from "../queues/walking-precompute.types.js";
 import { QUEUE_WALKING_PRECOMPUTE } from "../queues/queue.tokens.js";
 import { type CacheUpsertOutcome, GpxRepository } from "./gpx.repository.js";
 import { AL_SYNC_FILENAME } from "./import-names.js";

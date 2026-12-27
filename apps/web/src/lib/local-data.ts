@@ -8,12 +8,6 @@ import {
   markedAccount,
 } from "./account-epoch.js";
 import {
-  clearWalk,
-  loadUnsentFinds,
-  loadWalk,
-  removeUnsentFind,
-} from "../features/walk/walk-store.js";
-import {
   labelStoredItems,
   removeForAllAccounts,
   removeItemsOf,
@@ -24,6 +18,12 @@ import {
   deleteUnlabelledTours,
   pruneCachedTours,
 } from "./tour-cache.js";
+import {
+  clearWalk,
+  loadUnsentFinds,
+  loadWalk,
+  removeUnsentFind,
+} from "./walk-store.js";
 
 /**
  * Remove everything GCTP keeps in this browser for one account (FR-P15: after

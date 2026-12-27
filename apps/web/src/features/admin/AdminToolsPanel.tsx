@@ -18,9 +18,9 @@ import {
   DebugOverlaysPanel,
   type PlanSettings,
 } from "../planning/PlannerSidebar.js";
-import { AdminPrecomputePanel } from "../admin/AdminPrecomputePanel.js";
-import { AdminRegionRequestsPanel } from "../admin/AdminRegionRequestsPanel.js";
 import { useLocation } from "../location/LocationProvider.js";
+import { AdminPrecomputePanel } from "./AdminPrecomputePanel.js";
+import { AdminRegionRequestsPanel } from "./AdminRegionRequestsPanel.js";
 
 export interface AdminToolsPanelProps {
   open: boolean;

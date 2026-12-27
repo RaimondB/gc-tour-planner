@@ -4,8 +4,8 @@
 // @vitest-environment node
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeIndexedDb } from "../../lib/fake-indexed-db.js";
-import type { WalkSession } from "./walk-session.js";
+import { fakeIndexedDb } from "./fake-indexed-db.js";
+import type { WalkSession } from "./walk-record.js";
 import type * as WalkStore from "./walk-store.js";
 
 let store: typeof WalkStore;
@@ -62,6 +62,44 @@ describe("the stored walk (FR-T18)", () => {
     await openApp();
     expect(await store.loadWalk()).toEqual(walk("old", "anna"));
     expect(await store.loadUnownedWalk()).toBeNull();
+  });
+});
+
+/**
+ * Stores a record as an app that is already installed did. The names are
+ * written out here on purpose: with another name in `walk-store.ts`, an update
+ * of the app would lose what is stored on people's phones.
+ */
+async function storedByInstalledApp(value: unknown, key: IDBValidKey) {
+  await new Promise<void>((resolve, reject) => {
+    const open = db.factory.open("gctp-walk", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("session");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const put = open.result
+        .transaction("session", "readwrite")
+        .objectStore("session")
+        .put(value, key);
+      put.onsuccess = () => resolve();
+      put.onerror = () => reject(put.error);
+    };
+  });
+}
+
+describe("after an update of the app, it still finds", () => {
+  it("the walk in progress", async () => {
+    await storedByInstalledApp(walk("w1", "anna"), "active");
+    expect(await store.loadWalk()).toEqual(walk("w1", "anna"));
+  });
+
+  it("the walk that was set aside", async () => {
+    await storedByInstalledApp(walk("old"), "unowned");
+    expect(await store.loadUnownedWalk()).toEqual(walk("old"));
+  });
+
+  it("a find that still has to be sent", async () => {
+    await storedByInstalledApp(true, ["find", "anna", 7]);
+    expect(await store.loadUnsentFinds("anna")).toEqual([7]);
   });
 });
 

@@ -360,7 +360,7 @@ async function replanTo(km: number): Promise<void> {
 beforeAll(async () => {
   // The first load reads all of the map page from disk: not on a test's time.
   ({ default: App } = await import("./App.js"));
-  ({ MyToursPage } = await import("./features/tours/MyToursPage.js"));
+  ({ MyToursPage } = await import("./features/my-tours/MyToursPage.js"));
   ({ TourSessionProvider } = await import(
     "./features/tours/TourSessionProvider.js"
   ));

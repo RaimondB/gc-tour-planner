@@ -72,7 +72,7 @@ const saveWalk = vi.fn((s: unknown) => {
 });
 /** The unsent finds on this device, as `user:cache`. */
 const unsent = new Set<string>();
-vi.mock("./walk-store.js", () => ({
+vi.mock("../../lib/walk-store.js", () => ({
   loadUnsentFinds: (userId: string) =>
     Promise.resolve(
       [...unsent]

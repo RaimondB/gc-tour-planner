@@ -203,7 +203,7 @@ import { JourneyRail } from "./features/shell/JourneyRail.js";
 import { CommandPanel } from "./features/shell/CommandPanel.js";
 import { AboutDialog } from "./features/shell/AboutDialog.js";
 import { usePwaInstall } from "./features/shell/PwaInstallProvider.js";
-import { AdminToolsPanel } from "./features/shell/AdminToolsPanel.js";
+import { AdminToolsPanel } from "./features/admin/AdminToolsPanel.js";
 import { JOURNEY_LABELS, type JourneyStep } from "./features/shell/journey.js";
 import { useAuth } from "./features/auth/AuthProvider.js";
 

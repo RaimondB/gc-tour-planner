@@ -91,6 +91,10 @@ For pure logic with no I/O: the GPX parser, TSP, clustering, score functions, ma
 
 Tests for pure code must not import anything that touches the network, the filesystem (beyond fixtures), or a clock — use injectable deps.
 
+### The module rule
+
+`module-rule.test.ts` (web, shared) and `module-rule.spec.ts` (API) fail when modules import each other in a circle, or when a base module imports a feature ([ADR-0060](../adr/0060-modules-without-circles.md)). The message names the files and lines, and what to do. The same tests find a `vi.mock` of a file that doesn't exist.
+
 ## Integration tests — real PostGIS via Testcontainers
 
 For anything that touches SQL, PostGIS spatial fragments, or the routing/route_legs cache.
