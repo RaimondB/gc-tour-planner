@@ -93,7 +93,13 @@ function ItemBody({
     case "pending":
       return <div className="muted">Waiting…</div>;
     case "uploading":
-      return <div className="muted">Uploading…</div>;
+      // With a result, this is "upload anyway": its button stays, and with it
+      // the keyboard focus.
+      return item.result ? (
+        <DuplicateNotice uploading onForce={onForce} disabled />
+      ) : (
+        <div className="muted">Uploading…</div>
+      );
     case "rejected":
       return (
         <div className="dropzone__error">
@@ -117,11 +123,15 @@ function ItemBody({
  * FR-I12 — shown when the server skipped a byte-identical re-upload. The
  * caches are already in place from the first upload; offer an explicit
  * "upload anyway" that re-processes the stored file (`force`).
+ *
+ * `aria-disabled`, because a button with `disabled` loses the keyboard focus.
  */
 function DuplicateNotice({
+  uploading = false,
   onForce,
   disabled,
 }: {
+  uploading?: boolean;
   onForce: () => void;
   disabled: boolean;
 }): JSX.Element {
@@ -133,10 +143,10 @@ function DuplicateNotice({
         <button
           type="button"
           className="chip"
-          onClick={onForce}
-          disabled={disabled}
+          onClick={disabled ? undefined : onForce}
+          aria-disabled={disabled}
         >
-          Upload anyway
+          {uploading ? "Uploading…" : "Upload anyway"}
         </button>
       </div>
     </div>

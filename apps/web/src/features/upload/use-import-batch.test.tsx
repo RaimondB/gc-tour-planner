@@ -3,8 +3,16 @@
 
 // @vitest-environment jsdom
 
-import { describe, expect, it, vi, beforeEach } from "vitest";
-import { act, renderHook } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  renderHook,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import { IMPORT_REFUSALS, IMPORT_TEXTS } from "@gctp/shared/gpx";
@@ -27,6 +35,9 @@ const { ApiError } = await import("../../lib/api.js");
 const { goOnTime, useImportBatch, uploadUnits } = await import(
   "./use-import-batch.js"
 );
+const { ImportResults } = await import("./ImportResults.js");
+
+afterEach(cleanup);
 
 const result = (over: Partial<UploadGpxResult> = {}): UploadGpxResult => ({
   uploadId: "u",
@@ -135,7 +146,7 @@ describe("useImportBatch", () => {
           kind: "waypoints",
           status: "error",
           result: null,
-          message: "Failed to parse GPX: boom",
+          message: "This file is damaged or incomplete. Download it again.",
         },
       ],
     });
@@ -157,7 +168,7 @@ describe("useImportBatch", () => {
     expect(byName["123.gpx"]!.status).toBe("done");
     expect(byName["123-wpts.gpx"]).toMatchObject({
       status: "error",
-      error: "Failed to parse GPX: boom",
+      error: "This file is damaged or incomplete. Download it again.",
     });
     expectOneRefresh();
   });
@@ -403,6 +414,75 @@ describe("useImportBatch and the limits on imports (FR-I25)", () => {
     await act(() => hook.current.force(0));
     expect(hook.current.items[0]!.status).toBe("done");
     expect(hook.current.hourFull).toBeNull();
+  });
+
+  describe("the keyboard focus after 'upload anyway' in a full hour", () => {
+    /** Two files uploaded before, with the answer to the next upload in hand. */
+    async function twoDuplicates() {
+      uploadGpx.mockResolvedValue(result({ duplicate: true }));
+      const files = [bf("a.gpx", "caches"), bf("b.gpx", "caches")];
+      const List = () => {
+        const batch = useImportBatch();
+        return (
+          <>
+            <button onClick={() => void batch.run(files, opts)}>Start</button>
+            <ImportResults
+              items={batch.items}
+              hourFull={batch.hourFull}
+              onForce={(i) => void batch.force(i)}
+              disabled={batch.running}
+            />
+          </>
+        );
+      };
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <List />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByText("Start"));
+      const button = (await screen.findAllByText("Upload anyway"))[1]!;
+      await waitFor(() =>
+        expect(button.getAttribute("aria-disabled")).not.toBe("true"),
+      );
+      uploadGpx.mockReset();
+      let refuse = () => {};
+      uploadGpx.mockReturnValue(
+        new Promise((_, reject) => (refuse = () => reject(hourFull()))),
+      );
+      button.focus();
+      fireEvent.click(button);
+      return {
+        button,
+        refuse: async () => {
+          refuse();
+          await screen.findByText(/^You can import 100 files an hour/);
+        },
+      };
+    }
+
+    it("stays on the same button", async () => {
+      const { button, refuse } = await twoDuplicates();
+      await refuse();
+      expect(document.activeElement).toBe(button);
+      expect(button.isConnected).toBe(true);
+      expect(button.textContent).toBe("Upload anyway");
+    });
+
+    it("isn't taken back when the user has moved it", async () => {
+      const { refuse } = await twoDuplicates();
+      screen.getByText("Start").focus();
+      await refuse();
+      expect(document.activeElement).toBe(screen.getByText("Start"));
+    });
+
+    it("while uploading, the button says so and does nothing", async () => {
+      const { button, refuse } = await twoDuplicates();
+      expect(button.textContent).toBe("Uploading…");
+      fireEvent.click(button);
+      expect(uploadGpx).toHaveBeenCalledTimes(1);
+      await refuse();
+    });
   });
 
   it("closing the list takes the message with it", async () => {

@@ -957,6 +957,11 @@ body,
   padding: 0.4rem 0.55rem;
 }
 
+.import-results button[aria-disabled="true"] {
+  color: var(--color-muted);
+  cursor: default;
+}
+
 .import-results__head {
   display: flex;
   flex-wrap: wrap;

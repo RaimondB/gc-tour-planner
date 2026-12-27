@@ -148,6 +148,11 @@ export function ImportWalkDialog({
             type="file"
             accept=".gpx,application/gpx+xml"
             disabled={!online || preview.isPending || save.isPending}
+            onClick={(e) => {
+              // The browser reports no change when the same file is chosen
+              // again, and after a refusal that is what the user does.
+              if (preview.isError) e.currentTarget.value = "";
+            }}
             onChange={(e) => {
               const f = e.target.files?.[0] ?? null;
               setFile(f);

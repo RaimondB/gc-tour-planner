@@ -13,14 +13,17 @@ import { auditScreen } from "./ux-audit.js";
 const waypointFile = (code: string) =>
   `<gpx xmlns="http://www.topografix.com/GPX/1/0" version="1.0" creator="gctp e2e"><wpt lat="52.09" lon="5.12"><name>${code}</name><sym>Parking Area</sym></wpt></gpx>`;
 
-/** Import a full hour's files through the API: a few zips instead of 100 uploads. */
-async function fillTheHour(page: Page): Promise<void> {
+/**
+ * Import files through the API, in a few zips instead of 100 uploads. A full
+ * zip is always finished, so the last one may begin with less room.
+ */
+async function importNumbered(
+  page: Page,
+  from: number,
+  to: number,
+): Promise<void> {
   const headers = await csrfHeader(page);
-  for (
-    let first = 0;
-    first < IMPORT_FILES_PER_HOUR;
-    first += GPX_MAX_ZIP_MEMBERS
-  ) {
+  for (let first = from; first < to; first += GPX_MAX_ZIP_MEMBERS) {
     const names = Array.from(
       { length: GPX_MAX_ZIP_MEMBERS },
       (_, i) => `PK${first + i}`,
@@ -48,8 +51,31 @@ async function fillTheHour(page: Page): Promise<void> {
 test("a full hour: says when to go on, and which files aren't in yet", async ({
   page,
 }) => {
-  await fillTheHour(page);
+  const lastZip = IMPORT_FILES_PER_HOUR - GPX_MAX_ZIP_MEMBERS;
+  await importNumbered(page, 0, lastZip);
   await page.goto("/");
+
+  // Two files imported before, and then the hour gets full.
+  const yourCaches = await openYourCaches(page);
+  await yourCaches.locator('input[type="file"]').setInputFiles(
+    ["PK0", "PK1"].map((name) => ({
+      name: `${name}.gpx`,
+      mimeType: "application/gpx+xml",
+      buffer: Buffer.from(waypointFile(name)),
+    })),
+  );
+  const anyway = yourCaches.getByRole("button", { name: "Upload anyway" });
+  await expect(anyway).toHaveCount(2, { timeout: 15_000 });
+  await importNumbered(page, lastZip, IMPORT_FILES_PER_HOUR);
+  await anyway.nth(1).press("Enter");
+  await expect(
+    yourCaches.getByText(/^You can import 100 files an hour\./),
+  ).toBeInViewport({ timeout: 15_000 });
+  // The keyboard stays where it was.
+  await expect(anyway).toHaveCount(2);
+  await expect(anyway.nth(1)).toBeFocused();
+  await yourCaches.getByRole("button", { name: "Close" }).click();
+  await expect(yourCaches).toBeHidden();
 
   for (const viewport of [
     { width: 1280, height: 800 },

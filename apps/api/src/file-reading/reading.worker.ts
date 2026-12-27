@@ -37,6 +37,8 @@ export interface Unreadable {
   status: "unreadable";
   /** For the user. */
   message: string;
+  /** For the operator, about a damaged file: never a part of the file. */
+  detail?: string;
 }
 
 /** A file whose SHA-256 is among the `known` ones: not parsed. */
@@ -95,7 +97,8 @@ function readGpx(gpx: Uint8Array, known: readonly string[]): GpxReading {
   } catch (err) {
     return {
       status: "unreadable",
-      message: `Failed to parse GPX: ${messageOf(err)}`,
+      message: IMPORT_TEXTS.damaged,
+      detail: messageOf(err),
     };
   }
 }

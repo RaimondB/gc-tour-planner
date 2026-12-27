@@ -166,7 +166,7 @@ API answers them. The turns hold for every endpoint that takes such a file:
 |---|---|
 | Ten uploads of the account are waiting, or this one waited 60 seconds | `429` with `code: "too_many_imports"` |
 | The hour is full (`/gpx/upload` and `/gpx/upload-zip` only) | `429` with `code: "import_hour_full"` and `Retry-After` in seconds |
-| One file has too many points, takes too long to read, or would give the account too many caches | `400` with the reason as `message`; in a zip, that file's `status` is `error` with the reason, and the request answers `201` |
+| One file is damaged, has too many points, takes too long to read, or would give the account too many caches | `400` with the reason as `message`; in a zip, that file's `status` is `error` with the reason, and the request answers `201` |
 
 ```ts
 type UploadRefused = {
@@ -175,6 +175,11 @@ type UploadRefused = {
   message: string; // IMPORT_TEXTS
 };
 ```
+
+For a damaged file, `message` is `IMPORT_TEXTS.damaged` on every endpoint that
+imports caches. The technical part (`GpxParseError`: what stopped the parser, and
+at which position) goes to the log and to `gpx_uploads.error`, without anything
+the file says.
 
 ## `POST /gpx/upload-zip` (FR-I21, ADR-0042)
 

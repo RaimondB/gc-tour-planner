@@ -5,7 +5,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
 import { store, stored } from "./stored-settings.js";
@@ -290,4 +290,53 @@ test("import a walk on a saved tour: consent, visits, walked track", async ({
       }),
     )
     .toBe(1);
+});
+
+/**
+ * A browser reports no change when the same file is chosen again.
+ * `setInputFiles` hides that, because it sends the event itself; the browser's
+ * own command doesn't.
+ */
+async function chooseLikeAUser(page: Page, input: Locator, path: string) {
+  const chooser = page.waitForEvent("filechooser");
+  await input.click();
+  await chooser;
+  await input.evaluate((el) => el.setAttribute("data-e2e", "chosen"));
+  const cdp = await page.context().newCDPSession(page);
+  const { root } = await cdp.send("DOM.getDocument");
+  const { nodeId } = await cdp.send("DOM.querySelector", {
+    nodeId: root.nodeId,
+    selector: "[data-e2e=chosen]",
+  });
+  await cdp.send("DOM.setFileInputFiles", { nodeId, files: [path] });
+  await cdp.detach();
+}
+
+test("the same walk file can be chosen again after a refusal", async ({
+  page,
+}) => {
+  const refusal =
+    "Too many imports at once. Wait until one is ready, then try again.";
+  await page.route(
+    "**/api/activities/preview",
+    (route) =>
+      route.fulfill({
+        status: 429,
+        json: { statusCode: 429, code: "too_many_imports", message: refusal },
+      }),
+    { times: 1 },
+  );
+  const walkFile = join(mkdtempSync(join(tmpdir(), "gctp-walk-")), "walk.gpx");
+  writeFileSync(walkFile, walkGpx());
+
+  await page.goto("/tours");
+  await page.getByRole("button", { name: "Import a walk" }).first().click();
+  const dialog = page.getByRole("dialog", { name: "Import a walk" });
+  const input = dialog.locator('input[type="file"]');
+  await chooseLikeAUser(page, input, walkFile);
+  await expect(dialog.getByRole("alert")).toHaveText(refusal);
+
+  await chooseLikeAUser(page, input, walkFile);
+  await expect(dialog).toContainText("E2E morning walk");
+  await expect(dialog.getByRole("alert")).toBeHidden();
 });

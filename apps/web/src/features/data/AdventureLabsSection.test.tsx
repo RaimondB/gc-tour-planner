@@ -44,7 +44,7 @@ describe("AdventureLabsSection — an update that isn't complete", () => {
     expect(
       saysAfter({ complete: false, incompleteReason: "account_full" }),
     ).toBe(
-      "Updated — 12 stage(s). Some new stages weren't added: an account can hold up to 100,000 caches.",
+      "Updated — 12 stage(s). Some new stages weren't added: your account is full (100,000 caches).",
     );
   });
 
