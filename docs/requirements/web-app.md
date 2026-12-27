@@ -99,7 +99,7 @@ See [design/frontend.md](../design/frontend.md) and
     - Once you're there, replans follow your live position.
   - **Walk and planner.** **Planner** switches the panel back to the cluster planner while the walk keeps running. A **Back to walk** button on the map returns to it. **End walk** stops it.
   - **During the walk.** The command panel switches to Walk mode, hiding the planner's journey.
-    - **Deadline guard,** always visible: *leave the last cache by HH:MM · N min spare*. It turns amber under 15 min spare, and red ("Head back now") once walking straight home is due.
+    - **Deadline guard,** always visible: *leave the last cache by HH:MM · 1 h 5 min spare*. It turns amber under 15 min spare, and red ("Head back now") once walking straight home is due.
     - **Next stop:** its distance and planned arrival, with a **Navigate** button that asks the phone's maps app for **walking** directions.
     - **At a cache.** Within ~30 m of a planned stop, the panel offers **Found / DNF / Skip**.
     - **The route ahead,** with arrival times. **Go here next** is available on any stop and in the cache popup. If that stop can't fit, a confirmation shows how late it makes you.

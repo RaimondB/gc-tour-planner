@@ -15,6 +15,7 @@ import type {
   StartPreference,
 } from "@gctp/shared/tours";
 import { listLanduseProfiles } from "../../lib/api.js";
+import { formatMinutes } from "../../lib/duration.js";
 import { AdvancedSection } from "../shell/AdvancedSection.js";
 import { RatingRangeField } from "../search/RatingRangeField.js";
 
@@ -262,7 +263,7 @@ export function BudgetSection(props: SectionProps): JSX.Element {
       {limited && (
         <>
           <label>
-            Time available: {formatDuration(b.durationMinutes!)}
+            Time available: {formatMinutes(b.durationMinutes!)}
             <input
               type="range"
               min={15}
@@ -737,12 +738,6 @@ function TypeChecks({
       ))}
     </div>
   );
-}
-
-function formatDuration(minutes: number): string {
-  const h = Math.floor(minutes / 60);
-  const m = minutes % 60;
-  return h === 0 ? `${m} min` : m === 0 ? `${h} h` : `${h} h ${m} min`;
 }
 
 function labelForKind(k: LanduseKind): string {

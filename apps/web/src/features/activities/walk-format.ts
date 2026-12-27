@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import {
-  formatDuration,
   SEARCH_STOP_S,
   type ActivitySport,
   type OutingStats,
@@ -42,7 +41,6 @@ export function sportWords(sport: ActivitySport) {
 }
 
 export const km = (m: number) => `${(m / 1000).toFixed(1)} km`;
-export { formatDuration };
 
 /** Minutes at a cache, or "walked past". */
 export function visitLabel(v: {
