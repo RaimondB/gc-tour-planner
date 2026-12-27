@@ -25,11 +25,21 @@ At most half a page:
 - **Goal:** what the user can do afterwards, in their words.
 - **Flow** on phone and on desktop.
 - **States:** empty, loading, error, offline.
+- **Texts:** the exact words people will see.
 - **Examples:** two to four concrete cases beyond the main flow, such as going back, reloading halfway or doing it twice, each with what should happen.
 - **Out of scope.**
 - **Done when:** things someone else can check.
 - **Modules:** the ones it changes, and the ones that can reach (`pnpm modules <folder>`). Much more than the goal explains? Look for a smaller design.
+- **Cohesion and coupling:** which existing rules or calculations it uses, and where they live. Examples: when a cache counts as available, what to refresh after a find. Does a new one change for the same reason as an existing one? Extend that one. If not, keep them apart. Name each new dependency between modules, and why it is needed.
+- **Simplest alternative:** what it is, and why it was or wasn't chosen. Weigh speed and how quickly the screen responds, not only the amount of code. What happens with a large list, on a phone?
 - Any new dependency (with licence), migration or ADR change. Name each one, so the owner can say yes to it.
+
+**Design review, before the owner sees the brief.** Someone who didn't write it reads it against the code and builds nothing. They judge two sides:
+
+- Functional and UX: is this the simplest flow, is every step, choice and message needed, are the exact texts short and clear, and does it work when going back, reloading, offline and doing it twice?
+- Technical: is this the simplest design, can the problem be avoided instead of handled, what can go wrong, is it fast with a lot of data, does it have high cohesion and low coupling, and does it fit the modules and ADRs?
+
+Work the findings in, then ask the owner; say what was not checked. If a later review keeps finding problems in the same part, stop fixing and propose a simpler design. Small fixes skip this.
 
 Read [ux-strategy.md](../../../docs/design/ux-strategy.md) first; it says where new UI goes. If the brief has two independent parts, propose two features. Write no code before the owner approves the brief.
 
