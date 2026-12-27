@@ -16,6 +16,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { RouteProfileSettings } from "@gctp/shared/route-profiles";
 import type { WalkReplanInput, WalkReplanResult } from "@gctp/shared/walks";
 import { ApiError, replanWalk } from "../../lib/api.js";
+import {
+  claimWalk,
+  clearWalk,
+  loadUnownedWalk,
+  loadWalk,
+  saveWalk,
+} from "../../lib/walk-store.js";
 import { useAuth } from "../auth/AuthProvider.js";
 import { useLocation } from "../location/LocationProvider.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
@@ -31,13 +38,6 @@ import {
 } from "./replan-trigger.js";
 import { useUnsentFinds } from "./use-unsent-finds.js";
 import { isWalkOf, sendFind } from "./walk-account.js";
-import {
-  claimWalk,
-  clearWalk,
-  loadUnownedWalk,
-  loadWalk,
-  saveWalk,
-} from "./walk-store.js";
 import {
   effectiveDeadline,
   idsWith,

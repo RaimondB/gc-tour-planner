@@ -28,6 +28,7 @@ At most half a page:
 - **Examples:** two to four concrete cases beyond the main flow, such as going back, reloading halfway or doing it twice, each with what should happen.
 - **Out of scope.**
 - **Done when:** things someone else can check.
+- **Modules:** the ones it changes, and the ones that can reach (`pnpm modules <folder>`). Much more than the goal explains? Look for a smaller design.
 - Any new dependency (with licence), migration or ADR change. Name each one, so the owner can say yes to it.
 
 Read [ux-strategy.md](../../../docs/design/ux-strategy.md) first; it says where new UI goes. If the brief has two independent parts, propose two features. Write no code before the owner approves the brief.
@@ -74,8 +75,11 @@ Once CI on the PR is green, browser tests included, give the owner in one messag
 - what changed, in a few lines, and the review level; for Low also the checklist's result
 - known limits, open minor findings, any needed check that was skipped with their OK, and any test that failed and then passed
 - up to five things to try, and the offer to put the branch on UAT for that
+- for a new migration: that UAT, or the merge without UAT, makes it [final](../../../docs/sdlc/migrations.md#when-a-migration-is-final)
 
-**UAT** is their choice; don't wait for an answer. If they want it, it comes before the merge, and changing what runs there needs its own yes. UAT holds one feature at a time. From the main folder, on an up-to-date `main`, run `pnpm uat check <branch>`. Give the owner what it says is good to know, what to try and that UAT is offline for a short while. Then run the `pnpm uat deploy` line it prints, unchanged: their Allow on that request is the yes, for the versions and migrations in the line. If it refuses, solve the reason and ask again with the new line. Report the result, and the `pnpm uat back` line. That line, and restoring a backup, each need their own yes. Details: [`pnpm uat`](../../../docs/sdlc/release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat).
+**UAT** is their choice; don't wait for an answer. If they want it, it comes before the merge, and changing what runs there needs its own yes. UAT holds one feature at a time. From the main folder, on an up-to-date `main`, run `pnpm uat check <branch>`. Give the owner what it says is good to know, what to try and that UAT is offline for a short while. Then run the `pnpm uat deploy` line it prints, unchanged: their Allow on that request is the yes, for the versions and migrations in the line. If it refuses, solve the reason and ask again with the new line; never deploy by hand to get around a refused migration. Report the result, and the `pnpm uat back` line. That line, and restoring a backup, each need their own yes. Details: [`pnpm uat`](../../../docs/sdlc/release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat).
+
+**A PR that changes anything in `packages/db/migrations/`,** also one that skips UAT: run `pnpm uat check <branch>` in the main folder just before `pnpm land:check`. Which of its reasons you must solve first: [merge policy](../../../docs/sdlc/branching-and-prs.md#merge-policy).
 
 For the merge, from an up-to-date checkout of `main`, run `pnpm land:check <pr>` and the `pnpm land` line it prints, unchanged. The owner's Allow on that command is the acceptance and covers this merge. The message just before it holds what changed, the screenshots and the known limits; don't ask with a separate card or for a typed yes. After a new commit, also a rebase, ask again and say what changed.
 

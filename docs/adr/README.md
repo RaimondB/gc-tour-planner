@@ -69,3 +69,4 @@ We use lightweight ADRs (Michael Nygard style) to record decisions whose _why_ i
 | [0057](0057-found-status-source-and-tours-still-to-find.md) | Which finds count as found (GCTP or official only); tours' caches still to find, done = walked or all found | Accepted |
 | [0058](0058-caches-probably-archived-by-staleness.md) | Caches newer pocket queries of their area leave out are probably archived: deleted, or kept hidden when a tour, walk or solved coordinates hold them | Accepted |
 | [0059](0059-tour-caches-as-device-geocaches.md) | A tour's caches as a compact geocache GPX for devices that take one (with hints; Adventure Lab as Virtual Cache, parts of 35, once per tour revision) | Accepted |
+| [0060](0060-modules-without-circles.md) | Modules don't import each other in a circle, and a unit test checks it | Accepted |

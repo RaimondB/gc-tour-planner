@@ -13,7 +13,7 @@ import { TourLayer } from "../map/TourLayer.js";
 import { CurrentLocationLayer } from "../map/CurrentLocationLayer.js";
 import { useMap } from "../map/MapContext.js";
 import { useLocation } from "../location/LocationProvider.js";
-import { tourCachesToSummaries } from "./saved-tour-view.js";
+import { tourCachesToSummaries } from "../tours/saved-tour-view.js";
 
 function km(meters: number): string {
   return `${(meters / 1000).toFixed(1)} km`;

@@ -14,7 +14,7 @@ import type {
   AdventureLabQueueData,
   AdventureLabSyncJobData,
   AdventureLabSyncJobResult,
-} from "../jobs/adventure-lab-import/adventure-lab-import.types.js";
+} from "../queues/adventure-lab-import.types.js";
 import { SYNC_JOB_NAME } from "../jobs/adventure-lab-import/adventure-lab-import.processor.js";
 import { AdventureLabSyncCoverageRepository } from "../sources/adventure-lab/al-sync-coverage.repository.js";
 import { QUEUE_ADVENTURE_LAB_IMPORT } from "../queues/queue.tokens.js";

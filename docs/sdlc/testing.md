@@ -33,7 +33,7 @@ The bigger the impact, the more checks. When several rows apply, run the checks 
 Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, under two minutes.
 
 - **Accounts or the service worker:** also run `pnpm --filter @gctp/web check:pwa-account`, after a build. It checks with the real service worker, on a production build, that stored data belongs to the signed-in account. `pnpm verify` doesn't include it. It needs no dev stack.
-- **The UAT command:** also run `pnpm --filter @gctp/api test:uat-command` when you change `scripts/uat.mjs`, a file in `infra/` that the [`uat-command` workflow](../../.github/workflows/uat-command.yml) lists, or the test itself (`apps/api/test/uat-command/`, `vitest.uat-command.config.ts`). It runs the real command on a small stack of its own, never on UAT, and takes a few minutes. It needs Docker, waits for the [test lock](#e2e-tests--playwright), and `pnpm verify` doesn't include it: paste its result in the PR too. For the other files in that list, such as the lockfile, the workflow's run on the PR is enough. The workflow also runs on every push to `main`.
+- **The UAT command:** also run `pnpm --filter @gctp/api test:uat-command` when you change `scripts/uat.mjs`, `scripts/land.mjs` (which it asks whether a PR is ready), a file in `infra/` that the [`uat-command` workflow](../../.github/workflows/uat-command.yml) lists, or the test itself (`apps/api/test/uat-command/`, `apps/api/test/uat-stand-in.mjs`, `vitest.uat-command.config.ts`). It runs the real command on a small stack of its own, never on UAT, and takes a few minutes. It needs Docker, waits for the [test lock](#e2e-tests--playwright), and `pnpm verify` doesn't include it: paste its result in the PR too. For the other files in that list, such as the lockfile, the workflow's run on the PR is enough. The workflow also runs on every push to `main`.
 - **A new or changed test is not test setup.** It follows the row of the code it tests. Test setup is what many tests share: the Playwright and Vitest configuration, helpers and shared fixtures (such as `global-setup.ts`, `import-files.ts`, `ux-audit.ts`, `integration-helpers.ts`, `test-helpers.ts`) and the scripts that start the tests. A new fixture for one spec is not.
 - **While building or fixing,** run only the tests for the part that changed.
 - **Before the push,** run the row's checks once, on the final version after taking in `main`. Run them again only when the code changes after that.
@@ -90,6 +90,10 @@ For pure logic with no I/O: the GPX parser, TSP, clustering, score functions, ma
 - Run: `pnpm test` (all packages) or `pnpm --filter @gctp/api test`.
 
 Tests for pure code must not import anything that touches the network, the filesystem (beyond fixtures), or a clock — use injectable deps.
+
+### The module rule
+
+`module-rule.test.ts` (web, shared) and `module-rule.spec.ts` (API) fail when modules import each other in a circle, or when a base module imports a feature ([ADR-0060](../adr/0060-modules-without-circles.md)). The message names the files and lines, and what to do. The same tests find a `vi.mock` of a file that doesn't exist.
 
 ## Integration tests — real PostGIS via Testcontainers
 

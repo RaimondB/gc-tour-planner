@@ -15,12 +15,14 @@ on:
       # the command, and what the test takes from this repo: the test fails when
       # it reads a file that isn't listed
       - "scripts/uat.mjs"
+      - "scripts/land.mjs"
       - "infra/Dockerfile.migrate"
       - "infra/docker-compose.yml"
       - "infra/osrm/bootstrap.sh"
       - "infra/osrm/prep.sh"
       # the test itself and how it is started
       - "apps/api/test/uat-command/**"
+      - "apps/api/test/uat-stand-in.mjs"
       - "apps/api/vitest.uat-command.config.ts"
       - "apps/api/package.json"
       - "pnpm-lock.yaml"

@@ -54,10 +54,10 @@ vi.mock("./features/landing/LandingPage.js", () => ({
 vi.mock("./features/privacy/PrivacyNotice.js", () => ({
   PrivacyNotice: () => null,
 }));
-vi.mock("./features/tours/SharedTourPage.js", () => ({
+vi.mock("./features/shared-tour/SharedTourPage.js", () => ({
   SharedTourPage: () => null,
 }));
-vi.mock("./features/walk/walk-store.js", () => ({
+vi.mock("./lib/walk-store.js", () => ({
   loadWalk: async () => null,
   loadUnsentFinds: async () => [],
 }));

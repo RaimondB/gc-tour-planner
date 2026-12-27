@@ -8,6 +8,7 @@
 //   other name, and stops when that name can't be put in;
 // - the script gets a `docker` that refuses every call that isn't about that
 //   project or its images;
+// - its `gh` is the stand-in of uat-script.spec.ts, so it can't reach GitHub;
 // - the small stack below has its own network and volumes and no ports.
 // interrupt.ts makes the names and removes everything at the end.
 
@@ -190,6 +191,14 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     }
   };
 
+  /** GitHub, for the stand-in for gh: every branch has a PR that can land. */
+  const gitHub = {
+    github: {} as Record<string, string>,
+    prs: [] as { number: number; branch: string; unfinished: string[] }[],
+  };
+  const saveGitHub = () =>
+    writeFileSync(join(top, "state.json"), JSON.stringify(gitHub));
+
   /** Pushes a branch from main with these files; main itself stays checked out. */
   function branch(name: string, files: Record<string, string>) {
     git("checkout", "-q", "-b", name);
@@ -199,6 +208,10 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     git("push", "-q", "origin", name);
     const commit = git("rev-parse", "HEAD");
     git("checkout", "-q", "main");
+    gitHub.github[`refs/heads/${name}`] = commit;
+    const number = gitHub.prs.length + 1;
+    gitHub.prs.push({ number, branch: name, unfinished: [] });
+    saveGitHub();
     return commit;
   }
 
@@ -302,6 +315,16 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
       mode: 0o755,
     });
     writeFileSync(join(top, "bin/docker"), GUARD, { mode: 0o755 });
+    const standIn = "apps/api/test/uat-stand-in.mjs";
+    ours(standIn);
+    const path = fileURLToPath(
+      new URL(`../../../../${standIn}`, import.meta.url),
+    );
+    writeFileSync(
+      join(top, "bin/gh"),
+      `#!/bin/sh\nexec "${process.execPath}" "${path}" --as gh "$@"\n`,
+      { mode: 0o755 },
+    );
     execFileSync("git", ["init", "-q", "--bare", "-b", "main", "origin.git"], {
       cwd: top,
     });
@@ -317,6 +340,7 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     write({
       ...FILES,
       "scripts/uat.mjs": script.replace(fixed, `const PROJECT = "${PROJECT}";`),
+      "scripts/land.mjs": ours("scripts/land.mjs"),
       "infra/.env":
         `POSTGRES_USER=gctp\nPOSTGRES_PASSWORD=${PASSWORD}\nPOSTGRES_DB=gctp\n` +
         `DATABASE_URL=postgresql://gctp:${PASSWORD}@postgres:5432/gctp\n` +
@@ -408,6 +432,17 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     const commit = branch("second", {
       "packages/db/migrations/1000000000003_second.sql": `${HEADER}CREATE TABLE second (id int);\n`,
     });
+    const pr = gitHub.prs.at(-1)!;
+    pr.unfinished = ["build"];
+    saveGitHub();
+    const early = await uat("pnpm uat check second");
+    expect(early.stderr).toContain(
+      `the new migration 1000000000003_second becomes final on UAT, so PR ` +
+        `${pr.number} must be ready to merge first:\n` +
+        `      - the check 'build' has not finished\n`,
+    );
+    pr.unfinished = [];
+    saveGitHub();
     const line = await deployLine("second");
     expect(line).toContain(
       `--replaces ${web} --migration 1000000000003_second`,
@@ -435,16 +470,23 @@ describe("pnpm uat on a real stack", SCENARIO, () => {
     expect(sql("SELECT id FROM first", "restored")).toBe("7");
   });
 
-  it("refuses a migration that changed after it ran", async () => {
-    branch("edited", {
-      "packages/db/migrations/1000000000001_first.sql": `${HEADER}CREATE TABLE first (id bigint);\n`,
-      "packages/db/migrations/1000000000003_second.sql": `${HEADER}CREATE TABLE second (id int);\n`,
-    });
-    const { stderr, status } = await uat("pnpm uat check edited");
-    expect(stderr).toContain("1000000000001_first.sql changed after it ran");
-    expect(stderr).not.toContain("1000000000003_second.sql changed");
-    expect(status).toBe(1);
-  });
+  it.each([
+    ["on main", "bigint", "int", "1000000000001_first.sql is not the same"],
+    ["on UAT", "int", "bigint", "1000000000003_second.sql changed after it"],
+  ])(
+    "refuses a changed migration that is final %s",
+    async (where, one, two, reason) => {
+      const name = `edited-${where.replace(" ", "-")}`;
+      branch(name, {
+        "packages/db/migrations/1000000000001_first.sql": `${HEADER}CREATE TABLE first (id ${one});\n`,
+        "packages/db/migrations/1000000000003_second.sql": `${HEADER}CREATE TABLE second (id ${two});\n`,
+      });
+      const { stderr, status } = await uat(`pnpm uat check ${name}`);
+      expect(stderr).toContain(reason);
+      expect(stderr.match(/\n {2}- /g)).toHaveLength(1);
+      expect(status).toBe(1);
+    },
+  );
 
   it("goes back to kept images, and leaves the database alone", async () => {
     const [now] = running();

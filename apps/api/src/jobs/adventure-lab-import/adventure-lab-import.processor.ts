@@ -18,7 +18,7 @@ import type {
   AdventureLabQueueData,
   AdventureLabSyncJobData,
   AdventureLabSyncJobResult,
-} from "./adventure-lab-import.types.js";
+} from "../../queues/adventure-lab-import.types.js";
 
 /** Queue job name for the adventure_id backfill (FR-I17). */
 export const BACKFILL_JOB_NAME = "backfill-ids";

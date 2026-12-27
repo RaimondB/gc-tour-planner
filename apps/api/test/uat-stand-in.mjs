@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // For uat-script.spec.ts: runs scripts/uat.mjs with stand-ins for docker, git,
-// tar and flock, which keep UAT and GitHub in one object and refuse calls they
-// don't know. Hundreds of runs share this one process: every run loads the
-// script anew, and real programs would slow down the tests next to it.
+// tar, flock, gh and scripts/land.mjs, which keep UAT and GitHub in one object
+// and refuse calls they don't know. Hundreds of runs share this one process:
+// every run loads the script anew, and real programs would slow down the tests
+// next to it. uat-command.spec.ts uses the one for gh.
 
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -71,7 +72,10 @@ function git(args) {
   }
   if (call === "rev-parse --abbrev-ref HEAD") return world.branch;
   if (call === "rev-parse HEAD") return world.head;
-  if (call === "status --porcelain -- scripts/uat.mjs package.json") {
+  if (
+    call ===
+    "status --porcelain -- scripts/uat.mjs scripts/land.mjs package.json"
+  ) {
     return world.changed;
   }
   if (args[0] === "ls-remote") {
@@ -287,10 +291,98 @@ function tar(args) {
   return "";
 }
 
+const REPO = "RaimondB/gc-tour-planner";
+const prHead = ({ branch, head }) =>
+  head ?? world.github[`refs/heads/${branch}`];
+
+/** What GitHub answers to uat.mjs and to the real land.mjs. */
+function gh(args) {
+  const call = args.join(" ");
+  const [, branch] =
+    /^api --method GET repos\/RaimondB\/gc-tour-planner\/pulls -f state=open -f base=main -f head=RaimondB:(\S+)$/.exec(
+      call,
+    ) ?? [];
+  if (branch) {
+    if (world.prAnswer) return world.prAnswer;
+    return JSON.stringify(
+      world.prs
+        .filter((pr) => pr.branch === branch)
+        .map((pr) => ({
+          number: pr.number,
+          base: { ref: "main" },
+          // null: a fork that was deleted
+          head: {
+            ref: branch,
+            repo: pr.repo === null ? null : { full_name: pr.repo ?? REPO },
+          },
+        })),
+    );
+  }
+  const list = (key, items) =>
+    JSON.stringify({ total_count: items.length, [key]: items });
+  for (const pr of world.prs) {
+    const commit = `api repos/${REPO}/commits/${prHead(pr)}`;
+    const app = { id: 15368 };
+    const passed = { status: "completed", conclusion: "success", app };
+    if (call === `api repos/${REPO}/pulls/${pr.number}`) {
+      return JSON.stringify({
+        ...{ number: pr.number, title: "a title", state: "open" },
+        ...{ draft: false, merged: false, base: { ref: "main" } },
+        head: { sha: prHead(pr) },
+      });
+    }
+    if (call === `api repos/${REPO}/compare/main...${prHead(pr)}`) {
+      return JSON.stringify({ behind_by: 0, files: [{ filename: "a.sql" }] });
+    }
+    if (call === `${commit}/check-runs?per_page=100`) {
+      const runs = ["build", "licenses", "e2e"].map((run) =>
+        pr.unfinished?.includes(run)
+          ? { name: run, status: "in_progress", conclusion: null, app }
+          : { name: run, ...passed },
+      );
+      return list("check_runs", runs);
+    }
+    if (call === `${commit}/check-suites?per_page=100`) {
+      return list("check_suites", [passed]);
+    }
+    if (call === `${commit}/status?per_page=100`) return list("statuses", []);
+    if (
+      call.startsWith("api graphql -f query=query{") &&
+      call.includes(`pullRequest(number:${pr.number})`)
+    ) {
+      const reviewThreads = { totalCount: 0, nodes: [] };
+      return JSON.stringify({
+        data: { repository: { pullRequest: { reviewThreads } } },
+      });
+    }
+  }
+  return refuse(`the stand-in for gh doesn't know: ${call}`);
+}
+
+/** `land.mjs --check`, in the words of the real one: see "the real land:check". */
+function land(args) {
+  const [script, flag, number] = args;
+  const pr = world.prs.find((one) => String(one.number) === number);
+  if (!script.endsWith("/scripts/land.mjs") || flag !== "--check" || !pr) {
+    refuse(`unexpected program ${args.join(" ")}`);
+  }
+  if (pr.landError) refuse(pr.landError);
+  if (pr.unfinished?.length > 0) {
+    const reasons = pr.unfinished.map(
+      (name) => `\n  - the check '${name}' has not finished`,
+    );
+    refuse(`✘ PR ${number} can't land yet:${reasons.join("")}`);
+  }
+  return (
+    `✔ PR ${number} can land. The command, for the owner to approve:\n\n` +
+    `pnpm land ${number} ${prHead(pr)} 'a title'\n`
+  );
+}
+
 function answer(command, args, stdio) {
   try {
     if (command === "flock") return flock(args);
-    const programs = { git, docker, tar };
+    const programs = { git, docker, tar, gh, [process.execPath]: land };
     if (!programs[command]) refuse(`unexpected program ${command}`);
     const output = programs[command](args, stdio);
     return { code: 0, output };
@@ -308,10 +400,16 @@ if (process.argv[2] === "--as") {
   const file = (name) => join(process.env.HOME, name);
   world = JSON.parse(readFileSync(file("state.json"), "utf8"));
   const [command, ...args] = process.argv.slice(3);
-  if (args.join(" ").includes(world.holdAt)) {
+  if (world.holdAt && args.join(" ").includes(world.holdAt)) {
     writeFileSync(file("held"), "");
     const shared = new Int32Array(new SharedArrayBuffer(4));
-    while (!existsSync(file("go"))) Atomics.wait(shared, 0, 0, 20);
+    // Longer than the test itself waits. Without an end it would outlive a test
+    // run that was killed.
+    const end = Date.now() + 4 * 60_000;
+    while (!existsSync(file("go"))) {
+      if (Date.now() > end) process.exit(97);
+      Atomics.wait(shared, 0, 0, 20);
+    }
   }
   const { code, output, error } = answer(command, args, [0, 1]);
   writeFileSync(file("state.json"), JSON.stringify(world));
@@ -321,8 +419,14 @@ if (process.argv[2] === "--as") {
 }
 
 childProcess.spawn = (command, args, { stdio, env }) => {
-  const leaked = Object.keys(env).filter((n) => /POSTGRES|COMPOSE|GIT/.test(n));
-  if (leaked.length > 0) throw new Error(`leaked ${leaked}`);
+  if (command === "gh" || command === process.execPath) {
+    if (env.GH_TOKEN !== "a-token") throw new Error("gh is not signed in");
+  } else {
+    const leaked = Object.keys(env).filter((n) =>
+      /POSTGRES|COMPOSE|GIT|GH_/.test(n),
+    );
+    if (leaked.length > 0) throw new Error(`leaked ${leaked}`);
+  }
   const child = new EventEmitter();
   child.stderr = new PassThrough();
   child.stdout = stdio[1] === "pipe" ? new PassThrough() : null;

@@ -11,14 +11,17 @@ import {
 } from "@tanstack/react-router";
 import App from "./App.js";
 import type { AuthContextValue } from "./features/auth/AuthProvider.js";
-import { AccountPage } from "./features/auth/AccountPage.js";
+import { AccountPage } from "./features/account/AccountPage.js";
 import { GoogleLinkedNotice } from "./features/auth/GoogleLinkedNotice.js";
 import { LoginPage, type LoginSearch } from "./features/auth/LoginPage.js";
 import { RegisterPage } from "./features/auth/RegisterPage.js";
 import { LandingPage } from "./features/landing/LandingPage.js";
 import { WithdrawRegionRequestPage } from "./features/landing/WithdrawRegionRequestPage.js";
-import { MyToursPage, type ToursSearch } from "./features/tours/MyToursPage.js";
-import { SharedTourPage } from "./features/tours/SharedTourPage.js";
+import {
+  MyToursPage,
+  type ToursSearch,
+} from "./features/my-tours/MyToursPage.js";
+import { SharedTourPage } from "./features/shared-tour/SharedTourPage.js";
 import { PrivacyNotice } from "./features/privacy/PrivacyNotice.js";
 import { PrivacyPage } from "./features/privacy/PrivacyPage.js";
 
