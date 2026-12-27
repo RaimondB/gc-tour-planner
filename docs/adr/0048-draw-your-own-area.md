@@ -40,11 +40,15 @@ cluster, so that raising the distance or time lets more of the area in.
    the caches the last plan kept, so after raising the distance or time
    (quick tweaks, ADR-0046) more of the area joins the tour.
 4. **The 50-cache cap is applied on the client, nearest the centre.**
-   `PlanLoopInput.cacheIds` allows at most 50 ids (`MAX_LOOP_CACHES`, now
-   exported from `@gctp/shared`). An area holding more sends the 50 nearest its
+   A tour holds at most 50 caches (`MAX_LOOP_CACHES`, exported from
+   `@gctp/shared`). An area holding more sends the 50 nearest its
    centroid, and the card says so (*120 caches inside — planning the 50
-   nearest its centre. Draw a smaller area to choose.*). No planner change:
-   the server's own cap is never reached from the app.
+   nearest its centre. Draw a smaller area to choose.*).
+   *Changed 2026-12-27:* this holds for a drawn area only. A discovered cluster
+   or a hand-picked set can be larger too, and the app used to send all of it,
+   which the server refused. The server now takes up to 2 000 ids and plans the
+   50 nearest their centre itself ([FR-T3.1](../requirements/tour-planning.md)).
+   An area keeps its own cut, because only the app knows the outline.
 5. **Kept in this browser, for the account.** The outline is stored in local
    storage (`drawn-area`, under the account's id) until cleared, so it survives a reload and a step
    change. It is drawn (orange dashed, the cluster accent) in *Pick a cluster*
@@ -59,8 +63,9 @@ cluster, so that raising the distance or time lets more of the area in.
   (edit, save, share, export); only Replan knows its origin.
 - The outline is personal-device state, not personal data on the server: no
   privacy-policy change.
-- A cap of 50 still applies: a very large area plans its centre. If that
-  proves limiting, raising the cap is a planner-performance decision
+- A cap of 50 still applies: a very large area plans its centre, and so does a
+  large cluster or hand-picked set. For a large cluster, drawing an area is the
+  way to choose which caches are planned. If the cap proves limiting, raising the cap is a planner-performance decision
   (Pass 2's `MAX_LOOP_CACHES`), not a UI one.
 
 ## Alternatives considered

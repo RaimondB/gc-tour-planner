@@ -131,7 +131,7 @@ async function main(): Promise<void> {
       for (const cluster of corpus.clusters) {
         try {
           const loopInput = Tours.PlanLoopInput.parse({
-            cacheIds: cluster.cacheIds,
+            cacheIds: cluster.cacheIds.slice(0, Tours.MAX_LOOP_CACHES),
             distanceBudgetMeters: budgetM,
           });
           const t0 = performance.now();

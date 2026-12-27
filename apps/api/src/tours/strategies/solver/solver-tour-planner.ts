@@ -41,7 +41,6 @@ import {
 } from "./solver-client.js";
 
 const PROFILE: Routing.RoutingProfile = "foot";
-const MAX_LOOP_CACHES = 50;
 
 /** Default walking-metre radius for collapsing co-located stops
  *  (`PLANNER_COLOCATE_M`). Mirrors GreedyTspPlanner — kept in sync so both
@@ -125,13 +124,8 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
     ownerId: string,
     input: Tours.PlanLoopInput,
   ): Promise<Tours.PlanResult> {
-    const dedupedIds = Array.from(new Set(input.cacheIds)).sort(
-      (a, b) => a - b,
-    );
-    const allIds = dedupedIds.slice(0, MAX_LOOP_CACHES);
-    // Candidates trimmed by the loop-size cap never reach the solver; surface
-    // them as `candidate-cap` so they're not silently absent.
-    const capTruncatedIds = dedupedIds.slice(MAX_LOOP_CACHES);
+    // `MAX_LOOP_CACHES` at most: ToursService chooses them.
+    const allIds = Array.from(new Set(input.cacheIds)).sort((a, b) => a - b);
 
     const allRows = await this.caches.findByIds(ownerId, allIds);
     if (allRows.length !== allIds.length) {
@@ -686,7 +680,6 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
     );
     // Structured drop reasons (PlanResult.droppedCaches). A dropped
     // representative drops all of its members, each inheriting the rep's reason.
-    // Cap-truncated ids never entered the rep set, so they're added directly.
     const droppedCaches: Tours.DroppedCache[] = [
       ...repDrops.flatMap((d) =>
         membersOf(d.id).map((id) => ({
@@ -700,10 +693,6 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
             : {}),
         })),
       ),
-      ...capTruncatedIds.map((id) => ({
-        id,
-        reason: "candidate-cap" as const,
-      })),
       ...componentDropIds.map((id) => ({
         id,
         reason: "unreachable" as const,

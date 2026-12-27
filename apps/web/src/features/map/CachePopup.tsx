@@ -6,6 +6,7 @@ import { classifyMulti } from "@gctp/shared/caches";
 import type { CacheType, FindSource } from "@gctp/shared/caches";
 import type { FoundSource } from "@gctp/shared/auth";
 import type { Tours } from "@gctp/shared";
+import { MAX_LOOP_CACHES } from "@gctp/shared/tours";
 import { AttributeChips } from "../caches/AttributeChips.js";
 import type { SavedTourRef } from "../tours/saved-tour-footprints.js";
 import type { CacheWalkVisit } from "../activities/use-tour-walks.js";
@@ -43,7 +44,7 @@ export function dropReasonCopy(
     case "adventure-incomplete":
       return "Skipped — part of an adventure that didn't fully fit (kept whole).";
     case "candidate-cap":
-      return "Skipped — the adventure didn't fit the candidate cap for this tour.";
+      return `Skipped: a tour holds up to ${MAX_LOOP_CACHES} caches.`;
     case "found":
       return "Left out — you've already found it.";
   }

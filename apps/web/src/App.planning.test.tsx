@@ -418,6 +418,67 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("a cluster and the 50 caches of a tour (FR-T3.1)", () => {
+  const ids = (n: number) => Array.from({ length: n }, (_, i) => i + 1);
+  const NOTE =
+    "64 caches. A tour holds up to 50, so the ones nearest the centre are planned. Draw an area to choose yourself.";
+  const NO_ROOM = "No room for Adventure Labs: a tour holds up to 50 caches.";
+  async function findOne(caches: number): Promise<void> {
+    startAt("clusters");
+    renderApp();
+    discoverClusters.mockResolvedValueOnce({
+      candidates: [cluster("c1", ids(caches))],
+      diagnostics: null,
+    });
+    await click("Discover clusters");
+  }
+  /** What a screen reader says about the button besides its name. */
+  const describedBy = (b: HTMLElement) =>
+    document.getElementById(b.getAttribute("aria-describedby") ?? "")
+      ?.textContent ?? null;
+
+  it("says before planning that 64 caches are too many, and sends them all", async () => {
+    await findOne(64);
+    expect(describedBy(button("Plan cluster #1 (up to 50 caches)"))).toBe(NOTE);
+    const labs = button("Add Adventure Labs");
+    expect(labs.disabled).toBe(true);
+    expect(describedBy(labs)).toBe(NO_ROOM);
+
+    planLoop.mockResolvedValueOnce(plan(4, ids(50)));
+    await click("Plan cluster #1 (up to 50 caches)");
+    await sees("4.0 km");
+    expect(planLoop.mock.calls[0]![0].cacheIds).toHaveLength(64);
+  });
+
+  it("has no note at 50 caches, but no room for labs either", async () => {
+    await findOne(50);
+    expect(describedBy(button("Plan cluster #1 (50 caches)"))).toBeNull();
+    expect(button("Add Adventure Labs").disabled).toBe(true);
+  });
+
+  it("changes nothing for a smaller cluster", async () => {
+    await findOne(40);
+    expect(describedBy(button("Plan cluster #1 (40 caches)"))).toBeNull();
+    expect(button("Add Adventure Labs").disabled).toBe(false);
+    expect(screen.queryByText(/A tour holds up to/)).toBeNull();
+  });
+
+  it("repeats the note beside Plan in the next step", async () => {
+    await findOne(64);
+    await click(/Plan & export/);
+    expect(describedBy(button("Plan"))).toBe(NOTE);
+  });
+
+  it("says it for a set picked by hand, without the advice to draw", async () => {
+    startAt("clusters");
+    renderApp();
+    await act(async () => selectOnMap(new Set(ids(64))));
+    expect(describedBy(button("Plan this set (up to 50 caches)"))).toBe(
+      "64 caches. A tour holds up to 50, so the ones nearest the centre are planned.",
+    );
+  });
+});
+
 describe("an unsaved tour and the saved tours", () => {
   it("keeps the tour that was opened while a replan was under way", async () => {
     renderApp();

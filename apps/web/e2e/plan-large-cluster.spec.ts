@@ -1,0 +1,228 @@
+// Copyright (C) 2026 Raimond Brookman and contributors
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+import { writeFileSync } from "node:fs";
+import type { Page } from "@playwright/test";
+import { expect, test } from "./account.js";
+import { importBeforeOpening } from "./import-files.js";
+import { apiOutsidePage } from "./saved-tours.js";
+import { storeBeforeOpening } from "./stored-settings.js";
+import { auditScreen } from "./ux-audit.js";
+
+/**
+ * A cluster of 64 caches can be planned (FR-T3.1): the app says that a tour
+ * holds up to 50, the others are marked with the reason, and the same 50 are
+ * chosen again for the saved tour. Reported as "cluster of more than 50 caches
+ * can be found, but won't be planned".
+ *
+ * Runs against the dev stack with `VITE_E2E=1`.
+ */
+
+const CENTER: [number, number] = [5.1214, 52.0907];
+const TOUR_NAME = "E2E large cluster";
+const NOTE =
+  "64 caches. A tour holds up to 50, so the ones nearest the centre are planned. Draw an area to choose yourself.";
+
+/** Eight rows of eight, about 85 m apart. */
+function gpx(): string {
+  const wpts = Array.from({ length: 64 }, (_, i) => {
+    const lng = CENTER[0] + ((i % 8) - 3.5) * 0.00125;
+    const lat = CENTER[1] + (Math.floor(i / 8) - 3.5) * 0.00077;
+    return `
+  <wpt lat="${lat.toFixed(6)}" lon="${lng.toFixed(6)}">
+    <name>GCLRG${String(i + 1).padStart(2, "0")}</name>
+    <groundspeak:cache id="${7001 + i}" available="True" archived="False">
+      <groundspeak:name>Large cluster ${i + 1}</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+    </groundspeak:cache>
+  </wpt>`;
+  });
+  return `<?xml version="1.0" encoding="utf-8"?>
+<gpx xmlns="http://www.topografix.com/GPX/1/0"
+     xmlns:groundspeak="http://www.groundspeak.com/cache/1/0/1">
+  <name>GCTP large cluster</name>
+  <time>${new Date().toISOString()}</time>${wpts.join("")}
+</gpx>`;
+}
+
+/** Phone only: bring the sheet to a height where `snap` shows. */
+async function snapTo(page: Page, snap: "peek" | "full"): Promise<void> {
+  const sheet = page.locator(".command-panel");
+  if ((await sheet.getAttribute("data-snap")) === null) return; // desktop dock
+  for (let i = 0; i < 4; i++) {
+    if ((await sheet.getAttribute("data-snap")) === snap) return;
+    await sheet.locator(".command-panel__grip-toggle").click();
+    await page.waitForTimeout(250);
+  }
+  await expect(sheet).toHaveAttribute("data-snap", snap);
+}
+
+/** Click a button that plans. What was asked, and which caches were left out. */
+async function planWith(
+  page: Page,
+  name: string,
+): Promise<{ asked: number; leftOut: number[] }> {
+  const answer = page.waitForResponse(
+    (r) => r.url().endsWith("/tours/plan") && r.request().method() === "POST",
+  );
+  await page
+    .locator(".command-panel")
+    .getByRole("button", { name, exact: true })
+    .first()
+    .click();
+  const res = await answer;
+  expect(res.status(), await res.text()).toBe(201);
+  const input = res.request().postDataJSON() as { cacheIds: number[] };
+  const plan = (await res.json()) as {
+    droppedCaches: { id: number; reason: string }[];
+  };
+  return {
+    asked: input.cacheIds.length,
+    leftOut: plan.droppedCaches
+      .filter((d) => d.reason === "candidate-cap")
+      .map((d) => d.id)
+      .sort((a, b) => a - b),
+  };
+}
+
+/** Bring a cache to the middle of the map and tap it. */
+async function tapCache(page: Page, id: number): Promise<void> {
+  const { caches } = await apiOutsidePage<{
+    caches: { location: { coordinates: [number, number] } }[];
+  }>(page, `/caches/by-ids?ids=${id}`);
+  const at = caches[0]!.location.coordinates;
+  // The map still moves to the new tour: wait until it stays where it is put.
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          async ({ at, id }) => {
+            const map = window.__gctp!.map!;
+            map.jumpTo({ center: at, zoom: 17 });
+            await new Promise((r) => setTimeout(r, 500));
+            const p = map.project(at);
+            const c = map.getCenter();
+            return (
+              Math.hypot(c.lng - at[0], c.lat - at[1]) < 1e-5 &&
+              map
+                .queryRenderedFeatures([p.x, p.y], {
+                  layers: ["gctp-caches-hit"],
+                })
+                .some((f) => Number(f.properties?.id) === id)
+            );
+          },
+          { at, id },
+        ),
+      { timeout: 20_000 },
+    )
+    .toBe(true);
+  const p = await page.evaluate((at) => {
+    const map = window.__gctp!.map!;
+    const box = map.getCanvas().getBoundingClientRect();
+    const p = map.project(at);
+    return { x: box.x + p.x, y: box.y + p.y };
+  }, at);
+  await page.mouse.click(p.x, p.y);
+}
+
+for (const device of [
+  { name: "desktop", use: { viewport: { width: 1280, height: 800 } } },
+  {
+    name: "phone",
+    use: {
+      viewport: { width: 412, height: 915 },
+      hasTouch: true,
+      isMobile: true,
+    },
+  },
+])
+  test.describe(device.name, () => {
+    test.use({ ...device.use, contextOptions: { reducedMotion: "reduce" } });
+
+    test("a cluster of 64 caches gives a tour of up to 50", async ({
+      page,
+    }, testInfo) => {
+      test.setTimeout(150_000);
+      const file = testInfo.outputPath("large-cluster.gpx");
+      writeFileSync(file, gpx());
+      await importBeforeOpening(page, file);
+      await storeBeforeOpening(page, {
+        "planner-settings": {
+          version: 2,
+          center: CENTER,
+          // Room for all of them, so that only the number can leave caches out.
+          profile: { budget: { distanceBudgetMeters: 25_000 } },
+        },
+        "ui:active-step": '"caches"',
+      });
+      await page.goto("/");
+      const pickStep = page.getByRole("button", { name: /Pick a cluster/ });
+      await expect(pickStep).toBeEnabled({ timeout: 15_000 });
+      await pickStep.click();
+      await page
+        .locator(".command-panel")
+        .getByRole("button", { name: "Discover clusters" })
+        .first()
+        .click();
+      await expect(page.locator(".cluster-card").first()).toContainText("64", {
+        timeout: 30_000,
+      });
+
+      // Before planning: what will happen, and what to do about it.
+      const planButton = page.getByRole("button", {
+        name: "Plan cluster #1 (up to 50 caches)",
+      });
+      await expect(planButton).toHaveAccessibleDescription(NOTE);
+      await expect(page.getByText(NOTE)).toBeInViewport({ ratio: 1 });
+      await expect(
+        page.getByRole("button", { name: "Add Adventure Labs" }),
+      ).toBeDisabled();
+      await expect(
+        page.getByText(
+          "No room for Adventure Labs: a tour holds up to 50 caches.",
+        ),
+      ).toBeVisible();
+      await auditScreen(page, "large-cluster-picked");
+
+      const first = await planWith(page, "Plan cluster #1 (up to 50 caches)");
+      expect(first.asked).toBe(64);
+      expect(first.leftOut).toHaveLength(14);
+
+      const leftOutText = page.getByText(
+        "14 caches left out, because a tour holds up to 50. Select a gray ✕ marker for details.",
+      );
+      await expect(
+        page.getByRole("heading", { name: "Planned loop" }),
+      ).toBeAttached({ timeout: 30_000 });
+      await snapTo(page, "full");
+      await leftOutText.scrollIntoViewIfNeeded();
+      await expect(leftOutText).toBeInViewport();
+      await auditScreen(page, "large-cluster-planned");
+
+      await snapTo(page, "peek");
+      await tapCache(page, first.leftOut[0]!);
+      await expect(page.locator(".cache-popup__drop-reason")).toHaveText(
+        "Skipped: a tour holds up to 50 caches.",
+      );
+      await page.screenshot({ path: testInfo.outputPath("left-out.png") });
+
+      // Saved, opened again and planned again: the same caches.
+      page.once("dialog", (d) => void d.accept(TOUR_NAME));
+      await page
+        .getByRole("button", { name: /Save tour/ })
+        .first()
+        .click();
+      await page.waitForURL("**/tours", { timeout: 30_000 });
+      await page.reload();
+      await page
+        .getByRole("listitem")
+        .filter({ hasText: TOUR_NAME })
+        .getByRole("button", { name: "Open" })
+        .click();
+      await expect(
+        page.getByRole("button", { name: "Replan", exact: true }).first(),
+      ).toBeEnabled({ timeout: 15_000 });
+      expect(await planWith(page, "Replan")).toEqual(first);
+      await expect(page.locator(".tour-peek__stats").first()).toBeVisible();
+    });
+  });

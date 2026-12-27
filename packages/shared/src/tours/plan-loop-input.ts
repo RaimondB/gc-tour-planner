@@ -20,11 +20,21 @@ import { StartPreference } from "./plan-input.js";
  * until the running MST lower bound exceeds the budget. If every cache fits,
  * none are dropped.
  */
-/** Most caches one loop plans (the planners' Pass-2 cap). */
+/**
+ * Most caches one loop plans (the planners' Pass-2 cap). Of a larger set the
+ * server plans the caches nearest its centre and returns the rest as
+ * `candidate-cap` drops (FR-T3).
+ */
 export const MAX_LOOP_CACHES = 50;
 
+/** Most ids a request may name: only a safety limit, far above any cluster. */
+export const MAX_REQUESTED_CACHES = 2_000;
+
 export const PlanLoopInput = z.object({
-  cacheIds: z.array(z.number().int().positive()).min(2).max(MAX_LOOP_CACHES),
+  cacheIds: z
+    .array(z.number().int().positive())
+    .min(2)
+    .max(MAX_REQUESTED_CACHES),
   distanceBudgetMeters: z.number().int().positive().max(25_000).default(8_000),
   timeBudgetMinutes: z.number().int().positive().max(720).optional(),
   /**

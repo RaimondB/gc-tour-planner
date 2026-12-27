@@ -39,6 +39,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { narrowRange, type SearchParams } from "../../lib/search-params.js";
 import { AdvancedSection } from "../shell/AdvancedSection.js";
+import { leftOutOverLimit } from "./loop-limit.js";
 
 /** Off-path runs shorter than this are a few steps to a cache, not news. */
 const OFF_PATH_NOTE_MIN_M = 25;
@@ -509,6 +510,7 @@ export function PlanResultPanel({
   const walkingMin = walkingMinutes(editedLegMetrics.meters, avgWalkingKmh);
   const visitMin = result.totals.visitMinutes;
   const totalMin = walkingMin + visitMin;
+  const overLimit = leftOutOverLimit(result);
 
   // Per-Adventure completion: of each Adventure Lab represented in the loop, how
   // many of its stages are in vs. dropped — answers "can I finish the whole AL?".
@@ -692,6 +694,7 @@ export function PlanResultPanel({
           details.
         </div>
       )}
+      {overLimit && <div className="plan-note">{overLimit}</div>}
       {result.droppedCaches.some((d) => d.reason === "found") && (
         <div className="plan-note">
           {result.droppedCaches.filter((d) => d.reason === "found").length}{" "}

@@ -258,7 +258,10 @@ const PlanInput = z.object({
 });
 
 const PlanLoopInput = z.object({
-  cacheIds: z.array(z.number().int().positive()).min(2).max(50),
+  // Of more than 50 (MAX_LOOP_CACHES) only the ones nearest the centre are
+  // planned; the others come back as `candidate-cap` drops (FR-T3.1).
+  // POST /tours/parking-options takes the same number and looks at the same ones.
+  cacheIds: z.array(z.number().int().positive()).min(2).max(2_000),
   distanceBudgetMeters: z.number().int().positive().max(25_000).default(8_000),
   timeBudgetMinutes: z.number().int().positive().max(720).optional(),
   timePerCacheMinutes: z.number().int().nonnegative().max(120).default(5),

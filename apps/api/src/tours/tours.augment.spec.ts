@@ -98,7 +98,12 @@ describe("ToursService.augmentClusterWithLabs", () => {
       nearbyLabs: [],
     });
     const res = await svc.augmentClusterWithLabs("o1", AUGMENT_INPUT);
-    expect(res).toEqual({ cacheIds: [1, 2], added: 0, skipped: 0 });
+    expect(res).toEqual({
+      cacheIds: [1, 2],
+      added: 0,
+      skipped: 0,
+      skippedOverLimit: 0,
+    });
     expect(enrich).not.toHaveBeenCalled();
   });
 
@@ -146,5 +151,36 @@ describe("ToursService.augmentClusterWithLabs", () => {
     expect(res.cacheIds).toEqual([1, 2, 12]);
     expect(res.added).toBe(1);
     expect(res.skipped).toBe(1);
+    expect(res.skippedOverLimit).toBe(0);
+  });
+
+  it("tells a lab that doesn't fit the limit from one that doesn't connect", async () => {
+    // 49 caches: one more fits, a lab of two stages doesn't.
+    const clusterRows = Array.from({ length: 49 }, (_, i) =>
+      cache(i + 1, 5.0, 52.0),
+    );
+    const nearbyLabs = [
+      cache(101, 5.0001, 52.0, "two-stages"),
+      cache(102, 5.0002, 52.0, "two-stages"),
+      cache(103, 5.0003, 52.0, "one-stage"),
+      cache(104, 5.0004, 52.0, "not-connected"),
+    ];
+    const { svc } = makeService({
+      enabled: true,
+      clusterRows,
+      nearbyLabs,
+      unreachableIds: [104],
+    });
+    const cacheIds = clusterRows.map((c) => c.id);
+    const res = await svc.augmentClusterWithLabs("o1", {
+      cacheIds,
+      maxLinkMeters: 1500,
+    });
+    expect(res).toEqual({
+      cacheIds: [...cacheIds, 103],
+      added: 1,
+      skipped: 2,
+      skippedOverLimit: 1,
+    });
   });
 });

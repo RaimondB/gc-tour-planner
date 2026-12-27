@@ -49,8 +49,6 @@ const PROFILE: Routing.RoutingProfile = "foot";
 /** Default cut-off when PlanInput omits `topNClusters` (defensive; the
  *  zod schema already supplies 5). */
 const DEFAULT_TOP_N_CLUSTERS = 5;
-/** Hard cap so a misconfigured request doesn't make the planner OOM. */
-const MAX_LOOP_CACHES = 50;
 /** Default walking-metre radius for collapsing co-located stops (`PLANNER_COLOCATE_M`). */
 const DEFAULT_COLOCATE_M = 40;
 
@@ -205,9 +203,8 @@ export class GreedyTspPlanner implements Tours.TourPlannerStrategy {
     ownerId: string,
     input: Tours.PlanLoopInput,
   ): Promise<Tours.PlanResult> {
-    const ids = Array.from(new Set(input.cacheIds))
-      .sort((a, b) => a - b)
-      .slice(0, MAX_LOOP_CACHES);
+    // `MAX_LOOP_CACHES` at most: ToursService chooses them.
+    const ids = Array.from(new Set(input.cacheIds)).sort((a, b) => a - b);
 
     const cacheRows = await this.caches.findByIds(ownerId, ids);
     if (cacheRows.length !== ids.length) {

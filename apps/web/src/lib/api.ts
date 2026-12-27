@@ -29,6 +29,7 @@ import {
   CachesByIdsResponse,
   CachesSummaryResponse,
   type CachesQuery,
+  MAX_CACHES_BY_IDS,
 } from "@gctp/shared/caches";
 import {
   ActivityDetail,
@@ -270,16 +271,24 @@ export async function listCaches(
 /**
  * Lean summaries of specific caches by id, whatever the search circle and
  * filters: the stops and skipped caches of a plan that the search didn't
- * return, so the route can draw them. Owner-scoped server-side.
+ * return, so the route can draw them. Owner-scoped server-side. Asked in parts:
+ * a plan can leave out more caches than one request may name.
  */
 export async function listCachesByIds(
   ids: readonly number[],
   signal?: AbortSignal,
-) {
-  const raw = await request<unknown>(`/caches/by-ids?ids=${ids.join(",")}`, {
-    signal,
-  });
-  return CachesByIdsResponse.parse(raw);
+): Promise<CachesByIdsResponse> {
+  const parts: string[] = [];
+  for (let i = 0; i < ids.length; i += MAX_CACHES_BY_IDS)
+    parts.push(ids.slice(i, i + MAX_CACHES_BY_IDS).join(","));
+  const answers = await Promise.all(
+    parts.map(async (part) =>
+      CachesByIdsResponse.parse(
+        await request<unknown>(`/caches/by-ids?ids=${part}`, { signal }),
+      ),
+    ),
+  );
+  return { caches: answers.flatMap((a) => a.caches) };
 }
 
 /**
