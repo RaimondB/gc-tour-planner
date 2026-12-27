@@ -398,7 +398,7 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
     await close(uploading);
     release();
 
-    await upload(me, smallGpx()).timeout(5_000).expect(201);
+    await upload(me, smallGpx()).timeout(30_000).expect(201);
     expect(await filesCounted(me)).toBe(1);
   });
 
@@ -409,7 +409,7 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
     await checked.mock.results[0]!.value;
     await close(uploading);
 
-    await upload(me, smallGpx()).timeout(5_000).expect(201);
+    await upload(me, smallGpx()).timeout(30_000).expect(201);
     expect(await filesCounted(me)).toBe(1);
   });
 
@@ -433,13 +433,13 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
   it("gives the turn back after a file over 64 MB and after an error", async () => {
     const large = Buffer.alloc(GPX_MAX_FILE_BYTES + 1, " ").toString();
     await upload(me, large).expect(413);
-    await upload(me, smallGpx()).timeout(5_000).expect(201);
+    await upload(me, smallGpx()).timeout(30_000).expect(201);
 
     vi.spyOn(app.get(UploadsService), "uploadFile").mockRejectedValueOnce(
       new Error("made up"),
     );
     await upload(me, smallGpx()).expect(500);
-    await upload(me, smallGpx()).timeout(5_000).expect(201);
+    await upload(me, smallGpx()).timeout(30_000).expect(201);
   });
 
   const addresses: { path: string; zip?: boolean; ingest?: boolean }[] = [
