@@ -5,6 +5,7 @@ import { Inject, Injectable } from "@nestjs/common";
 import type { Activities } from "@gctp/shared";
 import type { Database } from "@gctp/db";
 import { type Kysely, sql, type Transaction } from "kysely";
+import { DATA_AT } from "../caches/data-date.js";
 import { KYSELY } from "../database/database.tokens.js";
 
 /** A cache of the user's near a walk. */
@@ -118,7 +119,7 @@ export class ActivitiesRepository {
         ST_X(c.location::geometry) AS lng,
         ST_Y(c.location::geometry) AS lat,
         f.found_at,
-        COALESCE(c.source_exported_at, c.last_seen_at) AS data_at
+        ${DATA_AT} AS data_at
       FROM caches c
       LEFT JOIN effective_finds f ON f.cache_id = c.id AND f.user_id = ${ownerId}
       WHERE c.owner_id = ${ownerId}
@@ -138,7 +139,7 @@ export class ActivitiesRepository {
     if (ids.length === 0) return [];
     const res = await sql<CacheStateRow>`
       SELECT c.id, f.found_at,
-        COALESCE(c.source_exported_at, c.last_seen_at) AS data_at
+        ${DATA_AT} AS data_at
       FROM caches c
       LEFT JOIN effective_finds f ON f.cache_id = c.id AND f.user_id = ${ownerId}
       WHERE c.owner_id = ${ownerId} AND c.id = ANY(${sql.val(ids)}::bigint[])

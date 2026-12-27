@@ -6,6 +6,9 @@ import { Caches } from "@gctp/shared";
 import type { Database } from "@gctp/db";
 import { type Kysely, sql } from "kysely";
 import { KYSELY } from "../database/database.tokens.js";
+import { DATA_DATE } from "./data-date.js";
+import { clearPrecomputeOfMoved } from "./moved-caches.js";
+import { recordFinds } from "./record-finds.js";
 
 export interface FindCachesParams {
   ownerId: string;
@@ -107,10 +110,9 @@ interface CacheRow {
 export class CachesRepository {
   constructor(@Inject(KYSELY) private readonly db: Kysely<Database>) {}
 
-  async find(p: FindCachesParams): Promise<Caches.CacheDTO[]> {
-    const [lng, lat] = p.center;
-
-    let q = this.db
+  /** The user's own caches, with the columns that {@link toCacheDto} needs. */
+  private cachesOf(ownerId: string) {
+    return this.db
       .selectFrom("caches as c")
       .select((eb) => [
         "c.id",
@@ -175,7 +177,7 @@ export class CachesRepository {
               .selectFrom("effective_finds as f")
               .select(sql<number>`1`.as("one"))
               .whereRef("f.cache_id", "=", "c.id")
-              .where("f.user_id", "=", p.ownerId),
+              .where("f.user_id", "=", ownerId),
           )
           .as("found_by_me"),
         // FR-SF1: count of 'stages' additional waypoints. The web's
@@ -192,16 +194,17 @@ export class CachesRepository {
         "c.stage_sequence",
         "c.stage_total",
         "c.adventure_sequential",
-        sql<
-          string | null
-        >`to_char(COALESCE(c.source_exported_at, c.last_seen_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`.as(
-          "data_date",
-        ),
+        DATA_DATE.as("data_date"),
       ])
-      .where("c.owner_id", "=", p.ownerId)
-      .where(
-        sql<boolean>`ST_DWithin(c.location, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography, ${p.radiusM})`,
-      );
+      .where("c.owner_id", "=", ownerId);
+  }
+
+  async find(p: FindCachesParams): Promise<Caches.CacheDTO[]> {
+    const [lng, lat] = p.center;
+
+    let q = this.cachesOf(p.ownerId).where(
+      sql<boolean>`ST_DWithin(c.location, ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography, ${p.radiusM})`,
+    );
 
     // FR-I10 default filter: hide archived + disabled unless the
     // caller asked otherwise. The partial index
@@ -305,59 +308,11 @@ export class CachesRepository {
 
     const rows = (await q.execute()) as unknown as CacheRow[];
 
-    const dtos = rows.map<Caches.CacheDTO>((r) => {
-      const parking: Caches.CacheDTO["parkingPoints"] = [];
-      const lngs = r.parking_lngs ?? [];
-      const lats = r.parking_lats ?? [];
-      for (let i = 0; i < lngs.length && i < lats.length; i += 1) {
-        const plng = lngs[i];
-        const plat = lats[i];
-        if (typeof plng === "number" && typeof plat === "number")
-          parking.push([plng, plat]);
-      }
-
-      return {
-        id: Number(r.id),
-        source: r.source,
-        sourceId: r.source_id,
-        code: r.code,
-        type: r.type as Caches.CacheType,
-        name: r.name,
-        location: { type: "Point", coordinates: [r.lng, r.lat] },
-        difficulty: r.difficulty === null ? null : Number(r.difficulty),
-        terrain: r.terrain === null ? null : Number(r.terrain),
-        size: r.size,
-        archived: r.archived,
-        disabled: r.disabled,
-        solved: r.solved,
-        postedLocation:
-          typeof r.posted_lng === "number" && typeof r.posted_lat === "number"
-            ? { type: "Point", coordinates: [r.posted_lng, r.posted_lat] }
-            : null,
-        attributeIds: r.attribute_ids ?? [],
-        parkingPoints: parking,
-        foundByMe: Boolean(r.found_by_me),
-        findSource: null,
-        stageCount: r.stage_count ?? 0,
-        // NULL `description_hints` (pre-PR3 rows) maps to an empty
-        // array on the DTO. The web layer can't tell "never scanned"
-        // apart from "scanned, no hits" — that distinction stays in
-        // the DB so the admin reprocess flow can spot back-fill
-        // targets via WHERE description_hints IS NULL.
-        descriptionHints: r.description_hints ?? [],
-        adventureId: r.adventure_id,
-        stageSequence: r.stage_sequence,
-        stageTotal: r.stage_total,
-        adventureSequential: r.adventure_sequential,
-        dataDate: r.data_date,
-      };
-    });
-
     // FR-SF2 / FR-SF6 applied server-side (post-projection — they need
     // stageCount + attribute/hint data) so the planner's discovery pool, which
     // calls this same method, matches exactly what the map shows. Type and
     // spatial filters already ran in SQL above.
-    let result = dtos;
+    let result = rows.map(toCacheDto);
     if (p.hideToolCaches) {
       result = result.filter(
         (c) => !Caches.hasToolRequirement(c.attributeIds, c.descriptionHints),
@@ -378,13 +333,7 @@ export class CachesRepository {
    * was written, false if the cache was already marked.
    */
   async markFound(userId: string, cacheId: number): Promise<boolean> {
-    const rows = await this.db
-      .insertInto("cache_finds")
-      .values({ cache_id: cacheId, user_id: userId, source: "manual" })
-      .onConflict((oc) => oc.columns(["cache_id", "user_id"]).doNothing())
-      .returning("cache_id")
-      .execute();
-    return rows.length > 0;
+    return (await recordFinds(this.db, userId, [cacheId], "manual")) > 0;
   }
 
   async unmarkFound(userId: string, cacheId: number): Promise<boolean> {
@@ -400,13 +349,12 @@ export class CachesRepository {
   /**
    * Idempotently mark the user's caches with the given `code`s as found
    * (FR-I19 Adventure Lab completion cross-off). Owner-scoped — resolves codes
-   * to the caller's own cache rows only — and additive: it never removes a find
-   * (so a manual find is preserved). Returns the number of new finds inserted.
+   * to the caller's own cache rows only — and additive: it never removes a
+   * find. Returns the number of new finds inserted.
    */
   async markFoundByCodes(
     userId: string,
     codes: readonly string[],
-    source = "adventure-lab",
   ): Promise<number> {
     if (codes.length === 0) return 0;
     const ids = await this.db
@@ -415,21 +363,12 @@ export class CachesRepository {
       .where("owner_id", "=", userId)
       .where("code", "in", codes as string[])
       .execute();
-    if (ids.length === 0) return 0;
-    const rows = await this.db
-      .insertInto("cache_finds")
-      .values(ids.map((r) => ({ cache_id: r.id, user_id: userId, source })))
-      // An official find takes over a find marked in GCTP, so it still counts
-      // when the user counts official finds only (ADR-0057).
-      .onConflict((oc) =>
-        oc
-          .columns(["cache_id", "user_id"])
-          .doUpdateSet({ source: (eb) => eb.ref("excluded.source") })
-          .where("cache_finds.source", "=", "manual"),
-      )
-      .returning(sql<boolean>`(xmax = 0)`.as("inserted"))
-      .execute();
-    return rows.filter((r) => r.inserted).length;
+    return recordFinds(
+      this.db,
+      userId,
+      ids.map((r) => Number(r.id)),
+      "adventure-lab",
+    );
   }
 
   /**
@@ -438,10 +377,8 @@ export class CachesRepository {
    * via a solved upload there's no posted coord to fall back to, so `location`
    * stays put) and clear the solved flag. Owner-scoped and idempotent.
    *
-   * Reverting `location` moves the cache, so its location-derived precompute
-   * is invalidated in the same transaction (route_legs both directions +
-   * cache_landuse); the caller re-warms via the walking-precompute queue.
-   * Returns true when a solved row was actually cleared.
+   * Returns true when a solved row was actually cleared; the caller then queues
+   * the walking precompute.
    */
   async clearSolved(userId: string, cacheId: number): Promise<boolean> {
     return this.db.transaction().execute(async (tx) => {
@@ -451,9 +388,6 @@ export class CachesRepository {
           solved: false,
           solved_at: null,
           location: sql<string>`COALESCE(published_location, location)`,
-          // Location moved → its landuse membership is stale and deleted below;
-          // reset the scan stamp so the next populate re-scans it (1779720000000).
-          landuse_scanned_at: null,
         })
         .where("id", "=", cacheId)
         .where("owner_id", "=", userId)
@@ -462,19 +396,7 @@ export class CachesRepository {
         .executeTakeFirst();
       if (!reverted) return false;
 
-      await tx
-        .deleteFrom("route_legs")
-        .where((eb) =>
-          eb.or([
-            eb("from_cache_id", "=", cacheId),
-            eb("to_cache_id", "=", cacheId),
-          ]),
-        )
-        .execute();
-      await tx
-        .deleteFrom("cache_landuse")
-        .where("cache_id", "=", cacheId)
-        .execute();
+      await clearPrecomputeOfMoved(tx, [cacheId]);
       return true;
     });
   }
@@ -483,8 +405,7 @@ export class CachesRepository {
    * Fetch a specific set of caches by id, restricted to caches the user owns
    * (or world-readable public-source rows once those land in M7). Returns one
    * `CacheDTO` per id found; the caller decides whether a partial result is
-   * acceptable. Re-uses the same projection as `find` so consumers see the
-   * same shape (including parkingPoints + foundByMe).
+   * acceptable. The same as `find` returns, plus where a find comes from.
    */
   async findByIds(
     userId: string,
@@ -492,153 +413,21 @@ export class CachesRepository {
   ): Promise<Caches.CacheDTO[]> {
     if (ids.length === 0) return [];
 
-    const rows = (await this.db
-      .selectFrom("caches as c")
-      .select((eb) => [
-        "c.id",
-        "c.source",
-        "c.source_id",
-        "c.code",
-        "c.type",
-        "c.name",
-        sql<number>`ST_X(c.location::geometry)`.as("lng"),
-        sql<number>`ST_Y(c.location::geometry)`.as("lat"),
-        "c.difficulty",
-        "c.terrain",
-        "c.size",
-        "c.archived",
-        "c.disabled",
-        "c.solved",
-        sql<number | null>`ST_X(c.published_location::geometry)`.as(
-          "posted_lng",
-        ),
-        sql<number | null>`ST_Y(c.published_location::geometry)`.as(
-          "posted_lat",
-        ),
-        eb
-          .selectFrom("cache_attributes as a")
-          .whereRef("a.cache_id", "=", "c.id")
-          .where("a.positive", "=", true)
-          .select(
-            sql<
-              number[]
-            >`COALESCE(array_agg(a.attr_id ORDER BY a.attr_id), ARRAY[]::int[])`.as(
-              "attribute_ids",
-            ),
-          )
-          .as("attribute_ids"),
-        eb
-          .selectFrom("additional_waypoints as w")
-          .whereRef("w.cache_id", "=", "c.id")
-          .where("w.type", "=", "parking")
-          .select(
-            sql<
-              number[]
-            >`COALESCE(array_agg(ST_X(w.location::geometry)), ARRAY[]::float8[])`.as(
-              "parking_lngs",
-            ),
-          )
-          .as("parking_lngs"),
-        eb
-          .selectFrom("additional_waypoints as w")
-          .whereRef("w.cache_id", "=", "c.id")
-          .where("w.type", "=", "parking")
-          .select(
-            sql<
-              number[]
-            >`COALESCE(array_agg(ST_Y(w.location::geometry)), ARRAY[]::float8[])`.as(
-              "parking_lats",
-            ),
-          )
-          .as("parking_lats"),
-        eb
-          .exists(
-            eb
-              .selectFrom("effective_finds as f")
-              .select(sql<number>`1`.as("one"))
-              .whereRef("f.cache_id", "=", "c.id")
-              .where("f.user_id", "=", userId),
-          )
-          .as("found_by_me"),
-        // Where the user's find record comes from, whatever counts as found
-        // (ADR-0057) — the popup says "marked in GCTP only" or "official".
+    const rows = (await this.cachesOf(userId)
+      // Where the user's find record comes from, whatever counts as found
+      // (ADR-0057) — the popup says "marked in GCTP only" or "official".
+      .select((eb) =>
         eb
           .selectFrom("cache_finds as rf")
           .select("rf.source")
           .whereRef("rf.cache_id", "=", "c.id")
           .where("rf.user_id", "=", userId)
           .as("find_source"),
-        // FR-SF1: same `stage_count` subquery as in `find()`. The
-        // planner consumes `findByIds()` results to assemble the
-        // chosen cluster — `stageCount` shows up on the tour stops
-        // for the popup label.
-        eb
-          .selectFrom("additional_waypoints as w")
-          .whereRef("w.cache_id", "=", "c.id")
-          .where("w.type", "=", "stages")
-          .select(sql<number>`COUNT(*)::int`.as("stage_count"))
-          .as("stage_count"),
-        "c.description_hints",
-        "c.adventure_id",
-        "c.stage_sequence",
-        "c.stage_total",
-        "c.adventure_sequential",
-        sql<
-          string | null
-        >`to_char(COALESCE(c.source_exported_at, c.last_seen_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD')`.as(
-          "data_date",
-        ),
-      ])
-      .where("c.owner_id", "=", userId)
+      )
       .where("c.id", "in", ids as unknown as number[])
       .execute()) as unknown as CacheRow[];
 
-    return rows.map<Caches.CacheDTO>((r) => {
-      const parking: Caches.CacheDTO["parkingPoints"] = [];
-      const lngs = r.parking_lngs ?? [];
-      const lats = r.parking_lats ?? [];
-      for (let i = 0; i < lngs.length && i < lats.length; i += 1) {
-        const plng = lngs[i];
-        const plat = lats[i];
-        if (typeof plng === "number" && typeof plat === "number")
-          parking.push([plng, plat]);
-      }
-      return {
-        id: Number(r.id),
-        source: r.source,
-        sourceId: r.source_id,
-        code: r.code,
-        type: r.type as Caches.CacheType,
-        name: r.name,
-        location: { type: "Point", coordinates: [r.lng, r.lat] },
-        difficulty: r.difficulty === null ? null : Number(r.difficulty),
-        terrain: r.terrain === null ? null : Number(r.terrain),
-        size: r.size,
-        archived: r.archived,
-        disabled: r.disabled,
-        solved: r.solved,
-        postedLocation:
-          typeof r.posted_lng === "number" && typeof r.posted_lat === "number"
-            ? { type: "Point", coordinates: [r.posted_lng, r.posted_lat] }
-            : null,
-        attributeIds: r.attribute_ids ?? [],
-        parkingPoints: parking,
-        foundByMe: Boolean(r.found_by_me),
-        findSource: findSource(r.find_source),
-        stageCount: r.stage_count ?? 0,
-        // NULL `description_hints` (pre-PR3 rows) maps to an empty
-        // array on the DTO. The web layer can't tell "never scanned"
-        // apart from "scanned, no hits" — that distinction stays in
-        // the DB so the admin reprocess flow can spot back-fill
-        // targets via WHERE description_hints IS NULL.
-        descriptionHints: r.description_hints ?? [],
-        adventureId: r.adventure_id,
-        stageSequence: r.stage_sequence,
-        stageTotal: r.stage_total,
-        adventureSequential: r.adventure_sequential,
-        dataDate: r.data_date,
-      };
-    });
+    return rows.map(toCacheDto);
   }
 
   /**
@@ -916,7 +705,7 @@ export class CachesRepository {
     const result = await sql<{ lng: number; lat: number; data_date: string }>`
       SELECT ST_X(c.location::geometry) AS lng,
              ST_Y(c.location::geometry) AS lat,
-             to_char(COALESCE(c.source_exported_at, c.last_seen_at) AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS data_date
+             ${DATA_DATE} AS data_date
       FROM caches c
       WHERE c.owner_id = ${ownerId}
         AND c.location && ST_MakeEnvelope(${bbox.west}, ${bbox.south}, ${bbox.east}, ${bbox.north}, 4326)::geography
@@ -947,8 +736,58 @@ export class CachesRepository {
   }
 }
 
+function toCacheDto(r: CacheRow): Caches.CacheDTO {
+  const parking: Caches.CacheDTO["parkingPoints"] = [];
+  const lngs = r.parking_lngs ?? [];
+  const lats = r.parking_lats ?? [];
+  for (let i = 0; i < lngs.length && i < lats.length; i += 1) {
+    const plng = lngs[i];
+    const plat = lats[i];
+    if (typeof plng === "number" && typeof plat === "number")
+      parking.push([plng, plat]);
+  }
+
+  return {
+    id: Number(r.id),
+    source: r.source,
+    sourceId: r.source_id,
+    code: r.code,
+    type: r.type as Caches.CacheType,
+    name: r.name,
+    location: { type: "Point", coordinates: [r.lng, r.lat] },
+    difficulty: r.difficulty === null ? null : Number(r.difficulty),
+    terrain: r.terrain === null ? null : Number(r.terrain),
+    size: r.size,
+    archived: r.archived,
+    disabled: r.disabled,
+    solved: r.solved,
+    postedLocation:
+      typeof r.posted_lng === "number" && typeof r.posted_lat === "number"
+        ? { type: "Point", coordinates: [r.posted_lng, r.posted_lat] }
+        : null,
+    attributeIds: r.attribute_ids ?? [],
+    parkingPoints: parking,
+    foundByMe: Boolean(r.found_by_me),
+    findSource: findSource(r.find_source),
+    stageCount: r.stage_count ?? 0,
+    // NULL `description_hints` (pre-PR3 rows) maps to an empty
+    // array on the DTO. The web layer can't tell "never scanned"
+    // apart from "scanned, no hits" — that distinction stays in
+    // the DB so the admin reprocess flow can spot back-fill
+    // targets via WHERE description_hints IS NULL.
+    descriptionHints: r.description_hints ?? [],
+    adventureId: r.adventure_id,
+    stageSequence: r.stage_sequence,
+    stageTotal: r.stage_total,
+    adventureSequential: r.adventure_sequential,
+    dataDate: r.data_date,
+  };
+}
+
 /** A find record's source on the wire; unknown values read as null. */
 function findSource(v: string | null | undefined): Caches.FindSource | null {
+  // `find` has none, for up to 15,000 rows: don't parse those.
+  if (v === null || v === undefined) return null;
   const parsed = Caches.FindSource.safeParse(v);
   return parsed.success ? parsed.data : null;
 }
