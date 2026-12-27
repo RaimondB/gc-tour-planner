@@ -4,14 +4,19 @@ Three layers. Each catches what the others miss; don't substitute.
 
 ## Before every push: `pnpm verify`
 
-`pnpm verify` ([scripts/verify.sh](../../scripts/verify.sh)) runs every local check: `format`, `lint`, `typecheck`, `build`, `unit`, `integration`, `e2e`, `licence` and `docs-link`. Start this worktree's `pnpm dev` first, for e2e. It keeps going after a failure, so one run shows everything, and ends with a summary to paste in the PR. Two checks that only few changes need are not in it: `check:pwa-account` and `test:uat-command` ([below](#which-checks-a-change-needs)).
+`pnpm verify` ([scripts/verify.sh](../../scripts/verify.sh)) runs every local check: `format`, `lint`, `typecheck`, `build`, `unit`, `integration`, `licence` and `docs-link`. It keeps going after a failure, so one run shows everything, and ends with a summary to paste in the PR. It needs no running dev stack. Not in it:
+
+- **The browser tests (e2e).** The full set runs [on GitHub](#the-full-set-runs-on-github). Before the push you run only the [affected ones](#affected-browser-tests).
+- Two checks that only few changes need: `check:pwa-account` and `test:uat-command` ([below](#which-checks-a-change-needs)).
+
+Using it:
 
 - **Only some checks:** `pnpm verify lint unit`. Which checks a change needs: [below](#which-checks-a-change-needs). The summary lists the others as skipped and stays INCOMPLETE, with the line "every selected check passed" when they did.
-- **A skipped check is not a pass.** The summary says PASS only when all nine ran and passed. A check is skipped when you didn't select it, or when something it needs is missing: Docker for `integration`, this worktree's running dev stack for `e2e`, [lychee](https://lychee.cli.rs) for `docs-link`. When the change needs a check that was skipped, run it before the push, or stop and tell the owner why you can't. If the owner allows the skip, say so in the PR and again at the acceptance.
+- **A skipped check is not a pass.** The summary says PASS only when all eight ran and passed. A check is skipped when you didn't select it, or when something it needs is missing: Docker for `integration`, [lychee](https://lychee.cli.rs) for `docs-link`. When the change needs a check that was skipped, run it before the push, or stop and tell the owner why you can't. If the owner allows the skip, say so in the PR and again at the acceptance.
 - **Exit code:** 0 all passed, 1 something failed, 2 incomplete (nothing failed, but a check was skipped or files changed during the run), 64 wrong arguments, 130 interrupted. Use Ctrl-C: a signal to only the pnpm process takes effect when the running check ends.
 - **`licence` covers little:** `pnpm licenses:check` inspects only the root package, not the dependencies. Check the licence of a new or upgraded dependency by hand ([LICENSING.md](../LICENSING.md#2-hard-compatibility-rules)).
 - **Fresh results:** `lint`, `typecheck`, `build` and `unit` ignore the turbo cache, which can replay an old pass when a file outside the package changed.
-- `integration` and `e2e` wait for the [test lock](#e2e-tests--playwright) when another worktree has it. The waiting counts in their duration.
+- `integration` waits for the [test lock](#e2e-tests--playwright) when another worktree has it. The waiting counts in its duration.
 
 ### Which checks a change needs
 
@@ -21,11 +26,11 @@ The bigger the impact, the more checks. When several rows apply, run the checks 
 |---|---|
 | Docs only, including agent and skill files | `pnpm verify docs-link` |
 | Tools that affect neither the app nor how tests or the dev stack start | the quick checks, plus the tool's own integration test if it has one |
-| Web only | the quick checks and `e2e` |
-| API or planner | everything: `pnpm verify` |
-| `packages/shared`, `packages/db`, auth (including device pairing), offline/PWA, privacy (which personal data is stored and why, who can see, share or delete it, `/privacy`), protection against misuse (such as request limits, input checks and security headers), dependencies, `infra/`, CI, test setup, build and lint configuration (`packages/config`, `turbo.json`, tsconfig), `pnpm dev` and its scripts, the tools for checks, pushes and merges (such as `scripts/verify.sh` and `scripts/land.mjs`), the UAT command (`scripts/uat.mjs`) | everything: `pnpm verify` |
+| Web only | the quick checks and the [affected browser tests](#affected-browser-tests) |
+| API or planner | `pnpm verify` and the affected browser tests |
+| `packages/shared`, `packages/db`, auth (including device pairing), offline/PWA, privacy (which personal data is stored and why, who can see, share or delete it, `/privacy`), protection against misuse (such as request limits, input checks and security headers), dependencies, `infra/`, CI, test setup, build and lint configuration (`packages/config`, `turbo.json`, tsconfig), `pnpm dev` and its scripts, the tools for checks, pushes and merges (such as `scripts/verify.sh` and `scripts/land.mjs`), the UAT command (`scripts/uat.mjs`) | `pnpm verify` and the affected browser tests |
 
-Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, under two minutes. For a web-only change, add `e2e` to that list.
+Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, under two minutes.
 
 - **Accounts or the service worker:** also run `pnpm --filter @gctp/web check:pwa-account`, after a build. It checks with the real service worker, on a production build, that stored data belongs to the signed-in account. `pnpm verify` doesn't include it. It needs no dev stack.
 - **The UAT command:** also run `pnpm --filter @gctp/api test:uat-command` when you change `scripts/uat.mjs`, a file in `infra/` that the [`uat-command` workflow](../../.github/workflows/uat-command.yml) lists, or the test itself (`apps/api/test/uat-command/`, `vitest.uat-command.config.ts`). It runs the real command on a small stack of its own, never on UAT, and takes a few minutes. It needs Docker, waits for the [test lock](#e2e-tests--playwright), and `pnpm verify` doesn't include it: paste its result in the PR too. For the other files in that list, such as the lockfile, the workflow's run on the PR is enough. The workflow also runs on every push to `main`.
@@ -33,7 +38,18 @@ Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, 
 - **While building or fixing,** run only the tests for the part that changed.
 - **Before the push,** run the row's checks once, on the final version after taking in `main`. Run them again only when the code changes after that.
 - **The reviewer** doesn't repeat these checks, at any [review level](#how-much-review-a-change-needs). They run only what their own review needs: the UX checks for changed screens, the changed tests when only tests change, and `pnpm verify docs-link` when the rules named at High change.
-- **In the PR,** name the row and the review level next to the summary. A selection always ends as INCOMPLETE; that is fine when every check of the row passed, or the owner allowed the skip.
+- **In the PR,** name the row, the review level, and the browser tests you ran with their result, next to the summary. A selection always ends as INCOMPLETE; that is fine when every check of the row passed, or the owner allowed the skip.
+
+#### Affected browser tests
+
+Run these before the push, with this worktree's `pnpm dev` running: `pnpm --filter @gctp/web test:e2e e2e/<name>.spec.ts`, with several files after each other if needed. They are:
+
+- the specs that go through the changed screen or flow, and every new or changed spec;
+- for a changed screen, also `ux-checks.spec.ts`;
+- for a change to routing, tour planning or OSRM, also `map-cluster-plan.smoke.spec.ts`: GitHub uses straight lines, so only your run uses real routes;
+- for a change that touches everything, or when it is unclear what it touches: all `*.smoke.spec.ts` files. That goes for shared test helpers, the Playwright settings and the scripts that start the stack.
+
+A change that no screen or flow depends on, such as one to `scripts/land.mjs`, affects none. Say that in the PR.
 
 ### How much review a change needs
 
@@ -96,10 +112,21 @@ For the actual user flow: GPX upload → filter → plan → save.
 - **Accounts:** a spec takes `test` and `expect` from `e2e/account.ts`, and only types from Playwright. Each test then runs as an account of its own, in `page` and in `request`, and the account is deleted after it, also when the test failed ([why](#tests-dont-share-what-they-change)). The test gets it as `account` (id, email, password). Without a session the dev stack answers as its dev user, so the fixture checks at the start and the end that the test is still signed in as its own account; a test that deletes it then sets `account.deletedByTest`. A session that drops and comes back during a test isn't noticed: what the test does in between is done as the dev user. Sign-up needs a stack without `TURNSTILE_SECRET`.
 - **One heavy run at a time.** `test:e2e`, `test:integration` and `test:uat-command` take a lock shared by all worktrees ([scripts/with-test-lock.sh](../../scripts/with-test-lock.sh)); a second run waits for the first. Don't bypass it. Unit tests, lint and typecheck run in parallel freely.
 - **The host's network doesn't matter.** Chromium drops its connections when any network interface on the host changes, and every container that starts or stops changes one, so pages used to lose half their modules (`net::ERR_NETWORK_CHANGED`) while other work ran. `test:e2e` ([scripts/e2e.sh](../../scripts/e2e.sh)) hides those changes from the browser with [without-netlink.py](../../scripts/lib/without-netlink.py) (Linux; without `python3` it warns and runs unprotected). Inside a run `sudo` and `os.networkInterfaces()` don't work. Start one spec the same way: `pnpm --filter @gctp/web test:e2e e2e/<name>.spec.ts`, not a bare `playwright test`.
-- **CI:** the `e2e` workflow runs the whole suite on PR pushes that **change an interface between components or the deployment** — wire schemas (`packages/shared`), the web API client, API controllers / auth / bootstrap, migrations, the OSRM client, `infra/`, Vite config, the lockfile, or the e2e suite itself and the scripts that start it (exact list in the workflow) — against a fresh PostGIS + Valkey and a **fake OSRM** (`infra/ci/fake-osrm.mjs`: straight lines, OSRM's wire format — [ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)). A newer push cancels the running job.
-- **Locally before a push — required** when [the change needs it](#which-checks-a-change-needs), so for every change to the app. Push only when it's green; batch commits instead of push-fix-push loops on an open PR (each push costs a full CI run). If CI's e2e fails, reproduce it locally before pushing a fix.
+- **Before a push** you run only the [affected browser tests](#affected-browser-tests); [GitHub runs the full set](#the-full-set-runs-on-github). `pnpm test:e2e` still runs the full set here, for when you want it.
 - **E2E tests the integration points, not routing quality.** Don't assert real-road details (exact metres, leg alternatives) — CI's routes are straight lines. Routing behaviour belongs in unit/integration tests; a bug that needs real road geometry is reproduced there or as a local e2e against the dev stack (real OSRM).
 - Slow: ~minutes. Don't write E2E tests for things a unit or integration test could cover instead.
+
+### The full set runs on GitHub
+
+The [`e2e` workflow](../../.github/workflows/e2e.yml) runs all browser tests on every push to a PR that changes at least one file that isn't Markdown. It uses a fresh PostGIS and Valkey and a **fake OSRM** (`infra/ci/fake-osrm.mjs`: straight lines, OSRM's wire format, [ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)). A newer push cancels the running job.
+
+- **`pnpm land` refuses without a green run,** unless the PR changes only Markdown.
+- **Wait for green** before you give the owner the acceptance message or offer UAT.
+- **Red:** reproduce it here with that one spec before you push a fix. Each push costs a full run, so batch commits; no push-fix-push loops.
+- **A flaky test makes the run red:** one that fails and then passes on the retry. Find the cause; don't just run it again.
+- **Run it again only when the failure lies outside the tests,** such as a failed download or a runner that stopped. Use "Re-run failed jobs" on that run, and say so in the PR.
+- **The run never started?** Start it on the branch: `gh workflow run e2e.yml --ref <branch>`.
+- **Not again after the merge.** `pnpm land` requires a branch that is up to date with `main`, so the run on the PR tested the same files.
 
 ### UX checks (accessibility, touch targets, screenshots)
 
@@ -109,7 +136,7 @@ For the actual user flow: GPX upload → filter → plan → save.
 - on the phone, checks that every control is at least 44×44 px (`--tap-min`, [ux-strategy.md](../design/ux-strategy.md#accessibility--touch)),
 - saves a screenshot to `apps/web/ux-screenshots/<device>/<screen>.png`. The folder is git-ignored. They are for looking at, not compared pixel by pixel. The `.json` beside each screenshot also lists the known issues found and what axe couldn't decide.
 
-Run only these: `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. CI runs them only when it runs the e2e suite, so not for a PR that changes only styles or components: run them locally before the push.
+Run only these: `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. GitHub runs them with the full set, but run them here before the push when a screen changes: you need the screenshots.
 
 - **New screen or state?** Add an `auditScreen(page, "<name>")` call to the spec.
 - **A failure** names the rule, the element and the measured value. Fix the UI. `ux-known-issues.ts` holds only the problems that existed when the checks were added; a new entry needs the owner's OK, and it covers only that kind of element at today's size. Most entries go by class, so a new control of a listed kind (another `button.primary`, say) is covered too: check new controls by eye. The last test fails on entries that match nothing any more: remove an entry together with its fix.

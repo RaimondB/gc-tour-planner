@@ -1,79 +1,25 @@
 # Copyright (C) 2026 Raimond Brookman and contributors
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-# Playwright e2e (ADR-0041) on PR pushes that change an interface between
-# components or the deployment: PostGIS, Valkey, a fake OSRM, the API, and the
-# Vite dev server with the e2e helpers + dev-login bypass. A newer push cancels the running job, but
-# each push still costs a full run: batch commits and run `pnpm test:e2e`
-# locally before pushing (docs/sdlc/testing.md).
+# The full set of browser tests (Playwright, ADR-0041), on every PR that changes
+# more than Markdown: PostGIS, Valkey, a fake OSRM, the API, and the Vite dev
+# server with the e2e helpers + dev-login bypass. This is the only place where the
+# full set has to run, so `pnpm land` refuses a PR without a green run
+# (docs/sdlc/testing.md). A newer push cancels the running job, but each push
+# still costs a full run: batch commits.
+#
+# Not again after the merge: a PR lands only when it is up to date with main, so
+# this run tested the same files.
 
 name: e2e
 
 on:
   pull_request:
     branches: [main]
-    paths:
-      # Interfaces between components (ADR-0041). Changes elsewhere are left to
-      # the unit / integration levels.
-      # web ↔ api: wire schemas, the HTTP client, the connectivity probe
-      - "packages/shared/**"
-      - "apps/web/src/lib/api.ts"
-      - "apps/web/src/lib/use-connectivity.ts"
-      # api endpoints + cross-cutting request handling (auth, CSRF, guards)
-      - "apps/api/src/**/*.controller.ts"
-      - "apps/api/src/main.ts"
-      - "apps/api/src/app.module.ts"
-      - "apps/api/src/auth/**"
-      # api ↔ db / routing
-      - "packages/db/migrations/**"
-      - "apps/api/src/routing/osrm.client.ts"
-      # deployment: build, serve, proxy, runtime deps
-      - "infra/**"
-      - "apps/web/vite.config.ts"
-      - "pnpm-lock.yaml"
-      # the e2e suite itself
-      - "apps/web/e2e/**"
-      - "apps/web/playwright.config.ts"
-      - "apps/web/src/lib/test-helpers.ts"
-      # …and how it is started
-      - "apps/web/package.json"
-      - "scripts/e2e.sh"
-      - "scripts/with-test-lock.sh"
-      - "scripts/dev-slot.sh"
-      - "scripts/lib/**"
-      - ".github/workflows/e2e.yml"
-  push:
-    branches: [main]
-    paths:
-      # Interfaces between components (ADR-0041). Changes elsewhere are left to
-      # the unit / integration levels.
-      # web ↔ api: wire schemas, the HTTP client, the connectivity probe
-      - "packages/shared/**"
-      - "apps/web/src/lib/api.ts"
-      - "apps/web/src/lib/use-connectivity.ts"
-      # api endpoints + cross-cutting request handling (auth, CSRF, guards)
-      - "apps/api/src/**/*.controller.ts"
-      - "apps/api/src/main.ts"
-      - "apps/api/src/app.module.ts"
-      - "apps/api/src/auth/**"
-      # api ↔ db / routing
-      - "packages/db/migrations/**"
-      - "apps/api/src/routing/osrm.client.ts"
-      # deployment: build, serve, proxy, runtime deps
-      - "infra/**"
-      - "apps/web/vite.config.ts"
-      - "pnpm-lock.yaml"
-      # the e2e suite itself
-      - "apps/web/e2e/**"
-      - "apps/web/playwright.config.ts"
-      - "apps/web/src/lib/test-helpers.ts"
-      # …and how it is started
-      - "apps/web/package.json"
-      - "scripts/e2e.sh"
-      - "scripts/with-test-lock.sh"
-      - "scripts/dev-slot.sh"
-      - "scripts/lib/**"
-      - ".github/workflows/e2e.yml"
+    # scripts/land.mjs decides by the same rule whether this check may be missing;
+    # a test keeps the two together.
+    paths-ignore: ["**/*.md"]
+  # For a run that never started: start it on the PR's branch.
   workflow_dispatch:
 
 permissions:

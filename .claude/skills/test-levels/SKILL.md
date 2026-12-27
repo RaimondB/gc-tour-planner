@@ -36,11 +36,11 @@ more deterministic, more precise about the cause. Don't climb a level for
    discover → plan → save), or a MapLibre/runtime regression typecheck can't
    see? → **E2E (Playwright).**
    - `apps/web/e2e/`, against the dev stack (`pnpm dev`, dev-login bypass,
-     `VITE_E2E=1`). `pnpm verify` runs it before every push that changes the app; CI's `e2e`
-     workflow re-runs it when a PR changes component interfaces or deployment,
-     against a fake OSRM (straight lines, ADR-0041) — so assert the flow, never
-     real-road routing details. A bug inside one component also needs a
-     unit/integration test: CI won't run e2e for it.
+     `VITE_E2E=1`). Before a push, run the
+     [affected specs](../../../docs/sdlc/testing.md#affected-browser-tests);
+     `pnpm verify` has none. GitHub runs all of them on every PR that changes
+     more than Markdown, against a fake OSRM (straight lines, ADR-0041) — so
+     assert the flow, never real-road routing details.
    - Slow + flaky-prone. Last resort. To read map/React internals, build with
      `VITE_E2E=1` and use `window.__gctp` (see below) — don't add ad-hoc hooks.
 
@@ -86,7 +86,8 @@ leaks into a prod build. Verify with `grep __gctp apps/web/dist/**/*.js` (empty)
 
 A test that fails now and then is a race. Often it is in the app, not the test:
 the settings panel once took focus back on every re-render, so a key press
-sometimes went nowhere — it only showed as a "flaky" phone e2e. Before retrying past one:
+sometimes went nowhere — it only showed as a "flaky" phone e2e. On GitHub a test that passes only on the
+retry makes the run red. Don't just run it again:
 
 - Reproduce the failure rate: `pnpm --filter @gctp/web test:e2e <spec> -g "<name>" --repeat-each 10 --retries 0 --trace off`.
 - Read Playwright's wait log: "not enabled" and "not stable" point to different

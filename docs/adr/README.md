@@ -50,7 +50,7 @@ We use lightweight ADRs (Michael Nygard style) to record decisions whose _why_ i
 | [0038](0038-exclude-saved-tour-caches-from-discovery.md)      | Exclude saved-tour caches from cluster discovery (default on)  | Accepted                                      |
 | [0039](0039-route-profiles.md)                               | Route profiles (saved, server-side planning presets)           | Accepted                                      |
 | [0040](0040-ad-hoc-walk-planning.md)                         | Ad-hoc walk planning: open path, deadline, rolling replan       | Accepted                                      |
-| [0041](0041-e2e-in-ci-with-fake-osrm.md) | E2E in CI for interface and deployment changes, against a fake OSRM | Accepted |
+| [0041](0041-e2e-in-ci-with-fake-osrm.md) | The full e2e run is in CI, on every PR with more than Markdown, against a fake OSRM | Accepted |
 | [0042](0042-pwa-share-target-gpx-import.md)                  | PWA share-target import of GPX / Pocket Query zips             | Accepted                                      |
 | [0043](0043-garmin-companion-app.md) | Garmin companion app: tours on the watch and the GPSMAP | Proposed |
 | [0044](0044-walked-activities-and-learned-statistics.md) | Walked activities: import, actual route, learned planning statistics | Accepted |

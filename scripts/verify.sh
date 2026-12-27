@@ -6,14 +6,14 @@
 # `pnpm verify docs-link`. Keeps going after a failure and ends with a summary to
 # paste in the PR.
 #
-# Checks: format lint typecheck build unit integration e2e licence docs-link
-# Not in here, because few changes need them: check:pwa-account and
-# test:uat-command (docs/sdlc/testing.md).
+# Checks: format lint typecheck build unit integration licence docs-link
+# Not in here (docs/sdlc/testing.md): the browser tests, which run in full on
+# GitHub, and what few changes need: check:pwa-account and test:uat-command.
 #
 # Exit code: 0 every check passed, 1 a check failed, 2 incomplete (nothing
 # failed, but a check was skipped or files changed during the run), 64 wrong
-# arguments, 130 interrupted. integration and e2e take the cross-worktree test
-# lock themselves.
+# arguments, 130 interrupted. integration takes the cross-worktree test lock
+# itself.
 
 set -uo pipefail
 
@@ -24,36 +24,31 @@ trap 'echo "✘ pnpm verify was interrupted: no result" >&2; exit 130' INT TERM
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$ROOT" || exit 1
-# shellcheck source=scripts/lib/dev-slot.sh
-. "$ROOT/scripts/lib/dev-slot.sh"
 
-ALL="format lint typecheck build unit integration e2e licence docs-link"
+ALL="format lint typecheck build unit integration licence docs-link"
 SELECTED=" ${*:-$ALL} "
 for name in $SELECTED; do
   case " $ALL " in
     *" $name "*) ;;
     *)
       echo "✘ unknown check '$name'. Usage: pnpm verify [check…], with: $ALL" >&2
+      if [ "$name" = e2e ]; then
+        echo "  The browser tests run in full on GitHub. Here, run the ones your change" >&2
+        echo "  affects: pnpm --filter @gctp/web test:e2e e2e/<name>.spec.ts" >&2
+      fi
       exit 64
       ;;
   esac
 done
 
-# e2e must test this checkout's stack, and must not retry a flaky test (CI=1 does).
-unset E2E_BASE_URL CI
+# The tools behave differently with CI=1; a run here is always a local one.
+unset CI
 
-# Prints why check $1 can't run on this machine now, or nothing when it can. A
-# dev stack that runs but is broken is not a reason: e2e has to fail on it.
+# Prints why check $1 can't run on this machine now, or nothing when it can.
 missing() {
   case "$1" in
     integration)
       docker ps >/dev/null 2>&1 || echo "Docker is not available"
-      ;;
-    e2e)
-      slot_find
-      if [ -z "$SLOT" ] || ! slot_pid "$SLOT" >/dev/null; then
-        echo "this checkout's dev stack is not running (pnpm dev)"
-      fi
       ;;
     docs-link)
       lychee --version >/dev/null 2>&1 || echo "lychee is not installed"
@@ -74,7 +69,6 @@ run_check() {
       pnpm exec turbo run build --filter=@gctp/db --filter=@gctp/shared &&
         pnpm --filter @gctp/api test:integration
       ;;
-    e2e) pnpm test:e2e ;;
     licence) pnpm licenses:check ;;
     # Same arguments as the docs-links job in .github/workflows/ci.yml.
     docs-link)
@@ -146,6 +140,7 @@ fi
 printf '\n```\n'
 echo "pnpm verify: $headline ($passed passed, $failed failed, $skipped skipped)"
 echo "commit $COMMIT, $TREE"
+echo "the browser tests (e2e) are not in here: run the affected ones yourself, GitHub runs them all"
 [ -z "$changed" ] || echo "FILES CHANGED DURING THE RUN: run it again"
 if [ $# -gt 0 ] && [ "$code" = 2 ] && [ -z "$changed$SELECTED_SKIPPED" ]; then
   echo "every selected check passed; the others did not run"

@@ -21,8 +21,11 @@ export default defineConfig({
   // and whether tests keep their time limits side by side hasn't been measured.
   fullyParallel: false,
   workers: 1,
-  // CI: one retry (the trace captures it) and an HTML report for the artifact.
+  // CI: one retry (the trace captures it, and it tells flaky from broken) and an
+  // HTML report for the artifact. A test that passes only on the retry still
+  // fails the run: a flaky test is a suspected bug (docs/sdlc/testing.md).
   retries: process.env.CI ? 1 : 0,
+  failOnFlakyTests: !!process.env.CI,
   reporter: process.env.CI
     ? [["list"], ["html", { open: "never" }]]
     : [["list"]],

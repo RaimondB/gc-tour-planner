@@ -92,8 +92,8 @@ isolated on its own Docker network behind a **dedicated Cloudflare Tunnel** with
 The path for any change:
 
 1. **dev** — the author/agent iterates and self-validates (`pnpm dev`; unit / integration / e2e per [testing.md](testing.md)).
-2. **PR** — after [the review its level asks for](testing.md#how-much-review-a-change-needs), push the branch and open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links).
-3. **UAT** — when the owner wants to try the change before the merge, put the **feature branch** on UAT with [`pnpm uat`](#putting-a-branch-on-uat-pnpm-uat). The owner's Allow on that command is their OK. UAT runs one branch at a time.
+2. **PR** — after [the review its level asks for](testing.md#how-much-review-a-change-needs), push the branch and open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
+3. **UAT** — on green CI, when the owner wants to try the change before the merge, put the **feature branch** on UAT with [`pnpm uat`](#putting-a-branch-on-uat-pnpm-uat). The owner's Allow on that command is their OK. UAT runs one branch at a time.
 4. **Merge** — on green CI, land it with `pnpm land`. The owner's Allow on that command is the acceptance ([merge policy](branching-and-prs.md#merge-policy)).
 5. **prod** — prod tracks `main` on a separate host; promote **manually** after the merge. On the prod host:
    - `git checkout main && git pull --ff-only` — prod must sit exactly on `main`; if `--ff-only` refuses, the checkout drifted (don't force — investigate).
@@ -107,7 +107,7 @@ The public hostname route and the Access policy are dashboard state in Cloudflar
 
 [scripts/uat.mjs](../../scripts/uat.mjs) is the way to change which version UAT runs. Run it on the UAT host in the main folder, on an up-to-date `main`; it refuses in a worktree, where a branch could change its own rules.
 
-1. `pnpm uat check <branch>` only reads. It gives every reason why the branch can't go to UAT yet, or prints the exact command for step 2. The branch must be on GitHub and contain the latest `main`. CI is not checked: UAT can be used while it still runs.
+1. `pnpm uat check <branch>` only reads. It gives every reason why the branch can't go to UAT yet, or prints the exact command for step 2. The branch must be on GitHub and contain the latest `main`. It doesn't check CI: look yourself that the PR is green, [browser tests](testing.md#the-full-set-runs-on-github) included, before you offer UAT.
 2. `pnpm uat deploy <branch> <full commit> --replaces <version> [--migration <name>]...` builds and switches. In a Claude session the owner's Allow on this request is the OK; tell them first what changed, what to try, that UAT is offline for a short while, and what `check` said is good to know.
 3. `pnpm uat back <full commit> --replaces <version>` puts an earlier version back from its kept images, without a build. A deploy prints this line at the end. It needs its own Allow.
 

@@ -59,15 +59,16 @@ Fix every blocker and should-fix item, then have those reviewed again: always at
 
 When the review for the change's level is done with no open blockers or should-fix items, and the checks pass, push and open the PR without asking. Never push work that hasn't had that review; the one exception is a CI fix, below.
 
-- With `pnpm dev` running, [the checks the change needs](../../../docs/sdlc/testing.md#which-checks-a-change-needs) pass on the commit you push. Paste the `pnpm verify` summary in the PR and name the row and the review level; for Low, add the checklist's result. A check of that row that was skipped is not a pass: run it before you push, or **stop** and tell the owner why you can't. If they allow the skip, say so in the PR.
+- [The checks the change needs](../../../docs/sdlc/testing.md#which-checks-a-change-needs) pass on the commit you push. For the [affected browser tests](../../../docs/sdlc/testing.md#affected-browser-tests) `pnpm dev` must run. Paste the `pnpm verify` summary in the PR and name the browser tests you ran, the row and the review level; for Low, add the checklist's result. A check of that row that was skipped is not a pass: run it before you push, or **stop** and tell the owner why you can't. If they allow the skip, say so in the PR.
 - Tidy the commits; follow the [PR template](../../../.github/PULL_REQUEST_TEMPLATE.md). Push the `claude/` branch once.
 - Check the PR title and description before you create or edit the PR. A push check doesn't see them, so run its text mode on them if this machine has one (the `pre-push` hook names the script); otherwise reread them for the next point.
 - The repo is public: no deployment details, private repositories, or real tour, cache or place names in code, commits, branch names, PR text or screenshots. If a local push check blocks the push, reword; never use `--no-verify`.
 - Fix CI errors without asking. Such a fix may be pushed without a new review, unless it changes what the change does or what a test checks. Those go back to step 3 first, and so do conflicts you solved in a rebase.
+- Wait until CI is green. [GitHub runs all browser tests](../../../docs/sdlc/testing.md#the-full-set-runs-on-github), unless the PR changes only Markdown. A flaky test makes that run red: find the cause, don't just run it again.
 
 ## 6. Accept and merge → stop
 
-Once the PR is open, give the owner in one message:
+Once CI on the PR is green, browser tests included, give the owner in one message:
 
 - screenshots of the changed screens, phone and desktop
 - what changed, in a few lines, and the review level; for Low also the checklist's result
@@ -76,7 +77,7 @@ Once the PR is open, give the owner in one message:
 
 **UAT** is their choice; don't wait for an answer. If they want it, it comes before the merge, and changing what runs there needs its own yes. UAT holds one feature at a time. From the main folder, on an up-to-date `main`, run `pnpm uat check <branch>`. Give the owner what it says is good to know, what to try and that UAT is offline for a short while. Then run the `pnpm uat deploy` line it prints, unchanged: their Allow on that request is the yes, for the versions and migrations in the line. If it refuses, solve the reason and ask again with the new line. Report the result, and the `pnpm uat back` line. That line, and restoring a backup, each need their own yes. Details: [`pnpm uat`](../../../docs/sdlc/release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat).
 
-On green CI, from an up-to-date checkout of `main`, run `pnpm land:check <pr>` and the `pnpm land` line it prints, unchanged. The owner's Allow on that command is the acceptance and covers this merge. The message just before it holds what changed, the screenshots and the known limits; don't ask with a separate card or for a typed yes. After a new commit, also a rebase, ask again and say what changed.
+For the merge, from an up-to-date checkout of `main`, run `pnpm land:check <pr>` and the `pnpm land` line it prints, unchanged. The owner's Allow on that command is the acceptance and covers this merge. The message just before it holds what changed, the screenshots and the known limits; don't ask with a separate card or for a typed yes. After a new commit, also a rebase, ask again and say what changed.
 
 - **The owner refuses:** stop and ask what they want changed or tried first.
 - **The command refuses:** solve the reason it gives and run it again. If it says the mark may still be set, stop and tell the owner.

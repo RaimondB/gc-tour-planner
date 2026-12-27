@@ -71,7 +71,7 @@ function answer() {
   const json = (value) => (output = JSON.stringify(value));
   const list = (key, items) => json({ total_count: items.length, [key]: items });
   if (call === "api " + api + "pulls/12") json(gh.pr);
-  else if (call === "api " + api + "compare/main..." + gh.pr.head.sha) json({ behind_by: gh.behind });
+  else if (call === "api " + api + "compare/main..." + gh.pr.head.sha) json({ behind_by: gh.behind, files: gh.files });
   else if (call === commit + "/check-runs?per_page=100") list("check_runs", gh.runs);
   else if (call === commit + "/check-suites?per_page=100") list("check_suites", gh.suites);
   else if (call === commit + "/status?per_page=100") list("statuses", gh.statuses);
@@ -142,11 +142,18 @@ const readyToLand = () => ({
     head: { sha: HEAD },
   },
   behind: 0,
+  /** What the PR changes. A renamed file also has its old name. */
+  files: [{ filename: "docs/a.md" }, { filename: "apps/web/src/a.ts" }] as {
+    filename: string;
+    status?: string;
+    previous_filename?: string;
+  }[],
   runs: [
     run("build"),
     run("licenses"),
     run("integration", "skipped"),
     run("CodeQL", "neutral", 57789),
+    run("e2e"),
   ],
   suites: [
     { app: { id: 15368 }, status: "completed", conclusion: "success" },
@@ -276,13 +283,27 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
   // What makes a PR unfit to land, for both commands.
   const red = (name: string, conclusion: string | null) => (s: State) =>
     s.runs.push(run(name, conclusion));
+  const withoutE2e = (s: State) => {
+    s.runs = s.runs.filter((r) => r.name !== "e2e");
+  };
+  const e2eIs = (conclusion: string, app?: number) => (s: State) => {
+    withoutE2e(s);
+    s.runs.push(run("e2e", conclusion, app));
+  };
+  const markdown = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({ filename: `docs/${i}.md` }));
+  /** A PR with these files, for which the browser tests didn't run. */
+  const onlyFiles = (files: State["files"]) => (s: State) => {
+    withoutE2e(s);
+    s.files = files;
+  };
   const titled = (title: string) => (s: State) => (s.pr.title = title);
   const unfit: [string, (s: State) => void, string][] = [
     ["is closed", (s) => (s.pr.state = "closed"), "the PR is closed"],
     ["is a draft", (s) => (s.pr.draft = true), "the PR is a draft"],
     ["goes elsewhere", (s) => (s.pr.base.ref = "other"), "goes to 'other'"],
     ["is behind main", (s) => (s.behind = 2), "2 commit(s) behind main"],
-    ["has no build", (s) => s.runs.shift(), "'build' did not run"],
+    ["has no build", (s) => s.runs.shift(), "'build' did not run\n"],
     [
       "has no licence check",
       (s) => s.runs.splice(1, 1),
@@ -322,6 +343,44 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
     ["has an e2e that timed out", red("e2e", "timed_out"), "timed_out"],
     ["has an e2e that waits", red("e2e", "action_required"), "action_required"],
     ["has a running e2e", red("e2e", null), "'e2e' has not finished"],
+    [
+      "has code but no e2e",
+      withoutE2e,
+      "'e2e' did not run (how to start it: docs/sdlc/testing.md)\n",
+    ],
+    ["has a skipped e2e", e2eIs("skipped"), "'e2e' was not done: skipped"],
+    ["has a neutral e2e", e2eIs("neutral"), "'e2e' was not done: neutral"],
+    ["has an e2e by another app", e2eIs("success", 1), "'e2e' did not run"],
+    [
+      "has Markdown and one other file, but no e2e",
+      onlyFiles([...markdown(2), { filename: "docs/a.md.ts" }]),
+      "'e2e' did not run",
+    ],
+    [
+      "renames code to Markdown, without e2e",
+      onlyFiles([
+        {
+          filename: "docs/a.md",
+          status: "renamed",
+          previous_filename: "scripts/a.sh",
+        },
+      ]),
+      "'e2e' did not run",
+    ],
+    [
+      "has as many Markdown files as GitHub lists at most, without e2e",
+      onlyFiles(markdown(300)),
+      "'e2e' did not run",
+    ],
+    ["has no files and no e2e", onlyFiles([]), "'e2e' did not run"],
+    [
+      "has only Markdown and a red e2e",
+      (s) => {
+        s.files = markdown(1);
+        e2eIs("failure")(s);
+      },
+      "'e2e' is not green: failure",
+    ],
     [
       "has a workflow without check runs yet",
       (s) => (s.suites[0].status = "queued"),
@@ -374,6 +433,47 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
     expect(checked.stdout).not.toContain("pnpm land");
     expect(checked.changes).toEqual([]);
     expect(checked.status).toBe(1);
+  });
+
+  it.each<[string, State["files"]]>([
+    ["one Markdown file", markdown(1)],
+    ["299 Markdown files", markdown(299)],
+    [
+      "a renamed Markdown file",
+      [
+        {
+          filename: "docs/b.md",
+          status: "renamed",
+          previous_filename: "docs/a.md",
+        },
+      ],
+    ],
+  ])("lands a PR with only %s without e2e", async (_, files) => {
+    const state = ready(onlyFiles(files));
+    expect((await check(state)).status).toBe(0);
+    const landed = await landIt(state);
+    expect(landed.after.pr.merged).toBe(true);
+    expect(landed.status).toBe(0);
+  });
+
+  // Otherwise a PR could wait for browser tests that never start, or a PR that
+  // does run them could land before they are there.
+  it("lets e2e be missing exactly when the workflow doesn't start it", () => {
+    const workflow = readFileSync(
+      join(repo, ".github/workflows/e2e.yml"),
+      "utf8",
+    );
+    const start = /^on:\n((?:[ #].*\n|\n)*)/m.exec(workflow)?.[1] ?? "";
+    const lines = start.split("\n").filter((l) => !/^\s*(#|$)/.test(l));
+    expect(lines).toEqual([
+      "  pull_request:",
+      "    branches: [main]",
+      '    paths-ignore: ["**/*.md"]',
+      "  workflow_dispatch:",
+    ]);
+    // The name land.mjs asks for: the job has no other name, and no condition.
+    expect(workflow).toMatch(/^jobs:\n  e2e:\n/m);
+    expect(workflow).not.toMatch(/^    (name|if|strategy):/m);
   });
 
   it.each([
@@ -430,8 +530,30 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
     [
       "compare/",
       "a good answer but fails",
-      { answer: '{"behind_by":0}', exit: true },
+      {
+        answer: JSON.stringify({ behind_by: 0, files: good.files }),
+        exit: true,
+      },
     ],
+    ...[
+      ["no list of files", undefined],
+      ["files that are no list", { filename: "a.md" }],
+      ["a null file", [null]],
+      ["a file without a name", [{ filename: "a.md" }, {}]],
+      ["a file with an empty name", [{ filename: "" }]],
+      [
+        "an old name that is no text",
+        [{ filename: "a.md", previous_filename: null }],
+      ],
+      [
+        "a renamed file without its old name",
+        [{ filename: "a.md", status: "renamed" }],
+      ],
+    ].map(([what, files]): (typeof badAnswers)[number] => [
+      "compare/",
+      what as string,
+      { answer: JSON.stringify({ behind_by: 0, files }) },
+    ]),
     [
       "pulls/12",
       "another PR",
