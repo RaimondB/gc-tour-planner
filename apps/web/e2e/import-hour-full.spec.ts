@@ -47,13 +47,25 @@ async function importNumbered(
   }
 }
 
-/** FR-I25: the real refusal of a full hour, on a desktop and on a phone. */
-test("a full hour: says when to go on, and which files aren't in yet", async ({
+/**
+ * The app, without what makes the software-drawn map slow: every click waits
+ * for the map on a busy machine, and here it only sits behind the panel.
+ */
+async function openApp(page: Page): Promise<void> {
+  await page.route("https://tile.openstreetmap.org/**", (r) => r.abort());
+  await page.goto("/");
+}
+
+test.use({ contextOptions: { reducedMotion: "reduce" } });
+
+// FR-I25: the real refusal of a full hour.
+
+test("the hour gets full with the panel open: the message shows and the keyboard stays", async ({
   page,
 }) => {
   const lastZip = IMPORT_FILES_PER_HOUR - GPX_MAX_ZIP_MEMBERS;
   await importNumbered(page, 0, lastZip);
-  await page.goto("/");
+  await openApp(page);
 
   // Two files imported before, and then the hour gets full.
   const yourCaches = await openYourCaches(page);
@@ -76,40 +88,49 @@ test("a full hour: says when to go on, and which files aren't in yet", async ({
   await expect(anyway.nth(1)).toBeFocused();
   await yourCaches.getByRole("button", { name: "Close" }).click();
   await expect(yourCaches).toBeHidden();
-
-  for (const viewport of [
-    { width: 1280, height: 800 },
-    { width: 390, height: 780 },
-  ]) {
-    await page.setViewportSize(viewport);
-    const panel = await openYourCaches(page);
-    await panel.locator('input[type="file"]').setInputFiles(
-      ["first", "second"].map((name) => ({
-        name: `${name}-pocket-query-with-a-long-name-and-no-spaces.gpx`,
-        mimeType: "application/gpx+xml",
-        buffer: Buffer.from(waypointFile(name)),
-      })),
-    );
-
-    const message = panel.getByText(
-      /^You can import 100 files an hour\. Go on after \d{1,2}:\d{2}( [AP]M)? with the same files: the ones already imported are skipped\.$/,
-    );
-    await expect(message).toBeInViewport({ timeout: 15_000 });
-    const rows = panel.locator(".import-results > li");
-    await expect(rows).toHaveCount(2);
-    for (const row of await rows.all())
-      await expect(row).toContainText("Not imported yet");
-    await expect(panel).not.toContainText("Upload failed");
-
-    // Everything wraps inside its box.
-    for (const box of [message, ...(await rows.all())])
-      expect(
-        await box.evaluate((el) => el.scrollWidth - el.clientWidth),
-      ).toBeLessThanOrEqual(0);
-
-    await auditScreen(page, "import-hour-full");
-
-    await panel.getByRole("button", { name: "Close" }).click();
-    await expect(panel).toBeHidden();
-  }
 });
+
+for (const [device, viewport] of [
+  ["a desktop", { width: 1280, height: 800 }],
+  ["a phone", { width: 390, height: 780 }],
+] as const) {
+  test.describe(`on ${device}`, () => {
+    test.use({ viewport });
+
+    test("a full hour: says when to go on, and which files aren't in yet", async ({
+      page,
+    }) => {
+      await importNumbered(page, 0, IMPORT_FILES_PER_HOUR);
+      await openApp(page);
+      const panel = await openYourCaches(page);
+      await panel.locator('input[type="file"]').setInputFiles(
+        ["first", "second"].map((name) => ({
+          name: `${name}-pocket-query-with-a-long-name-and-no-spaces.gpx`,
+          mimeType: "application/gpx+xml",
+          buffer: Buffer.from(waypointFile(name)),
+        })),
+      );
+
+      const message = panel.getByText(
+        /^You can import 100 files an hour\. Go on after \d{1,2}:\d{2}( [AP]M)? with the same files: the ones already imported are skipped\.$/,
+      );
+      await expect(message).toBeInViewport({ timeout: 15_000 });
+      const rows = panel.locator(".import-results > li");
+      await expect(rows).toHaveCount(2);
+      for (const row of await rows.all())
+        await expect(row).toContainText("Not imported yet");
+      await expect(panel).not.toContainText("Upload failed");
+
+      // Everything wraps inside its box.
+      for (const box of [message, ...(await rows.all())])
+        expect(
+          await box.evaluate((el) => el.scrollWidth - el.clientWidth),
+        ).toBeLessThanOrEqual(0);
+
+      await auditScreen(page, "import-hour-full");
+
+      await panel.getByRole("button", { name: "Close" }).click();
+      await expect(panel).toBeHidden();
+    });
+  });
+}

@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import type { Locator, Page } from "@playwright/test";
 import { expect, test } from "./account.js";
-import { importFiles } from "./import-files.js";
-import { store, stored } from "./stored-settings.js";
+import { importBeforeOpening } from "./import-files.js";
+import { apiOutsidePage, csrfHeader } from "./saved-tours.js";
+import { storeBeforeOpening } from "./stored-settings.js";
 
 /**
  * Import a walk (FR-A1–FR-A5, ADR-0044): from a saved tour on My tours, the
@@ -17,46 +18,25 @@ import { store, stored } from "./stored-settings.js";
  * and the opened tour shows the Walks section and the walked track.
  *
  * The walk is synthetic (generated below) — a real walk is personal location
- * data. Runs against the dev stack with `VITE_E2E=1`.
+ * data. Runs against the dev stack with `VITE_E2E=1`. The map moves without
+ * animation and has no background: drawing it in software takes most of the
+ * time on a busy machine, and every click waits for it.
  */
+
+test.use({ contextOptions: { reducedMotion: "reduce" } });
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(__dirname, "fixtures", "smoke-pq.gpx");
 const IN_TOUR = ["GCSMK01", "GCSMK02"];
 const TOUR_NAME = "E2E walk import";
+/** One transparent pixel. */
+const BLANK_TILE = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=",
+  "base64",
+);
 const CENTER: [number, number] = [5.1214, 52.0907];
 const GCSMK01: [number, number] = [5.1214, 52.0907];
 const GCSMK02: [number, number] = [5.125, 52.093];
-
-async function api<T>(
-  page: Page,
-  path: string,
-  init: { method?: string; body?: unknown } = {},
-): Promise<T> {
-  return page.evaluate(
-    async ({ path, init }) => {
-      const csrf = document.cookie
-        .split("; ")
-        .find((c) => c.startsWith("csrf="))
-        ?.slice(5);
-      const res = await fetch(`/api${path}`, {
-        method: init.method ?? "GET",
-        credentials: "include",
-        headers: {
-          ...(init.body !== undefined
-            ? { "Content-Type": "application/json" }
-            : {}),
-          ...(csrf ? { "X-CSRF-Token": decodeURIComponent(csrf) } : {}),
-        },
-        body: init.body !== undefined ? JSON.stringify(init.body) : undefined,
-      });
-      if (!res.ok)
-        throw new Error(`${path} → ${res.status} ${await res.text()}`);
-      return res.status === 204 ? null : res.json();
-    },
-    { path, init },
-  ) as Promise<T>;
-}
 
 /** A 1 Hz walk: in from the south-west, 4 min at GCSMK01, 3 min at GCSMK02, back. */
 function walkGpx(): string {
@@ -165,35 +145,47 @@ async function openByFootprint(page: Page, tourId: string): Promise<void> {
   await page.mouse.click(tap!.x, tap!.y);
 }
 
-test("import a walk on a saved tour: consent, visits, walked track", async ({
-  page,
-}) => {
-  await page.goto("/");
-  await store(page, {
-    "planner-settings": { version: 2, center: CENTER },
-    "ui:active-step": '"caches"',
-  });
-  await page.reload();
-  await expect(page.locator(".maplibregl-canvas")).toBeVisible({
-    timeout: 15_000,
-  });
-  await importFiles(page, FIXTURE);
-  const list = await api<{ caches: { id: number; code: string }[] }>(
+/** The fixture caches' ids, and a tour saved over two of them. */
+async function saveFixtureTour(
+  page: Page,
+): Promise<{ tourId: string; ids: Map<string, number> }> {
+  await importBeforeOpening(page, FIXTURE);
+  const list = await apiOutsidePage<{ caches: { id: number; code: string }[] }>(
     page,
     `/caches?lng=${CENTER[0]}&lat=${CENTER[1]}&radiusM=2000`,
   );
   const ids = new Map(list.caches.map((c) => [c.code, c.id] as const));
-  const plan = await api<unknown>(page, "/tours/plan", {
-    method: "POST",
-    body: {
-      cacheIds: IN_TOUR.map((c) => ids.get(c)!),
-      timePerCacheMinutes: 3,
-    },
+  const plan = await apiOutsidePage(page, "/tours/plan", "POST", {
+    cacheIds: IN_TOUR.map((c) => ids.get(c)!),
+    timePerCacheMinutes: 3,
   });
-  const tour = await api<{ id: string }>(page, "/tours", {
-    method: "POST",
-    body: { name: TOUR_NAME, plan },
+  const tour = await apiOutsidePage<{ id: string }>(page, "/tours", "POST", {
+    name: TOUR_NAME,
+    plan,
   });
+  return { tourId: tour.id, ids };
+}
+
+/** The outcome of each visit of the tour's only walk, by cache code. */
+async function outcomes(
+  page: Page,
+  { tourId, ids }: { tourId: string; ids: Map<string, number> },
+): Promise<Record<string, string>> {
+  const walks = await apiOutsidePage<
+    { stats: { visits: { cacheId: number; outcome: string }[] } }[]
+  >(page, `/tours/${tourId}/activities`);
+  expect(walks).toHaveLength(1);
+  const codes = new Map([...ids].map(([code, id]) => [id, code] as const));
+  return Object.fromEntries(
+    walks[0]!.stats.visits.map((v) => [
+      codes.get(v.cacheId) ?? v.cacheId,
+      v.outcome,
+    ]),
+  );
+}
+
+test("import a walk on a saved tour: consent and visits", async ({ page }) => {
+  const saved = await saveFixtureTour(page);
 
   const dir = mkdtempSync(join(tmpdir(), "gctp-walk-"));
   const walkFile = join(dir, "walk.gpx");
@@ -232,42 +224,65 @@ test("import a walk on a saved tour: consent, visits, walked track", async ({
   const row = page.locator(".tours-list__item").filter({ hasText: TOUR_NAME });
   await expect(row).toContainText("walked 1×");
 
-  const outcomes = async () => {
-    const walks = await api<
-      { stats: { visits: { cacheId: number; outcome: string }[] } }[]
-    >(page, `/tours/${tour.id}/activities`);
-    expect(walks).toHaveLength(1);
-    return Object.fromEntries(
-      walks[0]!.stats.visits.map((v) => [v.cacheId, v.outcome]),
-    );
-  };
-  expect(await outcomes()).toEqual({
-    [ids.get("GCSMK01")!]: "pending",
-    [ids.get("GCSMK02")!]: "pending",
+  expect(await outcomes(page, saved)).toEqual({
+    GCSMK01: "pending",
+    GCSMK02: "pending",
   });
+});
 
-  // The opened tour: Walks section + the walked track on the map. Opened by
-  // tapping its footprint (as saved-tour-replan does: opening from My tours,
-  // or restoring the opened id on reload, races the dev StrictMode
-  // search-change effect that closes a just-opened tour).
-  const st = JSON.parse((await stored(page, "planner-settings"))!);
-  st.center = GCSMK01;
-  st.display = { ...st.display, showSavedTours: true };
-  await store(page, {
-    "planner-settings": st,
-    "opened-tour-id": null,
+test("the opened tour shows its walk: the Walks section and the walked track", async ({
+  page,
+}) => {
+  const saved = await saveFixtureTour(page);
+  const headers = await csrfHeader(page);
+  const consent = await page.request.post("/api/privacy/consents/walks", {
+    headers,
+  });
+  expect(consent.ok(), await consent.text()).toBe(true);
+  const walk = await page.request.post("/api/activities", {
+    multipart: {
+      file: {
+        name: "walk.gpx",
+        mimeType: "application/gpx+xml",
+        buffer: Buffer.from(walkGpx()),
+      },
+      tourId: saved.tourId,
+    },
+    headers,
+  });
+  expect(walk.ok(), await walk.text()).toBe(true);
+
+  // Blank, not refused: when every tile fails, no frame follows a move of the
+  // map, and without one a map that was moved early never sends its load event.
+  await page.route("https://tile.openstreetmap.org/**", (r) =>
+    r.fulfill({ contentType: "image/png", body: BLANK_TILE }),
+  );
+  await storeBeforeOpening(page, {
+    "planner-settings": {
+      version: 2,
+      center: CENTER,
+      display: { showSavedTours: true },
+    },
     "ui:active-step": '"clusters"',
   });
+
+  // Opened by tapping its footprint (as saved-tour-replan does: opening from
+  // My tours, or restoring the opened id on reload, races the dev StrictMode
+  // search-change effect that closes a just-opened tour).
   await page.goto("/");
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
   });
-  await page.waitForFunction(() => (window as any).__gctp?.map?.loaded());
+  // The app draws its own layers only after the map's load event.
+  await page.waitForFunction(() => {
+    const map = (window as any).__gctp?.map;
+    return map?.getSource("gctp-saved-tours") && map.loaded();
+  });
   await page.evaluate(
     (c) => (window as any).__gctp.map.jumpTo({ center: c, zoom: 16 }),
     [(GCSMK01[0] + GCSMK02[0]) / 2, (GCSMK01[1] + GCSMK02[1]) / 2],
   );
-  await openByFootprint(page, tour.id);
+  await openByFootprint(page, saved.tourId);
   const section = page.getByRole("region", { name: "Walks" });
   await expect(section).toBeVisible({ timeout: 15_000 });
   await expect(section).toContainText("0 found");
@@ -276,10 +291,9 @@ test("import a walk on a saved tour: consent, visits, walked track", async ({
   await section
     .getByRole("combobox", { name: "Outcome for GCSMK02" })
     .selectOption("dnf");
-  await expect.poll(outcomes).toEqual({
-    [ids.get("GCSMK01")!]: "pending",
-    [ids.get("GCSMK02")!]: "dnf",
-  });
+  await expect
+    .poll(() => outcomes(page, saved))
+    .toEqual({ GCSMK01: "pending", GCSMK02: "dnf" });
   await expect
     .poll(() =>
       page.evaluate(async () => {
