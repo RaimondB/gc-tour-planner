@@ -122,7 +122,8 @@ Today's planners can't express this:
    ([FR-W8](../requirements/web-app.md)), which sends it, also after the walk has
    ended. The walk's record keeps only what a replan needs. Finds that an older
    version left waiting are taken over and sent. When the device can't store a
-   find, the list keeps it in memory until it is sent, or the app is closed.
+   find, the list keeps it in memory until it is sent. Closing the app, signing
+   out or an ended session before that loses it.
 
 ## Alternatives considered
 

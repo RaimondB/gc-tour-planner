@@ -681,8 +681,8 @@ body,
   inset: 0;
 }
 
-/* The map's credit stays in full view, beside the round button below it. */
-.app-main:has(> .map-frame-btn) .maplibregl-ctrl-bottom-right {
+/* The map's credit stays in full view: always left of the round buttons. */
+.app-main .maplibregl-ctrl-bottom-right {
   right: calc(var(--tap-min) + 2 * var(--space-3));
 }
 
@@ -2949,10 +2949,8 @@ p.error,
 
   /* The map's credit lies right on top of the sheet; only a sheet that covers
      nearly the whole map covers it too. */
-  .app-main .maplibregl-ctrl-bottom-right,
-  .app-main:has(> .map-frame-btn) .maplibregl-ctrl-bottom-right {
+  .app-main .maplibregl-ctrl-bottom-right {
     position: fixed;
-    right: 0;
     bottom: min(var(--map-covered), 60dvh);
   }
 

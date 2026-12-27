@@ -44,7 +44,7 @@ export async function look(
 
 /**
  * "© OpenStreetMap contributors" is written out on the map, and nothing lies
- * over it: at both ends and in the middle.
+ * over any part of it.
  */
 export async function expectMapCredit(page: Page): Promise<void> {
   const credit = page.locator(".map-view .maplibregl-ctrl-attrib");
@@ -55,12 +55,11 @@ export async function expectMapCredit(page: Page): Promise<void> {
     .poll(() =>
       credit.evaluate((el) => {
         const { left, right, top, bottom, width } = el.getBoundingClientRect();
-        return (
-          width > 100 &&
-          [left + 4, (left + right) / 2, right - 4].every((x) =>
-            el.contains(document.elementFromPoint(x, (top + bottom) / 2)),
-          )
-        );
+        if (width <= 100) return false;
+        for (let x = left + 2; x < right; x += 6)
+          for (const y of [top + 2, (top + bottom) / 2, bottom - 2])
+            if (!el.contains(document.elementFromPoint(x, y))) return false;
+        return true;
       }),
     )
     .toBe(true);

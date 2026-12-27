@@ -445,6 +445,46 @@ describe.each(["missing", "full"])("the device's storage is %s", (state) => {
     expect(events).toEqual([]);
   });
 
+  it("marked to keep: the next account doesn't see or send it", async () => {
+    const { list, view } = openTab("anna", false);
+    await list.keepFound(3);
+    server.live = "ben";
+    list.update("ben", true);
+    await settle();
+    expect(view()).toEqual(NOTHING);
+    expect(list.getState().busy).toBe(false);
+    expect(events).toEqual([]);
+  });
+
+  it.each([
+    ["marked", [true]],
+    ["marked and unmarked", [true, false]],
+  ])(
+    "%s in the cache window, then marked to keep, and sending fails: goes on waiting",
+    async (_, taps) => {
+      let fail!: () => void;
+      server.before = () =>
+        new Promise((_, reject) => (fail = () => reject(new ApiError(503))));
+      const { list, view } = openTab();
+      for (const found of taps) {
+        void list.mark(3, found);
+        await settle();
+      }
+      void list.keepFound(3);
+      await settle();
+      server.before = async () => {
+        throw new ApiError(503);
+      };
+      fail();
+      await settle();
+      expect(view()).toEqual({
+        shown: { 3: true },
+        notSent: [3],
+        notSaved: [],
+      });
+    },
+  );
+
   it("offline: says it wasn't saved, and shows no find", async () => {
     const { list, view } = openTab("anna", false);
     await list.mark(3, true);

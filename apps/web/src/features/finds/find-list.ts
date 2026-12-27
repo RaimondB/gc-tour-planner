@@ -143,14 +143,16 @@ export class FindList {
     // Offline only what waits can be unmarked: an older find may be official.
     if (!found && !this.online && !this.waiting().has(cacheId)) return;
     await this.record(cacheId, found, (find) => {
-      if (this.online && find) this.unstored.set(cacheId, find);
+      if (find && (this.online || this.unstored.has(cacheId)))
+        this.unstored.set(cacheId, find);
       else this.notSaved.add(cacheId);
     });
   };
 
   /**
    * A find that is logged elsewhere too, as in a walk. When the device can't
-   * store it, it waits here until it is sent, as long as the app is open.
+   * store it, it waits here until it is sent, as long as the app is open and
+   * the account stays signed in.
    */
   keepFound = async (cacheId: number): Promise<void> => {
     await this.record(cacheId, true, (find) => {
@@ -158,7 +160,10 @@ export class FindList {
     });
   };
 
-  /** `notStored` decides about a tap that the device couldn't store. */
+  /**
+   * `notStored` decides about a tap that the device couldn't store, or that
+   * changes one which waits here for that reason.
+   */
   private async record(
     cacheId: number,
     found: boolean,
@@ -171,7 +176,8 @@ export class FindList {
     this.failed.delete(cacheId);
     this.notSaved.delete(cacheId);
     if (this.unstored.has(cacheId)) {
-      set(this.unstored, cacheId, next);
+      if (next) notStored(next);
+      else this.unstored.delete(cacheId);
       this.show();
       return this.send();
     }
