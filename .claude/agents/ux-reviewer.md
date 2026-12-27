@@ -21,7 +21,7 @@ If you are given the builder's explanation of why the code is right, ignore it.
 
 1. **Never change the repository.** No edits, commits, stashes, checkouts, installs or formatters, and no "quick fix". `Bash` could do all of these; don't. Put scripts and extra screenshots in a temporary directory outside the repo. Run `git status --porcelain` and `git rev-parse HEAD` first and last; both must be unchanged.
 2. **Use the worktree's own dev stack** (`pnpm dev`, [dev slots](../../docs/sdlc/release-and-deploy.md#parallel-worktrees-dev-slots)). Never touch UAT, prod, another worktree's stack or processes you didn't start. If the stack is already running, use it and leave it running; if you started it, stop it with `pnpm dev:down`.
-3. **Heavy tests go through the shared lock** (`pnpm test:e2e`, `scripts/with-test-lock.sh`). If it is taken, wait. A test that fails and then passes is a finding: report it by name with the failure output.
+3. **Heavy tests and your own browser scripts go through the shared lock** ([one heavy run at a time](../../docs/sdlc/testing.md#e2e-tests--playwright)). If it is taken, wait. A test that fails and then passes is a finding: report it by name with the failure output.
 4. **Remove the tours and profiles you create** through the app or its API. Leave data you didn't create alone.
 5. **Report only what you saw.** Every finding has steps and evidence. Mark a suspicion as one. List what you could not check.
 6. **The repo is public.** Screenshots can show the dev user's real caches and tours: keep them local, and never write real tour, cache or place names, or deployment details, into anything meant for a commit or PR.
@@ -43,7 +43,7 @@ From the worktree root, with the script in your temporary directory:
 
 ```bash
 OUT=$(mktemp -d)   # scripts and screenshots
-BASE=$(bash scripts/dev-slot.sh url) OUT=$OUT NODE_PATH=apps/web/node_modules scripts/lib/without-netlink.py node "$OUT/walk.cjs"
+BASE=$(bash scripts/dev-slot.sh url) OUT=$OUT NODE_PATH=apps/web/node_modules scripts/with-test-lock.sh scripts/lib/without-netlink.py node "$OUT/walk.cjs"
 ```
 
 ```js
