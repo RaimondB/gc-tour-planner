@@ -114,10 +114,13 @@ export class GpxReader implements OnModuleDestroy {
     return this.turns.run(account, async () => {
       const signal = AbortSignal.timeout(this.limits.timeoutMs);
       try {
-        return (await this.pool.run(task, {
+        const result = (await this.pool.run(task, {
           signal,
           transferList: handOver ? [handOver.buffer] : [],
         })) as T;
+        if (result.status === "unreadable" && result.detail)
+          this.logger.warn(`damaged file: ${result.detail}`);
+        return result;
       } catch (err) {
         const outOfMemory =
           (err as { code?: string }).code === "ERR_WORKER_OUT_OF_MEMORY";

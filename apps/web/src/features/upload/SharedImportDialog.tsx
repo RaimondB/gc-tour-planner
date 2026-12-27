@@ -10,6 +10,7 @@ import {
   sweepSharedBatches,
   type SharedBatch,
 } from "../../lib/shared-files.js";
+import { useTimeReached } from "../../lib/use-time-reached.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import { ImportResults, kindLabel } from "./ImportResults.js";
 import { useSkipShareReview } from "./share-review-pref.js";
@@ -111,7 +112,10 @@ export function SharedImportDialog(): JSX.Element | null {
     if (state.kind === "review" && state.auto && online) void startImport();
   }, [state, online, startImport]);
 
-  const hasErrors = batch.items.some((i) => i.status === "error");
+  const canGoOn = useTimeReached(batch.hourFull?.goOnAt ?? null);
+  const unfinished = batch.items.some(
+    (i) => i.status === "error" || i.status === "notYet",
+  );
   const importable =
     state.kind === "review" && state.files.some((f) => f.kind !== "rejected");
 
@@ -244,12 +248,13 @@ export function SharedImportDialog(): JSX.Element | null {
           <>
             <ImportResults
               items={batch.items}
+              hourFull={batch.hourFull}
               onForce={(i) => void batch.force(i)}
               disabled={batch.running || !online}
             />
             {!batch.running && (
               <div className="share-import__actions">
-                {hasErrors && (
+                {unfinished && canGoOn && (
                   <button
                     type="button"
                     disabled={!online}

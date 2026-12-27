@@ -3,9 +3,15 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type { GpxZipMemberResult } from "@gctp/shared/gpx";
+import {
+  IMPORT_REFUSALS,
+  IMPORT_WINDOW_MS,
+  type GpxZipMemberResult,
+} from "@gctp/shared/gpx";
 import {
   ApiError,
+  errorDetails,
+  refusalText,
   uploadGpx,
   uploadGpxZip,
   type UploadGpxResult,
@@ -18,6 +24,8 @@ export type ImportItemStatus =
   | "uploading"
   | "done"
   | "error"
+  /** Not sent, or sent back, because the hour is full (FR-I25). */
+  | "notYet"
   | "rejected";
 
 export interface ImportItem {
@@ -31,9 +39,19 @@ export interface ImportOptions {
   solvedCoordinates: boolean;
 }
 
+/** The account imported its files for this hour (FR-I25). */
+export interface HourFull {
+  /** When the server said so: tells one refusal from the next. */
+  refusedAt: Date;
+  /** From when the user can import again, on a whole minute. */
+  goOnAt: Date;
+}
+
 export interface ImportBatch {
   items: readonly ImportItem[];
   running: boolean;
+  /** Set when the latest upload was refused because the hour is full. */
+  hourFull: HourFull | null;
   /** Upload every non-rejected file, cache files first (FR-I21). */
   run: (files: readonly BatchFile[], opts: ImportOptions) => Promise<void>;
   /** FR-I12 — re-process one already-uploaded file. */
@@ -43,19 +61,53 @@ export interface ImportBatch {
 
 function errorText(e: unknown): string {
   if (e instanceof ApiError)
-    return `Upload failed (${e.status}): ${e.body.slice(0, 120)}`;
+    return (
+      refusalText(e) ?? `Upload failed (${e.status}): ${e.body.slice(0, 120)}`
+    );
   return `Upload failed: ${e instanceof Error ? e.message : String(e)}`;
 }
 
+const MINUTE_MS = 60_000;
+
+/**
+ * When to go on after a full hour: the server's `Retry-After`, up to the next
+ * whole minute, because the message shows no seconds.
+ */
+export function goOnTime(
+  retryAfterS: number | undefined,
+  refusedAt: Date,
+): Date {
+  const waitMs =
+    retryAfterS === undefined ? IMPORT_WINDOW_MS : retryAfterS * 1000;
+  return new Date(
+    Math.ceil((refusedAt.getTime() + waitMs) / MINUTE_MS) * MINUTE_MS,
+  );
+}
+
+function hourFullFrom(e: unknown): HourFull | null {
+  if (
+    !(e instanceof ApiError) ||
+    errorDetails(e).code !== IMPORT_REFUSALS.hourFull
+  )
+    return null;
+  const refusedAt = new Date();
+  return { refusedAt, goOnAt: goOnTime(e.retryAfterS, refusedAt) };
+}
+
+/** What became of one request. After `hourFull` no other one is of use. */
+type Sent = "changed" | "unchanged" | "hourFull";
+
 /**
  * Sequential upload of an import batch through `POST /gpx/upload`, one result
- * per file. A failing file doesn't stop the rest. Everything that shows caches
- * is refreshed once at the end if anything was written.
+ * per file. A failing file doesn't stop the rest; a full hour (FR-I25) does.
+ * Everything that shows caches is refreshed once at the end if anything was
+ * written.
  */
 export function useImportBatch(): ImportBatch {
   const queryClient = useQueryClient();
   const [items, setItems] = useState<ImportItem[]>([]);
   const [running, setRunning] = useState(false);
+  const [hourFull, setHourFull] = useState<HourFull | null>(null);
   const optsRef = useRef<ImportOptions>({ solvedCoordinates: false });
   const mounted = useRef(true);
   useEffect(() => {
@@ -72,11 +124,22 @@ export function useImportBatch(): ImportBatch {
     );
   };
 
+  /** A failed request: the hour is full, or its files get the error. */
+  const failed = (e: unknown, indices: readonly number[]): Sent => {
+    const full = hourFullFrom(e);
+    if (full) {
+      setHourFull(full);
+      return "hourFull";
+    }
+    for (const i of indices) patch(i, { status: "error", error: errorText(e) });
+    return "unchanged";
+  };
+
   const uploadOne = async (
     file: BatchFile,
     i: number,
     force: boolean,
-  ): Promise<boolean> => {
+  ): Promise<Sent> => {
     patch(i, { status: "uploading", error: null });
     try {
       const result = await uploadGpx(
@@ -84,10 +147,9 @@ export function useImportBatch(): ImportBatch {
         { force, solvedCoordinates: optsRef.current.solvedCoordinates },
       );
       patch(i, { status: "done", result });
-      return !result.duplicate;
+      return result.duplicate ? "unchanged" : "changed";
     } catch (e) {
-      patch(i, { status: "error", error: errorText(e) });
-      return false;
+      return failed(e, [i]);
     }
   };
 
@@ -95,7 +157,7 @@ export function useImportBatch(): ImportBatch {
   const uploadZip = async (
     unit: Extract<Unit, { zip: Blob }>,
     ordered: readonly BatchFile[],
-  ): Promise<boolean> => {
+  ): Promise<Sent> => {
     for (const i of unit.indices)
       patch(i, { status: "uploading", error: null });
     let files: GpxZipMemberResult[];
@@ -104,18 +166,16 @@ export function useImportBatch(): ImportBatch {
         solvedCoordinates: optsRef.current.solvedCoordinates,
       }));
     } catch (e) {
-      for (const i of unit.indices)
-        patch(i, { status: "error", error: errorText(e) });
-      return false;
+      return failed(e, unit.indices);
     }
-    let wrote = false;
+    let sent: Sent = "unchanged";
     const unmatched = [...files];
     for (const i of unit.indices) {
       const at = unmatched.findIndex((f) => f.name === ordered[i]!.name);
       const member = at === -1 ? null : unmatched.splice(at, 1)[0]!;
       if (member?.status === "done" && member.result) {
         patch(i, { status: "done", result: member.result });
-        if (!member.result.duplicate) wrote = true;
+        if (!member.result.duplicate) sent = "changed";
       } else {
         patch(i, {
           status: "error",
@@ -123,7 +183,7 @@ export function useImportBatch(): ImportBatch {
         });
       }
     }
-    return wrote;
+    return sent;
   };
 
   const refresh = () => {
@@ -143,16 +203,28 @@ export function useImportBatch(): ImportBatch {
           error: null,
         })),
       );
+      setHourFull(null);
       setRunning(true);
       let wrote = false;
       for (const unit of uploadUnits(ordered)) {
         // The user left the page: send no more files, but show what was written.
         if (!mounted.current) break;
-        const changed =
+        const sent =
           "zip" in unit
             ? await uploadZip(unit, ordered)
             : await uploadOne(ordered[unit.index]!, unit.index, false);
-        if (changed) wrote = true;
+        if (sent === "changed") wrote = true;
+        if (sent === "hourFull") {
+          // Every file without a result: the refused ones and the ones not sent.
+          setItems((prev) =>
+            prev.map((it) =>
+              it.status === "pending" || it.status === "uploading"
+                ? { ...it, status: "notYet" }
+                : it,
+            ),
+          );
+          break;
+        }
       }
       if (wrote) refresh();
       if (mounted.current) setRunning(false);
@@ -166,16 +238,25 @@ export function useImportBatch(): ImportBatch {
       const item = items[index];
       if (!item || running) return;
       setRunning(true);
-      if (await uploadOne(item.file, index, true)) refresh();
+      const sent = await uploadOne(item.file, index, true);
+      if (sent === "changed") {
+        setHourFull(null);
+        refresh();
+      }
+      // Nothing happened to the file: its row stays as it was.
+      if (sent === "hourFull") patch(index, item);
       if (mounted.current) setRunning(false);
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [items, running, queryClient],
   );
 
-  const reset = useCallback(() => setItems([]), []);
+  const reset = useCallback(() => {
+    setItems([]);
+    setHourFull(null);
+  }, []);
 
-  return { items, running, run, force, reset };
+  return { items, running, hourFull, run, force, reset };
 }
 
 type Unit =

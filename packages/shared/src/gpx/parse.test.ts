@@ -11,6 +11,39 @@ const fixturePath = fileURLToPath(
 );
 const gpxText = readFileSync(fixturePath, "utf8");
 
+describe("parseGpx and a damaged file", () => {
+  const messageFor = (xml: string): string => {
+    try {
+      parseGpx(xml);
+    } catch (err) {
+      return `${(err as Error).name}: ${(err as Error).message}`;
+    }
+    throw new Error("this file was read");
+  };
+
+  it("cut off halfway: says where, without what the file says", () => {
+    const cut = gpxText.slice(0, gpxText.lastIndexOf("<groundspeak:name>") + 9);
+    expect(messageFor(cut)).toMatch(
+      /^GpxParseError: readTagExp returned undefined at position \d+$/,
+    );
+  });
+
+  it.each([
+    [
+      "an entity",
+      `<!DOCTYPE gpx [<!ENTITY private/text "private text">]><gpx/>`,
+    ],
+    [
+      "a cache that is only text",
+      `<gpx><wpt lat="52" lon="5"><name>GC1</name><groundspeak:cache>private text</groundspeak:cache></wpt></gpx>`,
+    ],
+  ])("%s that can't be read is not quoted", (_, xml) => {
+    const message = messageFor(xml);
+    expect(message).toMatch(/^GpxParseError: \w/);
+    expect(message).not.toContain("private");
+  });
+});
+
 describe("parseGpx", () => {
   it("parses two caches with their Groundspeak metadata", () => {
     const result = parseGpx(gpxText);

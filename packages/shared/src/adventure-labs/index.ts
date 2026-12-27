@@ -35,6 +35,20 @@ export const AdventureLabSyncPhase = z.enum([
 export type AdventureLabSyncPhase = z.infer<typeof AdventureLabSyncPhase>;
 
 /**
+ * Why a sync isn't complete. `area_not_reached`: the request ceiling was
+ * reached or a part failed, so a smaller area or another update helps.
+ * `account_full`: new stages didn't fit in the account (FR-I25). That one is
+ * given when both are true, because then neither would help.
+ */
+export const AdventureLabIncompleteReason = z.enum([
+  "area_not_reached",
+  "account_full",
+]);
+export type AdventureLabIncompleteReason = z.infer<
+  typeof AdventureLabIncompleteReason
+>;
+
+/**
  * Progress snapshot for a sync job. `phase` drives the user-visible status line;
  * the count fields are populated once the job completes. `error` is a friendly
  * message on failure.
@@ -53,11 +67,12 @@ export const AdventureLabSyncStatus = z.object({
   requestsDone: z.number().int().nonnegative().nullable().default(null),
   requestsTotal: z.number().int().nonnegative().nullable().default(null),
   /**
-   * Once done: whether the whole area was fetched. False when the request
-   * ceiling was reached or a part failed — the user should narrow the area or
-   * update again. Null while running.
+   * Once done: whether the whole area was fetched and stored. Null while
+   * running.
    */
   complete: z.boolean().nullable().default(null),
+  /** Set when `complete` is false. */
+  incompleteReason: AdventureLabIncompleteReason.nullable().default(null),
 });
 export type AdventureLabSyncStatus = z.infer<typeof AdventureLabSyncStatus>;
 

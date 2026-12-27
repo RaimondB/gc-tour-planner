@@ -140,6 +140,7 @@ export function UploadDropzone({
       </div>
       <ImportResults
         items={batch.items}
+        hourFull={batch.hourFull}
         onForce={(i) => void batch.force(i)}
         disabled={busy || !online}
       />

@@ -67,6 +67,9 @@ describe("the limits", () => {
       tooSlow: "This file takes too long to read. Split it into smaller files.",
       accountFull:
         "Not imported: an account can hold up to 100,000 caches, and this file would go over that.",
+      accountFullForLabs:
+        "Some new stages weren't added: your account is full (100,000 caches).",
+      damaged: "This file is damaged or incomplete. Download it again.",
       hourFull: "You can import 100 files an hour.",
       tooManyWaiting:
         "Too many imports at once. Wait until one is ready, then try again.",

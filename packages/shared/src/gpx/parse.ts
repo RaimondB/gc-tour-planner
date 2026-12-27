@@ -26,11 +26,49 @@ import type { ParsedCache, ParsedGpx, ParsedWaypoint } from "./types.js";
  *   (parking, reference, stages, trailhead, final, question) using `<sym>` and
  *   the `<name>` prefix conventions used by GSAK and the Groundspeak app.
  * - The parser never throws on a recoverable problem; it records the issue in
- *   `warnings` and skips the offending row. Catastrophic XML errors do throw.
+ *   `warnings` and skips the offending row. A file it can't read throws a
+ *   {@link GpxParseError}.
  * - Long names, hints and notes are cut, rows with a code that is too long are
  *   skipped, and the warnings end after `GPX_MAX_WARNINGS` with a total.
  */
 export function parseGpx(xml: string): ParsedGpx {
+  let doc: GpxDocument;
+  try {
+    doc = parseXml(xml);
+  } catch (err) {
+    throw new GpxParseError(withoutContents(err));
+  }
+  try {
+    return fromDocument(doc);
+  } catch (err) {
+    // This message can quote the file anywhere, so only the kind of error.
+    const kind = err instanceof Error ? err.name : "error";
+    throw new GpxParseError(`${kind} in a file that is valid XML`);
+  }
+}
+
+/**
+ * The file can't be read. The message is technical, for a log: it never holds
+ * a part of the file, which can be personal. Users see `IMPORT_TEXTS.damaged`.
+ */
+export class GpxParseError extends Error {
+  override name = "GpxParseError";
+}
+
+/**
+ * What the XML parser says, up to where it quotes the file: after a colon, a
+ * quotation mark or "name", or in its `Context`.
+ */
+function withoutContents(err: unknown): string {
+  const message = err instanceof Error ? err.message : "";
+  return message.split(/\. Context|[:"'<]|(?<=\bname) /)[0]!.trim();
+}
+
+interface GpxDocument {
+  gpx?: { wpt?: GpxWpt[]; time?: string | number; name?: string | number };
+}
+
+function parseXml(xml: string): GpxDocument {
   const parser = new XMLParser({
     ignoreAttributes: false,
     attributeNamePrefix: "@_",
@@ -45,9 +83,10 @@ export function parseGpx(xml: string): ParsedGpx {
       name === "groundspeak:encoded_hints" ? ` ${value}` : undefined,
   });
 
-  const doc = parser.parse(xml) as {
-    gpx?: { wpt?: GpxWpt[]; time?: string | number; name?: string | number };
-  };
+  return parser.parse(xml) as GpxDocument;
+}
+
+function fromDocument(doc: GpxDocument): ParsedGpx {
   const wpts = doc.gpx?.wpt ?? [];
   // Top-level `<gpx><time>` is Groundspeak's PQ generation timestamp
   // (e.g. "2026-05-24T08:05:56.3784912Z"). We surface it on

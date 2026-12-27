@@ -2,9 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { createHash } from "node:crypto";
+import { Logger } from "@nestjs/common";
 import { GPX_MAX_POINTS, IMPORT_TEXTS } from "@gctp/shared/gpx";
 import { strToU8, zipSync } from "fflate";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   GpxReader,
   READING_LIMITS,
@@ -33,7 +34,10 @@ describe("GpxReader", () => {
   let reader: GpxReader;
   const start = (limits: Partial<ReadingLimits> = {}) =>
     (reader = new GpxReader({ ...READING_LIMITS, ...limits }));
-  afterEach(() => reader.onModuleDestroy());
+  afterEach(async () => {
+    vi.restoreAllMocks();
+    await reader.onModuleDestroy();
+  });
 
   it("reads a file, and hands it back with its hash", async () => {
     const gpx = caches(2);
@@ -67,11 +71,34 @@ describe("GpxReader", () => {
     });
   });
 
-  it("says why a file can't be parsed", async () => {
-    expect(await start().readGpx("a", "<gpx><!-- ")).toMatchObject({
+  it("says that a file cut off halfway is damaged; the log says where, without what is in it", async () => {
+    const warn = vi
+      .spyOn(Logger.prototype, "warn")
+      .mockImplementation(() => undefined);
+    const whole = caches(2, "private text");
+    const cut = whole.slice(0, whole.lastIndexOf("<groundspeak:long") + 9);
+    const damaged = {
       status: "unreadable",
-      message: expect.stringMatching(/^Failed to parse GPX: /),
-    });
+      message: "This file is damaged or incomplete. Download it again.",
+      detail: expect.stringMatching(
+        /^readTagExp returned undefined at position \d+$/,
+      ),
+    };
+    expect(await start().readGpx("a", cut)).toEqual(damaged);
+
+    const zip = await reader.openZip("a", zipSync({ "a.gpx": strToU8(cut) }));
+    if (zip.status !== "open") throw new Error(zip.status);
+    expect(
+      await reader.readZipMember("a", zip.zip, "a.gpx", {
+        known: [],
+        postponeWaypoints: false,
+      }),
+    ).toEqual({ ...damaged, kind: "caches" });
+
+    expect(warn.mock.calls.map(([line]) => line)).toEqual([
+      expect.stringMatching(/^damaged file: readTagExp .* position \d+$/),
+      expect.stringMatching(/^damaged file: readTagExp .* position \d+$/),
+    ]);
   });
 
   it("stops a file that takes too long, and reads the next one", async () => {
@@ -141,6 +168,11 @@ describe("GpxReader", () => {
     expect((await reader.readTrack("a", "<gpx></gpx>")).status).toBe(
       "unreadable",
     );
+    // A walk has its own words: it isn't always a download.
+    expect(await reader.readTrack("a", TRACK.slice(0, -60))).toEqual({
+      status: "unreadable",
+      message: "This file isn't valid GPX.",
+    });
   });
 
   it("reads the accounts' files in rotation", async () => {

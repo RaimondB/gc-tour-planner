@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 import type { UploadGpxResult } from "../../lib/api.js";
 import { ImportResults } from "./ImportResults.js";
-import type { ImportItem } from "./use-import-batch.js";
+import type { HourFull, ImportItem } from "./use-import-batch.js";
 
 afterEach(cleanup);
 
@@ -50,7 +50,58 @@ function done(stats: Partial<UploadGpxResult["stats"]>): ImportItem {
 }
 
 const show = (item: ImportItem) =>
-  render(<ImportResults items={[item]} onForce={() => {}} disabled={false} />);
+  render(
+    <ImportResults
+      items={[item]}
+      hourFull={null}
+      onForce={() => {}}
+      disabled={false}
+    />,
+  );
+
+describe("ImportResults — a full hour (FR-I25)", () => {
+  const notYet: ImportItem = { ...done({}), status: "notYet", result: null };
+  const refusedAt = new Date(2026, 11, 27, 23, 59, 30);
+  const goOnAt = new Date(2026, 11, 28, 0, 5);
+  const list = (hourFull: HourFull | null) => (
+    <ImportResults
+      items={[notYet]}
+      hourFull={hourFull}
+      onForce={() => {}}
+      disabled={false}
+    />
+  );
+
+  it("says so above the list, with the time in the user's own notation", () => {
+    render(list({ refusedAt, goOnAt }));
+    const message = screen.getByRole("status");
+    const time = goOnAt.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    expect(message.textContent).toBe(
+      `You can import 100 files an hour. Go on after ${time} with the same files: the ones already imported are skipped.`,
+    );
+    expect(
+      message.compareDocumentPosition(screen.getByRole("list")) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText("Not imported yet")).toBeTruthy();
+  });
+
+  it("is announced, also when the same message comes again", () => {
+    // Screen readers announce what is added to a region that was there before.
+    const { rerender } = render(list(null));
+    const region = screen.getByRole("status");
+    expect(region.textContent).toBe("");
+    rerender(list({ refusedAt, goOnAt }));
+    expect(screen.getByRole("status")).toBe(region);
+    const first = region.firstElementChild;
+    rerender(list({ refusedAt: new Date(+refusedAt + 1000), goOnAt }));
+    expect(region.textContent).toMatch(/You can import 100 files an hour/);
+    expect(region.firstElementChild).not.toBe(first);
+  });
+});
 
 describe("ImportResults — caches kept from a newer file (FR-I11)", () => {
   it("overlapping Pocket Queries: a neutral 'already newer', no warning", () => {

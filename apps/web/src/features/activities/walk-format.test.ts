@@ -2,7 +2,43 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { OUTCOME_RULE, outingLine, sportWords } from "./walk-format.js";
+import { IMPORT_REFUSALS, IMPORT_TEXTS } from "@gctp/shared/gpx";
+import { ApiError } from "../../lib/api.js";
+import {
+  OUTCOME_RULE,
+  outingLine,
+  sportWords,
+  walkErrorMessage,
+} from "./walk-format.js";
+
+describe("walkErrorMessage", () => {
+  const refused = (status: number, body: unknown) =>
+    walkErrorMessage(
+      new ApiError(status, "/activities/preview", JSON.stringify(body)),
+    );
+
+  it("too many uploads of the account are waiting: says that (FR-I25)", () => {
+    expect(
+      refused(429, {
+        code: IMPORT_REFUSALS.tooManyWaiting,
+        message: IMPORT_TEXTS.tooManyWaiting,
+      }),
+    ).toBe(IMPORT_TEXTS.tooManyWaiting);
+  });
+
+  it("a file that can't be used: the server's reason", () => {
+    expect(refused(400, { message: IMPORT_TEXTS.tooSlow })).toBe(
+      IMPORT_TEXTS.tooSlow,
+    );
+    expect(refused(400, null)).toBe("This file couldn't be read as a walk.");
+  });
+
+  it("anything else: a general line, never the server's internals", () => {
+    expect(refused(500, { message: "Internal server error" })).toMatch(
+      /^Something went wrong/,
+    );
+  });
+});
 
 describe("walk-format", () => {
   it("explains that a long stop at a cache still unfound is a didn't-find", () => {
