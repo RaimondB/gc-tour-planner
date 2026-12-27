@@ -11,19 +11,23 @@ export interface LoginSearch {
   share?: "again";
   /** The session has ended, without a sign-out (FR-P7). */
   session?: "ended";
+  /** The API sent the browser here: no sign-in came of it (FR-P4). */
+  google?: "failed";
 }
 
 /** Public `/login` route — establishes a session, then redirects to `/`. */
 export function LoginPage(): JSX.Element {
   const { login, isAuthenticated } = useAuth();
   const navigate = useNavigate();
-  const { share, session } = useSearch({ from: "/login" });
+  const { share, session, google } = useSearch({ from: "/login" });
   const notice = share
     ? "Sign in, then share the file again."
     : session && "You've been signed out. Sign in to continue.";
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    google ? "Google sign-in wasn't completed. Please try again." : null,
+  );
   const [pending, setPending] = useState(false);
 
   // Redirect away once authenticated — covers both a fresh login and landing
@@ -60,7 +64,7 @@ export function LoginPage(): JSX.Element {
         )}
 
         {error && (
-          <p className="auth-error" role="alert">
+          <p className="auth-error" role="alert" id="login-error">
             {error}
           </p>
         )}
@@ -71,7 +75,7 @@ export function LoginPage(): JSX.Element {
             type="email"
             name="email"
             autoComplete="email"
-            aria-describedby={notice && "login-notice"}
+            aria-describedby={error ? "login-error" : notice && "login-notice"}
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
@@ -100,7 +104,7 @@ export function LoginPage(): JSX.Element {
 
         <p className="auth-switch">
           No account?{" "}
-          <Link to="/register" replace={!!notice}>
+          <Link to="/register" replace={!!(notice || google)}>
             Create one
           </Link>
         </p>

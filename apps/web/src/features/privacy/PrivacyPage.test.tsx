@@ -127,6 +127,11 @@ describe("other services in the policy follow the configuration", () => {
       screen.getByText(/If a first Google sign-in is interrupted/).textContent,
     ).toMatch(/for at most\s+30 days that we still have to show you a message/);
     expect(
+      screen.getByText(/^Technical data:/).parentElement?.textContent,
+    ).toContain(
+      "until you sign out, for up to 180 days. While you sign in with Google there is a third cookie, for at most 10 minutes. It checks that you finish in the same browser. To stop abuse",
+    );
+    expect(
       screen.getByText(/Garmin \(Garmin Connect app\):/).parentElement
         ?.textContent,
     ).toMatch(
@@ -161,6 +166,7 @@ describe("other services in the policy follow the configuration", () => {
     expect(screen.queryByText(/\(it is sent to/)).toBeNull();
     expect(screen.queryByText(/Sign in with Google:/)).toBeNull();
     expect(screen.queryByText(/first Google sign-in/)).toBeNull();
+    expect(screen.queryByText(/third cookie/)).toBeNull();
     expect(screen.getByText(/Sign-up check:/)).toBeTruthy();
     expect(screen.queryByText(/Garmin Connect link/)).toBeNull();
     expect(screen.queryByText(/^Garmin Connect:$/)).toBeNull();

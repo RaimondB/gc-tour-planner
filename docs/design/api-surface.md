@@ -625,13 +625,13 @@ The saved-tour reads carry the freshness check (ETag → `304`) described under 
 
 | Method + path | Auth | CSRF | Notes |
 | --- | --- | --- | --- |
-| `POST /auth/register` | public | — | Self-service signup (FR-P5); argon2id |
-| `POST /auth/login` | public | — | Sets session + `csrf` cookies |
+| `POST /auth/register` | public | — | Self-service signup (FR-P5); argon2id; JSON only |
+| `POST /auth/login` | public | — | Sets session + `csrf` cookies; JSON only |
 | `POST /auth/logout` | session | yes | Clears cookies (+ deletes Valkey session) |
 | `GET /auth/me` | session | — | Backs the web auth context |
 | `GET /auth/profile` | session | — | Editable settings — the GC account GUID (FR-I19), `foundSource` `gctp`\|`official` (FR-I23) |
 | `POST /auth/profile` | session | yes | Update profile (GC account GUID for AL completion, FR-I19; `foundSource`, FR-I23); omitted fields stay |
-| `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3); back to the app with `google_linked=1` when the first sign-in reset earlier sign-in methods (FR-P5b) |
+| `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3); back to the app with `google_linked=1` when the first sign-in reset earlier sign-in methods (FR-P5b). Finishes only in the browser that started it; when it isn't completed, back to `/login?google=failed` |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
 | `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044); `unavailableCaches` `[{ id, status: archived\|missing\|disabled\|probably-archived }]` (FR-P2.5, ADR-0056, ADR-0058), `foundCount`, `stillToFind` (FR-P2.6, ADR-0057) — also on `/tours/:id` (+ `foundCacheIds`) and `/tours/footprints` (which carries `walkCount` too) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |

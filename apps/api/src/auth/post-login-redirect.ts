@@ -16,3 +16,17 @@ export function postLoginUrl(configured: string, tellReset: boolean): string {
   const separator = !base.includes("?") ? "?" : /[?&]$/.test(base) ? "" : "&";
   return `${base}${separator}${Auth.GOOGLE_LINKED_PARAM}=1${hash}`;
 }
+
+/**
+ * Where the browser goes when Google sign-in isn't completed: the sign-in page,
+ * on the site of the configured address, which says so.
+ */
+export function signInFailedUrl(configured: string): string {
+  const here = "https://relative.invalid";
+  const site = URL.canParse(configured, here)
+    ? new URL(configured, here).origin
+    : here;
+  // "null" is the origin of an address that isn't a web page.
+  const origin = site === here || site === "null" ? "" : site;
+  return `${origin}/login?google=failed`;
+}

@@ -17,12 +17,16 @@ import { GenericContainer, type StartedTestContainer } from "testcontainers";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { AUTH_CONFIG, type AuthConfig } from "../../src/auth/auth.config.js";
 import { AuthModule } from "../../src/auth/auth.module.js";
-import { GoogleOAuthService } from "../../src/auth/google-oauth.service.js";
 import { SessionService } from "../../src/auth/session.service.js";
 import { ValkeyModule } from "../../src/auth/valkey.module.js";
 import { VALKEY } from "../../src/auth/valkey.tokens.js";
 import { DatabaseModule } from "../../src/database/database.module.js";
 import { KYSELY } from "../../src/database/database.tokens.js";
+import {
+  GOOGLE_ENV,
+  googleConfirmsTheCode,
+  startGoogle,
+} from "./google-round-trip.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -53,6 +57,7 @@ describe("session lifetime (PostGIS + Valkey via Testcontainers)", () => {
       startPostgres(),
       new GenericContainer("valkey/valkey:8").withExposedPorts(6379).start(),
     ]);
+    Object.assign(process.env, GOOGLE_ENV);
     process.env.DATABASE_URL = pg.url;
     process.env.VALKEY_URL = `redis://${container.getHost()}:${container.getMappedPort(6379)}`;
     delete process.env.AUTH_DEV_BYPASS;
@@ -68,20 +73,10 @@ describe("session lifetime (PostGIS + Valkey via Testcontainers)", () => {
     })
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true })
-      .overrideProvider(GoogleOAuthService)
-      .useValue({
-        verifyState: async () => undefined,
-        // The test's authorization code is the address Google confirms.
-        exchangeCode: async (code: string) => ({
-          sub: `google-${code}`,
-          email: code,
-          emailVerified: true,
-          name: "Person",
-        }),
-      })
       .compile();
     app = ref.createNestApplication({ logger: false });
     app.use(cookieParser());
+    googleConfirmsTheCode(app);
     await app.listen(0, "127.0.0.1");
     valkey = app.get(VALKEY);
   }, 180_000);
@@ -218,6 +213,7 @@ describe("session lifetime (PostGIS + Valkey via Testcontainers)", () => {
     if (how === "signing in") await register(other);
     const elsewhere = await register();
     const before = await register();
+    const trip = await startGoogle(app);
 
     const next =
       how === "signing in"
@@ -226,9 +222,11 @@ describe("session lifetime (PostGIS + Valkey via Testcontainers)", () => {
           ? registerRequest(other)
           : http()
               .get("/auth/google/callback")
-              .query({ code: other, state: "s" });
+              .query({ code: other, state: trip.state });
     const after = loginFrom(
-      await next.set("Cookie", before.cookie).expect(status),
+      await next
+        .set("Cookie", `${before.cookie}; ${trip.cookie}`)
+        .expect(status),
     );
 
     await get("/auth/me", before).expect(401);

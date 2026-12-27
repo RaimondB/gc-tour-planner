@@ -60,7 +60,6 @@ jobs:
       # other tests sign up an account each. The API refuses it under
       # NODE_ENV=production, which this job never sets.
       AUTH_DEV_BYPASS: "1"
-      AUTH_SESSION_SECRET: ci-e2e-insecure-session-secret
       TOUR_PLANNER: greedy
       UPLOADS_DIR: /tmp/gctp-e2e-uploads
     steps:
