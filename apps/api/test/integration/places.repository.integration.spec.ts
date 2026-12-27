@@ -123,7 +123,11 @@ async function plannedLabel(
     none,
     { get: () => "greedy" } as never,
     none,
-    { findByIds: async () => [] } as never,
+    {
+      findByIds: async (_owner: string, ids: number[]) =>
+        ids.map((id) => ({ id })),
+      findAdventureStages: async () => [],
+    } as never,
     none,
     none,
     none,
@@ -133,7 +137,7 @@ async function plannedLabel(
     places,
   );
   const result = await service.planLoop("owner", {
-    cacheIds: [1, 2],
+    cacheIds: plan.orderedCacheIds,
   } as unknown as Tours.PlanLoopInput);
   return result.placeLabel;
 }
