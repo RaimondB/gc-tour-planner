@@ -23,7 +23,7 @@ FR-P4 originally specified "JWT in httpOnly cookie". Valkey is already a load-be
 
 ## 3. Session contents and lifetime
 
-- **Contents.** The `sid` cookie holds an opaque random id. The Valkey key `sess:<id>` holds `sub` (user id), `email`, `displayName`, `isAdmin`, the CSRF token of the session and `iat`, the time of the sign-in. There is no refresh token; `jose` with `AUTH_SESSION_SECRET` only signs and verifies the OAuth `state`.
+- **Contents.** The `sid` cookie holds an opaque random id. The Valkey key `sess:<id>` holds `sub` (user id), `email`, `displayName`, `isAdmin`, the CSRF token of the session and `iat`, the time of the sign-in. There is no refresh token, and nothing is signed: no secret is needed.
 - **Lifetime (FR-P7).** The shorter of 30 days from now and 180 days from `iat`: `SESSION_IDLE_DAYS` and `SESSION_MAX_DAYS` in `packages/shared/src/privacy`, constants that the privacy page uses too ([privacy.md §5](privacy.md)). Every authenticated request renews the key with `EXPIRE` only. The session is never written back, so a request that runs beside a sign-out can't bring it back; when `EXPIRE` finds no key, the request is refused. A session older than the maximum, or without a usable `iat`, is deleted when it is read.
 - **Cookies.** `sid` and `csrf` are set once, at the sign-in, for 180 days, and never renewed: the server alone decides when the session ends, and without it the cookies open nothing. If other answers set cookies, a slow one for an earlier session could replace those of a newer sign-in; the service worker finishes a request also when the page stopped waiting for it.
 - **One session per browser.** Signing in, signing up and the return from Google end the session of the `sid` cookie they were sent with, after the new one exists. When that fails, the sign-in still succeeds. A refused sign-in ends nothing.
@@ -32,6 +32,8 @@ FR-P4 originally specified "JWT in httpOnly cookie". Valkey is already a load-be
 ## 4. CSRF
 
 Double-submit cookie (stateless, fits the `SameSite=Lax` defense-in-depth posture): a non-httpOnly `csrf` cookie is read by the client and echoed in an `X-CSRF-Token` header; the server compares the two. Required on all state-changing methods (POST/PATCH/DELETE). Exempt: every `GET`, plus `GET /shared/:slug` and `GET /auth/me`. `SameSite=Lax` already blocks cross-site POST; the token is belt-and-suspenders (NFR-11).
+
+Sign-in and sign-up have no token to compare yet. They accept only JSON: the app is created without Nest's own body parsers (`APP_OPTIONS`), and `useBodyParsers` adds JSON, and WebP for the tour picture. Any other body, such as a form, isn't read, so these routes answer `400`. File uploads are read by their own routes.
 
 ## 5. Password hashing
 
@@ -42,10 +44,11 @@ argon2id via the `argon2` npm package (MIT). Starting parameters: `memoryCost` �
 Authorization-code flow, shipped in M6-α.
 
 - Redirect URIs are configured per environment generically — no real hostnames in the repo (CLAUDE.md hard rule). The web origin and callback path come from env (`OAUTH_GOOGLE_CLIENT_ID`, `OAUTH_GOOGLE_CLIENT_SECRET`, `OAUTH_GOOGLE_REDIRECT_URI`).
-- A signed `state` parameter protects the round-trip.
+- **It finishes in the browser that started it.** `GET /auth/google` makes a random `state` (32 bytes), sends it along to Google and keeps it in the `google_state` cookie: httpOnly, `SameSite=Lax`, for 10 minutes, with the `Secure` and domain settings of the session cookie. The callback compares the two (constant-time) before it asks Google anything, and removes the cookie once they match. A second start replaces the cookie, so of two tabs the newest one works. The cookie belongs to the site where the sign-in started: that has to be the site of `OAUTH_GOOGLE_REDIRECT_URI`, or one that shares `AUTH_COOKIE_DOMAIN` with it.
+- **When it isn't completed** (no match, cancelled at Google, no usable answer from Google within 10 seconds, an error of our own), the callback redirects to `/login?google=failed` on the site of `OAUTH_POST_LOGIN_REDIRECT` (`signInFailedUrl`). Nobody is signed in by it, and an existing session stays. Refusals are logged as a warning and other errors as an error, without the code or the `state`.
 - **Account linking by verified email:** if the Google profile's verified email matches an existing `users.email`, the sign-in links to that account; otherwise it creates an OAuth-only user (`password_hash IS NULL` — already supported by the schema). The first such sign-in to an account whose address wasn't confirmed resets its earlier sign-in methods (§6a).
 - **No Google access/refresh tokens are persisted** (NFR-10, and the "no third-party creds in DB" hard rule). We keep project identity only.
-- Library: prefer the lightweight `openid-client` + `jose` route over full `passport` to minimise surface; `passport-google-oauth20` (MIT) is the fallback. License-vet whichever lands and record it in [../LICENSING.md](../LICENSING.md). **M6-α shipped with neither** — the flow is implemented directly with `jose` (sign/verify the `state`; verify Google's `id_token` against its JWKS) + native `fetch` for the token exchange, the most minimal GPLv3-compatible surface. No access/refresh tokens are stored.
+- Library: prefer the lightweight `openid-client` + `jose` route over full `passport` to minimise surface; `passport-google-oauth20` (MIT) is the fallback. License-vet whichever lands and record it in [../LICENSING.md](../LICENSING.md). **M6-α shipped with neither** — the flow is implemented directly with `jose` (verify Google's `id_token` against its JWKS) + native `fetch` for the token exchange, the most minimal GPLv3-compatible surface. No access/refresh tokens are stored.
 
 ### 6a. The first Google sign-in (FR-P5b)
 
@@ -55,7 +58,7 @@ Authorization-code flow, shipped in M6-α.
 2. `SessionService.destroyAllForUser`,
 3. the resets in `AccountResetRegistry`: the devices module, which imports auth and so can't be imported by it, registers `DevicesRepository.disconnectAll` there (approved pairings are deleted, then tokens revoked),
 4. remember in Valkey that the user is to be told (`ResetNoticeService`, `reset-notice:<user id>`, 30 days),
-5. set `email_confirmed` only `WHERE password_hash IS NULL`. No row: a password was set in the meantime, so back to 1, at most three rounds, then `401`,
+5. set `email_confirmed` only `WHERE password_hash IS NULL`. No row: a password was set in the meantime, so back to 1, at most three rounds, then the sign-in is refused,
 6. create the new session.
 
 Caches, tours, walks and the share links of tours are kept; the message asks the user to check the tours and links.
@@ -80,9 +83,9 @@ This table is a **normative security contract**: adding a `@Public()` route requ
 
 | Public route | Why public | Guardrails |
 | --- | --- | --- |
-| `POST /auth/register` | Can't be logged in to sign up | Rate-limited per **real client IP** + email (FR-P9); **Turnstile captcha when configured** (§7c); generic errors; password rules (FR-P5) |
-| `POST /auth/login` | Establishes the session | Rate-limited; argon2 verify; generic "invalid credentials" |
-| `GET /auth/google`, `GET /auth/google/callback` | OAuth entry + provider return | Signed `state`; link only by verified email; the first sign-in to an existing account resets its earlier sign-in methods (§6a); no Google tokens stored |
+| `POST /auth/register` | Can't be logged in to sign up | Rate-limited per **real client IP** + email (FR-P9); **Turnstile captcha when configured** (§7c); JSON only (§4); generic errors; password rules (FR-P5) |
+| `POST /auth/login` | Establishes the session | Rate-limited; JSON only (§4); argon2 verify; generic "invalid credentials" |
+| `GET /auth/google`, `GET /auth/google/callback` | OAuth entry + provider return | Finishes only in the browser that started it (§6); link only by verified email; the first sign-in to an existing account resets its earlier sign-in methods (§6a); no Google tokens stored |
 | `GET /shared/:slug` | Anonymous read-only shared tour (FR-P3) | Snapshot only; no owner identity / other tours; read-only; revocable |
 | `/health` | Liveness probe | No data |
 | `GET /privacy/policy` | The privacy policy is read before signing up (FR-P13, [privacy.md](privacy.md)) | Deployment facts + retention values only; no user data |
@@ -176,7 +179,7 @@ It exposes **no** owner id/email/display name, **no** other tours, **no** score 
 | `POST /auth/logout` | session | yes | Clears cookies (+ deletes Valkey session) |
 | `POST /auth/password` | session | yes | Set/change own password (FR-P5a). Current password required + verified only when one already exists; OAuth-only accounts set their first without it. Per-email rate-limited. `409` when the account's sign-in changed meanwhile (§6a). |
 | `GET /auth/me` | session | — | Backs the web auth context |
-| `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth (FR-P4.3). Returns to the app, with `google_linked=1` after a reset (§6a) |
+| `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth (FR-P4.3). Returns to the app, with `google_linked=1` after a reset (§6a), or to `/login?google=failed` when it isn't completed (§6) |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
 | `GET /tours` | session | — | Owner-scoped summaries (FR-P2) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |

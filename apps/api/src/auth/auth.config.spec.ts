@@ -10,7 +10,7 @@ const load = (env: Record<string, string>) =>
 
 describe("the dev bypass", () => {
   it("stops a production API from starting", () => {
-    const production = { NODE_ENV: "production", AUTH_SESSION_SECRET: "x" };
+    const production = { NODE_ENV: "production" };
     expect(() => load({ ...production, AUTH_DEV_BYPASS: "1" })).toThrow(
       /AUTH_DEV_BYPASS must not be enabled in production/,
     );

@@ -210,6 +210,41 @@ describe("sharing a file while signed out", () => {
   });
 });
 
+describe("after a Google sign-in that wasn't completed", () => {
+  const FAILED = "Google sign-in wasn't completed. Please try again.";
+
+  it("says so in place of the other messages, until the next sign-in", async () => {
+    session = null;
+    await load("/login?google=failed&share=again&session=ended");
+    expect((await screen.findByRole("alert")).textContent).toBe(FAILED);
+    expect(screen.queryByText(MESSAGE)).toBeNull();
+    expect(screen.queryByText(ENDED)).toBeNull();
+    expect(
+      screen.getByLabelText("Email").getAttribute("aria-describedby"),
+    ).toBe(screen.getByRole("alert").id);
+
+    await signIn(ANNA);
+    act(() => window.history.back());
+    await waitFor(() => expect(window.location.pathname).toBe("/"));
+    await screen.findByText("The map");
+    expect(screen.queryByText(FAILED)).toBeNull();
+  });
+
+  it("leads to the map when someone is signed in", async () => {
+    session = ANNA;
+    await load("/login?google=failed");
+    await screen.findByText("The map");
+    expect(screen.queryByText(FAILED)).toBeNull();
+  });
+
+  it("knows only that one value", async () => {
+    session = null;
+    await load("/login?google=anything%20else");
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+});
+
 describe("after a session has ended", () => {
   beforeEach(() =>
     localStorage.setItem("gctp:auth:last-user", JSON.stringify(ANNA)),

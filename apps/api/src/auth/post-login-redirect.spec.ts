@@ -2,7 +2,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { describe, expect, it } from "vitest";
-import { postLoginUrl } from "./post-login-redirect.js";
+import { postLoginUrl, signInFailedUrl } from "./post-login-redirect.js";
+
+describe("signInFailedUrl", () => {
+  it.each([
+    ["/", ""],
+    ["", ""],
+    ["/tours?walked=no#map", ""],
+    ["https://app.example.com", "https://app.example.com"],
+    ["https://app.example.com/", "https://app.example.com"],
+    ["http://localhost:5173/x?a=1#b", "http://localhost:5173"],
+    ["https://", ""],
+    ["about:blank", ""],
+  ])("is the sign-in page on the site of '%s'", (configured, site) => {
+    expect(signInFailedUrl(configured)).toBe(`${site}/login?google=failed`);
+  });
+});
 
 describe("postLoginUrl", () => {
   it.each([

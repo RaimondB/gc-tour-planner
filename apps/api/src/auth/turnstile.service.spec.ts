@@ -14,7 +14,6 @@ function configWith(turnstileSecret: string | null): AuthConfig {
   return {
     isProduction: false,
     devBypass: false,
-    sessionSecret: "x",
     cookieSecure: false,
     cookieDomain: undefined,
     postLoginRedirect: "/",

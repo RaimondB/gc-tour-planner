@@ -4,7 +4,7 @@
 // The first Google sign-in to an account confirms its email address and resets
 // the earlier sign-in methods: password, sessions, paired devices and approved
 // pairings (FR-P5b, ADR-0021 §5). Over HTTP, against real PostGIS and Valkey;
-// only Google itself is replaced.
+// only the exchange with Google is replaced.
 
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -27,10 +27,6 @@ import {
   vi,
 } from "vitest";
 import { AuthModule } from "../../src/auth/auth.module.js";
-import {
-  GoogleOAuthService,
-  type GoogleProfile,
-} from "../../src/auth/google-oauth.service.js";
 import { PasswordService } from "../../src/auth/password.service.js";
 import { ResetNoticeService } from "../../src/auth/reset-notice.service.js";
 import { SessionService } from "../../src/auth/session.service.js";
@@ -51,6 +47,12 @@ import { DevicesRepository } from "../../src/devices/devices.repository.js";
 import { GarminService } from "../../src/garmin/garmin.service.js";
 import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
 import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import {
+  GOOGLE_ENV,
+  googleConfirmsTheCode,
+  type RoundTrip,
+  startGoogle,
+} from "./google-round-trip.js";
 import {
   type PostgresFixture,
   startPostgres,
@@ -84,6 +86,7 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
   let valkey: StartedTestContainer;
   let app: INestApplication;
   let sessions: SessionService;
+  let trip: RoundTrip;
   const env = { ...process.env };
   let n = 0;
   const newEmail = () => `person${++n}@example.com`;
@@ -93,6 +96,7 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
       startPostgres(),
       new GenericContainer("valkey/valkey:8").withExposedPorts(6379).start(),
     ]);
+    Object.assign(process.env, GOOGLE_ENV);
     process.env.DATABASE_URL = pg.url;
     process.env.VALKEY_URL = `redis://${valkey.getHost()}:${valkey.getMappedPort(6379)}`;
     process.env.OAUTH_POST_LOGIN_REDIRECT = "/?from=google";
@@ -126,24 +130,15 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
     })
       .overrideGuard(ThrottlerGuard)
       .useValue({ canActivate: () => true })
-      .overrideProvider(GoogleOAuthService)
-      .useValue({
-        verifyState: async () => undefined,
-        // The test's authorization code is the address Google confirms.
-        exchangeCode: async (code: string): Promise<GoogleProfile> => ({
-          sub: `google-${code.toLowerCase()}`,
-          email: code,
-          emailVerified: true,
-          name: "Person",
-        }),
-      })
       .compile();
     app = ref.createNestApplication({ logger: false });
     app.use(cookieParser());
+    googleConfirmsTheCode(app);
     // Listening once: supertest would close a server it opened itself while
     // another request is still held back.
     await app.listen(0, "127.0.0.1");
     sessions = app.get(SessionService);
+    trip = await startGoogle(app);
   }, 180_000);
 
   afterAll(async () => {
@@ -191,7 +186,18 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
     http().post("/auth/login").send({ email, password });
 
   const google = (email: string) =>
-    http().get("/auth/google/callback").query({ code: email, state: "s" });
+    http()
+      .get("/auth/google/callback")
+      .query({ code: email, state: trip.state })
+      .set("Cookie", trip.cookie);
+
+  /** Back at the sign-in page, without a session. */
+  function expectNotCompleted(res: request.Response): void {
+    expect(res.status).toBe(302);
+    expect(res.headers.location).toBe("/login?google=failed");
+    const cookies = String(res.headers["set-cookie"] ?? "");
+    expect(cookies).not.toMatch(/(sid|csrf)=/);
+  }
 
   const signedIn = async (login: Login) =>
     (await http().get("/auth/me").set("Cookie", login.cookie)).status === 200;
@@ -466,9 +472,7 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
       new Error("valkey went away"),
     );
 
-    const failed = await google(email);
-    expect(failed.status).toBe(500);
-    expect(failed.headers["set-cookie"]).toBeUndefined();
+    expectNotCompleted(await google(email));
 
     const res = await google(email).expect(302);
     expect(res.headers.location).toContain("google_linked=1");
@@ -483,9 +487,7 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
       new Error("database went away"),
     );
 
-    const failed = await google(email);
-    expect(failed.status).toBe(500);
-    expect(failed.headers["set-cookie"]).toBeUndefined();
+    expectNotCompleted(await google(email));
 
     const res = await google(email).expect(302);
     expect(res.headers.location).toContain("google_linked=1");
@@ -499,9 +501,7 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
       new Error("valkey went away"),
     );
 
-    const failed = await google(email);
-    expect(failed.status).toBe(500);
-    expect(failed.headers["set-cookie"]).toBeUndefined();
+    expectNotCompleted(await google(email));
     const ttl = await app
       .get(VALKEY)
       .ttl(`reset-notice:${(await user(email)).id}`);
@@ -540,8 +540,7 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
         return ended;
       });
 
-    const res = await google(email).expect(401);
-    expect(res.headers["set-cookie"]).toBeUndefined();
+    expectNotCompleted(await google(email));
     expect(rounds).toHaveBeenCalledTimes(3);
     expect((await user(email)).email_confirmed).toBe(false);
   });

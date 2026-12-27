@@ -1,14 +1,13 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { randomBytes } from "node:crypto";
 import {
   Inject,
   Injectable,
   ServiceUnavailableException,
   UnauthorizedException,
 } from "@nestjs/common";
-import { SignJWT, createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
+import { createRemoteJWKSet, jwtVerify, type JWTPayload } from "jose";
 import type { AuthConfig } from "./auth.config.js";
 import { AUTH_CONFIG } from "./auth.config.js";
 
@@ -16,6 +15,8 @@ const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GOOGLE_JWKS_URI = "https://www.googleapis.com/oauth2/v3/certs";
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"];
+/** Someone is waiting for the page: don't wait longer than this for Google. */
+const GOOGLE_TIMEOUT_MS = 10_000;
 
 export interface GoogleProfile {
   sub: string;
@@ -27,10 +28,11 @@ export interface GoogleProfile {
 /**
  * Google OAuth 2.0 authorization-code flow (ADR-0021 §5), implemented with
  * `jose` + native `fetch` — no `passport` and no `openid-client`. This is the
- * most minimal GPLv3-compatible surface: the `state` is a short-lived signed
- * JWT, and the returned `id_token` is verified against Google's JWKS. **No
- * Google access/refresh tokens are persisted** — we read the verified id_token
- * claims and discard the rest (the "no third-party creds in DB" hard rule).
+ * most minimal GPLv3-compatible surface: the returned `id_token` is verified
+ * against Google's JWKS. **No Google access/refresh tokens are persisted** — we
+ * read the verified id_token claims and discard the rest (the "no third-party
+ * creds in DB" hard rule). The controller makes and checks the `state`, which
+ * is kept in a cookie.
  */
 @Injectable()
 export class GoogleOAuthService {
@@ -47,19 +49,9 @@ export class GoogleOAuthService {
     return this.cfg.google;
   }
 
-  private secret(): Uint8Array {
-    return new TextEncoder().encode(this.cfg.sessionSecret);
-  }
-
-  /** Build the Google consent-screen URL with a signed `state` (CSRF for the round-trip). */
-  async authorizationUrl(): Promise<string> {
+  /** Google's consent screen, which sends the browser back with this `state`. */
+  authorizationUrl(state: string): string {
     const google = this.google;
-    const state = await new SignJWT({ nonce: randomBytes(16).toString("hex") })
-      .setProtectedHeader({ alg: "HS256" })
-      .setIssuedAt()
-      .setExpirationTime("10m")
-      .sign(this.secret());
-
     const params = new URLSearchParams({
       client_id: google.clientId,
       redirect_uri: google.redirectUri,
@@ -70,16 +62,6 @@ export class GoogleOAuthService {
       prompt: "select_account",
     });
     return `${GOOGLE_AUTH_ENDPOINT}?${params.toString()}`;
-  }
-
-  /** Verify the returned `state` JWT (rejects tampered/expired round-trips). */
-  async verifyState(state: string | undefined): Promise<void> {
-    if (!state) throw new UnauthorizedException("Missing OAuth state");
-    try {
-      await jwtVerify(state, this.secret());
-    } catch {
-      throw new UnauthorizedException("Invalid OAuth state");
-    }
   }
 
   /**
@@ -100,9 +82,12 @@ export class GoogleOAuthService {
         redirect_uri: google.redirectUri,
         grant_type: "authorization_code",
       }),
+      signal: AbortSignal.timeout(GOOGLE_TIMEOUT_MS),
     });
     if (!res.ok) {
-      throw new UnauthorizedException("Google token exchange failed");
+      throw new UnauthorizedException(
+        `Google token exchange failed (${res.status})`,
+      );
     }
     const tokens = (await res.json()) as { id_token?: string };
     if (!tokens.id_token) {

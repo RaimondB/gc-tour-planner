@@ -126,7 +126,7 @@ Candidates considered: MapTiler (free tier with attribution), Stadia Maps, Stame
 M6 adds authentication; every new runtime dep is GPLv3-compatible (vet by hand at install time, see [§5](#5-audit-hook)):
 
 - **argon2** (MIT) — password hashing. _(shipped M6-α)_
-- **jose** (MIT) — OAuth `state` + Google `id_token` verification. _(shipped M6-α)_
+- **jose** (MIT) — Google `id_token` verification. _(shipped M6-α)_
 - **@nestjs/throttler** (MIT) — login rate limiting. _(shipped M6-α)_
 - **cookie-parser** (MIT) and **helmet** (MIT) — cookie handling + security headers. _(shipped M6-α)_
 - **ioredis** (MIT) — Valkey client for sessions, the login limiter, and the throttler storage. _(shipped M6-α)_

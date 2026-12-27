@@ -88,12 +88,15 @@ const welcomeRoute = createRoute({
 const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
-  validateSearch: (search: Record<string, unknown>): LoginSearch =>
-    search.share === "again"
-      ? { share: "again" }
-      : search.session === "ended"
-        ? { session: "ended" }
-        : {},
+  // One message at most. The page also gets what the address holds and isn't
+  // named here, so every key has a value, if only `undefined`.
+  validateSearch: (search: Record<string, unknown>): LoginSearch => {
+    const google = search.google === "failed" ? "failed" : undefined;
+    const share = !google && search.share === "again" ? "again" : undefined;
+    const session =
+      !google && !share && search.session === "ended" ? "ended" : undefined;
+    return { google, share, session };
+  },
   onLeave: ({ context }) => context.auth.sessionOverSeen(),
   component: LoginPage,
 });

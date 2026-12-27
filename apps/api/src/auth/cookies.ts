@@ -43,6 +43,26 @@ export function setAuthCookies(
   res.cookie(CSRF_COOKIE, csrf, { ...opts, httpOnly: false });
 }
 
+/** The `state` of a Google sign-in under way, in the browser that started it. */
+export const GOOGLE_STATE_COOKIE = "google_state";
+const GOOGLE_STATE_MAX_AGE_MS = 10 * 60 * 1000;
+
+export function setGoogleStateCookie(
+  res: Response,
+  cfg: AuthConfig,
+  state: string,
+): void {
+  res.cookie(GOOGLE_STATE_COOKIE, state, {
+    ...baseOptions(cfg),
+    httpOnly: true,
+    maxAge: GOOGLE_STATE_MAX_AGE_MS,
+  });
+}
+
+export function clearGoogleStateCookie(res: Response, cfg: AuthConfig): void {
+  res.clearCookie(GOOGLE_STATE_COOKIE, { ...baseOptions(cfg), httpOnly: true });
+}
+
 /** Clear both auth cookies (logout). Options must match how they were set. */
 export function clearAuthCookies(res: Response, cfg: AuthConfig): void {
   const opts = baseOptions(cfg);
