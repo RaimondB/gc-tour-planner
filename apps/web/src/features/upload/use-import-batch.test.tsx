@@ -7,7 +7,9 @@ import { describe, expect, it, vi, beforeEach } from "vitest";
 import { act, renderHook } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
+import { IMPORT_REFUSALS, IMPORT_TEXTS } from "@gctp/shared/gpx";
 
+import type { ImportBatch } from "./use-import-batch.js";
 import type { BatchFile } from "../../lib/gpx-batch.js";
 import { cachesChanged } from "../../lib/refresh.js";
 import type { UploadGpxResult } from "../../lib/api.js";
@@ -21,7 +23,10 @@ vi.mock("../../lib/api.js", async (orig) => ({
   uploadGpxZip: (...args: unknown[]) => uploadGpxZip(...args),
 }));
 
-const { useImportBatch, uploadUnits } = await import("./use-import-batch.js");
+const { ApiError } = await import("../../lib/api.js");
+const { goOnTime, useImportBatch, uploadUnits } = await import(
+  "./use-import-batch.js"
+);
 
 const result = (over: Partial<UploadGpxResult> = {}): UploadGpxResult => ({
   uploadId: "u",
@@ -229,5 +234,207 @@ describe("useImportBatch", () => {
       solvedCoordinates: false,
     });
     expectOneRefresh();
+  });
+});
+
+/** What the server answers when a limit refuses an upload (FR-I25). */
+const hourFull = (retryAfterS = 600) =>
+  new ApiError(
+    429,
+    "/gpx/upload",
+    JSON.stringify({
+      statusCode: 429,
+      code: IMPORT_REFUSALS.hourFull,
+      message: IMPORT_TEXTS.hourFull,
+    }),
+    retryAfterS,
+  );
+const tooManyWaiting = () =>
+  new ApiError(
+    429,
+    "/gpx/upload",
+    JSON.stringify({
+      statusCode: 429,
+      code: IMPORT_REFUSALS.tooManyWaiting,
+      message: IMPORT_TEXTS.tooManyWaiting,
+    }),
+  );
+const refused = (message: string) =>
+  new ApiError(
+    400,
+    "/gpx/upload",
+    JSON.stringify({ statusCode: 400, error: "Bad Request", message }),
+  );
+
+describe("useImportBatch and the limits on imports (FR-I25)", () => {
+  const opts = { solvedCoordinates: false };
+  const statuses = (hook: { current: ImportBatch }) =>
+    hook.current.items.map((i) => i.status);
+
+  beforeEach(() => {
+    uploadGpx.mockReset();
+    uploadGpxZip.mockReset();
+  });
+
+  it("stops 150 files at 100, and has them all in after a second round", async () => {
+    // Counts like the server: 100 new files, duplicates are free.
+    const stored = new Set<string>();
+    let left = 100;
+    uploadGpx.mockImplementation(async (file: File) => {
+      if (left === 0) throw hourFull();
+      if (stored.has(file.name)) return result({ duplicate: true });
+      left--;
+      stored.add(file.name);
+      return result();
+    });
+    const files = Array.from({ length: 150 }, (_, i) =>
+      bf(`${i}.gpx`, "caches"),
+    );
+    const { result: hook, expectOneRefresh } = setup();
+    await act(() => hook.current.run(files, opts));
+    expect(uploadGpx).toHaveBeenCalledTimes(101);
+    expect(statuses(hook)).toEqual([
+      ...Array<string>(100).fill("done"),
+      ...Array<string>(50).fill("notYet"),
+    ]);
+    expect(hook.current.hourFull).not.toBeNull();
+    expect(hook.current.running).toBe(false);
+    expectOneRefresh();
+
+    left = 100;
+    await act(() => hook.current.run(files, opts));
+    expect(statuses(hook)).toEqual(Array<string>(150).fill("done"));
+    expect(stored.size).toBe(150);
+    expect(hook.current.hourFull).toBeNull();
+  });
+
+  it("keeps the result of every file before the stop, also of the ones not imported", async () => {
+    uploadGpx
+      .mockResolvedValueOnce(result())
+      .mockRejectedValueOnce(refused(IMPORT_TEXTS.tooManyPoints))
+      .mockRejectedValue(hourFull());
+    const { result: hook } = setup();
+    await act(() =>
+      hook.current.run(
+        [
+          bf("a.gpx", "caches"),
+          bf("b.gpx", "caches"),
+          bf("c.gpx", "caches"),
+          bf("d.gpx", "caches"),
+          bf("x.txt", "rejected"),
+        ],
+        opts,
+      ),
+    );
+    expect(statuses(hook)).toEqual([
+      "done",
+      "error",
+      "notYet",
+      "notYet",
+      "rejected",
+    ]);
+    expect(hook.current.items[1]!.error).toBe(IMPORT_TEXTS.tooManyPoints);
+  });
+
+  it("a refused zip: none of its files is imported yet, and nothing more is sent", async () => {
+    const pq = { name: "123.zip", blob: new Blob(["zip"]) };
+    uploadGpxZip.mockRejectedValue(hourFull());
+    const { result: hook, invalidate } = setup();
+    await act(() =>
+      hook.current.run(
+        [
+          bf("123.gpx", "caches", pq),
+          bf("123-wpts.gpx", "waypoints", pq),
+          bf("loose.gpx", "caches"),
+        ],
+        opts,
+      ),
+    );
+    expect(statuses(hook)).toEqual(["notYet", "notYet", "notYet"]);
+    expect(uploadGpx).not.toHaveBeenCalled();
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
+  it("too many waiting: that file says so, and the next one goes on", async () => {
+    uploadGpx
+      .mockRejectedValueOnce(tooManyWaiting())
+      .mockResolvedValueOnce(result());
+    const { result: hook } = setup();
+    await act(() =>
+      hook.current.run([bf("a.gpx", "caches"), bf("b.gpx", "caches")], opts),
+    );
+    expect(statuses(hook)).toEqual(["error", "done"]);
+    expect(hook.current.items[0]!.error).toBe(IMPORT_TEXTS.tooManyWaiting);
+    expect(hook.current.hourFull).toBeNull();
+  });
+
+  it.each([
+    IMPORT_TEXTS.tooManyPoints,
+    IMPORT_TEXTS.tooSlow,
+    IMPORT_TEXTS.accountFull,
+  ])("shows the server's own words: %s", async (text) => {
+    uploadGpx.mockRejectedValue(refused(text));
+    const { result: hook } = setup();
+    await act(() => hook.current.run([bf("a.gpx", "caches")], opts));
+    expect(hook.current.items[0]).toMatchObject({
+      status: "error",
+      error: text,
+    });
+  });
+
+  it("'upload anyway' in a full hour: the message, and the row stays as it was", async () => {
+    uploadGpx.mockResolvedValueOnce(result({ duplicate: true }));
+    const { result: hook } = setup();
+    await act(() => hook.current.run([bf("a.gpx", "caches")], opts));
+    const before = hook.current.items[0];
+
+    uploadGpx.mockRejectedValueOnce(hourFull());
+    await act(() => hook.current.force(0));
+    expect(hook.current.hourFull).not.toBeNull();
+    expect(hook.current.items[0]).toEqual(before);
+    expect(hook.current.running).toBe(false);
+
+    // Another problem doesn't mean that the hour has room again.
+    uploadGpx.mockRejectedValueOnce(new TypeError("no connection"));
+    await act(() => hook.current.force(0));
+    expect(hook.current.hourFull).not.toBeNull();
+
+    uploadGpx.mockResolvedValueOnce(result());
+    await act(() => hook.current.force(0));
+    expect(hook.current.items[0]!.status).toBe("done");
+    expect(hook.current.hourFull).toBeNull();
+  });
+
+  it("closing the list takes the message with it", async () => {
+    uploadGpx.mockRejectedValue(hourFull());
+    const { result: hook } = setup();
+    await act(() => hook.current.run([bf("a.gpx", "caches")], opts));
+    expect(hook.current.hourFull).not.toBeNull();
+    act(() => hook.current.reset());
+    expect(hook.current.hourFull).toBeNull();
+  });
+});
+
+describe("goOnTime", () => {
+  const at = (h: number, m: number, s: number, ms = 0) =>
+    new Date(2026, 11, 27, h, m, s, ms);
+
+  it("rounds up to the next whole minute", () => {
+    expect(goOnTime(600, at(14, 24, 1))).toEqual(at(14, 35, 0));
+    expect(goOnTime(1, at(14, 34, 59, 1))).toEqual(at(14, 36, 0));
+  });
+
+  it("leaves a whole minute as it is", () => {
+    expect(goOnTime(600, at(14, 25, 0))).toEqual(at(14, 35, 0));
+  });
+
+  it("goes past midnight", () => {
+    expect(goOnTime(3000, at(23, 30, 30))).toEqual(
+      new Date(2026, 11, 28, 0, 21, 0),
+    );
+  });
+
+  it("without a time from the server: the longest it can take", () => {
+    expect(goOnTime(undefined, at(14, 0, 0))).toEqual(at(15, 0, 0));
   });
 });

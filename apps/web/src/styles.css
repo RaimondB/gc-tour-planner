@@ -340,7 +340,8 @@ body,
 }
 
 /* Stale data in the planned area (FR-I22). */
-.freshness-notice {
+.freshness-notice,
+.import-hour-full > p {
   padding: var(--space-2) var(--space-3);
   border-left: 3px solid #f59e0b;
   border-radius: 0 6px 6px 0;
@@ -922,6 +923,22 @@ body,
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
+}
+
+.import-hour-full > p {
+  margin: 0;
+}
+
+/* Out of the layout while there is no message (so no extra gap), but still
+   there for screen readers. */
+.import-hour-full:empty {
+  position: absolute;
+}
+
+/* The server's words, file names and warnings: always wrap. */
+.import-results,
+.dropzone__error {
+  overflow-wrap: anywhere;
 }
 
 .import-results {

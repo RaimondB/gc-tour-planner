@@ -107,6 +107,7 @@ export class AdventureLabsService {
         requestsDone: r?.requests ?? null,
         requestsTotal: r?.requests ?? null,
         complete: r?.complete ?? null,
+        incompleteReason: r?.incompleteReason ?? null,
       };
     }
     if (state === "failed") {
@@ -118,6 +119,7 @@ export class AdventureLabsService {
         requestsDone: null,
         requestsTotal: null,
         complete: null,
+        incompleteReason: null,
       };
     }
     // waiting / active / delayed / etc. — report the coarse phase the worker set.
@@ -134,6 +136,7 @@ export class AdventureLabsService {
       requestsDone: p?.requestsDone ?? null,
       requestsTotal: p?.requestsTotal ?? null,
       complete: null,
+      incompleteReason: null,
     };
   }
 }

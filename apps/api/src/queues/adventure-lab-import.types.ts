@@ -1,6 +1,8 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import type { AdventureLabs } from "@gctp/shared";
+
 /** Payload for a bulk Adventure Lab area import (FR-I15). */
 export interface AdventureLabImportJobData {
   /** Owner the imported stages are attributed to. */
@@ -51,8 +53,10 @@ export interface AdventureLabSyncJobResult {
   crossedOff: number;
   /** Lab2Gpx requests made (FR-I22). */
   requests: number;
-  /** The whole area was fetched (FR-I22). */
+  /** The whole area was fetched and stored (FR-I22). */
   complete: boolean;
+  /** Null when complete; missing in results from before it existed. */
+  incompleteReason?: AdventureLabs.AdventureLabIncompleteReason | null;
 }
 
 /** All job shapes share the `adventure-lab-import` queue, dispatched by name. */

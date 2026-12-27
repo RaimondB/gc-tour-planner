@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { Injectable, Logger } from "@nestjs/common";
+import type { AdventureLabs } from "@gctp/shared";
 import { parseGpx } from "@gctp/shared/gpx";
 import { AccountFullException } from "../../gpx/gpx.service.js";
 import { AdventureLabEnricher } from "./al-enricher.service.js";
@@ -34,8 +35,10 @@ export interface AreaSyncResult {
   importedCaches: number;
   crossedOff: number;
   requests: number;
-  /** Every part of the area was fetched completely. */
+  /** Every part of the area was fetched completely and stored. */
   complete: boolean;
+  /** Null when complete. */
+  incompleteReason: AdventureLabs.AdventureLabIncompleteReason | null;
 }
 
 /**
@@ -63,7 +66,13 @@ export class AdventureLabAreaSync {
     onProgress?: (p: AreaSyncProgress) => void,
   ): Promise<AreaSyncResult> {
     if (!this.enricher.enabled)
-      return { importedCaches: 0, crossedOff: 0, requests: 0, complete: false };
+      return {
+        importedCaches: 0,
+        crossedOff: 0,
+        requests: 0,
+        complete: false,
+        incompleteReason: "area_not_reached",
+      };
     const gcUserGuid = await this.enricher.gcUserGuidOf(ownerId);
     const queue = initialTiles(
       { center: area.center, radiusM: area.radiusM + AREA_BUFFER_M },
@@ -72,7 +81,8 @@ export class AdventureLabAreaSync {
     let requests = 0;
     let importedCaches = 0;
     let crossedOff = 0;
-    let complete = true;
+    let areaReached = true;
+    let accountFull = false;
     let failures = 0;
     const progress = (phase: AreaSyncProgress["phase"]) =>
       onProgress?.({
@@ -83,7 +93,7 @@ export class AdventureLabAreaSync {
 
     while (queue.length > 0) {
       if (requests >= MAX_REQUESTS) {
-        complete = false;
+        areaReached = false;
         break;
       }
       const tile = queue.shift()!;
@@ -111,7 +121,7 @@ export class AdventureLabAreaSync {
         // other refusal won't.
         const retryable = fetched.status === 0 || fetched.status >= 500;
         if (failures >= MAX_CONSECUTIVE_FAILURES || !retryable) {
-          complete = false;
+          areaReached = false;
           if (failures >= MAX_CONSECUTIVE_FAILURES) break;
           continue;
         }
@@ -135,7 +145,7 @@ export class AdventureLabAreaSync {
         } catch (err) {
           if (!(err instanceof AccountFullException)) throw err;
           // Other parts may hold only stages the account has already.
-          complete = false;
+          accountFull = true;
           continue;
         }
         importedCaches += r.importedCaches;
@@ -146,16 +156,27 @@ export class AdventureLabAreaSync {
       if (cutShort) {
         if (tile.radiusM / 2 >= MIN_TILE_RADIUS_M)
           queue.unshift(...splitCircle(tile));
-        else complete = false;
+        else areaReached = false;
       }
     }
+    const incompleteReason = accountFull
+      ? "account_full"
+      : areaReached
+        ? null
+        : "area_not_reached";
 
     this.logger.log(
       `Adventure Lab area sync (owner=${ownerId}, r=${area.radiusM} m): ` +
         `${requests} request(s), ${importedCaches} stage(s) upserted, ` +
-        `${crossedOff} crossed off${complete ? "" : " — area not fully covered"}`,
+        `${crossedOff} crossed off${incompleteReason ? ` — not complete: ${incompleteReason}` : ""}`,
     );
-    return { importedCaches, crossedOff, requests, complete };
+    return {
+      importedCaches,
+      crossedOff,
+      requests,
+      complete: incompleteReason === null,
+      incompleteReason,
+    };
   }
 }
 

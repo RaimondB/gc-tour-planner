@@ -14,6 +14,7 @@ import {
 } from "@testing-library/react";
 import { setCurrentAccount } from "../../lib/account-storage.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { IMPORT_REFUSALS, IMPORT_TEXTS } from "@gctp/shared/gpx";
 
 import type { SharedBatch } from "../../lib/shared-files.js";
 import type * as ApiModule from "../../lib/api.js";
@@ -37,6 +38,7 @@ vi.mock("../shell/ConnectivityProvider.js", () => ({
   useOnline: () => online,
 }));
 
+const { ApiError } = await import("../../lib/api.js");
 const { SharedImportDialog } = await import("./SharedImportDialog.js");
 
 const GS = 'xmlns:groundspeak="http://www.groundspeak.com/cache/1/0/1"';
@@ -165,6 +167,56 @@ describe("SharedImportDialog", () => {
       window.dispatchEvent(new Event("gctp:shared-staged"));
     });
     await screen.findByText("123.gpx");
+  });
+
+  describe("after a refusal (FR-I25)", () => {
+    afterEach(() => void vi.useRealTimers());
+
+    const refusal = (code: string, retryAfterS?: number) =>
+      new ApiError(
+        429,
+        "/gpx/upload",
+        JSON.stringify({ code, message: IMPORT_TEXTS.tooManyWaiting }),
+        retryAfterS,
+      );
+    const tryAgain = () => screen.queryByRole("button", { name: "Try again" });
+
+    async function importNow() {
+      renderDialog();
+      await screen.findByText("123.gpx");
+      fireEvent.click(screen.getByRole("button", { name: "Import" }));
+      await screen.findByRole("button", { name: "Done" });
+    }
+
+    it("a full hour: 'Try again' comes back when the time has passed", async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      vi.setSystemTime(new Date(2026, 11, 27, 14, 24, 30));
+      uploadGpx.mockRejectedValue(refusal(IMPORT_REFUSALS.hourFull, 600));
+      await importNow();
+      expect(screen.getByText(/You can import 100 files an hour/)).toBeTruthy();
+      expect(screen.getAllByText("Not imported yet")).toHaveLength(2);
+      expect(tryAgain()).toBeNull();
+
+      // 14:34:50: the server's ten minutes are over, the shown time isn't.
+      await act(() => vi.advanceTimersByTimeAsync(10 * 60_000 + 20_000));
+      expect(tryAgain()).toBeNull();
+      await act(() => vi.advanceTimersByTimeAsync(12_000));
+
+      uploadGpx.mockReset().mockResolvedValue(OK);
+      fireEvent.click(tryAgain()!);
+      await screen.findByRole("button", { name: "Done" });
+      expect(uploadedNames()).toEqual(["123.gpx", "123-wpts.gpx"]);
+      expect(screen.queryByText(/You can import 100 files/)).toBeNull();
+      expect(tryAgain()).toBeNull();
+    });
+
+    it("too many waiting: 'Try again' is there at once", async () => {
+      uploadGpx.mockRejectedValueOnce(refusal(IMPORT_REFUSALS.tooManyWaiting));
+      await importNow();
+      expect(screen.getByText(IMPORT_TEXTS.tooManyWaiting)).toBeTruthy();
+      expect(screen.queryByText(/You can import 100 files/)).toBeNull();
+      expect(tryAgain()).not.toBeNull();
+    });
   });
 
   it("renders nothing when no share is pending", async () => {

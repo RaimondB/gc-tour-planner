@@ -5,6 +5,7 @@ import { useMemo, useState, type JSX } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Flag, Lock, Navigation, RefreshCw } from "lucide-react";
 import { listRouteProfiles, saveTour } from "../../lib/api.js";
+import { hhmm } from "../../lib/clock-time.js";
 import { formatMinutes } from "../../lib/duration.js";
 import { parkingNavTarget, walkNavTarget } from "../../lib/maps.js";
 import { useAccountState } from "../../lib/persistent-state.js";
@@ -29,9 +30,6 @@ import {
  */
 
 const DURATIONS = [30, 60, 90, 120, 180, 240] as const;
-
-const hhmm = (d: Date | string): string =>
-  new Date(d).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 const distance = (m: number): string =>
   m < 1000 ? `${Math.round(m / 10) * 10} m` : `${(m / 1000).toFixed(1)} km`;

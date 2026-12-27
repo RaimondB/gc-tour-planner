@@ -50,6 +50,8 @@ export const IMPORT_TEXTS = {
   tooManyPoints: `Too big: a file can hold up to ${written(GPX_MAX_POINTS)} caches and waypoints. Split it into smaller files.`,
   tooSlow: "This file takes too long to read. Split it into smaller files.",
   accountFull: `Not imported: an account can hold up to ${written(MAX_CACHES_PER_ACCOUNT)} caches, and this file would go over that.`,
+  /** After an Adventure Lab update that couldn't add every stage. */
+  accountFullForLabs: `Some new stages weren't added: an account can hold up to ${written(MAX_CACHES_PER_ACCOUNT)} caches.`,
   /** The web app adds when to go on, from the answer's `Retry-After`. */
   hourFull: `You can import ${IMPORT_FILES_PER_HOUR} files an hour.`,
   tooManyWaiting:

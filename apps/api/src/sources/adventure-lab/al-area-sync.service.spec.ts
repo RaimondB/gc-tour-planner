@@ -72,7 +72,11 @@ describe("AdventureLabAreaSync", () => {
     expect(fetched).toHaveLength(1);
     expect(fetched[0]!.radiusM).toBe(2500); // + the edge buffer
     expect(recorded).toEqual(fetched);
-    expect(r).toMatchObject({ requests: 1, complete: true });
+    expect(r).toMatchObject({
+      requests: 1,
+      complete: true,
+      incompleteReason: null,
+    });
   });
 
   it("an area without labs is covered and empty", async () => {
@@ -101,7 +105,10 @@ describe("AdventureLabAreaSync", () => {
     }));
     const r = await sync.sync("u", { ...small, radiusM: 9000 });
     expect(fetched).toHaveLength(MAX_REQUESTS);
-    expect(r.complete).toBe(false);
+    expect(r).toMatchObject({
+      complete: false,
+      incompleteReason: "area_not_reached",
+    });
   });
 
   it("splits a timed-out circle, and stops after three failures in a row", async () => {
@@ -125,7 +132,32 @@ describe("AdventureLabAreaSync", () => {
     expect(r).toMatchObject({
       importedCaches: 3 * recorded.length,
       complete: false,
+      incompleteReason: "account_full",
     });
+  });
+
+  it("a full account is the reason, also when the area wasn't reached either", async () => {
+    // Another update, or a smaller area, wouldn't add the stages.
+    const { sync, enricher } = setup((_t, n) =>
+      n === 1
+        ? { kind: "error", status: 400 }
+        : { kind: "ok", gpx: gpxWith(2) },
+    );
+    vi.spyOn(enricher, "importAreaGpx").mockRejectedValueOnce(
+      new AccountFullException(),
+    );
+    const r = await sync.sync("u", { ...small, radiusM: 9000 });
+    expect(r.incompleteReason).toBe("account_full");
+    const { sync: other, enricher: full } = setup((_t, n) =>
+      n === 2
+        ? { kind: "error", status: 400 }
+        : { kind: "ok", gpx: gpxWith(2) },
+    );
+    vi.spyOn(full, "importAreaGpx").mockRejectedValueOnce(
+      new AccountFullException(),
+    );
+    const r2 = await other.sync("u", { ...small, radiusM: 9000 });
+    expect(r2.incompleteReason).toBe("account_full");
   });
 
   it("stops when an import fails for another reason", async () => {

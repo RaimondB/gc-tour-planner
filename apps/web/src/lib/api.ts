@@ -135,6 +135,35 @@ export class ApiError extends Error {
   }
 }
 
+/** What the server said in an error's JSON body, as far as it said so. */
+export function errorDetails(err: ApiError): {
+  code: string | null;
+  message: string | null;
+} {
+  const text = (value: unknown) => (typeof value === "string" ? value : null);
+  try {
+    const body = JSON.parse(err.body) as {
+      code?: unknown;
+      message?: unknown;
+    } | null;
+    return { code: text(body?.code), message: text(body?.message) };
+  } catch {
+    // Not JSON: from something in front of the API.
+    return { code: null, message: null };
+  }
+}
+
+/**
+ * The server's words for the user, when it refused a file for a reason they can
+ * act on: a 400, or a 429 with a code (FR-I25). Null for every other error.
+ */
+export function refusalText(err: ApiError): string | null {
+  const { code, message } = errorDetails(err);
+  return err.status === 400 || (err.status === 429 && code !== null)
+    ? message
+    : null;
+}
+
 /**
  * No answer came (`fetch` then throws a TypeError), or the server itself
  * failed. Its text is of no use to the user; trying again may be.

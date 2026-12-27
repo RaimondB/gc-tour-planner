@@ -7,6 +7,7 @@ import type {
   AdventureLabCoverage,
   AdventureLabSyncPhase,
 } from "@gctp/shared/adventure-labs";
+import { IMPORT_TEXTS } from "@gctp/shared/gpx";
 import { ageDays } from "./freshness.js";
 import type { AlSync, AreaCircle } from "./use-al-sync.js";
 
@@ -97,7 +98,9 @@ export function AdventureLabsSection({
                 : ""}
               .
               {s.complete === false &&
-                " The area was too big to update in one go — the outer part wasn't reached. Narrow the circle, or update again."}
+                (s.incompleteReason === "account_full"
+                  ? ` ${IMPORT_TEXTS.accountFullForLabs}`
+                  : " The area was too big to update in one go — the outer part wasn't reached. Narrow the circle, or update again.")}
               {cachesStillOld && ` ${cachesStillOld}`}
             </p>
           )}
