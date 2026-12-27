@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useRef, useState, type JSX } from "react";
+import { useEffect, useRef, useState, type JSX } from "react";
 import { Info } from "lucide-react";
 import type { ClusterCandidate } from "@gctp/shared/tours";
 import { formatMinutes } from "../../lib/duration.js";
@@ -36,6 +36,21 @@ export function ClusterCarousel({
 }: ClusterCarouselProps): JSX.Element {
   const railRef = useRef<HTMLDivElement | null>(null);
   const swipeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Coming back to the clusters shows the picked one, not the start of the row.
+  useEffect(() => {
+    const rail = railRef.current;
+    const card = rail?.querySelector<HTMLElement>(".cluster-card.picked");
+    if (!rail || !card) return;
+    rail.scrollLeft =
+      card.offsetLeft -
+      rail.offsetLeft -
+      (rail.clientWidth - card.offsetWidth) / 2;
+    rail.scrollTop =
+      card.offsetTop -
+      rail.offsetTop -
+      (rail.clientHeight - card.offsetHeight) / 2;
+  }, []);
 
   const onScroll = () => {
     // Swipe-to-frame is the mobile (horizontal carousel) interaction only. On

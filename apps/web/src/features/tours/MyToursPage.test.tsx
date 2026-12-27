@@ -34,10 +34,12 @@ vi.mock("../shell/ConnectivityProvider.js", () => ({
   useOnline: () => mockOnline,
 }));
 
-// The opened-tour session — assert the page drives it via openTour().
+// The planning session — assert the page tells it what happens to a tour.
 const openTour = vi.fn();
-vi.mock("./TourSessionProvider.js", () => ({
-  useTourSession: () => ({ openTour }),
+const tourRenamed = vi.fn();
+const tourDeleted = vi.fn();
+vi.mock("../planning/PlanningSessionProvider.js", () => ({
+  usePlanningSession: () => ({ openTour, tourRenamed, tourDeleted }),
 }));
 
 // IndexedDB warming — assert prefetch mirrors into it; no-op in the test.

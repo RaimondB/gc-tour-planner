@@ -264,6 +264,24 @@ describe("M6-γ saved-tours persistence (PostGIS via Testcontainers)", () => {
     expect(detail.plan.orderedCacheIds).toContain(9_999_999);
   });
 
+  it("a tour with a cache deleted since it was planned can be saved, and marks it as missing", async () => {
+    const gone = await insertCache(pg, ownerId, "GCM6GDEL", 5.121, 52.09);
+    const input = {
+      name: "One gone",
+      plan: makePlan([...cacheIds, gone], park),
+    };
+    const before = await service.save(ownerId, input);
+    expect(before.unavailableCaches).toEqual([]);
+    await pg.db.deleteFrom("caches").where("id", "=", String(gone)).execute();
+
+    const missing = [{ id: gone, status: "missing" }];
+    const asNew = await service.save(ownerId, input);
+    expect(asNew.unavailableCaches).toEqual(missing);
+    const changed = await service.update(ownerId, before.id, input);
+    expect(changed.unavailableCaches).toEqual(missing);
+    expect(changed.plan.orderedCacheIds).toEqual([...cacheIds, gone]);
+  });
+
   it("a skipped cache that is gone is left out of the read, so Replan doesn't 404 (ADR-0056)", async () => {
     // Repro: an old plan skipped an Adventure Lab stage the dedup later deleted
     // without a code to repoint it by. Replan sends the plan's stops + skipped

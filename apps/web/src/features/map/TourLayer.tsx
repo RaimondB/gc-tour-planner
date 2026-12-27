@@ -143,6 +143,7 @@ export function TourLayer({
   onLegSelect,
   deadCacheIds,
   foundCacheIds,
+  autoFit = true,
 }: {
   result: PlanResult | null;
   caches: readonly CacheSummaryDTO[] | undefined;
@@ -164,6 +165,11 @@ export function TourLayer({
   deadCacheIds?: ReadonlySet<number>;
   /** Stops already found (ADR-0057): drawn faded, like a found cache. */
   foundCacheIds?: ReadonlySet<number>;
+  /**
+   * Zoom to the tour when it appears. Off on the planner, which does it once
+   * per tour, so that coming back to the map keeps the view as it was left.
+   */
+  autoFit?: boolean;
 }): null {
   const { map, ready } = useMap();
 
@@ -999,7 +1005,7 @@ export function TourLayer({
 
   // Auto-fit the camera to the polyline whenever a new tour is planned.
   useEffect(() => {
-    if (!ready || !result) return;
+    if (!autoFit || !ready || !result) return;
     const coords = result.polyline.coordinates;
     if (coords.length < 2) return;
     let minLng = coords[0]![0];
@@ -1019,7 +1025,7 @@ export function TourLayer({
       ],
       { padding: 60, duration: 600 },
     );
-  }, [map, ready, result]);
+  }, [map, ready, result, autoFit]);
 
   return null;
 }
