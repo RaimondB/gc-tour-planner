@@ -681,6 +681,11 @@ body,
   inset: 0;
 }
 
+/* The map's credit stays in full view, beside the round button below it. */
+.app-main:has(> .map-frame-btn) .maplibregl-ctrl-bottom-right {
+  right: calc(var(--tap-min) + 2 * var(--space-3));
+}
+
 .app-footer {
   padding: 0.5rem 1rem;
   border-top: 1px solid #e5e7eb;
@@ -1126,7 +1131,7 @@ body,
   }
 }
 
-.cache-popup__btn:hover:not(:disabled) {
+.cache-popup__btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: #14532d;
 }
 
@@ -1134,11 +1139,11 @@ body,
   background: #6b7280;
 }
 
-.cache-popup__btn--unmark:hover:not(:disabled) {
+.cache-popup__btn--unmark:hover:not(:disabled, [aria-disabled="true"]) {
   background: #4b5563;
 }
 
-.cache-popup__btn:disabled {
+.cache-popup__btn:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.6;
   cursor: not-allowed;
 }
@@ -2453,11 +2458,15 @@ p.error,
 /* PWA install moved from a bottom toast into the header/hamburger menu (see
    PwaInstallProvider + App.tsx) so it never covers the map. No toast styles. */
 
-/* In the tour panel, under what is still to find. */
+/* At the top of the tour panel, under the distance and time. */
 .not-sent-note {
   margin: 0;
   color: #374151;
   font-size: 0.85rem;
+}
+.not-sent-note:empty {
+  /* No gap for a line that isn't there. */
+  margin-top: calc(-1 * var(--space-3));
 }
 
 /* --- On-map "frame current view" control ----------------------------- */
@@ -2936,6 +2945,15 @@ p.error,
 
   .command-panel__grip-toggle:hover {
     background: var(--color-hover);
+  }
+
+  /* The map's credit lies right on top of the sheet; only a sheet that covers
+     nearly the whole map covers it too. */
+  .app-main .maplibregl-ctrl-bottom-right,
+  .app-main:has(> .map-frame-btn) .maplibregl-ctrl-bottom-right {
+    position: fixed;
+    right: 0;
+    bottom: min(var(--map-covered), 60dvh);
   }
 
   /* Frame control would hide behind the sheet — pin it top-right under the

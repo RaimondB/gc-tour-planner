@@ -44,15 +44,18 @@ vi.mock("../../lib/api.js", () => ({
 vi.mock("../../lib/tour-cache.js", () => ({
   storeFindsInTours: async (account: string, finds: Map<number, boolean>) => {
     const waiting = await store.loadWaitingFinds(account);
-    // Nothing may be lost when the app is closed right here.
+    // Nothing that was stored may be lost when the app is closed right here.
     for (const id of finds.keys())
-      if (waiting && !waiting.has(id)) throw new Error("removed too early");
+      if (canStore && waiting && !waiting.has(id))
+        throw new Error("removed too early");
     events.push(`tours ${[...finds.keys()].join(",")}`);
   },
 }));
 
 let FindList: typeof FindListType;
 let store: typeof Store;
+/** The device has room for the finds. */
+let canStore: boolean;
 /** Whether the lists come back, and when. */
 let refresh: () => Promise<boolean>;
 const closers: (() => void)[] = [];
@@ -107,6 +110,7 @@ beforeEach(async () => {
   server.found = new Set();
   server.before = async () => {};
   refresh = async () => true;
+  canStore = true;
   const db = fakeIndexedDb();
   vi.stubGlobal("IDBKeyRange", db.keyRange);
   vi.stubGlobal("navigator", { locks: fakeLocks() });
@@ -131,6 +135,17 @@ describe("a tap without a connection", () => {
     expect(events).toEqual(["mark 3", "tours 3", "refresh"]);
     expect(view()).toEqual(NOTHING);
     expect(await waiting()).toEqual([]);
+  });
+
+  it("stays shown when the list was being read from just before the tap", async () => {
+    const { list, view } = openTab("anna", false);
+    await settle();
+    const seen: object[] = [];
+    list.subscribe(() => seen.push(view().shown));
+    void list.reload();
+    await list.mark(3, true);
+    await settle();
+    expect(seen).toEqual([{ 3: true }]);
   });
 
   it("is still there after closing the app, and is sent once with two tabs open", async () => {
@@ -325,13 +340,14 @@ describe("sending fails", () => {
     expect(await waiting()).toEqual([3]);
   });
 
-  it("a cache the user no longer has: its find is dropped", async () => {
+  it("a cache the user no longer has: its find is dropped, also from the stored tours", async () => {
     server.before = async () => {
       throw new ApiError(404);
     };
     const { list, view } = openTab();
     await list.mark(3, true);
     await settle();
+    expect(events).toEqual(["mark 3", "refresh"]);
     expect(view()).toEqual(NOTHING);
     expect(await waiting()).toEqual([]);
   });
@@ -383,8 +399,51 @@ describe("finds belong to an account", () => {
   });
 });
 
-describe("a device that can't store it", () => {
-  beforeEach(() => openBrowser(undefined));
+describe.each(["missing", "full"])("the device's storage is %s", (state) => {
+  beforeEach(async () => {
+    const db = fakeIndexedDb();
+    db.fillUp();
+    canStore = false;
+    await openBrowser(state === "full" ? db.factory : undefined);
+  });
+
+  it("offline, marked to keep: waits as long as the app is open, and is sent", async () => {
+    const { list, view } = openTab("anna", false);
+    await list.keepFound(3);
+    expect(view()).toEqual({ shown: { 3: true }, notSent: [3], notSaved: [] });
+    list.update("anna", true);
+    await settle();
+    expect(events).toEqual(["mark 3", "tours 3", "refresh"]);
+    expect(view()).toEqual(NOTHING);
+  });
+
+  it("marked to keep, and sending fails: goes on waiting", async () => {
+    server.before = async () => {
+      throw new ApiError(503);
+    };
+    const { list, view } = openTab();
+    await list.keepFound(3);
+    await settle();
+    expect(view()).toEqual({ shown: { 3: true }, notSent: [3], notSaved: [] });
+    server.before = async () => {};
+    await list.reload();
+    await settle();
+    expect([...server.found]).toEqual([3]);
+    expect(view()).toEqual(NOTHING);
+  });
+
+  it("marked to keep, and undone while it waits: nothing is sent", async () => {
+    const { list, view } = openTab("anna", false);
+    await list.keepFound(3);
+    await list.mark(3, false);
+    expect(view()).toEqual(NOTHING);
+    // An ordinary mark of the same cache doesn't inherit it.
+    await list.mark(3, true);
+    expect(view()).toEqual({ shown: {}, notSent: [], notSaved: [3] });
+    list.update("anna", true);
+    await settle();
+    expect(events).toEqual([]);
+  });
 
   it("offline: says it wasn't saved, and shows no find", async () => {
     const { list, view } = openTab("anna", false);

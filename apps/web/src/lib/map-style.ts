@@ -3,6 +3,10 @@
 
 import type { StyleSpecification } from "maplibre-gl";
 
+/** Every map view shows this, also the plain one: the routes come from OSM. */
+export const OSM_CREDIT =
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>';
+
 /**
  * The map style the app loads: the deployment's VITE_MAP_STYLE_URL, or this
  * fallback. Kept here (not in MapView) so the privacy policy can name the map
@@ -22,8 +26,7 @@ export const FALLBACK_STYLE: StyleSpecification = {
       type: "raster",
       tiles: ["https://tile.openstreetmap.org/{z}/{x}/{y}.png"],
       tileSize: 256,
-      attribution:
-        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      attribution: OSM_CREDIT,
     },
   },
   layers: [{ id: "osm", type: "raster", source: "osm" }],
@@ -33,7 +36,8 @@ export const FALLBACK_STYLE: StyleSpecification = {
  * Used while the deployment's own style can't be loaded (offline, after a
  * restart): MapLibre never finishes loading without a style, and then no route,
  * stop or position shows either. It contacts no server: without `glyphs`,
- * MapLibre 6 draws the text on the device.
+ * MapLibre 6 draws the text on the device. It has no source to carry the credit,
+ * so `MapView` adds `OSM_CREDIT`.
  */
 export const PLAIN_STYLE: StyleSpecification = {
   version: 8,

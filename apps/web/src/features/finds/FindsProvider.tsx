@@ -20,12 +20,16 @@ import { EMPTY_FINDS, FindList, type FindsState } from "./find-list.js";
 
 const RETRY_MS = 60_000;
 
-export interface Finds extends Omit<FindsState, "busy"> {
+/** These stay the same functions, so an effect that uses one runs once. */
+interface FindActions {
   /** Mark a cache as found, or take that back. */
   mark: (cacheId: number, found: boolean) => void;
-  /** Finds were put on the list outside of `mark`. */
+  /** Found, also when the device can't store it: then it waits in memory. */
+  keepFound: (cacheId: number) => void;
+  /** Finds were put on the list from outside it. */
   reload: () => void;
 }
+export interface Finds extends Omit<FindsState, "busy">, FindActions {}
 
 const FindsContext = createContext<Finds | null>(null);
 
@@ -60,16 +64,20 @@ export function FindsProvider({
     return () => clearInterval(timer);
   }, [list, busy, online]);
 
+  const [actions] = useState<FindActions>(() => ({
+    mark: (cacheId, found) => void list.mark(cacheId, found),
+    keepFound: (cacheId) => void list.keepFound(cacheId),
+    reload: () => void list.reload(),
+  }));
   const value = useMemo<Finds>(
     () => ({
       // Counting official finds only (ADR-0057), a mark made here counts nowhere.
       shown: foundSource === "official" ? EMPTY_FINDS.shown : shown,
       notSent,
       notSaved,
-      mark: (cacheId, found) => void list.mark(cacheId, found),
-      reload: () => void list.reload(),
+      ...actions,
     }),
-    [list, foundSource, shown, notSent, notSaved],
+    [actions, foundSource, shown, notSent, notSaved],
   );
   return (
     <FindsContext.Provider value={value}>{children}</FindsContext.Provider>

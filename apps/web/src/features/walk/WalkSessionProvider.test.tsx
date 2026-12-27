@@ -40,7 +40,7 @@ vi.mock("../../lib/api.js", () => ({
   listCachesByIds: (ids: readonly number[]) => listCachesByIds(ids),
 }));
 /** The account's list of finds, which sends them (`features/finds`). */
-const finds = { mark: vi.fn(), reload: vi.fn() };
+const finds = { keepFound: vi.fn(), reload: vi.fn() };
 vi.mock("../finds/FindsProvider.js", () => ({ useFinds: () => finds }));
 
 let mockOnline = true;
@@ -244,7 +244,7 @@ beforeEach(() => {
   mockUser = { id: "u1" };
   mockPosition = [5.12, 52.09];
   replanWalk.mockReset().mockResolvedValue(PLAN);
-  finds.mark.mockClear();
+  finds.keepFound.mockClear();
   finds.reload.mockClear();
   saveWalk.mockClear();
 });
@@ -284,14 +284,14 @@ describe("WalkSessionProvider (FR-T18)", () => {
     expect(
       (replanWalk.mock.calls[1]![0] as WalkReplanInput).visitedIds,
     ).toEqual([7]);
-    expect(finds.mark.mock.calls).toEqual([[7, true]]);
+    expect(finds.keepFound.mock.calls).toEqual([[7]]);
   });
 
   it("puts a Found on the list of finds offline too, once (FR-W8)", async () => {
     const view = await foundOffline();
     await become(view, { online: true });
     await act(async () => fireEvent.click(screen.getByText("end")));
-    expect(finds.mark.mock.calls).toEqual([[7, true]]);
+    expect(finds.keepFound.mock.calls).toEqual([[7]]);
   });
 
   it("resumes a stored walk after a reload", async () => {

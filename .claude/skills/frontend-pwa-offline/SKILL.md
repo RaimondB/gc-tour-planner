@@ -144,8 +144,10 @@ Each rule below is a real incident that cost UAT round-trips.
   pure reducer. The server is stateless, so the record must be complete enough
   to replan from. Offline, the walk keeps working on-device: the deadline guard
   is computed locally. Don't move walk state into `App` `useState` or router state.
-- **A find goes through the one list, `useFinds().mark`** (FR-W8), wherever it is
-  marked and online too. Never call the finds API, `cachesChanged` after a find,
+- **A find goes through the one list, `useFinds()`** (FR-W8), wherever it is
+  marked and online too: `mark` for a button that can say "Not saved.",
+  `keepFound` where the find is logged as well (the walk). Test a screen that
+  keeps its own state together with the real list, not only with a stand-in. Never call the finds API, `cachesChanged` after a find,
   or a store of your own from a screen: the list sends, refreshes once and keeps
   a sent find shown until the lists are back. "Not sent yet." means offline or
   failed, so online it goes away *before* the request is sent: in a browser test,

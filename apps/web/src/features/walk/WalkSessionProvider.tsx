@@ -107,7 +107,7 @@ export function WalkSessionProvider({
   const { user } = useAuth();
   const location = useLocation();
   const online = useOnline();
-  const { mark: markFind, reload: reloadFinds } = useFinds();
+  const { keepFound, reload: reloadFinds } = useFinds();
   const [session, setSession] = useState<WalkSession | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const [replanning, setReplanning] = useState(false);
@@ -309,7 +309,7 @@ export function WalkSessionProvider({
 
   const log = useCallback(
     (cacheId: number, outcome: Outcome) => {
-      if (outcome === "found") markFind(cacheId, true);
+      if (outcome === "found") keepFound(cacheId);
       dispatch({
         type: "logged",
         cacheId,
@@ -318,7 +318,7 @@ export function WalkSessionProvider({
       });
       void replan();
     },
-    [dispatch, markFind, replan],
+    [dispatch, keepFound, replan],
   );
 
   /**

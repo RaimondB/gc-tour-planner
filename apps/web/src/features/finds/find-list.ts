@@ -60,8 +60,11 @@ export class FindList {
   private online = false;
   /** As in the store, with a tap that is being stored already in it. */
   private stored = new Map<number, WaitingFind>();
-  /** Taps the device couldn't store, while online: they are sent from here. */
-  private unstored = new Map<number, WaitingFind>();
+  /**
+   * Taps the device couldn't store: they are sent from here. When that fails,
+   * only a `kept` one goes on waiting.
+   */
+  private unstored = new Map<number, WaitingFind & { kept?: true }>();
   private sent = new Map<number, SentFind>();
   private failed = new Set<number>();
   private notSaved = new Set<number>();
@@ -132,21 +135,46 @@ export class FindList {
     void this.send();
   };
 
-  /** A tap on "Mark as found" or "Unmark as found". */
+  /**
+   * A tap on "Mark as found" or "Unmark as found". When the device can't store
+   * it, it is sent now or it doesn't count, and the user is told.
+   */
   mark = async (cacheId: number, found: boolean): Promise<void> => {
+    // Offline only what waits can be unmarked: an older find may be official.
+    if (!found && !this.online && !this.waiting().has(cacheId)) return;
+    await this.record(cacheId, found, (find) => {
+      if (this.online && find) this.unstored.set(cacheId, find);
+      else this.notSaved.add(cacheId);
+    });
+  };
+
+  /**
+   * A find that is logged elsewhere too, as in a walk. When the device can't
+   * store it, it waits here until it is sent, as long as the app is open.
+   */
+  keepFound = async (cacheId: number): Promise<void> => {
+    await this.record(cacheId, true, (find) => {
+      if (find) this.unstored.set(cacheId, { ...find, kept: true });
+    });
+  };
+
+  /** `notStored` decides about a tap that the device couldn't store. */
+  private async record(
+    cacheId: number,
+    found: boolean,
+    notStored: (find: WaitingFind | undefined) => void,
+  ): Promise<void> {
     const { account } = this;
     if (account === null) return;
     const before = this.waiting().get(cacheId);
-    // Offline only what waits can be unmarked: an older find may be official.
-    if (!found && !before && !this.online) return;
+    const next = nextWaitingFind(before, found);
     this.failed.delete(cacheId);
     this.notSaved.delete(cacheId);
     if (this.unstored.has(cacheId)) {
-      set(this.unstored, cacheId, nextWaitingFind(before, found));
+      set(this.unstored, cacheId, next);
       this.show();
       return this.send();
     }
-    const next = nextWaitingFind(before, found);
     set(this.stored, cacheId, next);
     this.storing += 1;
     this.show();
@@ -156,12 +184,11 @@ export class FindList {
     if (ok) this.tell({ account });
     else {
       set(this.stored, cacheId, before);
-      if (this.online && next) this.unstored.set(cacheId, next);
-      else this.notSaved.add(cacheId);
+      notStored(next);
       this.show();
     }
     await this.reload();
-  };
+  }
 
   /** Send what waits, and refresh what an earlier refresh didn't. */
   send = async (): Promise<void> => {
@@ -186,6 +213,8 @@ export class FindList {
   private async sendAll(account: string, tried: Set<string>): Promise<void> {
     await underLock(`gctp-finds:${account}`, async () => {
       const done = new Map<number, WaitingFind>();
+      /** What the server took, for the stored tours. */
+      const finds = new Map<number, boolean>();
       const isCurrent = () => account === this.account;
       while (isCurrent() && this.online) {
         // Read again each time: another tab may have sent or changed it.
@@ -201,9 +230,11 @@ export class FindList {
             ? this.tryUnstored(id, find)
             : markFindTried(account, id, find.at),
         );
-        if (result === "sent") done.set(id, find);
+        const isDone = result === "sent" || result === "gone";
+        if (isDone) done.set(id, find);
+        if (result === "sent") finds.set(id, find.found);
         if (!isCurrent()) break;
-        if (result === "sent") {
+        if (isDone) {
           this.sent.set(id, { found: find.found, at: find.at });
           this.failed.delete(id);
           if (this.unstored.get(id)?.at === find.at) this.unstored.delete(id);
@@ -215,10 +246,12 @@ export class FindList {
         if (result === "no-answer") break;
       }
       if (done.size === 0) return;
-      const finds = new Map([...done].map(([id, f]) => [id, f.found]));
-      await timeLimit()(storeFindsInTours(account, finds));
+      if (finds.size > 0) await timeLimit()(storeFindsInTours(account, finds));
       for (const [id, { at }] of done) await removeSentFind(account, id, at);
-      this.tell({ account, sent: [...finds] });
+      this.tell({
+        account,
+        sent: [...done].map(([id, find]) => [id, find.found]),
+      });
       const left = await loadWaitingFinds(account);
       if (left && isCurrent() && this.storing === 0) this.stored = left;
       this.show();
@@ -231,10 +264,13 @@ export class FindList {
     return true;
   }
 
-  /** It waits in the list, or, when it isn't stored, it is lost. */
+  /** It goes on waiting, or, when nothing keeps it, it is lost. */
   private fail(id: number): void {
-    if (this.unstored.delete(id)) this.notSaved.add(id);
-    else if (this.stored.has(id)) this.failed.add(id);
+    const unstored = this.unstored.get(id);
+    if (unstored && !unstored.kept) {
+      this.unstored.delete(id);
+      this.notSaved.add(id);
+    } else if (unstored || this.stored.has(id)) this.failed.add(id);
   }
 
   private async refreshSent(): Promise<void> {

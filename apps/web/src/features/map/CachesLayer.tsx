@@ -19,6 +19,7 @@ import {
   listCaches,
   type ListCachesParams,
 } from "../../lib/api.js";
+import { loadThroughRefreshes } from "../../lib/refresh.js";
 import type { TourCacheStatus } from "@gctp/shared/tours";
 import type { FoundSource } from "@gctp/shared/auth";
 import { useFinds } from "../finds/FindsProvider.js";
@@ -1046,12 +1047,11 @@ export function CachesLayer({
 
       const loadDetail = () => {
         detailState = "loading";
-        void queryClient
-          .fetchQuery({
-            queryKey: ["cache-detail", id],
-            queryFn: () => fetchCacheDetail(id),
-            gcTime: 60_000,
-          })
+        void loadThroughRefreshes(queryClient, {
+          queryKey: ["cache-detail", id],
+          queryFn: () => fetchCacheDetail(id),
+          gcTime: 60_000,
+        })
           .then((d) => {
             detail = d;
             detailState = "done";

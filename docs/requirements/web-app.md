@@ -137,11 +137,11 @@ See [design/frontend.md](../design/frontend.md) and
   - **At once.** The cache fades, and the number still to find of the open tour changes, before anything is sent. The app sends the change by itself: right away when online, otherwise on connecting or on opening the app again. My Tours counts it once it is sent.
   - **What the user sees while a change waits,** offline or after sending failed:
     - in the cache window: "Not sent yet.";
-    - in the panel of the open tour: "1 change not sent yet.", "2 changes not sent yet.", counting that tour's caches.
-  - **Taking it back.** A find that still waits can be unmarked. Unmarking an older find could remove an official one, so it needs a connection: the button is off, with "Unmarking needs a connection."
+    - at the top of the open tour's panel, under the distance and time: "1 change not sent yet.", "2 changes not sent yet.", counting that tour's caches.
+  - **Taking it back.** A find that still waits can be unmarked. Unmarking an older find could remove an official one, so it needs a connection: the button is off, with "Unmarking needs a connection." The second tap of a quick double tap is ignored, so it doesn't take the find back.
   - **Sending failed while online.** The app tries again every minute as long as it is open. A find the server refuses doesn't hold up the others. Only a cache the account no longer has is dropped, without a message.
-  - **Waiting.** The changes wait on the device, for the account that made them, also after signing out or when the session has ended. Before sending, the app confirms with the server that this account is signed in. With two tabs open each change is sent once.
-  - **The device can't store it.** Online the change is sent all the same. Offline it doesn't count, and the window says "Not saved. Try again when you’re online."
+  - **Waiting.** The changes wait on the device, for the account that made them, also after signing out or when the session has ended. Before sending, the app confirms with the server that this account is signed in. With two tabs open one of them sends it. When the app is closed while it sends a change, it can send that change again later; the server ends up with the user's last choice.
+  - **The device can't store it,** because its storage is full or switched off. Online the change is sent all the same. Offline it doesn't count, and the window says "Not saved. Try again when you’re online." *Found* in an ad-hoc walk isn't refused: it counts, waits as long as the app stays open, and is sent then.
   - **Counting official finds only** ([FR-I23](ingest.md)): the button is off. The choice is remembered on the device for the account, so that also holds after an offline restart.
   - **Details of a cache** aren't kept on the device: "Details need a connection."
 

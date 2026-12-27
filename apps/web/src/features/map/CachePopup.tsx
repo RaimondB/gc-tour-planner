@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useState, type JSX } from "react";
+import { useId, useState, type JSX } from "react";
 import { classifyMulti } from "@gctp/shared/caches";
 import type { CacheType, FindSource } from "@gctp/shared/caches";
 import type { FoundSource } from "@gctp/shared/auth";
@@ -215,6 +215,7 @@ export function CachePopup({
   const gone = unavailable === "missing";
   const findIsSent = foundByMe && !notSent;
   const cantUnmark = !online && findIsSent && !officialOnly;
+  const findNoteId = useId();
   const [clearingSolved, setClearingSolved] = useState(false);
   const unknown = loadingDetail && !detailNeedsConnection ? "…" : "?";
   const findNote = notSaved
@@ -406,8 +407,14 @@ export function CachePopup({
           <button
             type="button"
             className={`cache-popup__btn${foundByMe ? " cache-popup__btn--unmark" : ""}`}
-            onClick={onToggleFound}
-            disabled={officialOnly || cantUnmark}
+            onClick={(e) => {
+              // Not the second tap of a double tap: it would undo the first.
+              if (!cantUnmark && e.detail < 2) onToggleFound();
+            }}
+            disabled={officialOnly}
+            // Still focusable: it can switch off while the user is on it.
+            aria-disabled={cantUnmark || undefined}
+            aria-describedby={findNote ? findNoteId : undefined}
             title={
               officialOnly
                 ? "You count official finds only (Account): found status comes from geocaching.com and Adventure Lab."
@@ -417,7 +424,7 @@ export function CachePopup({
             {foundByMe ? "Unmark as found" : "Mark as found"}
           </button>
           {/* Always there: a screen reader only announces a change of its text. */}
-          <div className="cache-popup__find-note" role="status">
+          <div id={findNoteId} className="cache-popup__find-note" role="status">
             {findNote}
           </div>
         </>

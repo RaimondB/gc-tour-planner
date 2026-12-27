@@ -17,6 +17,7 @@ interface MapOptions {
   style: string | { sources: object };
   center: [number, number];
   zoom: number;
+  attributionControl?: { compact?: boolean; customAttribution?: string };
 }
 let loadsByItself = true;
 class FakeMap {
@@ -28,8 +29,10 @@ class FakeMap {
   center: [number, number];
   zoom: number;
   readonly givenStyle: MapOptions["style"];
+  readonly credit: MapOptions["attributionControl"];
   constructor(opts: MapOptions) {
     this.givenStyle = opts.style;
+    this.credit = opts.attributionControl;
     this.center = opts.center;
     this.zoom = opts.zoom;
     // Fire `load` asynchronously like the real map so `ready` flips true.
@@ -366,6 +369,18 @@ describe("the deployment's own map style", () => {
     act(() => lastMap!.fire("style.load"));
     await pass(120_000);
     expect(fetchStyle).toHaveBeenCalledTimes(2);
+  });
+
+  it("credits OpenStreetMap on the plain map too, never folded away", () => {
+    render(<MapView online={false} />);
+    // This style brings its own credit.
+    expect(lastMap!.credit).toEqual({ compact: false });
+    act(() => lastMap!.fire("error", { error: { message: "offline" } }));
+    expect(isPlain()).toBe(true);
+    expect(lastMap!.credit?.compact).toBe(false);
+    const credit = document.createElement("p");
+    credit.innerHTML = lastMap!.credit?.customAttribution ?? "";
+    expect(credit.textContent).toBe("© OpenStreetMap contributors");
   });
 
   it("doesn't answer at all: a plain map after 10 seconds", async () => {

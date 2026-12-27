@@ -8,7 +8,11 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { MapContext, isMapStyleLive, type MapApi } from "./MapContext.js";
 import { exposeMapForE2E } from "../../lib/test-helpers.js";
 import { deviceKey, readStored } from "../../lib/account-storage.js";
-import { mapStyleSource, PLAIN_STYLE } from "../../lib/map-style.js";
+import {
+  mapStyleSource,
+  OSM_CREDIT,
+  PLAIN_STYLE,
+} from "../../lib/map-style.js";
 
 // maplibre-gl 6 is ESM-only and derives its worker URL from `import.meta.url` at
 // runtime, which the bundler can't see: without this the production build has no
@@ -169,6 +173,11 @@ export function MapView({
       style: styleSource,
       center: startCamera?.center ?? initialCenter,
       zoom: startCamera?.zoom ?? initialZoom,
+      // Always the full credit, never folded into a button.
+      attributionControl: {
+        compact: false,
+        ...(plain ? { customAttribution: OSM_CREDIT } : {}),
+      },
       // Keep the WebGL backbuffer readable so we can snapshot the canvas
       // (map.getCanvas().toBlob) for a saved tour's small image (FR-W4).
       // Small always-on memory cost; required because the buffer is otherwise

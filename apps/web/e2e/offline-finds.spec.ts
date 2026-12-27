@@ -8,6 +8,7 @@ import { goOffline, goOnline, knowsConnection } from "./connection.js";
 import { importBeforeOpening } from "./import-files.js";
 import {
   closeCacheWindow,
+  expectMapCredit,
   foundOnMap,
   look,
   openCacheWindow,
@@ -167,6 +168,8 @@ for (const [size, hideFound, use] of [
         "You’re offline. You can open your tours and mark finds, but not plan.",
       );
 
+      await expectMapCredit(page);
+
       const popup = await openWindowOf(page, "GCOFF03");
       await expect(popup).toContainText("Details need a connection.");
       await popup.getByRole("button", { name: "Mark as found" }).click();
@@ -174,6 +177,8 @@ for (const [size, hideFound, use] of [
       await expect(popup).toContainText("Not sent yet.");
       await expect(stillToFind(page)).toContainText("3 of 4");
       await expect(waitingNote(page)).toHaveText("1 change not sent yet.");
+      // By the distance and time, so without scrolling.
+      await expect(waitingNote(page)).toBeInViewport({ ratio: 1 });
       expect(sent).toEqual([]);
       if (size === "desktop") {
         await auditScreen(page, "tour-offline-find-waits");
@@ -279,6 +284,37 @@ test("the wrong stop, unmarked while offline, stays not found; an older find sta
       GCOFF04: 0,
     });
   expect(sent).toEqual([]);
+
+  // Switching off under a keyboard user leaves them where they were.
+  const unmark = popup.getByRole("button", { name: "Unmark as found" });
+  await unmark.focus();
+  await goOffline(page);
+  await expect(unmark).toBeDisabled();
+  await expect(unmark).toBeFocused();
+  await expect(unmark).toHaveAccessibleDescription(
+    "Unmarking needs a connection.",
+  );
+});
+
+test("slow details appear, also when the cache is marked and unmarked meanwhile", async ({
+  page,
+}, info) => {
+  test.setTimeout(90_000);
+  await prepare(page, info, false);
+  await openTour(page);
+  await page.route(/\/api\/caches\/\d+$/, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 6_000));
+    await route.continue().catch(() => {});
+  });
+  const sent = sends(page);
+  const popup = await openWindowOf(page, "GCOFF03");
+  await expect(popup).toContainText("Loading details…");
+  await popup.getByRole("button", { name: "Mark as found" }).click();
+  await expect.poll(() => sent.length).toBe(1);
+  await popup.getByRole("button", { name: "Unmark as found" }).click();
+  await expect.poll(() => sent.length).toBe(2);
+  await expect(popup).toContainText("D 1.5 / T 2", { timeout: 20_000 });
+  await expect(popup).not.toContainText("Details need a connection.");
 });
 
 test("online, but sending fails: the stop stays faded, and it is tried again every minute", async ({

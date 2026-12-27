@@ -3,7 +3,7 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { cachesChanged } from "./refresh.js";
+import { cachesChanged, loadThroughRefreshes } from "./refresh.js";
 
 // The complete list, written out: each once, and nothing else.
 describe("cachesChanged", () => {
@@ -70,6 +70,45 @@ describe("cachesChanged", () => {
     expect(await refreshed).toBe(true);
     expect(shown()).toBe("after");
     stop();
+  });
+
+  it("who waits for one load gets the answer, however often it is restarted", async () => {
+    const qc = new QueryClient();
+    const answers: ((v: string) => void)[] = [];
+    const details = loadThroughRefreshes(qc, {
+      queryKey: ["cache-detail", 7],
+      queryFn: () => new Promise<string>((resolve) => answers.push(resolve)),
+    });
+    for (let times = 2; times <= 4; times++) {
+      await soon();
+      void cachesChanged(qc, 7);
+      await soon();
+      expect(answers).toHaveLength(times);
+    }
+    answers.at(-1)!("after");
+    expect(await details).toBe("after");
+  });
+
+  it("a load ended for good isn't asked again, as when the account changes", async () => {
+    const qc = new QueryClient();
+    const queryFn = vi.fn(() => new Promise<string>(() => {}));
+    const load = loadThroughRefreshes(qc, {
+      queryKey: ["cache-detail", 7],
+      queryFn,
+    });
+    const ended = expect(load).rejects.toThrow();
+    await soon();
+    await qc.cancelQueries();
+    await ended;
+    expect(queryFn).toHaveBeenCalledTimes(1);
+  });
+
+  it("who waits for one load hears that it failed", async () => {
+    const load = loadThroughRefreshes(new QueryClient(), {
+      queryKey: ["cache-detail", 7],
+      queryFn: () => Promise.reject(new Error("503")),
+    });
+    await expect(load).rejects.toThrow("503");
   });
 
   it("says whether everything on screen is back", async () => {

@@ -90,6 +90,11 @@ with a follow-up ADR.
   - One tab sends at a time, under a browser lock (Web Locks), with a time limit
     on every request. A sent change leaves the list only if it hasn't changed
     meanwhile. An unmark is sent too when its mark may have reached the server.
+    An app closed while sending can send the same change again later. That is
+    harmless: marking and unmarking say what the state should be.
+  - Without room on the device, a tap in the cache window is sent now or refused.
+    A find of an ad-hoc walk is kept in memory instead, because the walk itself
+    has it logged as found.
   - The screens lay the list over what they loaded. After sending, the order is
     fixed: the stored tours, then the list, then one refresh with `cachesChanged`.
     A sent find stays shown until that refresh is back, or it would look unfound

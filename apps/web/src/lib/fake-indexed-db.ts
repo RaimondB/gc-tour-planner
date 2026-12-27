@@ -5,7 +5,8 @@
  * Test-only in-memory IndexedDB. Enough of the API for the code that uses it:
  * requests run in the order they were made, keys sort as in a browser, and a
  * transaction writes only in "readwrite" mode and completes after its last
- * request. Left out: indexes, versions, nested key paths, abort and roll-back.
+ * request. A put on a full device aborts it. Left out: indexes, versions, nested
+ * key paths and undoing what an aborted transaction had written before.
  */
 type Key = number | string | Key[];
 interface Row {
@@ -25,6 +26,7 @@ interface FakeRequest {
 interface FakeTransaction {
   objectStore: () => unknown;
   oncomplete?: () => void;
+  onabort?: () => void;
 }
 interface Range {
   lower: Key;
@@ -70,18 +72,26 @@ function transaction(
   store: Store,
   writable: boolean,
   live: boolean,
+  isFull: () => boolean,
 ): FakeTransaction {
   let waiting = 0;
+  let aborted = false;
   const ask = (run: () => unknown): FakeRequest => {
-    if (!live) return {};
+    if (!live || aborted) return {};
     waiting += 1;
     return request(run, () => {
       waiting -= 1;
-      if (waiting === 0) tx.oncomplete?.();
+      if (waiting === 0 && !aborted) tx.oncomplete?.();
     });
   };
+  const askPut = (run: () => unknown): FakeRequest => {
+    if (!isFull()) return ask(run);
+    aborted = true;
+    queueMicrotask(() => tx.onabort?.());
+    return {};
+  };
   const tx: FakeTransaction = {
-    objectStore: () => objectStore(store, writable, ask),
+    objectStore: () => objectStore(store, writable, ask, askPut),
   };
   return tx;
 }
@@ -90,6 +100,7 @@ function objectStore(
   { rows, keyPath }: Store,
   writable: boolean,
   ask: (run: () => unknown) => FakeRequest,
+  askPut: (run: () => unknown) => FakeRequest,
 ) {
   const inside = (range?: Range) =>
     rows.filter(
@@ -111,7 +122,7 @@ function objectStore(
         ? (value as Record<string, unknown>)[keyPath]
         : givenKey;
       const row = { key: valid(key), value: structuredClone(value) };
-      return ask(() => {
+      return askPut(() => {
         remove(row.key);
         rows.push(row);
         rows.sort((a, b) => compare(a.key, b.key));
@@ -144,6 +155,7 @@ export function fakeIndexedDb() {
   const databases = new Map<string, Map<string, Store>>();
   /** Transactions that may still write before the app is closed. */
   let writesLeft = Infinity;
+  let full = false;
   const open = (name: string) =>
     request((req) => {
       const isNew = !databases.has(name);
@@ -160,7 +172,7 @@ export function fakeIndexedDb() {
           const writable = mode === "readwrite";
           const live = writesLeft > 0;
           if (writable) writesLeft -= 1;
-          return transaction(store, writable, live);
+          return transaction(store, writable, live, () => full);
         },
       };
       req.result = db;
@@ -175,6 +187,10 @@ export function fakeIndexedDb() {
         upper: valid(upper),
       }),
     } as unknown as typeof IDBKeyRange,
+    /** From now on the device has no room for anything more. */
+    fillUp: () => {
+      full = true;
+    },
     /** The keys of everything that is stored. */
     keys: () =>
       [...databases.values()].flatMap((stores) =>

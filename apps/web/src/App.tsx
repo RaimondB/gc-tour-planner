@@ -7,6 +7,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type JSX,
 } from "react";
 import type * as maplibregl from "maplibre-gl";
@@ -2018,6 +2019,7 @@ export default function App(): JSX.Element {
               </button>
             )}
           </div>
+          {viewingOpenedTour && <NotSentNote cacheIds={openedCacheIds} />}
           {!toldInNotice && notPlanned}
           <div className="button-row">
             <a
@@ -2330,10 +2332,7 @@ export default function App(): JSX.Element {
         />
         {planRefusal && <p className="error">{planRefusal.message}</p>}
         {viewingOpenedTour && openedDetail && (
-          <>
-            <TourFindStatus tour={openedDetail} />
-            <NotSentNote cacheIds={openedCacheIds} />
-          </>
+          <TourFindStatus tour={openedDetail} />
         )}
         {viewingOpenedTour && openedDetail && (
           <TourCacheNotice
@@ -2614,7 +2613,10 @@ export default function App(): JSX.Element {
       </div>
 
       <div className="app-body">
-        <main className="app-main">
+        <main
+          className="app-main"
+          style={{ "--map-covered": `${mapBottomInset}px` } as CSSProperties}
+        >
           <MapView
             initialCenter={viewport?.center ?? params.center}
             initialZoom={viewport?.zoom ?? zoomForRadius(params.radiusM)}

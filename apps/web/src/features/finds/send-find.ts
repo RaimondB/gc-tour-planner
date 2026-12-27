@@ -12,12 +12,13 @@ import {
 export const SEND_LIMIT_MS = 15_000;
 
 /**
- * - `sent`: done with. Also when the account no longer has the cache (404).
+ * - `sent`: the server has it.
+ * - `gone`: the account no longer has the cache (404), so the find is dropped.
  * - `changed`: the user changed or undid it just before; nothing was sent.
  * - `refused`: it waits, but another find may still go through.
  * - `no-answer`: no connection, or someone else is signed in. All finds wait.
  */
-export type SendResult = "sent" | "changed" | "refused" | "no-answer";
+export type SendResult = "sent" | "gone" | "changed" | "refused" | "no-answer";
 
 /**
  * Send a find of `account`, or take it back. The server confirms the account
@@ -43,7 +44,7 @@ export async function sendFind(
     } catch (err) {
       if (!(err instanceof ApiError)) return "no-answer";
       if (err.status === 404)
-        return (await isSignedIn()) ? "sent" : "no-answer";
+        return (await isSignedIn()) ? "gone" : "no-answer";
       // Signed out meanwhile, or too many requests: the next one fares no better.
       return err.status === 401 || err.status === 429 ? "no-answer" : "refused";
     }

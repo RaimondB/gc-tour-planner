@@ -1,7 +1,11 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { QueryClient } from "@tanstack/react-query";
+import {
+  CancelledError,
+  type FetchQueryOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 
 export const TOUR_FOOTPRINTS_KEY = ["tour-footprints"] as const;
 /** Every tour's walks; one tour's have its id behind this. */
@@ -45,9 +49,28 @@ export async function cachesChanged(
 }
 
 /**
+ * `fetchQuery` for who waits for the answer itself. A refresh on the way cuts
+ * the load short (silently) and starts it again; this then waits for the new
+ * load. Any other cut ends it, such as another account signing in.
+ */
+export async function loadThroughRefreshes<T>(
+  qc: QueryClient,
+  query: FetchQueryOptions<T>,
+): Promise<T> {
+  for (;;) {
+    try {
+      return await qc.fetchQuery(query);
+    } catch (err) {
+      if (!(err instanceof CancelledError && err.silent)) throw err;
+    }
+  }
+}
+
+/**
  * A load on its way may bring an answer from before the change. Refreshing
  * only restarts it when it is on screen and has data already; a first load
- * would go on. Who waits for that load gets the new answer.
+ * would go on. A component on screen gets the new answer by itself; who waits
+ * for the load needs `loadThroughRefreshes`.
  */
 function restartLoads(qc: QueryClient, queryKey: readonly unknown[]): void {
   for (const query of qc.getQueryCache().findAll({ queryKey })) {

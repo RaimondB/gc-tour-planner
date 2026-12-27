@@ -42,6 +42,30 @@ export async function look(
   );
 }
 
+/**
+ * "© OpenStreetMap contributors" is written out on the map, and nothing lies
+ * over it: at both ends and in the middle.
+ */
+export async function expectMapCredit(page: Page): Promise<void> {
+  const credit = page.locator(".map-view .maplibregl-ctrl-attrib");
+  await expect(credit).toHaveText(/© OpenStreetMap contributors/, {
+    timeout: 15_000,
+  });
+  await expect
+    .poll(() =>
+      credit.evaluate((el) => {
+        const { left, right, top, bottom, width } = el.getBoundingClientRect();
+        return (
+          width > 100 &&
+          [left + 4, (left + right) / 2, right - 4].every((x) =>
+            el.contains(document.elementFromPoint(x, (top + bottom) / 2)),
+          )
+        );
+      }),
+    )
+    .toBe(true);
+}
+
 /** Tap a cache that is in view, once it is drawn; returns its window. */
 export async function openCacheWindow(
   page: Page,

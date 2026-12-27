@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CachePopup } from "./CachePopup.js";
 
 afterEach(cleanup);
@@ -124,10 +124,33 @@ describe("CachePopup — finds that wait", () => {
     expect(note()).toBe("Not sent yet.");
   });
 
-  it("offline: an older find can't be unmarked, and says why", () => {
-    render(<CachePopup {...base} online={false} foundByMe />);
-    expect(button("Unmark as found").disabled).toBe(true);
-    expect(note()).toBe("Unmarking needs a connection.");
+  it("offline: an older find can't be unmarked, and the button says why", () => {
+    const toggle = vi.fn();
+    const props = { ...base, foundByMe: true, onToggleFound: toggle };
+    const { rerender } = render(<CachePopup {...props} online={false} />);
+    const unmark = button("Unmark as found");
+    // Not `disabled`: a browser takes the focus away from such a button.
+    expect(unmark.disabled).toBe(false);
+    expect(unmark.getAttribute("aria-disabled")).toBe("true");
+    const reason = unmark.getAttribute("aria-describedby")!;
+    expect(document.getElementById(reason)?.textContent).toBe(
+      "Unmarking needs a connection.",
+    );
+    fireEvent.click(unmark);
+    expect(toggle).not.toHaveBeenCalled();
+
+    rerender(<CachePopup {...props} />);
+    expect(unmark.hasAttribute("aria-disabled")).toBe(false);
+    fireEvent.click(unmark);
+    expect(toggle).toHaveBeenCalledTimes(1);
+  });
+
+  it("the second tap of a quick double tap doesn't take the find back", () => {
+    const toggle = vi.fn();
+    render(<CachePopup {...base} onToggleFound={toggle} />);
+    fireEvent.click(button("Mark as found"), { detail: 1 });
+    fireEvent.click(button("Mark as found"), { detail: 2 });
+    expect(toggle).toHaveBeenCalledTimes(1);
   });
 
   it("online: says it only when the sending failed", () => {
