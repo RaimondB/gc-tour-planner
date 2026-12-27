@@ -22,15 +22,16 @@ export interface AuthConfig {
    * production (the factory throws), mirroring the old DevUserMiddleware.
    */
   devBypass: boolean;
-  /** HS256 secret for signing the OAuth `state` (and any future short tokens). */
-  sessionSecret: string;
   /** `Secure` flag on auth cookies. Defaults to isProduction; overridable. */
   cookieSecure: boolean;
   /** Optional cookie domain (e.g. ".example.com"); undefined = host-only. */
   cookieDomain: string | undefined;
-  /** Where the OAuth callback sends the browser after a successful sign-in. */
+  /**
+   * Where the OAuth callback sends the browser after a successful sign-in. One
+   * that isn't completed goes to `/login` on the same site.
+   */
   postLoginRedirect: string;
-  /** null when Google OAuth is not configured (the routes then 503). */
+  /** null when Google OAuth is not configured (starting it then gives a 503). */
   google: GoogleOAuthConfig | null;
   /**
    * Cloudflare Turnstile secret for verifying the register challenge (FR-P5,
@@ -62,13 +63,6 @@ export function loadAuthConfig(config: ConfigService): AuthConfig {
     );
   }
 
-  const sessionSecret = config.get<string>("AUTH_SESSION_SECRET") ?? "";
-  if (!sessionSecret && isProduction) {
-    throw new Error(
-      "AUTH_SESSION_SECRET is required in production (signs the OAuth state).",
-    );
-  }
-
   const cookieSecureRaw = config.get<string>("AUTH_COOKIE_SECURE");
   const cookieSecure =
     cookieSecureRaw === undefined ? isProduction : bool(cookieSecureRaw);
@@ -84,8 +78,6 @@ export function loadAuthConfig(config: ConfigService): AuthConfig {
   return {
     isProduction,
     devBypass,
-    // Fall back to an ephemeral dev secret only outside production (guarded above).
-    sessionSecret: sessionSecret || "dev-insecure-session-secret",
     cookieSecure,
     cookieDomain: config.get<string>("AUTH_COOKIE_DOMAIN") || undefined,
     postLoginRedirect: config.get<string>("OAUTH_POST_LOGIN_REDIRECT") ?? "/",

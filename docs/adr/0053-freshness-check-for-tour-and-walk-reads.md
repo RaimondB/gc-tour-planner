@@ -24,9 +24,13 @@ the client already has it.
 
 1. **Data version** (`FreshnessRepository.version`): per user, one query of
    aggregates over their own rows — tours and walks: row count (deletes) and
-   `max(updated_at)`; finds: count and latest `found_at` (a walk's outcomes
-   follow them); caches: latest data date (outcomes leave "not synced yet"
-   with it). `tours.updated_at` and `activities.updated_at` (migration
+   `max(updated_at)`; finds: count, latest `found_at` (a walk's outcomes
+   follow them) and how many were marked by hand (an official find that takes
+   one over changes only its source); caches: count, latest data date
+   (outcomes leave "not synced yet" with it), when an import last wrote one
+   (an older file can archive a cache without moving the latest data date)
+   and how many are probably archived; and the user's choice of which finds
+   count. `tours.updated_at` and `activities.updated_at` (migration
    `1790100000004`) are set by a trigger on every UPDATE, with
    `clock_timestamp()`, so no write path can forget them.
 2. **Tag:** a hash of the API's boot id, the user and that version, sent as a

@@ -21,6 +21,12 @@ describe("dropReasonCopy", () => {
     expect(copy).not.toMatch(/distance/);
   });
 
+  it("names the limit, also for a cache that is no Adventure Lab", () => {
+    expect(dropReasonCopy("candidate-cap")).toBe(
+      "Skipped: a tour holds up to 50 caches.",
+    );
+  });
+
   it("omits the hint when no minutes are known", () => {
     expect(dropReasonCopy("time")).toBe("Skipped to fit your time available.");
   });

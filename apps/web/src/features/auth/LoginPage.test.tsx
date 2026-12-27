@@ -17,9 +17,10 @@ import type { JSX, ReactNode } from "react";
 // Stub the router so the page can render without a full RouterProvider: we only
 // need `useNavigate` (asserted) and a `Link` that renders an anchor.
 const navigate = vi.fn();
+let search = {};
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
-  useSearch: () => ({}),
+  useSearch: () => search,
   Link: ({
     to,
     children,
@@ -90,6 +91,7 @@ describe("LoginPage", () => {
 
   beforeEach(() => {
     navigate.mockClear();
+    search = {};
     fetchMock = vi.fn();
     vi.stubGlobal("fetch", fetchMock);
   });
@@ -149,5 +151,21 @@ describe("LoginPage", () => {
 
     await screen.findByText("Invalid email or password.");
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it("says that Google sign-in wasn't completed, until the form is sent", async () => {
+    search = { google: "failed" };
+    fetchMock
+      .mockResolvedValueOnce(jsonResponse({ message: "no" }, 401)) // /auth/me
+      .mockReturnValueOnce(new Promise(() => {})); // /auth/login, no answer yet
+
+    renderLogin();
+    await waitForAnonymous();
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Google sign-in wasn't completed. Please try again.",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
   });
 });

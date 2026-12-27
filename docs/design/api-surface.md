@@ -282,13 +282,23 @@ const PlanInput = z.object({
 });
 
 const PlanLoopInput = z.object({
-  cacheIds: z.array(z.number().int().positive()).min(2).max(50),
+  // Of more than 50 (MAX_LOOP_CACHES), or with an Adventure Lab among them, the
+  // server chooses: caches linked on foot, from the centre outward. The others
+  // come back as `candidate-cap` or `unreachable` drops (FR-T3.1). Refused with
+  // 400 and the reason when fewer than two can be chosen.
+  // POST /tours/parking-options takes the same number and, of more than 50,
+  // looks at the same ones, given the same completeAdventuresOnly (default
+  // true) and maxLinkMeters (default 1500).
+  cacheIds: z.array(z.number().int().positive()).min(2).max(2_000),
   distanceBudgetMeters: z.number().int().positive().max(25_000).default(8_000),
   timeBudgetMinutes: z.number().int().positive().max(720).optional(),
   timePerCacheMinutes: z.number().int().nonnegative().max(120).default(5),
   // FR-SF7: extra minutes per cache that needs equipment. Both planners add
   // this to result.totals.visitMinutes when hasToolRequirement(cache) is true.
   toolBonusMinutes: z.number().int().nonnegative().max(60).default(5),
+  // FR-I16. True: the server adds the other stages still to find of each lab,
+  // and a lab goes in whole or not at all. False: exactly the stages in cacheIds.
+  completeAdventuresOnly: z.boolean().default(true),
   startPreference: z
     .enum([
       "parking-waypoint",
@@ -298,7 +308,7 @@ const PlanLoopInput = z.object({
     ])
     .default("parking-waypoint"),
   userSuppliedStart: z.tuple([z.number(), z.number()]).optional(),
-  // Pre-trim cap (drops caches whose primary-route marginal exceeds it).
+  // Farthest that two caches may be apart on foot to link (FR-T13).
   maxLinkMeters: z.number().int().min(200).max(5000).default(1500),
   // Post-leg-pick fringe-trim threshold (see FR-T8 in requirements).
   fringeTrimMeters: z.number().int().min(100).max(3000).default(500),
@@ -321,7 +331,7 @@ type PlanResult = {
   orderedCacheIds: number[];
   // Caches the planner deliberately removed for tour quality — pre-trim
   // (maxLinkMeters) + post-leg-pick fringe trim (fringeTrimMeters,
-  // overlap-based). The UI renders these as gray-x markers so the user
+  // overlap-based). The UI gives these a gray marker so the user
   // can see what was skipped.
   droppedCacheIds: number[];
   polyline: GeoJsonLineString;
@@ -639,13 +649,13 @@ The saved-tour reads carry the freshness check (ETag → `304`) described under 
 
 | Method + path | Auth | CSRF | Notes |
 | --- | --- | --- | --- |
-| `POST /auth/register` | public | — | Self-service signup (FR-P5); argon2id |
-| `POST /auth/login` | public | — | Sets session + `csrf` cookies |
+| `POST /auth/register` | public | — | Self-service signup (FR-P5); argon2id; JSON only |
+| `POST /auth/login` | public | — | Sets session + `csrf` cookies; JSON only |
 | `POST /auth/logout` | session | yes | Clears cookies (+ deletes Valkey session) |
 | `GET /auth/me` | session | — | Backs the web auth context |
 | `GET /auth/profile` | session | — | Editable settings — the GC account GUID (FR-I19), `foundSource` `gctp`\|`official` (FR-I23) |
 | `POST /auth/profile` | session | yes | Update profile (GC account GUID for AL completion, FR-I19; `foundSource`, FR-I23); omitted fields stay |
-| `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3); back to the app with `google_linked=1` when the first sign-in reset earlier sign-in methods (FR-P5b) |
+| `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3); back to the app with `google_linked=1` when the first sign-in reset earlier sign-in methods (FR-P5b). Finishes only in the browser that started it; when it isn't completed, back to `/login?google=failed` |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
 | `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044); `unavailableCaches` `[{ id, status: archived\|missing\|disabled\|probably-archived }]` (FR-P2.5, ADR-0056, ADR-0058), `foundCount`, `stillToFind` (FR-P2.6, ADR-0057) — also on `/tours/:id` (+ `foundCacheIds`) and `/tours/footprints` (which carries `walkCount` too) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |

@@ -14,7 +14,7 @@ import cookieParser from "cookie-parser";
 import type { RequestHandler } from "express";
 import helmet from "helmet";
 import { AppModule } from "./app.module.js";
-import { useBodyParsers } from "./body-parsers.js";
+import { APP_OPTIONS, useBodyParsers } from "./body-parsers.js";
 import { parseTrustProxy } from "./auth/client-ip.js";
 import { SESSION_COOKIE } from "./auth/cookies.js";
 import { SessionService } from "./auth/session.service.js";
@@ -26,6 +26,7 @@ import {
 
 async function bootstrap(): Promise<void> {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
+    ...APP_OPTIONS,
     bufferLogs: true,
   });
   // Fire OnModuleDestroy on SIGTERM/SIGINT so the ComputePool drains its
