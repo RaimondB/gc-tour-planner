@@ -166,7 +166,7 @@ API answers them. The turns hold for every endpoint that takes such a file:
 |---|---|
 | Ten uploads of the account are waiting, or this one waited 60 seconds | `429` with `code: "too_many_imports"` |
 | The hour is full (`/gpx/upload` and `/gpx/upload-zip` only) | `429` with `code: "import_hour_full"` and `Retry-After` in seconds |
-| One file has too many points, takes too long to read, or would give the account too many caches | `400` with the reason as `message`; in a zip, that file's `status` is `error` with the reason, and the request answers `201` |
+| One file is damaged, has too many points, takes too long to read, or would give the account too many caches | `400` with the reason as `message`; in a zip, that file's `status` is `error` with the reason, and the request answers `201` |
 
 ```ts
 type UploadRefused = {
@@ -175,6 +175,11 @@ type UploadRefused = {
   message: string; // IMPORT_TEXTS
 };
 ```
+
+For a damaged file, `message` is `IMPORT_TEXTS.damaged` on every endpoint that
+imports caches. The technical part (`GpxParseError`: what stopped the parser, and
+at which position) goes to the log and to `gpx_uploads.error`, without anything
+the file says.
 
 ## `POST /gpx/upload-zip` (FR-I21, ADR-0042)
 
@@ -661,7 +666,7 @@ The saved-tour reads carry the freshness check (ETag → `304`) described under 
 | `DELETE /tours/:id/share` | session | yes | Revoke (old URL 404s) |
 | `GET /shared/:slug` | public | — | Read-only snapshot; no owner identity ([ADR-0022](../adr/0022-tour-sharing-link-security.md)); `offPath` = polyline vertex ranges with no mapped way ([ADR-0051](../adr/0051-off-path-stretches.md)) |
 | `POST /adventure-labs/sync` | session | yes | Enqueue an Adventure Lab sync for an area; returns a job id (FR-I19) |
-| `GET /adventure-labs/sync/:jobId` | session | — | Poll sync progress (owner-scoped; cross-user → 404); `requestsDone`/`requestsTotal` while running, `complete` once done (FR-I22) |
+| `GET /adventure-labs/sync/:jobId` | session | — | Poll sync progress (owner-scoped; cross-user → 404); `requestsDone`/`requestsTotal` while running, once done `complete`, and when that is false `incompleteReason`: `area_not_reached` or `account_full` (FR-I22, FR-I25) |
 | `GET /adventure-labs/coverage?lng&lat&radiusM` | session | — | Share of the area covered by the caller's syncs in the last 14 days: `{ enabled, coveredFraction, lastSyncedAt, windowDays }` (FR-I22) |
 | `GET /caches/freshness-grid?west&south&east&north&res` | session | — | Age of the caller's cache data in the view as H3 cells (res 4–9): `{ res, cells: [{ h3, boundary, count, stale, p75AgeDays, oldestDate, band }] }`, only cells holding caches; 400 for a bad bbox/res or a view over 20 000 cells (FR-I22) |
 | `POST /tours/density-grid` | session | yes | Cache density in the view as H3 cells (res 4–8): body `{ west, south, east, north, res, hardFilters?, includeAdventuresInClustering?, excludeSavedTourCaches? }` → `{ res, cells: [{ h3, boundary, count, band }] }`; `count` = the caller's caches (discovery's pool: hard filters, found and optionally saved-tour caches out, one per adventure or no labs) in the res-8 cell plus its ring of six, max over children at coarser res; only cells with `count ≥ 5`; 400 for a bad body or a view over 20 000 cells (FR-M17, ADR-0050) |

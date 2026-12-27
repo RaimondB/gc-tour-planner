@@ -7,7 +7,7 @@ import {
   type GarminProblem,
   type SyncResult,
 } from "@gctp/shared/garmin";
-import { ApiError } from "../../lib/api.js";
+import { ApiError, errorDetails } from "../../lib/api.js";
 
 /** Where a Garmin Connect user creates a Personal API key. */
 export const GARMIN_KEY_PAGE =
@@ -49,19 +49,10 @@ export function syncResultMessage(r: SyncResult): string {
     : `${r.imported} new walks imported.`;
 }
 
-function errorCode(err: ApiError): string | null {
-  try {
-    const body = JSON.parse(err.body) as { code?: unknown };
-    return typeof body.code === "string" ? body.code : null;
-  } catch {
-    return null;
-  }
-}
-
 export function garminErrorMessage(err: unknown): string {
   if (!(err instanceof ApiError))
     return "Something went wrong — check your connection and try again.";
-  const code = errorCode(err);
+  const { code } = errorDetails(err);
   if (code === "key_rejected" || err.status === 422)
     return "Garmin didn't accept this key. Check that you copied all of it, or create a new one.";
   if (code === "walks_consent_required")

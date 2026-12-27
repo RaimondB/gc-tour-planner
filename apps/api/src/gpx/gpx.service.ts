@@ -21,7 +21,7 @@ import {
 } from "@gctp/shared/gpx";
 import type { Queue } from "bullmq";
 import { GpxReader } from "../file-reading/gpx-reader.service.js";
-import type { GpxReading } from "../file-reading/reading.worker.js";
+import type { GpxReading, Unreadable } from "../file-reading/reading.worker.js";
 import type { WalkingPrecomputeJobData } from "../queues/walking-precompute.types.js";
 import { QUEUE_WALKING_PRECOMPUTE } from "../queues/queue.tokens.js";
 import {
@@ -192,7 +192,10 @@ export class GpxService {
         : await this.refusalWhenFull(ownerId, reading.parsed);
     if (reading.status === "unreadable" || refusal !== null) {
       const failed = await this.repo.insertReceivedUpload(ownerId, filename);
-      await this.repo.markFailed(failed, refusal!.message);
+      await this.repo.markFailed(
+        failed,
+        reading.status === "unreadable" ? recorded(reading) : refusal!.message,
+      );
       throw refusal!;
     }
 
@@ -305,11 +308,11 @@ export class GpxService {
     timer.mark("read");
     if (reading.status !== "read") {
       // Without hashes to skip, it is either read or unreadable.
-      const message = "message" in reading ? reading.message : reading.status;
+      if (reading.status === "known") throw new Error("read without hashes");
       // Read before, so its caches are saved: that stays true.
       if (meta.status !== "parsed")
-        await this.repo.markFailed(uploadId, message);
-      throw new BadRequestException(message);
+        await this.repo.markFailed(uploadId, recorded(reading));
+      throw new BadRequestException(reading.message);
     }
     const refusal = await this.refusalWhenFull(ownerId, reading.parsed);
     if (refusal !== null) throw refusal;
@@ -575,6 +578,11 @@ function buildUploadStats(
     exportedAt: parsed.exportedAt,
     probablyArchived: { marked: 0, removed: 0 },
   };
+}
+
+/** Why a file couldn't be read, as its upload's record keeps it. */
+function recorded({ message, detail }: Unreadable): string {
+  return detail ? `${message} (${detail})` : message;
 }
 
 /** FR-I12 — files imported before needn't be parsed, unless with `force`. */

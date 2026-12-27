@@ -9,6 +9,7 @@ import {
   FakeServer,
   type FakeAccount,
 } from "./fake-accounts.js";
+import { openYourCaches } from "./import-files.js";
 
 /**
  * Client state belongs to the signed-in account and is reset when the account
@@ -179,6 +180,43 @@ test("signing up after a sign-out in the same tab starts empty", async ({
   await page.waitForTimeout(SLOW_MS);
   await expectOwnData(page, BEN);
   await expectNeverSeen(page);
+});
+
+test("the next account sees no files or message of the import before it (FR-I25)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await useAs(page, ANNA);
+  await page.route("**/api/gpx/upload", (route) =>
+    route.fulfill({
+      status: 429,
+      headers: { "Retry-After": "600" },
+      json: {
+        statusCode: 429,
+        code: "import_hour_full",
+        message: "You can import 100 files an hour.",
+      },
+    }),
+  );
+  const annas = await openYourCaches(page);
+  await annas.locator('input[type="file"]').setInputFiles({
+    name: `${ANNA.mark}.gpx`,
+    mimeType: "application/gpx+xml",
+    buffer: Buffer.from('<gpx><wpt lat="52" lon="5"/></gpx>'),
+  });
+  await expect(annas).toContainText("You can import 100 files an hour.");
+  await expect(annas).toContainText(`${ANNA.mark}.gpx`);
+  await annas.getByRole("button", { name: "Close" }).click();
+
+  await signOut(page);
+  await expect(page).toHaveURL(/\/welcome$/);
+  await page.getByRole("link", { name: "Sign in" }).first().click();
+  await signIn(page, BEN);
+  await expect(page).toHaveURL(/\/$/);
+  const bens = await openYourCaches(page);
+  await expect(bens).toContainText("Choose GPX or Pocket Query zip files");
+  await expect(bens.locator(".import-results")).toHaveCount(0);
+  await expect(bens).not.toContainText("You can import 100 files an hour.");
 });
 
 /** The sign-in page after a session has ended. */

@@ -7,7 +7,7 @@ import {
   type OutingStats,
   type ResolvedOutcome,
 } from "@gctp/shared/activities";
-import { ApiError } from "../../lib/api.js";
+import { ApiError, refusalText } from "../../lib/api.js";
 import { TOUR_WALKS_KEY } from "../../lib/refresh.js";
 
 export const OUTCOME_LABEL: Record<ResolvedOutcome, string> = {
@@ -63,18 +63,12 @@ export function walkDate(iso: string): string {
   });
 }
 
-/** The server's message for a 400, or a generic line. */
+/** The server's words for a refusal, or a generic line. */
 export function walkErrorMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    if (err.status === 400) {
-      try {
-        const body = JSON.parse(err.body) as { message?: unknown };
-        if (typeof body.message === "string") return body.message;
-      } catch {
-        /* not JSON */
-      }
-      return "This file couldn't be read as a walk.";
-    }
+    const refusal = refusalText(err);
+    if (refusal !== null) return refusal;
+    if (err.status === 400) return "This file couldn't be read as a walk.";
     if (err.status === 413) return "This file is too large.";
   }
   return "Something went wrong — check your connection and try again.";

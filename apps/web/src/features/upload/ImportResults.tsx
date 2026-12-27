@@ -1,11 +1,12 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { JSX } from "react";
-import { OUTDATED_AFTER_HOURS } from "@gctp/shared/gpx";
+import { useEffect, useRef, type JSX } from "react";
+import { IMPORT_TEXTS, OUTDATED_AFTER_HOURS } from "@gctp/shared/gpx";
 import type { UploadGpxResult } from "../../lib/api.js";
+import { hhmm } from "../../lib/clock-time.js";
 import type { BatchFile } from "../../lib/gpx-batch.js";
-import type { ImportItem } from "./use-import-batch.js";
+import type { HourFull, ImportItem } from "./use-import-batch.js";
 
 export function kindLabel(file: BatchFile): string {
   if (file.kind === "caches")
@@ -14,36 +15,68 @@ export function kindLabel(file: BatchFile): string {
   return "Not imported";
 }
 
-/** One row per file of an import batch (FR-I21). */
+/** One row per file of an import batch (FR-I21), below a full hour's message. */
 export function ImportResults({
   items,
+  hourFull,
   onForce,
   disabled,
 }: {
   items: readonly ImportItem[];
+  hourFull: HourFull | null;
   onForce: (index: number) => void;
   disabled: boolean;
 }): JSX.Element | null {
   if (items.length === 0) return null;
   return (
-    <ul className="import-results">
-      {items.map((item, i) => (
-        <li key={`${item.file.fromZip ?? ""}/${item.file.name}/${i}`}>
-          <div className="import-results__head">
-            <strong>{item.file.name}</strong>
-            <span className="chip">{kindLabel(item.file)}</span>
-            {item.file.fromZip && (
-              <span className="muted">from {item.file.fromZip}</span>
-            )}
-          </div>
-          <ItemBody
-            item={item}
-            onForce={() => onForce(i)}
-            disabled={disabled}
-          />
-        </li>
-      ))}
-    </ul>
+    <>
+      <HourFullMessage hourFull={hourFull} />
+      <ul className="import-results">
+        {items.map((item, i) => (
+          <li key={`${item.file.fromZip ?? ""}/${item.file.name}/${i}`}>
+            <div className="import-results__head">
+              <strong>{item.file.name}</strong>
+              <span className="chip">{kindLabel(item.file)}</span>
+              {item.file.fromZip && (
+                <span className="muted">from {item.file.fromZip}</span>
+              )}
+            </div>
+            <ItemBody
+              item={item}
+              onForce={() => onForce(i)}
+              disabled={disabled}
+            />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/**
+ * FR-I25: when the user can go on. The region is there before the message, so
+ * that screen readers announce it, and each refusal adds a new paragraph, so
+ * that they announce the same message again.
+ */
+function HourFullMessage({
+  hourFull,
+}: {
+  hourFull: HourFull | null;
+}): JSX.Element {
+  const ref = useRef<HTMLDivElement>(null);
+  // "Upload anyway" may be far down the list.
+  useEffect(() => {
+    if (hourFull) ref.current?.scrollIntoView?.({ block: "nearest" });
+  }, [hourFull]);
+  return (
+    <div ref={ref} className="import-hour-full" role="status">
+      {hourFull && (
+        <p key={hourFull.refusedAt.getTime()}>
+          {IMPORT_TEXTS.hourFull} Go on after {hhmm(hourFull.goOnAt)} with the
+          same files: the ones already imported are skipped.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -60,7 +93,13 @@ function ItemBody({
     case "pending":
       return <div className="muted">Waiting…</div>;
     case "uploading":
-      return <div className="muted">Uploading…</div>;
+      // With a result, this is "upload anyway": its button stays, and with it
+      // the keyboard focus.
+      return item.result ? (
+        <DuplicateNotice uploading onForce={onForce} disabled />
+      ) : (
+        <div className="muted">Uploading…</div>
+      );
     case "rejected":
       return (
         <div className="dropzone__error">
@@ -69,6 +108,8 @@ function ItemBody({
       );
     case "error":
       return <div className="dropzone__error">{item.error}</div>;
+    case "notYet":
+      return <div className="muted">Not imported yet</div>;
     case "done":
       return item.result!.duplicate ? (
         <DuplicateNotice onForce={onForce} disabled={disabled} />
@@ -82,11 +123,15 @@ function ItemBody({
  * FR-I12 — shown when the server skipped a byte-identical re-upload. The
  * caches are already in place from the first upload; offer an explicit
  * "upload anyway" that re-processes the stored file (`force`).
+ *
+ * `aria-disabled`, because a button with `disabled` loses the keyboard focus.
  */
 function DuplicateNotice({
+  uploading = false,
   onForce,
   disabled,
 }: {
+  uploading?: boolean;
   onForce: () => void;
   disabled: boolean;
 }): JSX.Element {
@@ -98,10 +143,10 @@ function DuplicateNotice({
         <button
           type="button"
           className="chip"
-          onClick={onForce}
-          disabled={disabled}
+          onClick={disabled ? undefined : onForce}
+          aria-disabled={disabled}
         >
-          Upload anyway
+          {uploading ? "Uploading…" : "Upload anyway"}
         </button>
       </div>
     </div>

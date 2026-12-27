@@ -45,11 +45,15 @@ export const MAX_ORIGINALS_BYTES = 500 * 1024 * 1024;
 
 const written = (n: number): string => n.toLocaleString("en-US");
 
-/** What a user sees when a limit refuses a file or a request. */
+/** What a user sees when a file or a request is refused. */
 export const IMPORT_TEXTS = {
   tooManyPoints: `Too big: a file can hold up to ${written(GPX_MAX_POINTS)} caches and waypoints. Split it into smaller files.`,
   tooSlow: "This file takes too long to read. Split it into smaller files.",
   accountFull: `Not imported: an account can hold up to ${written(MAX_CACHES_PER_ACCOUNT)} caches, and this file would go over that.`,
+  /** After an Adventure Lab update that couldn't add every stage. */
+  accountFullForLabs: `Some new stages weren't added: your account is full (${written(MAX_CACHES_PER_ACCOUNT)} caches).`,
+  /** No limit: a file with caches or waypoints that `parseGpx` can't read. */
+  damaged: "This file is damaged or incomplete. Download it again.",
   /** The web app adds when to go on, from the answer's `Retry-After`. */
   hourFull: `You can import ${IMPORT_FILES_PER_HOUR} files an hour.`,
   tooManyWaiting:

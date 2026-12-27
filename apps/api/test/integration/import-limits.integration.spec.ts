@@ -605,15 +605,36 @@ describe("limits on imports (PostGIS + Valkey via Testcontainers)", () => {
     ]);
   });
 
-  it("counts an unreadable file and doesn't keep its original", async () => {
-    const res = await upload(me, "<gpx><!-- ").expect(400);
-    expect((res.body as { message: string }).message).toMatch(
-      /^Failed to parse GPX: /,
-    );
-    expect(await filesCounted(me)).toBe(1);
-    const [failed] = await uploadsOf(me);
-    expect(failed).toMatchObject({ status: "failed", raw_size_bytes: null });
-    expect(await readdir(uploadsDir)).not.toContain(`${failed!.id}.gpx.gz`);
+  it("counts a damaged file and doesn't keep its original; its record says where reading stopped", async () => {
+    const whole = smallGpx(2);
+    const cut = whole.slice(0, whole.lastIndexOf("<groundspeak:name") + 9);
+    const message = "This file is damaged or incomplete. Download it again.";
+    const loose = await upload(me, cut).expect(400);
+    expect(loose.body).toMatchObject({ message });
+    const forced = await upload(me, cut).field("force", "true").expect(400);
+    expect(forced.body).toMatchObject({ message });
+    const zip = await uploadZip(me, { "a.gpx": cut }).expect(201);
+    expect((zip.body as GpxZipUploadResult).files).toMatchObject([
+      { status: "error", message },
+    ]);
+    const ingested = await http()
+      .post("/ingest/gpx")
+      .set("Authorization", `Bearer ${INGEST_KEY}`)
+      .attach("file", Buffer.from(cut), "a.gpx")
+      .expect(400);
+    expect(ingested.body).toMatchObject({ message });
+
+    expect(await filesCounted(me)).toBe(3);
+    const failed = await uploadsOf(me);
+    expect(failed).toHaveLength(3);
+    const stored = await readdir(uploadsDir);
+    for (const row of failed) {
+      expect(row).toMatchObject({ status: "failed", raw_size_bytes: null });
+      expect(row.error).toMatch(
+        /^This file is damaged .* \(readTagExp returned undefined at position \d+\)$/,
+      );
+      expect(stored).not.toContain(`${row.id}.gpx.gz`);
+    }
   });
 
   it("holds up to 100,000 caches, and still updates them when full", async () => {
