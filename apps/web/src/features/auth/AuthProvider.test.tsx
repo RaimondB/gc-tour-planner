@@ -6,6 +6,7 @@
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import {
   focusManager,
+  onlineManager,
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
@@ -139,6 +140,42 @@ describe("AuthProvider account changes", () => {
     expect(fake.stores.has("saved-tours")).toBe(false);
     expect(fake.stores.has("other")).toBe(true);
     expect(Object.keys(localStorage)).toEqual([settingsOf(ANNA)]);
+  });
+
+  it("doesn't send a change that waits for a connection as the next account", async () => {
+    session = ANNA;
+    const { qc } = open();
+    await shows("authenticated User 1");
+    const send = vi.fn(async () => {});
+    onlineManager.setOnline(false);
+    try {
+      const change = qc.getMutationCache().build(qc, { mutationFn: send });
+      void change.execute(undefined);
+      await waitFor(() => expect(change.state.isPaused).toBe(true));
+      await act(() => auth.logout());
+      await act(() => auth.login({ email: BEN.email, password: "x" }));
+      await shows("authenticated User 2");
+    } finally {
+      await act(async () => onlineManager.setOnline(true));
+    }
+    await act(() => qc.resumePausedMutations());
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("works as no account while the previous one's data is cleared", async () => {
+    session = ANNA;
+    open();
+    await shows("authenticated User 1");
+    const during: (string | null)[] = [];
+    const remove = caches.delete.bind(caches);
+    vi.spyOn(caches, "delete").mockImplementation((name) => {
+      during.push(currentAccount());
+      return remove(name);
+    });
+    await act(() => auth.login({ email: BEN.email, password: "x" }));
+    await shows("authenticated User 2");
+    expect(new Set(during)).toEqual(new Set([null]));
+    expect(currentAccount()).toBe(BEN.id);
   });
 
   it.each([

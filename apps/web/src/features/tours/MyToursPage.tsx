@@ -39,7 +39,7 @@ import { cacheTourDetail, pruneCachedTours } from "../../lib/tour-cache.js";
 import { OfflineBadge } from "../shell/OfflineBadge.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import { useLocation } from "../location/LocationProvider.js";
-import { useTourSession } from "./TourSessionProvider.js";
+import { usePlanningSession } from "../planning/PlanningSessionProvider.js";
 import { ImportWalkDialog } from "../activities/ImportWalkDialog.js";
 import { outingLine } from "../activities/walk-format.js";
 import { deadCachesLabel, disabledCachesLabel } from "./unavailable-caches.js";
@@ -93,7 +93,7 @@ export function MyToursPage(): JSX.Element {
   const qc = useQueryClient();
   const online = useOnline();
   const location = useLocation();
-  const { openTour } = useTourSession();
+  const { openTour, tourRenamed, tourDeleted } = usePlanningSession();
   const [sortMode, setSortMode] = useState<"recent" | "nearest">("recent");
   // Walked / not walked / all — in the URL, so it survives opening a tour.
   const search: ToursSearch = useSearch({ strict: false });
@@ -188,12 +188,16 @@ export function MyToursPage(): JSX.Element {
   const renameMutation = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) =>
       renameTour(id, name),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: TOURS_KEY }),
+    onSuccess: (renamed) => {
+      tourRenamed(renamed.id, renamed.name);
+      void qc.invalidateQueries({ queryKey: TOURS_KEY });
+    },
   });
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteTour(id),
-    onSuccess: () => {
+    onSuccess: (_, id) => {
+      tourDeleted(id);
       void qc.invalidateQueries({ queryKey: TOURS_KEY });
       // Drop the deleted loop from the planner-map footprints layer.
       void qc.invalidateQueries({ queryKey: ["tour-footprints"] });

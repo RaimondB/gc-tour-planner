@@ -187,24 +187,31 @@ test("tapping a skipped cache after replanning an opened saved tour keeps the re
     for (const f of m.queryRenderedFeatures({
       layers: ["gctp-saved-tours-hit"],
     })) {
-      if (f.properties?.id !== id || f.geometry.type !== "LineString") continue;
-      const c = f.geometry.coordinates;
-      for (let i = 0; i + 1 < c.length; i++) {
-        const p = m.project([
-          (c[i]![0]! + c[i + 1]![0]!) / 2,
-          (c[i]![1]! + c[i + 1]![1]!) / 2,
-        ]);
-        if (
-          p.x < 30 ||
-          p.y < 80 ||
-          p.x > rect.width - 30 ||
-          p.y > rect.height - 30
-        )
-          continue;
-        if (m.queryRenderedFeatures([p.x, p.y], { layers: markers }).length)
-          continue;
-        return { x: rect.left + p.x, y: rect.top + p.y };
-      }
+      if (f.properties?.id !== id) continue;
+      // A line that leaves a map tile and comes back is in several parts there.
+      const parts =
+        f.geometry.type === "LineString"
+          ? [f.geometry.coordinates]
+          : f.geometry.type === "MultiLineString"
+            ? f.geometry.coordinates
+            : [];
+      for (const c of parts)
+        for (let i = 0; i + 1 < c.length; i++) {
+          const p = m.project([
+            (c[i]![0]! + c[i + 1]![0]!) / 2,
+            (c[i]![1]! + c[i + 1]![1]!) / 2,
+          ]);
+          if (
+            p.x < 30 ||
+            p.y < 80 ||
+            p.x > rect.width - 30 ||
+            p.y > rect.height - 30
+          )
+            continue;
+          if (m.queryRenderedFeatures([p.x, p.y], { layers: markers }).length)
+            continue;
+          return { x: rect.left + p.x, y: rect.top + p.y };
+        }
     }
     return null;
   }, tourId);

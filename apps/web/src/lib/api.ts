@@ -136,6 +136,16 @@ export class ApiError extends Error {
 }
 
 /**
+ * No answer came (`fetch` then throws a TypeError), or the server itself
+ * failed. Its text is of no use to the user; trying again may be.
+ */
+export function serverUnavailable(err: unknown): boolean {
+  return (
+    err instanceof TypeError || (err instanceof ApiError && err.status >= 500)
+  );
+}
+
+/**
  * Set by the app shell (AuthProvider) to centralise the 401 → /login redirect
  * (auth design §12). Invoked for any authenticated request that comes back 401 —
  * EXCEPT the `/auth/*` endpoints, where a 401 is an expected outcome (anonymous

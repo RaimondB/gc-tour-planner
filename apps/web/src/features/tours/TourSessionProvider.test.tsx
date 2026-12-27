@@ -13,7 +13,11 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { setCurrentAccount } from "../../lib/account-storage.js";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  onlineManager,
+  QueryClient,
+  QueryClientProvider,
+} from "@tanstack/react-query";
 import type { JSX } from "react";
 
 // getTour drives the online path; control resolve/reject per test.
@@ -92,6 +96,10 @@ function Harness(): JSX.Element {
       <button onClick={() => s.openTour("t1")}>open</button>
       <button onClick={() => s.closeTour()}>close</button>
       <button onClick={() => s.markPreviewCaptured("t1")}>mark</button>
+      <span data-testid="name">{s.detail?.name ?? ""}</span>
+      <button onClick={() => s.tourRenamed("t1", "New name")}>rename</button>
+      <button onClick={() => s.tourDeleted("t1")}>delete</button>
+      <button onClick={() => s.tourDeleted("t2")}>delete another</button>
     </div>
   );
 }
@@ -118,8 +126,9 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   mockOnline = true;
+  onlineManager.setOnline(true);
 });
 
 describe("TourSessionProvider", () => {
@@ -172,6 +181,92 @@ describe("TourSessionProvider", () => {
       expect(screen.getByTestId("plan").textContent).toBe("plan"),
     );
     expect(screen.getByTestId("err").textContent).toBe("");
+  });
+
+  it("doesn't report an error before the offline copy was looked up", async () => {
+    mockOnline = false;
+    getTour.mockRejectedValue(new Error("offline"));
+    let found = (_: unknown) => {};
+    readCachedTourDetail.mockReturnValue(
+      new Promise((resolve) => (found = resolve)),
+    );
+    const { qc } = renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() =>
+      expect(qc.getQueryState(["tour", "t1"])?.status).toBe("error"),
+    );
+    expect(screen.getByTestId("err").textContent).toBe("");
+    await act(async () => found(detail("t1")));
+    expect(screen.getByTestId("plan").textContent).toBe("plan");
+    expect(screen.getByTestId("err").textContent).toBe("");
+  });
+
+  it("an open tour follows its new name, also as an offline copy", async () => {
+    getTour.mockRejectedValue(new Error("offline"));
+    readCachedTourDetail.mockResolvedValue(detail("t1"));
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() =>
+      expect(screen.getByTestId("name").textContent).toBe("t1"),
+    );
+    fireEvent.click(screen.getByText("rename"));
+    expect(screen.getByTestId("name").textContent).toBe("New name");
+  });
+
+  it("stores the new name in the offline copy", async () => {
+    getTour.mockResolvedValue(detail("t1"));
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() => expect(cacheTourDetail).toHaveBeenCalled());
+    getTour.mockReturnValue(new Promise(() => {}));
+    fireEvent.click(screen.getByText("rename"));
+    await waitFor(() =>
+      expect(cacheTourDetail.mock.lastCall![0].name).toBe("New name"),
+    );
+  });
+
+  it("a load that started before a rename doesn't bring the old name back", async () => {
+    let answer = (_: unknown) => {};
+    getTour
+      .mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+      .mockResolvedValue({ ...detail("t1"), name: "New name" });
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    fireEvent.click(screen.getByText("rename"));
+    await act(async () => answer(detail("t1")));
+    await waitFor(() =>
+      expect(screen.getByTestId("name").textContent).toBe("New name"),
+    );
+    expect(cacheTourDetail.mock.calls.map(([d]) => d.name)).toEqual([
+      "New name",
+    ]);
+  });
+
+  it("opening without a connection fails instead of waiting for one", async () => {
+    mockOnline = false;
+    onlineManager.setOnline(false);
+    getTour.mockRejectedValue(new Error("offline"));
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() =>
+      expect(screen.getByTestId("err").textContent).toMatch(
+        /available offline/,
+      ),
+    );
+  });
+
+  it("closes a tour that was deleted, not another one", async () => {
+    getTour.mockResolvedValue(detail("t1"));
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() =>
+      expect(screen.getByTestId("plan").textContent).toBe("plan"),
+    );
+    fireEvent.click(screen.getByText("delete another"));
+    expect(screen.getByTestId("id").textContent).toBe("t1");
+    fireEvent.click(screen.getByText("delete"));
+    expect(screen.getByTestId("id").textContent).toBe("");
+    expect(screen.getByTestId("plan").textContent).toBe("none");
   });
 
   it("online open failure → generic error", async () => {

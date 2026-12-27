@@ -48,8 +48,13 @@ interface TourSessionValue {
   isLoading: boolean;
   /** Set only when the open failed and there's no copy to fall back on. */
   error: string | null;
+  /** Pages use `openTour` of `usePlanningSession`: opening ends an unsaved tour. */
   openTour: (id: string) => void;
   closeTour: () => void;
+  /** A tour got another name: the open copy follows. */
+  tourRenamed: (id: string, name: string) => void;
+  /** A tour is gone: it doesn't stay open. */
+  tourDeleted: (id: string) => void;
   /** Flip `hasPreview` after a background snapshot upload (FR-W4 backfill). */
   markPreviewCaptured: (id: string) => void;
 }
@@ -71,12 +76,17 @@ export function TourSessionProvider({
   // The durable offline copy for the open id. Cleared the instant the id
   // changes (no stale previous-tour flash) and reloaded from IndexedDB.
   const [idbDetail, setIdbDetail] = useState<SavedTourDetail | null>(null);
+  /** The tour whose offline copy was looked up, whether there is one or not. */
+  const [lookedUpId, setLookedUpId] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
     setIdbDetail(null);
+    setLookedUpId(null);
     if (!openTourId) return;
     void readCachedTourDetail(openTourId).then((d) => {
-      if (!cancelled && d) setIdbDetail(d);
+      if (cancelled) return;
+      if (d) setIdbDetail(d);
+      setLookedUpId(openTourId);
     });
     return () => {
       cancelled = true;
@@ -91,6 +101,10 @@ export function TourSessionProvider({
     // global 60s gcTime would otherwise evict it.
     staleTime: Infinity,
     gcTime: Infinity,
+    // Offline the request fails instead of waiting for a connection: only then
+    // is it clear that the tour can't be opened. Back online it tries again.
+    networkMode: "always",
+    refetchOnReconnect: true,
     // Opening fails at once (the offline copy takes over). A refresh of a tour
     // already on screen, e.g. after marking a find, retries: nothing else
     // would tell the user that the map is behind.
@@ -116,6 +130,27 @@ export function TourSessionProvider({
   );
   const closeTour = useCallback(() => setOpenTourId(null), [setOpenTourId]);
 
+  const tourRenamed = useCallback(
+    (id: string, name: string) => {
+      const queryKey = ["tour", id];
+      setIdbDetail((d) => (d && d.id === id ? { ...d, name } : d));
+      // A load that started under the old name must not win. Only cancelling
+      // ends a first load: refreshing would wait for its answer.
+      void qc.cancelQueries({ queryKey }).then(() => {
+        qc.setQueryData<SavedTourDetail>(queryKey, (d) => d && { ...d, name });
+        return qc.invalidateQueries({ queryKey });
+      });
+    },
+    [qc],
+  );
+  const tourDeleted = useCallback(
+    (id: string) => {
+      setOpenTourId((open) => (open === id ? null : open));
+      qc.removeQueries({ queryKey: ["tour", id] });
+    },
+    [qc, setOpenTourId],
+  );
+
   const markPreviewCaptured = useCallback(
     (id: string) => {
       qc.setQueryData<SavedTourDetail>(["tour", id], (d) =>
@@ -138,7 +173,7 @@ export function TourSessionProvider({
     [detail],
   );
   const error =
-    !detail && detailQuery.isError
+    !detail && detailQuery.isError && lookedUpId === openTourId
       ? online
         ? "Couldn’t open that tour. Try again."
         : "This tour isn’t available offline — open it once while online to download it."
@@ -155,6 +190,8 @@ export function TourSessionProvider({
       error,
       openTour,
       closeTour,
+      tourRenamed,
+      tourDeleted,
       markPreviewCaptured,
     }),
     [
@@ -166,6 +203,8 @@ export function TourSessionProvider({
       error,
       openTour,
       closeTour,
+      tourRenamed,
+      tourDeleted,
       markPreviewCaptured,
     ],
   );
