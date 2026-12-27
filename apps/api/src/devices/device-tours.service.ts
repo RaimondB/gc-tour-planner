@@ -155,7 +155,11 @@ export class DeviceToursService {
     const plan = Tours.StoredPlan.parse(row.plan);
 
     const byId = new Map(plan.caches.map((c) => [c.id, c]));
-    const legInto = new Map(plan.legs.map((l) => [l.toCacheId, l.meters]));
+    const sections =
+      plan.legs.length > 0
+        ? plan.legs.map((l) => l.geometry.coordinates)
+        : [plan.polyline.coordinates];
+    const legInto = new Map(plan.legs.map((l, i) => [l.toCacheId, i]));
     const stops = plan.orderedCacheIds.flatMap((id) => {
       const c = byId.get(id);
       if (!c) return [];
@@ -163,19 +167,12 @@ export class DeviceToursService {
         {
           code: c.code,
           at: c.location.coordinates,
-          legMeters: legInto.get(id),
+          section: legInto.get(id),
         },
       ];
     });
-    const legsTotal = plan.legs.reduce((sum, l) => sum + l.meters, 0);
     const name = deviceName(row.name, Number(row.total_meters));
-    const req = buildCourse(
-      name,
-      plan.polyline.coordinates,
-      stops,
-      COURSE_MAX_POINTS,
-      legsTotal,
-    );
+    const req = buildCourse(name, sections, stops, COURSE_MAX_POINTS);
     try {
       return await this.courses.fit(req);
     } catch (err) {

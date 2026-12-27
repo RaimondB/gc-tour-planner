@@ -63,15 +63,33 @@ export function simplify(
 }
 
 /**
- * Thin the path until it has at most `maxPoints` (course files cross a phone
- * relay with a small size limit): start at 2 m tolerance and double.
+ * Join the route's sections into one path of at most `maxPoints` (course files
+ * cross a phone relay with a small size limit): thin every section with the
+ * same tolerance, from 2 m, doubling. Each section keeps its last point, so
+ * the spot where the route reaches a cache survives; `ends[i]` is its index
+ * in `path`.
  */
-export function thinPath(path: readonly LngLat[], maxPoints: number): LngLat[] {
+export function thinSections(
+  sections: readonly (readonly LngLat[])[],
+  maxPoints: number,
+): { path: LngLat[]; ends: number[] } {
+  const join = (tol: number) => {
+    const path: LngLat[] = [];
+    const ends = sections.map((section) => {
+      for (const p of simplify(section, tol)) {
+        const last = path[path.length - 1];
+        if (last && last[0] === p[0] && last[1] === p[1]) continue;
+        path.push(p);
+      }
+      return path.length - 1;
+    });
+    return { path, ends };
+  };
   let tol = 2;
-  let out = simplify(path, tol);
-  while (out.length > maxPoints && tol < 1000) {
+  let out = join(tol);
+  while (out.path.length > maxPoints && tol < 1000) {
     tol *= 2;
-    out = simplify(path, tol);
+    out = join(tol);
   }
   return out;
 }
@@ -88,42 +106,37 @@ const PASS_RADIUS_M = 40;
 
 /**
  * Build the course-service request; each cache becomes a course point at its
- * distance along the route.
+ * distance along the route. `sections` is the drawn route in order: one per
+ * leg, or the whole path as one for a plan without legs.
  *
- * - With per-leg metres (each stop's `legMeters` = the leg arriving at it, and
- *   `legsTotalMeters` = all legs incl. the walk back): the cache sits at the
- *   cumulative leg distance, scaled to the drawn path's length.
- * - Without (solver plans store no legs): walk forward from the previous cache
- *   and take the first close approach (within PASS_RADIUS_M, at its closest),
- *   so a loop that ends back at the start doesn't pull early caches to the end;
- *   if the path never comes that close, the nearest remaining vertex.
+ * - A stop's `section` is the one that ends at it: the cache sits at that end.
+ *   Not at the sum of the legs' metres, because the drawn route also holds
+ *   stretches no leg counts: after a group of caches close together the next
+ *   leg starts at the group's first member, so the line goes back there.
+ * - Without a `section`: walk forward from the previous cache and take the
+ *   first close approach (within PASS_RADIUS_M, at its closest), so a loop
+ *   that ends back at the start doesn't pull early caches to the end; if the
+ *   path never comes that close, the nearest spot on the rest of it.
  */
 export function buildCourse(
   name: string,
-  path: readonly LngLat[],
-  stops: readonly { code: string; at: LngLat; legMeters?: number }[],
+  sections: readonly (readonly LngLat[])[],
+  stops: readonly { code: string; at: LngLat; section?: number }[],
   maxPoints: number,
-  legsTotalMeters?: number,
 ): CourseRequest {
-  const thin = thinPath(path, maxPoints);
+  const { path, ends } = thinSections(sections, maxPoints);
   let dist = 0;
-  const points = thin.map((p, i): [number, number, number] => {
-    if (i > 0) dist += haversine(thin[i - 1]!, p);
+  const points = path.map((p, i): [number, number, number] => {
+    if (i > 0) dist += haversine(path[i - 1]!, p);
     return [p[0], p[1], Math.round(dist * 10) / 10];
   });
-  const total = dist;
 
-  const legTotal = legsTotalMeters ?? 0;
-  const legsKnown =
-    legTotal > 0 && stops.every((s) => s.legMeters !== undefined);
-  let cumLeg = 0;
   let from = 0;
   const coursePoints = stops.map((s) => {
     let distanceM: number;
-    if (legsKnown) {
-      cumLeg += s.legMeters!;
-      distanceM =
-        Math.round(Math.min(total, (cumLeg / legTotal) * total) * 10) / 10;
+    if (s.section !== undefined) {
+      from = ends[s.section]!;
+      distanceM = points[from]![2];
     } else {
       const hit = firstApproach(points, s.at, from);
       from = hit.segment;

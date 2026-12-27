@@ -6,7 +6,7 @@ import {
   buildCourse,
   haversine,
   simplify,
-  thinPath,
+  thinSections,
   type LngLat,
 } from "./course-geometry.js";
 
@@ -29,42 +29,24 @@ describe("course geometry (FR-D2)", () => {
     expect(simplify(corner, 5)).toHaveLength(3);
   });
 
-  it("thinPath caps the point count on a wiggly path", () => {
+  it("thinSections caps the point count of a wiggly path and keeps each section's end", () => {
     const wiggle: LngLat[] = Array.from(
       { length: 3000 },
       (_, i) => [5.9 + (i % 2) * 0.00005, 51.9 + i * 0.00005] as const,
     );
-    expect(thinPath(wiggle, 600).length).toBeLessThanOrEqual(600);
+    const { path, ends } = thinSections(
+      [wiggle.slice(0, 1002), wiggle.slice(1001)],
+      600,
+    );
+    expect(path.length).toBeLessThanOrEqual(600);
+    expect(ends.map((i) => path[i])).toEqual([wiggle[1001], wiggle[2999]]);
   });
 
   it("distances along the course are cumulative and match the path length", () => {
     const path = line(11); // ~111 m
-    const c = buildCourse("T", path, [], 600);
+    const c = buildCourse("T", [path], [], 600);
     expect(c.points[0]![2]).toBe(0);
     expect(c.points.at(-1)![2]).toBeCloseTo(haversine(path[0]!, path[10]!), 0);
-  });
-
-  it("places caches by cumulative leg metres, scaled to the drawn path", () => {
-    // Out and back along one line: 0 → 1000 m → 0. Legs: 500 + 500 + 1000 back.
-    const out = Array.from(
-      { length: 91 },
-      (_, i) => [5.9, 51.9 + i * 0.0001] as LngLat,
-    );
-    const path = [...out, ...out.slice(0, -1).reverse()];
-    const total = buildCourse("T", path, [], 10_000).points.at(-1)![2];
-    const c = buildCourse(
-      "T",
-      path,
-      [
-        { code: "GC1", at: out[45]!, legMeters: 500 },
-        { code: "GC2", at: out[90]!, legMeters: 500 },
-      ],
-      10_000,
-      2000,
-    );
-    expect(c.coursePoints.map((p) => p.name)).toEqual(["GC1", "GC2"]);
-    expect(c.coursePoints[0]!.distanceM).toBeCloseTo(total / 4, 0);
-    expect(c.coursePoints[1]!.distanceM).toBeCloseTo(total / 2, 0);
   });
 
   it("without legs, a loop that returns past the first cache keeps it near the start", () => {
@@ -86,7 +68,7 @@ describe("course geometry (FR-D2)", () => {
     });
     const c = buildCourse(
       "T",
-      dense,
+      [dense],
       [
         { code: "GC1", at: [5.9, 51.9001] },
         { code: "GC2", at: [5.903, 51.901] },
