@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import type { BatchFile } from "../../lib/gpx-batch.js";
+import { cachesChanged } from "../../lib/refresh.js";
 import type { UploadGpxResult } from "../../lib/api.js";
 import type * as ApiModule from "../../lib/api.js";
 
@@ -65,11 +66,18 @@ function setup() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  /** Once for the whole batch: the caches, and the panel's latest import (FR-I22). */
+  /**
+   * The complete list, once for the whole batch: everything that shows caches,
+   * and the panel's latest import (FR-I22).
+   */
   const expectOneRefresh = () => {
-    const keys = invalidate.mock.calls.map(([f]) => f?.queryKey?.[0]);
-    expect(keys.filter((k) => k === "caches")).toHaveLength(1);
-    expect(keys.filter((k) => k === "latest-import")).toHaveLength(1);
+    const other = new QueryClient();
+    const expected = vi.spyOn(other, "invalidateQueries");
+    cachesChanged(other);
+    void other.invalidateQueries({ queryKey: ["latest-import"] });
+    const sorted = (calls: unknown[][]) =>
+      calls.map((args) => JSON.stringify(args)).sort();
+    expect(sorted(invalidate.mock.calls)).toEqual(sorted(expected.mock.calls));
   };
   return {
     invalidate,
