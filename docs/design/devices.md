@@ -75,8 +75,9 @@ Content-Type: application/json
 → 200 application/vnd.ant.fit
 ```
 
-- **Path:** the stored plan's polyline, Douglas–Peucker thinned from 2 m tolerance upwards until ≤ 600 points (a FIT record is ~17 bytes → ≤ ~10 KB).
-- **Course points**, one per cache in tour order: with the plan's per-leg metres, at the cumulative leg distance scaled to the drawn path's length (legs include the walk back to the car); without legs (solver plans), at the route's **first close pass** (≤ 40 m, projected onto the segment) after the previous cache, else the nearest point — so a loop that ends where it started doesn't pull early caches to the finish.
+- **Path:** the stored plan's legs joined in order (its polyline when it has none). Each leg is Douglas–Peucker thinned on its own, all with the same tolerance, from 2 m upwards until the whole path is ≤ 600 points (a FIT record is ~17 bytes → ≤ ~10 KB). A leg's end is always kept.
+- **Course points**, one per cache in tour order: where the leg to that cache ends on the path. Not at the sum of the legs' metres, because the drawn route also holds stretches that no leg counts: after a group of caches close together, the next leg starts at the group's first cache, so the line goes back there. Without legs (such as a tour made from an imported walk), at the route's **first close pass** (≤ 40 m, projected onto the segment) after the previous cache, else the nearest point — so a loop that ends where it started doesn't pull early caches to the finish.
+- **Courses already on a device** keep the points they were downloaded with until they are downloaded again: `rev` follows only the tour, not how a course is built.
 - **Course point type:** `generic` (FIT 0), which a watch draws as a flag — no type looks like a geocache, and a device that takes GPX gets the caches as geocaches as well (§4c, ADR-0059). Until ADR-0059 it was `checkpoint` (ADR-0043); a course already on a device keeps its icons until its tour changes.
 - `FIT_COURSE_SERVICE_URL` unset → the client reports disabled and the route answers 404; a service error or timeout (10 s) is logged and answered 404.
 
@@ -132,7 +133,7 @@ How an app does this (when it refreshes, its settings, its storage, its list) is
 
 ## 6. Tests
 
-- Unit: course geometry (thinning, leg-based and fallback placement), device names, user-code normalisation, the cache GPX (`cache-gpx.spec.ts`: form, read back by our own parser, found, Adventure Lab as Virtual, escaping) and its HTTP answer (`device-api.caches-gpx.spec.ts`: part, content type, file name), the type map round trip.
+- Unit: course geometry (thinning per leg, fallback placement), the course a saved tour gives (`device-tours.service.spec.ts`: each cache where its leg ends, also after a group of close caches, with a cache missing from the snapshot and on a thinned path), device names, user-code normalisation, the cache GPX (`cache-gpx.spec.ts`: form, read back by our own parser, found, Adventure Lab as Virtual, escaping) and its HTTP answer (`device-api.caches-gpx.spec.ts`: part, content type, file name), the type map round trip.
 - Unit: per-device rate limits (`device-api.throttle.spec.ts`: one device over the limit gets 429, another doesn't), the walk-sync cooldown store.
 - Integration (PostGIS): the pairing lifecycle (pending → approve → token once → spent), refusals (unknown/expired/approved codes), the pairing cap (429), the guard with active/revoked/idle tokens and per-route scopes (403 without the scope), owner scoping of the tour list, course and cache file (current details, saved location, found state, a removed cache from the snapshot, parts), 404 without a course service. DI wiring spec for the module slice (incl. `GarminModule` exporting `GarminService`, `CachesModule` exporting `CachesRepository`). The walk sync from a device (statuses, follow-up chain, cooldown) is in `garmin.integration.spec.ts`.
 - E2E (`device-pairing.smoke.spec.ts`): pair through the API as the device does, approve on the Account page, use the device API, revoke.
