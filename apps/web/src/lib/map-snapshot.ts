@@ -39,7 +39,7 @@ function waitUntilIdle(
 
 /**
  * Capture a WebP snapshot of the current map (basemap + drawn overlays) for a
- * saved tour's offline preview / list thumbnail (FR-W4). Returns null — never
+ * saved tour's list thumbnail (FR-W4). Returns null — never
  * throws — when capture isn't possible, so callers treat it as best-effort:
  *
  *  - `toBlob` throws `SecurityError` if the WebGL canvas is tainted by a tile

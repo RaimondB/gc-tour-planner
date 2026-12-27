@@ -16,7 +16,6 @@ import { RouteProfileSettings } from "@gctp/shared/route-profiles";
 import type { WalkReplanInput } from "@gctp/shared/walks";
 
 const replanWalk = vi.fn();
-const markCacheFound = vi.fn();
 const fetchLiveUserId = vi.fn();
 const listCachesByIds = vi.fn();
 class ApiError extends Error {
@@ -37,10 +36,12 @@ vi.mock("../../lib/api.js", () => ({
         signal?.addEventListener("abort", () => reject(signal.reason)),
       ),
     ]),
-  markCacheFound: (id: number) => markCacheFound(id),
   fetchLiveUserId: () => fetchLiveUserId(),
   listCachesByIds: (ids: readonly number[]) => listCachesByIds(ids),
 }));
+/** The account's list of finds, which sends them (`features/finds`). */
+const finds = { mark: vi.fn(), reload: vi.fn() };
+vi.mock("../finds/FindsProvider.js", () => ({ useFinds: () => finds }));
 
 let mockOnline = true;
 vi.mock("../shell/ConnectivityProvider.js", () => ({
@@ -70,19 +71,7 @@ const saveWalk = vi.fn((s: unknown) => {
   stored = s;
   return Promise.resolve();
 });
-/** The unsent finds on this device, as `user:cache`. */
-const unsent = new Set<string>();
 vi.mock("../../lib/walk-store.js", () => ({
-  loadUnsentFinds: (userId: string) =>
-    Promise.resolve(
-      [...unsent]
-        .filter((k) => k.startsWith(`${userId}:`))
-        .map((k) => Number(k.split(":")[1])),
-    ),
-  removeUnsentFind: (userId: string, id: number) => {
-    unsent.delete(`${userId}:${id}`);
-    return Promise.resolve();
-  },
   saveWalk: (s: unknown) => saveWalk(s),
   loadWalk: () => {
     if (stored && !(stored as { userId?: string }).userId) {
@@ -92,15 +81,13 @@ vi.mock("../../lib/walk-store.js", () => ({
     return Promise.resolve(stored);
   },
   loadUnownedWalk: () => Promise.resolve(unowned),
-  claimWalk: (s: unknown) => {
-    stored = s;
+  claimWalk: (s: object, userId: string) => {
+    stored = { ...s, userId };
     unowned = null;
-    return Promise.resolve();
+    return Promise.resolve(stored);
   },
-  clearWalk: (finds?: { userId: string; cacheIds: number[] }) => {
+  clearWalk: () => {
     stored = null;
-    for (const id of finds?.cacheIds ?? [])
-      unsent.add(`${finds!.userId}:${id}`);
     return Promise.resolve();
   },
 }));
@@ -142,7 +129,6 @@ function Harness(): JSX.Element {
       <span data-testid="log">
         {w.session?.log.map((l) => l.outcome).join(",")}
       </span>
-      <span data-testid="finds">{w.session?.pendingFinds.join(",")}</span>
       <span data-testid="pending">{String(w.session?.pendingStart)}</span>
       <span data-testid="track">{w.session?.track.length ?? -1}</span>
       <span data-testid="error">{w.error}</span>
@@ -230,7 +216,7 @@ async function foundOffline(): Promise<View> {
   );
   await become(view, { online: false });
   fireEvent.click(screen.getByText("found"));
-  expect(screen.getByTestId("finds").textContent).toBe("7");
+  expect(screen.getByTestId("log").textContent).toBe("found");
   return view;
 }
 
@@ -247,7 +233,6 @@ async function reopen(): Promise<View> {
 beforeEach(() => {
   stored = null;
   unowned = null;
-  unsent.clear();
   mockOnline = true;
   liveUser = "u1";
   fetchLiveUserId.mockReset().mockImplementation(async () => liveUser);
@@ -259,7 +244,8 @@ beforeEach(() => {
   mockUser = { id: "u1" };
   mockPosition = [5.12, 52.09];
   replanWalk.mockReset().mockResolvedValue(PLAN);
-  markCacheFound.mockReset().mockResolvedValue({ created: true });
+  finds.mark.mockClear();
+  finds.reload.mockClear();
   saveWalk.mockClear();
 });
 afterEach(() => {
@@ -284,7 +270,7 @@ describe("WalkSessionProvider (FR-T18)", () => {
     expect(input.visitedIds).toEqual([]);
   });
 
-  it("logs Found, sends it as visited on the next replan, and marks it found", async () => {
+  it("logs Found, sends it as visited on the next replan, and puts it on the list of finds", async () => {
     renderProvider();
     await waitFor(() =>
       expect(screen.getByTestId("hydrated").textContent).toBe("true"),
@@ -298,43 +284,14 @@ describe("WalkSessionProvider (FR-T18)", () => {
     expect(
       (replanWalk.mock.calls[1]![0] as WalkReplanInput).visitedIds,
     ).toEqual([7]);
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledWith(7));
-    await waitFor(() =>
-      expect(screen.getByTestId("finds").textContent).toBe(""),
-    );
+    expect(finds.mark.mock.calls).toEqual([[7, true]]);
   });
 
-  it("queues Found while offline and sends it once back online", async () => {
-    const view = renderProvider();
-    await waitFor(() =>
-      expect(screen.getByTestId("hydrated").textContent).toBe("true"),
-    );
-    fireEvent.click(screen.getByText("start"));
-    await waitFor(() =>
-      expect(screen.getByTestId("stops").textContent).toBe("1"),
-    );
-    mockOnline = false;
-    view.rerender(
-      <QueryClientProvider client={new QueryClient()}>
-        <WalkSessionProvider>
-          <Harness />
-        </WalkSessionProvider>
-      </QueryClientProvider>,
-    );
-    fireEvent.click(screen.getByText("found"));
-    expect(screen.getByTestId("finds").textContent).toBe("7");
-    expect(markCacheFound).not.toHaveBeenCalled();
-    mockOnline = true;
-    await act(async () => {
-      view.rerender(
-        <QueryClientProvider client={new QueryClient()}>
-          <WalkSessionProvider>
-            <Harness />
-          </WalkSessionProvider>
-        </QueryClientProvider>,
-      );
-    });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledWith(7));
+  it("puts a Found on the list of finds offline too, once (FR-W8)", async () => {
+    const view = await foundOffline();
+    await become(view, { online: true });
+    await act(async () => fireEvent.click(screen.getByText("end")));
+    expect(finds.mark.mock.calls).toEqual([[7, true]]);
   });
 
   it("resumes a stored walk after a reload", async () => {
@@ -420,142 +377,21 @@ describe("WalkSessionProvider (FR-T18)", () => {
   });
 });
 
-describe("Found offline, walk ended before reconnecting (FR-W6)", () => {
-  it("sends the find once back online", async () => {
-    const view = await foundOffline();
-    await act(async () => fireEvent.click(screen.getByText("end")));
-    expect(screen.getByTestId("active").textContent).toBe("no");
-    expect(markCacheFound).not.toHaveBeenCalled();
-    await become(view, { online: true });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledWith(7));
-
-    // Sent once: not again on the next reconnect.
-    await become(view, { online: false });
-    await become(view, { online: true });
-    expect(markCacheFound).toHaveBeenCalledTimes(1);
-  });
-
-  it("still sends it when the app was closed in between", async () => {
-    await foundOffline();
-    await act(async () => fireEvent.click(screen.getByText("end")));
-    const view = await reopen();
-    expect(screen.getByTestId("active").textContent).toBe("no");
-    expect(markCacheFound).not.toHaveBeenCalled();
-    await become(view, { online: true });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledWith(7));
-  });
-
-  it("tries a failed send again the next time it comes online", async () => {
-    const view = await foundOffline();
-    await act(async () => fireEvent.click(screen.getByText("end")));
-    markCacheFound.mockRejectedValueOnce(new ApiError(503));
-    await become(view, { online: true });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledTimes(1));
-    await become(view, { online: false });
-    await become(view, { online: true });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledTimes(2));
-  });
-
-  it("gives up on a cache the server no longer has, and still sends the rest", async () => {
-    const view = await foundOffline();
-    await act(async () => fireEvent.click(screen.getByText("end")));
-    unsent.add("u1:8");
-    markCacheFound.mockRejectedValueOnce(new ApiError(404));
-    await become(view, { online: true });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledWith(8));
-    await become(view, { online: false });
-    await become(view, { online: true });
-    expect(markCacheFound.mock.calls).toEqual([[7], [8]]);
-  });
-
-  it("signing out keeps the find for the account that logged it", async () => {
-    const view = await foundOffline();
-    await become(view, { user: null });
-    expect(screen.getByTestId("active").textContent).toBe("no");
-    await become(view, { online: true });
-    await become(view, { user: "u2" });
-    expect(markCacheFound).not.toHaveBeenCalled();
-    await become(view, { user: "u1" });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledWith(7));
-  });
-
-  it("a walk left running is not sent, or shown, to the next account", async () => {
-    await foundOffline();
-    // The sign-in lapsed while the app was closed; someone else signs in.
-    mockUser = null;
-    const view = await reopen();
-    await become(view, { online: true });
-    expect(markCacheFound).not.toHaveBeenCalled();
-    await become(view, { user: "u2" });
-    expect(screen.getByTestId("active").textContent).toBe("no");
-    expect(markCacheFound).not.toHaveBeenCalled();
-    await become(view, { user: null });
-    await become(view, { user: "u1" });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledWith(7));
-  });
-
-  it("waits until the server confirms the account that logged it", async () => {
-    const view = await foundOffline();
-    await act(async () => fireEvent.click(screen.getByText("end")));
-    markCacheFound.mockImplementation(async () => {
-      if (liveUser !== OWNER_OF_7) throw new ApiError(404);
-      return { created: true };
-    });
-    await become(view, { online: true, live: "u2" });
-    await become(view, { online: false });
-    await become(view, { online: true, live: null });
-    expect(markCacheFound).not.toHaveBeenCalled();
-    expect([...unsent]).toEqual(["u1:7"]);
-
-    await become(view, { online: false });
-    await become(view, { online: true, live: "u1" });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledWith(7));
-    await waitFor(() => expect(unsent.size).toBe(0));
-  });
-
-  it("waits when the server can't say who is signed in", async () => {
-    const view = await foundOffline();
-    await act(async () => fireEvent.click(screen.getByText("end")));
-    fetchLiveUserId.mockRejectedValue(new TypeError("Failed to fetch"));
-    await become(view, { online: true });
-    expect(markCacheFound).not.toHaveBeenCalled();
-    expect([...unsent]).toEqual(["u1:7"]);
-  });
-
-  it("keeps the find when the account changes while it is being sent", async () => {
-    const view = await foundOffline();
-    await act(async () => fireEvent.click(screen.getByText("end")));
-    markCacheFound.mockImplementation(async () => {
-      liveUser = "u2";
-      throw new ApiError(404);
-    });
-    await become(view, { online: true });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledTimes(1));
-    expect([...unsent]).toEqual(["u1:7"]);
-  });
+it("a walk left running is not shown to the next account", async () => {
+  await foundOffline();
+  // The sign-in lapsed while the app was closed; someone else signs in.
+  mockUser = null;
+  const view = await reopen();
+  await become(view, { online: true });
+  await become(view, { user: "u2" });
+  expect(screen.getByTestId("active").textContent).toBe("no");
 });
 
-describe("Found offline in a walk that is still running (FR-W6)", () => {
-  it("gives up on a cache the server no longer has", async () => {
-    const view = await foundOffline();
-    markCacheFound.mockRejectedValue(new ApiError(404));
-    await become(view, { online: true });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledTimes(1));
-    await waitFor(() =>
-      expect(screen.getByTestId("finds").textContent).toBe(""),
-    );
-    await become(view, { online: false });
-    await become(view, { online: true });
-    expect(markCacheFound).toHaveBeenCalledTimes(1);
-  });
-
-  it("waits until the server confirms the account", async () => {
-    const view = await foundOffline();
-    markCacheFound.mockRejectedValue(new ApiError(404));
-    await become(view, { online: true, live: "u2" });
-    expect(markCacheFound).not.toHaveBeenCalled();
-    expect(screen.getByTestId("finds").textContent).toBe("7");
-  });
+it("a walk that is read back may have put finds on the list: it is read again", async () => {
+  await foundOffline();
+  finds.reload.mockClear();
+  await reopen();
+  expect(finds.reload).toHaveBeenCalled();
 });
 
 describe("a walk stored before walks knew their account", () => {
@@ -568,17 +404,17 @@ describe("a walk stored before walks knew their account", () => {
   it("goes on for the same person, with its finds", async () => {
     await oldWalk();
     const view = await reopen();
+    finds.reload.mockClear();
     await become(view, { online: true });
     await waitFor(() =>
       expect(screen.getByTestId("active").textContent).toBe("yes"),
     );
     expect(screen.getByTestId("log").textContent).toBe("found");
     expect((stored as { userId?: string }).userId).toBe("u1");
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledWith(7));
-    expect(markCacheFound).toHaveBeenCalledTimes(1);
+    expect(finds.reload).toHaveBeenCalled();
   });
 
-  it("is never shown to, or sent for, someone else, and waits for its owner", async () => {
+  it("is never shown to someone else, and waits for its owner", async () => {
     await oldWalk();
     // The session ended while the app was closed; someone else signs in.
     mockUser = null;
@@ -593,12 +429,12 @@ describe("a walk stored before walks knew their account", () => {
     // Their own walk doesn't throw it away either.
     fireEvent.click(screen.getByText("start"));
     await act(async () => fireEvent.click(screen.getByText("end")));
-    expect(markCacheFound).not.toHaveBeenCalled();
 
     await become(view, { user: null });
     await become(view, { user: "u1" });
-    await waitFor(() => expect(markCacheFound).toHaveBeenCalledWith(7));
-    expect(screen.getByTestId("active").textContent).toBe("yes");
+    await waitFor(() =>
+      expect(screen.getByTestId("active").textContent).toBe("yes"),
+    );
   });
 
   it("stays hidden until the server confirms its owner", async () => {
@@ -608,7 +444,6 @@ describe("a walk stored before walks knew their account", () => {
     await reopen();
     await act(async () => {});
     expect(screen.getByTestId("active").textContent).toBe("no");
-    expect(markCacheFound).not.toHaveBeenCalled();
   });
 });
 

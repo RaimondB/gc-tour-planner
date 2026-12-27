@@ -143,8 +143,13 @@ Each rule below is a real incident that cost UAT round-trips.
   owns the active walk, one IndexedDB record written on every action via a
   pure reducer. The server is stateless, so the record must be complete enough
   to replan from. Offline, the walk keeps working on-device: the deadline guard
-  is computed locally and Found is queued in the record. Don't move walk state
-  into `App` `useState` or router state.
+  is computed locally. Don't move walk state into `App` `useState` or router state.
+- **A find goes through the one list, `useFinds().mark`** (FR-W8), wherever it is
+  marked and online too. Never call the finds API, `cachesChanged` after a find,
+  or a store of your own from a screen: the list sends, refreshes once and keeps
+  a sent find shown until the lists are back. "Not sent yet." means offline or
+  failed, so online it goes away *before* the request is sent: in a browser test,
+  poll for the request.
 - Global store still banned (CLAUDE.md): TanStack Query + URL params + these
   scoped providers. A provider for one concern ≠ a global store.
 
@@ -227,6 +232,12 @@ Each rule below is a real incident that cost UAT round-trips.
      lost, so a no-WebGL canvas in jsdom never spuriously recreates) — so a refocus
      rebuilds the map even when no loss/restore event ever fired. (`MapView.test.tsx`
      locks it: silent loss + refocus → rebuild.)
+- **A map that never fires `load` draws no route and no stops.** MapLibre checks
+  it only while drawing. Two causes, both offline, both handled in `MapView`: a
+  style by URL that doesn't arrive (→ `PLAIN_STYLE`, its own style again once
+  online), and a last tile that fails after the last frame (→ `triggerRepaint` on
+  every error). It looks like a flaky test on a busy machine; on a slow phone it
+  is an empty map. `offline-finds.spec.ts` lets the tiles fail late on purpose.
 - **Teardown order (secondary/defensive).** React runs effect cleanups
   **parent-first** on unmount, so `MapView`'s cleanup fires before each child
   layer's; a synchronous `map.remove()` there would null `map.style` before the

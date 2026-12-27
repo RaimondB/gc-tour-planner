@@ -256,6 +256,7 @@ function answerLater<T>() {
 // ── The app ────────────────────────────────────────────────────────────
 let App: () => JSX.Element;
 let MyToursPage: () => JSX.Element;
+let FindsProvider: (p: { children: ReactNode }) => JSX.Element;
 let TourSessionProvider: (p: { children: ReactNode }) => JSX.Element;
 let PlanningSessionProvider: (p: { children: ReactNode }) => JSX.Element;
 
@@ -278,11 +279,13 @@ function renderApp(): void {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <TourSessionProvider>
-        <PlanningSessionProvider>
-          <Pages />
-        </PlanningSessionProvider>
-      </TourSessionProvider>
+      <FindsProvider>
+        <TourSessionProvider>
+          <PlanningSessionProvider>
+            <Pages />
+          </PlanningSessionProvider>
+        </TourSessionProvider>
+      </FindsProvider>
     </QueryClientProvider>,
   );
 }
@@ -364,6 +367,7 @@ beforeAll(async () => {
   // The first load reads all of the map page from disk: not on a test's time.
   ({ default: App } = await import("./App.js"));
   ({ MyToursPage } = await import("./features/my-tours/MyToursPage.js"));
+  ({ FindsProvider } = await import("./features/finds/FindsProvider.js"));
   ({ TourSessionProvider } = await import(
     "./features/tours/TourSessionProvider.js"
   ));

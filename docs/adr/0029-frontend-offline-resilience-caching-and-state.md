@@ -81,6 +81,19 @@ with a follow-up ADR.
   use React Query for the fetch. Do **not** transport such state through router
   history + app remount, and do **not** coordinate it with several racing mount
   effects. Persist on **intent**, not on fetch success.
+- **One list for what the user changes without a connection** (*amended
+  2026-12-27*, [FR-W8](../requirements/web-app.md)). Every find, marked anywhere
+  and online too, goes through the list of its account in `features/finds`, which
+  knows neither the map nor a walk.
+  - It is stored in IndexedDB, not `localStorage`: a tap and its order are written
+    in one transaction, also with two tabs open, and survive a killed app.
+  - One tab sends at a time, under a browser lock (Web Locks), with a time limit
+    on every request. A sent change leaves the list only if it hasn't changed
+    meanwhile. An unmark is sent too when its mark may have reached the server.
+  - The screens lay the list over what they loaded. After sending, the order is
+    fixed: the stored tours, then the list, then one refresh with `cachesChanged`.
+    A sent find stays shown until that refresh is back, or it would look unfound
+    for a moment.
 - **Never derive auth/session status from connectivity.** An errored `/auth/me`
   (network/5xx) keeps the last-known user; only a clean `401 → null` logs out.
   Connectivity (`useOnline`) gates *features*, never *identity*.
@@ -96,7 +109,12 @@ with a follow-up ADR.
 
 - One authoritative connectivity probe (`/api/health`) lifted into context
   (`useOnline`); an offline indicator + banner; online-only actions disabled with
-  a stated reason; view/open/export of an already-loaded tour stay available.
+  a stated reason; view/open/export of an already-loaded tour and marking finds
+  (*since 2026-12-27*) stay available.
+- **The map must finish loading without a network** (*added 2026-12-27*).
+  MapLibre looks whether it has loaded only while drawing, and a tile that fails
+  asks for no drawing. So `MapView` asks for one after every error; otherwise the
+  last failing tile can leave a map without a route or stops.
 - **Edge-auth challenge ≠ offline.** Behind Cloudflare Access, a lapsed session
   makes the SW-served shell boot unauthenticated and every `/api/*` redirect
   cross-origin — which a default `fetch` follows into a CORS error that reads as
@@ -130,5 +148,8 @@ with a follow-up ADR.
 - **`autoUpdate` SW** to avoid stale workers. Rejected in ADR-0028 (a silent swap
   can break a lazily-loaded chunk mid-session); the denylist + recoverable error
   boundary address the failure mode instead.
+- **Background Sync, sending finds from the service worker.** Safari and Firefox
+  don't have it, so the page would have to send them anyway. Not worth a second
+  sender.
 - **Keep tour state in `App` with effects.** That *was* the model; it raced. A
   provider-above-router with explicit transitions is the fix, not more effects.

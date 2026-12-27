@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { useEffect } from "react";
 
 // A fake MapLibre map mirroring the two traits that matter for these
@@ -14,6 +14,7 @@ import { useEffect } from "react";
 //     `this.style.destroy(); this.style = null`).
 interface MapOptions {
   container: HTMLElement;
+  style: string | { sources: object };
   center: [number, number];
   zoom: number;
 }
@@ -26,7 +27,9 @@ class FakeMap {
   private canvas = document.createElement("canvas");
   center: [number, number];
   zoom: number;
+  readonly givenStyle: MapOptions["style"];
   constructor(opts: MapOptions) {
+    this.givenStyle = opts.style;
     this.center = opts.center;
     this.zoom = opts.zoom;
     // Fire `load` asynchronously like the real map so `ready` flips true.
@@ -295,10 +298,91 @@ describe("a map that is still loading", () => {
     expect(onCenterChange).toHaveBeenCalledExactlyOnceWith(TOUR.center);
   });
 
+  // MapLibre looks whether it has loaded only while drawing, and a tile that
+  // fails asks for no drawing: offline the stops could stay away for good.
+  it("finishes loading when its last tile fails", () => {
+    render(
+      <MapView>
+        <RadiusLayer params={DEFAULT_SEARCH} />
+      </MapView>,
+    );
+    const map = lastMap!;
+    map.triggerRepaint = () => map.fire("load");
+    expect(map.drawn.size).toBe(0);
+    act(() => map.fire("error", { error: { message: "a tile" } }));
+    expect(map.drawn.size).toBeGreaterThan(0);
+  });
+
   it("doesn't react to a tap yet", () => {
     show();
     act(() => lastMap!.fire("click"));
     expect(onPick).not.toHaveBeenCalled();
+  });
+});
+
+// MapLibre never finishes loading when a style by URL doesn't arrive, and then
+// no route, stop or position is drawn either (FR-W3).
+describe("the deployment's own map style", () => {
+  const STYLE = "https://tiles.example.org/style.json";
+  const VIEW = { center: [5.2, 52.1] as [number, number], zoom: 15 };
+  const fetchStyle = vi.fn();
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const isPlain = () =>
+    typeof lastMap!.givenStyle === "object" &&
+    Object.keys(lastMap!.givenStyle.sources).length === 0;
+  beforeEach(() => {
+    loadsByItself = false;
+    vi.useFakeTimers();
+    vi.stubEnv("VITE_MAP_STYLE_URL", STYLE);
+    vi.stubGlobal("fetch", fetchStyle);
+    fetchStyle.mockReset().mockRejectedValue(new TypeError("Failed to fetch"));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it("can't be loaded: a plain map in the same place, and its own once online", async () => {
+    const view = render(<MapView online={false} />);
+    expect(lastMap!.givenStyle).toBe(STYLE);
+    act(() => lastMap!.moveTo(VIEW.center, VIEW.zoom));
+    act(() => lastMap!.fire("error", { error: { message: "offline" } }));
+    expect(isPlain()).toBe(true);
+    expect(lastMap!.center).toEqual(VIEW.center);
+    await pass(120_000);
+    expect(fetchStyle).not.toHaveBeenCalled();
+
+    // Online, but the style isn't there yet: the plain map stays as it is.
+    const plain = lastMap;
+    view.rerender(<MapView online />);
+    await pass(10);
+    expect(fetchStyle).toHaveBeenCalledTimes(1);
+    expect(lastMap).toBe(plain);
+    fetchStyle.mockResolvedValue({ ok: true });
+    await pass(60_000);
+    expect(lastMap!.givenStyle).toBe(STYLE);
+    expect(lastMap!.center).toEqual(VIEW.center);
+    act(() => lastMap!.fire("style.load"));
+    await pass(120_000);
+    expect(fetchStyle).toHaveBeenCalledTimes(2);
+  });
+
+  it("doesn't answer at all: a plain map after 10 seconds", async () => {
+    render(<MapView online={false} />);
+    await pass(9_900);
+    expect(isPlain()).toBe(false);
+    await pass(200);
+    expect(isPlain()).toBe(true);
+  });
+
+  it("has arrived: a part of the map that fails changes nothing", async () => {
+    render(<MapView />);
+    const map = lastMap!;
+    act(() => map.fire("style.load"));
+    act(() => map.fire("error", { error: { message: "a tile" } }));
+    await pass(20_000);
+    expect(lastMap).toBe(map);
   });
 });
 

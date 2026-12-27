@@ -34,7 +34,8 @@ Three facts constrained the design:
 **Make the web app an installable PWA via `vite-plugin-pwa` (+ workbox), add a
 feature-detected native GPX share with download fallback, cache saved-tour reads
 for offline viewing, and capture a client-side map snapshot per saved tour for
-the offline basemap and list thumbnail.**
+the list thumbnail.** (*Amended 2026-12-27*: the snapshot was also the offline
+map; see Map snapshot.)
 
 - **Installability (FR-W1).** `vite-plugin-pwa` (MIT) + `workbox-window` (MIT) —
   both GPLv3-compatible. Web manifest + self-hosted PNG icons (192/512 + maskable
@@ -57,8 +58,8 @@ the offline basemap and list thumbnail.**
   SW caches the response body; it never needs the httpOnly session cookie. Tour
   data + GPX are built client-side from the stored plan, so an opened tour renders
   and exports offline with no API change. Map **tiles are not cached by the SW** —
-  OSM's tile policy forbids downloading tiles for offline use — so the offline map
-  falls back to the stored snapshot (see below).
+  OSM's tile policy forbids downloading tiles for offline use — so offline the map
+  draws the tour over whatever background the browser still has (see below).
 - **Native share (FR-W2).** `lib/share-file.ts#shareOrDownloadGpx` builds a
   `File`, calls `navigator.share` when `navigator.canShare({ files })` accepts
   it, and falls back to `downloadText` on any unsupported/failed case. A
@@ -78,8 +79,13 @@ the offline basemap and list thumbnail.**
   (`map.getCanvas().toBlob(…, "image/webp")`, needing `preserveDrawingBuffer`)
   and uploads it to `PUT /tours/:id/preview`; it's stored in a `bytea` column and
   served from `GET /tours/:id/preview` (owner-scoped, not `@Public()`). It is the
-  My Tours list thumbnail AND the offline map fallback: shown in place of the live
-  map when offline. Offline is decided by an **authoritative connectivity probe**
+  My Tours list thumbnail, and only that. *Amended 2026-12-27*: it used to cover
+  the live map when offline. A picture can't be tapped, doesn't fade a found stop
+  and doesn't show the position, so nobody could walk with it. The live map now
+  stays: route, stops and position come from the device and need no tiles. A
+  deployment's own style that can't be loaded would keep MapLibre loading for
+  good, so the map then starts on a plain style and is rebuilt once online.
+  Offline is decided by an **authoritative connectivity probe**
   (`GET /api/health`, NetworkOnly) — not `navigator.onLine` (reports "online" with
   an interface but no connectivity) and not tile-render success (a cached tile is
   indistinguishable from being online; an earlier tile-based version flapped
@@ -92,14 +98,16 @@ the offline basemap and list thumbnail.**
 
 - **Positive.** Installable to a home screen, standalone launch. Native share
   where the platform supports it, with zero regression to download. Saved tours
-  open offline with a real map picture, route data, and working GPX. No new
+  open offline with a map that works, route data, and working GPX. No new
   always-on infra; everything is build-time (SW) or a single `bytea` column.
 - **Cost / risk.**
   - `preserveDrawingBuffer: true` adds a small always-on GPU/memory cost to the
     map (required to read pixels).
   - Snapshot capture throws `SecurityError` on a CORS-tainted canvas, so the
     **production tile/style host must send CORS headers**; capture is wrapped and
-    degrades to a blank offline basemap rather than breaking saves.
+    degrades to a tour without a thumbnail rather than breaking saves.
+  - After a restart without a connection the background can be plain: the route
+    and stops are there, the streets are not.
   - Private tour data (and snapshots) now sit in the on-device SW cache —
     acceptable for a personal app; noted for awareness.
   - Edits made elsewhere appear only after the SWR revalidation when back online.
@@ -117,5 +125,5 @@ the offline basemap and list thumbnail.**
   proved incompatible with Vite 8 (it didn't — 1.3.0 lists `vite ^8`).
 - **Offline basemap by tile prefetch.** Bulk-prefetching OSM tiles violates their
   usage policy and costs heavy raster storage; only viable against a tile host we
-  control. The per-tour snapshot gives an offline picture far more cheaply.
+  control.
 - **Full offline-first.** Pointless — planning needs the live API + OSRM.

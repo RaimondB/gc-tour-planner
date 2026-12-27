@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { SavedTourDetail } from "@gctp/shared/tours";
+import { tourWithFinds, type SavedTourDetail } from "@gctp/shared/tours";
 import { currentAccount } from "./account-storage.js";
 
 /**
@@ -91,6 +91,39 @@ export async function readCachedTourDetail(
     s.get(storedId(account, id)),
   );
   return raw?.detail ?? null;
+}
+
+/**
+ * Finds that reached the server, also in the account's stored tours: opened
+ * offline later, they show them too. All finds at once: tours are large.
+ */
+export async function storeFindsInTours(
+  account: string,
+  finds: ReadonlyMap<number, boolean>,
+): Promise<void> {
+  const db = await openDb();
+  const ids = await withStore<IDBValidKey[]>("readonly", (s) => s.getAllKeys());
+  if (!db || !ids) return;
+  for (const id of ids.map(String)) {
+    if (!id.startsWith(storedId(account, ""))) continue;
+    await new Promise<void>((resolve) => {
+      try {
+        // One transaction: a newer copy stored meanwhile isn't overwritten.
+        const tx = db.transaction(STORE, "readwrite");
+        tx.oncomplete = tx.onerror = tx.onabort = () => resolve();
+        const store = tx.objectStore(STORE);
+        const req = store.get(id) as IDBRequest<StoredTour | undefined>;
+        req.onsuccess = () => {
+          const tour = req.result;
+          if (!tour) return;
+          const detail = tourWithFinds(tour.detail, finds);
+          if (detail !== tour.detail) store.put({ id, detail });
+        };
+      } catch {
+        resolve();
+      }
+    });
+  }
 }
 
 async function deleteStored(which: (id: string) => boolean): Promise<void> {

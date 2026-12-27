@@ -30,6 +30,24 @@ export const FALLBACK_STYLE: StyleSpecification = {
 };
 
 /**
+ * Used while the deployment's own style can't be loaded (offline, after a
+ * restart): MapLibre never finishes loading without a style, and then no route,
+ * stop or position shows either. It contacts no server: without `glyphs`,
+ * MapLibre 6 draws the text on the device.
+ */
+export const PLAIN_STYLE: StyleSpecification = {
+  version: 8,
+  sources: {},
+  layers: [
+    {
+      id: "background",
+      type: "background",
+      paint: { "background-color": "#e5e7eb" },
+    },
+  ],
+};
+
+/**
  * Empty build args arrive as "" rather than undefined, so an empty URL must
  * fall back too (MapLibre would try to fetch "" as a style.json).
  */

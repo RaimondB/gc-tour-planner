@@ -232,11 +232,11 @@ export function PrivacyPolicy({
           logged.
         </li>
         <li>
-          <strong>Finds not sent yet:</strong> a cache you mark as found during
-          an ad-hoc walk without a connection waits in this browser, with your
-          account id and the cache&rsquo;s id, until it can be sent from your
-          account — also after you sign out. Deleting your account from this
-          browser removes it.
+          <strong>Finds not sent yet:</strong> when you mark a cache as found
+          without a connection, or take that back, the change waits in this
+          browser, with your account id, the cache&rsquo;s id and the time,
+          until it can be sent from your account — also after you sign out.
+          Deleting your account from this browser removes it.
         </li>
         <li>
           <strong>Your planner in this browser:</strong> after you sign out,

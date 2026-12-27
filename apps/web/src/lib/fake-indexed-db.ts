@@ -4,8 +4,8 @@
 /**
  * Test-only in-memory IndexedDB. Enough of the API for the code that uses it:
  * requests run in the order they were made, keys sort as in a browser, and a
- * transaction writes only in "readwrite" mode. Left out: indexes, versions,
- * nested key paths, transaction events, abort and roll-back.
+ * transaction writes only in "readwrite" mode and completes after its last
+ * request. Left out: indexes, versions, nested key paths, abort and roll-back.
  */
 type Key = number | string | Key[];
 interface Row {
@@ -21,6 +21,14 @@ interface FakeRequest {
   result?: unknown;
   onupgradeneeded?: () => void;
   onsuccess?: () => void;
+}
+interface FakeTransaction {
+  objectStore: () => unknown;
+  oncomplete?: () => void;
+}
+interface Range {
+  lower: Key;
+  upper: Key;
 }
 
 const rank = (k: Key) => (Array.isArray(k) ? 2 : typeof k === "string" ? 1 : 0);
@@ -44,22 +52,51 @@ function valid(key: unknown): Key {
 }
 
 /** Calls back later, after the caller has set its handlers. */
-function request(run: (req: FakeRequest) => unknown): FakeRequest {
+function request(
+  run: (req: FakeRequest) => unknown,
+  after?: () => void,
+): FakeRequest {
   const req: FakeRequest = {};
   queueMicrotask(() => {
     req.result = run(req);
     req.onsuccess?.();
+    after?.();
   });
   return req;
 }
 
-/** A store within one transaction; without `live`, no request is answered. */
+/** A transaction on one store; without `live`, no request is answered. */
+function transaction(
+  store: Store,
+  writable: boolean,
+  live: boolean,
+): FakeTransaction {
+  let waiting = 0;
+  const ask = (run: () => unknown): FakeRequest => {
+    if (!live) return {};
+    waiting += 1;
+    return request(run, () => {
+      waiting -= 1;
+      if (waiting === 0) tx.oncomplete?.();
+    });
+  };
+  const tx: FakeTransaction = {
+    objectStore: () => objectStore(store, writable, ask),
+  };
+  return tx;
+}
+
 function objectStore(
   { rows, keyPath }: Store,
   writable: boolean,
-  live: boolean,
+  ask: (run: () => unknown) => FakeRequest,
 ) {
-  const ask = (run: () => unknown) => (live ? request(run) : {});
+  const inside = (range?: Range) =>
+    rows.filter(
+      ({ key }) =>
+        !range ||
+        (compare(key, range.lower) >= 0 && compare(key, range.upper) <= 0),
+    );
   const mayWrite = () => {
     if (!writable) throw new DOMException("Read-only", "ReadOnlyError");
   };
@@ -87,21 +124,18 @@ function objectStore(
         structuredClone(rows.find((r) => compare(r.key, key) === 0)?.value),
       );
     },
-    delete(givenKey: unknown) {
+    delete(which: unknown) {
       mayWrite();
-      const key = valid(givenKey);
+      if (typeof which === "object" && which !== null && "lower" in which)
+        return ask(() =>
+          inside(which as Range).forEach(({ key }) => remove(key)),
+        );
+      const key = valid(which);
       return ask(() => remove(key));
     },
-    getAllKeys: (range?: { lower: Key; upper: Key }) =>
-      ask(() =>
-        rows
-          .map((r) => r.key)
-          .filter(
-            (k) =>
-              !range ||
-              (compare(k, range.lower) >= 0 && compare(k, range.upper) <= 0),
-          ),
-      ),
+    getAllKeys: (range?: Range) => ask(() => inside(range).map((r) => r.key)),
+    getAll: (range?: Range) =>
+      ask(() => inside(range).map((r) => structuredClone(r.value))),
   };
 }
 
@@ -126,7 +160,7 @@ export function fakeIndexedDb() {
           const writable = mode === "readwrite";
           const live = writesLeft > 0;
           if (writable) writesLeft -= 1;
-          return { objectStore: () => objectStore(store, writable, live) };
+          return transaction(store, writable, live);
         },
       };
       req.result = db;

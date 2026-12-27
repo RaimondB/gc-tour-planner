@@ -170,3 +170,33 @@ export const SavedTourDetail = SavedTourSummary.extend({
   plan: StoredPlan,
 });
 export type SavedTourDetail = z.infer<typeof SavedTourDetail>;
+
+/**
+ * The tour with some of its caches found, or no longer found (FR-W8): the same
+ * counts as the server makes. An archived or missing cache was never still to
+ * find. The same object when nothing changes. A tour cached offline before
+ * these fields existed has none of them.
+ */
+export function tourWithFinds(
+  tour: SavedTourDetail,
+  finds: ReadonlyMap<number, boolean>,
+): SavedTourDetail {
+  const before = new Set(tour.foundCacheIds);
+  const isFound = (id: number) => finds.get(id) ?? before.has(id);
+  const ids = tour.plan.orderedCacheIds;
+  const changed = ids.filter((id) => isFound(id) !== before.has(id));
+  if (changed.length === 0) return tour;
+  const dead = new Set(
+    deadTourCaches(tour.unavailableCaches ?? []).map((cache) => cache.id),
+  );
+  const step = (id: number) => (isFound(id) ? 1 : -1);
+  return {
+    ...tour,
+    foundCacheIds: ids.filter(isFound),
+    foundCount: changed.reduce((n, id) => n + step(id), tour.foundCount ?? 0),
+    stillToFind: changed.reduce(
+      (n, id) => (dead.has(id) ? n : n - step(id)),
+      tour.stillToFind ?? ids.length,
+    ),
+  };
+}

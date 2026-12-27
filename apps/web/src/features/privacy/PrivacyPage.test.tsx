@@ -68,7 +68,7 @@ describe("privacy policy page (FR-P13)", () => {
   it("says that unsent finds stay on the device after signing out", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     expect(screen.getByText(/also after you sign out/).textContent).toMatch(
-      /account id and the cache/,
+      /mark a cache as found without a connection, or take that back.*account id, the cache.*and the time/,
     );
   });
 

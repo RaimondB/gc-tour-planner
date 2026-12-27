@@ -61,8 +61,12 @@ export interface CachePopupProps {
   difficulty: number | null;
   terrain: number | null;
   foundByMe: boolean;
-  /** Toggle the find. Should return after the network call resolves. */
-  onToggleFound: () => Promise<void>;
+  /** Mark it as found, or take that back. It is sent later when offline. */
+  onToggleFound: () => void;
+  /** The change waits: there is no connection, or sending it failed (FR-W8). */
+  notSent?: boolean;
+  /** The device couldn't store the change, so it wasn't made. */
+  notSaved?: boolean;
   /** Curated cache attribute ids (positive only) for chip rendering. */
   attributeIds?: readonly number[];
   /** FR-SF8 multilingual description-hint keys (e.g. "fishingRod"). */
@@ -107,9 +111,12 @@ export interface CachePopupProps {
    * The header (code/name/type/found) renders immediately regardless.
    */
   loadingDetail?: boolean;
+  /** The detail can't load now: no connection. */
+  detailNeedsConnection?: boolean;
   /**
-   * False when offline — mark-found / clear-solved write to the server, so the
-   * buttons disable and explain why. Defaults to true.
+   * False when offline. Then a find that was already sent can't be unmarked: it
+   * may be an official one. Removing solved coordinates and changing the route
+   * need the server too. Defaults to true.
    */
   online?: boolean;
   /**
@@ -174,6 +181,8 @@ export function CachePopup({
   terrain,
   foundByMe,
   onToggleFound,
+  notSent = false,
+  notSaved = false,
   attributeIds = [],
   descriptionHints = [],
   stageCount = 0,
@@ -186,6 +195,7 @@ export function CachePopup({
   solved = false,
   onClearSolved,
   loadingDetail = false,
+  detailNeedsConnection = false,
   online = true,
   dropReason = null,
   labInTour = false,
@@ -203,17 +213,17 @@ export function CachePopup({
   // official find isn't ours to remove.
   const officialOnly = foundSource === "official";
   const gone = unavailable === "missing";
-  const [busy, setBusy] = useState(false);
+  const findIsSent = foundByMe && !notSent;
+  const cantUnmark = !online && findIsSent && !officialOnly;
   const [clearingSolved, setClearingSolved] = useState(false);
-
-  const handleClick = async () => {
-    setBusy(true);
-    try {
-      await onToggleFound();
-    } finally {
-      setBusy(false);
-    }
-  };
+  const unknown = loadingDetail && !detailNeedsConnection ? "…" : "?";
+  const findNote = notSaved
+    ? "Not saved. Try again when you’re online."
+    : notSent
+      ? "Not sent yet."
+      : cantUnmark
+        ? "Unmarking needs a connection."
+        : null;
 
   const handleClearSolved = async () => {
     if (!onClearSolved) return;
@@ -254,8 +264,7 @@ export function CachePopup({
       <div className="cache-popup__name">{name}</div>
       {!gone && (
         <div className="cache-popup__meta">
-          D {loadingDetail ? "…" : (difficulty ?? "?")} / T{" "}
-          {loadingDetail ? "…" : (terrain ?? "?")}
+          D {difficulty ?? unknown} / T {terrain ?? unknown}
           {foundByMe && <span className="cache-popup__found-pill">Found</span>}
           {solved && <span className="cache-popup__found-pill">Solved</span>}
         </div>
@@ -337,7 +346,9 @@ export function CachePopup({
       )}
       {gone ? null : loadingDetail ? (
         <div className="cache-popup__meta cache-popup__meta--muted">
-          Loading details…
+          {detailNeedsConnection
+            ? "Details need a connection."
+            : "Loading details…"}
         </div>
       ) : (
         <AttributeChips
@@ -391,21 +402,25 @@ export function CachePopup({
           </button>
         )}
       {!gone && (
-        <button
-          type="button"
-          className={`cache-popup__btn${foundByMe ? " cache-popup__btn--unmark" : ""}`}
-          onClick={handleClick}
-          disabled={busy || !online || officialOnly}
-          title={
-            officialOnly
-              ? "You count official finds only (Account): found status comes from geocaching.com and Adventure Lab."
-              : online
-                ? undefined
-                : "Marking found needs a connection."
-          }
-        >
-          {busy ? "Saving…" : foundByMe ? "Unmark as found" : "Mark as found"}
-        </button>
+        <>
+          <button
+            type="button"
+            className={`cache-popup__btn${foundByMe ? " cache-popup__btn--unmark" : ""}`}
+            onClick={onToggleFound}
+            disabled={officialOnly || cantUnmark}
+            title={
+              officialOnly
+                ? "You count official finds only (Account): found status comes from geocaching.com and Adventure Lab."
+                : undefined
+            }
+          >
+            {foundByMe ? "Unmark as found" : "Mark as found"}
+          </button>
+          {/* Always there: a screen reader only announces a change of its text. */}
+          <div className="cache-popup__find-note" role="status">
+            {findNote}
+          </div>
+        </>
       )}
       {solved && onClearSolved && (
         <button
@@ -417,11 +432,6 @@ export function CachePopup({
         >
           {clearingSolved ? "Removing…" : "Remove solved coordinates"}
         </button>
-      )}
-      {!online && (
-        <div className="cache-popup__meta cache-popup__meta--muted">
-          Offline — found/solved edits are unavailable.
-        </div>
       )}
     </div>
   );

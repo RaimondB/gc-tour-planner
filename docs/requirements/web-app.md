@@ -46,22 +46,25 @@ See [design/frontend.md](../design/frontend.md) and
 - **FR-W3 (offline saved tours).** A saved tour that has been opened online while
   installed is viewable **offline** — route, pins, parking, totals — and
   exports GPX offline. The service worker caches the saved-tour reads
-  (`GET /tours`, `GET /tours/:id`, `GET /tours/:id/preview`) stale-while-revalidate;
+  (`GET /tours`, `GET /tours/:id`, `GET /tours/:id/preview`) network-first;
   tour data and GPX are built client-side from the stored plan, and the GPX
   download itself is SW-mediated (FR-W2), so neither needs the network. Map **tiles are deliberately not cached** (OSM's tile policy
-  forbids downloading tiles for offline use): when basemap tiles can't load, the
-  app shows the tour's stored snapshot (FR-W4) instead of the live map; when
-  tiles do load (online, or from the browser's normal HTTP cache) the live,
-  pannable map is shown. A tour never opened online does not render offline. The
+  forbids downloading tiles for offline use). Offline the live map stays: the
+  route, the stops and the position are drawn from the device, over the parts of
+  the background that the browser still has. After a restart the background can be
+  plain. That also holds when a deployment's own map style can't be loaded: the
+  map then starts on a plain one, and gets its own back once online. A tour never
+  opened online does not render offline. The offline bar says: "You’re offline.
+  You can open your tours and mark finds, but not plan." The
   session probe `GET /auth/me` is cached **network-first** so an offline launch
   keeps the last-known user and reaches the cached tours, instead of bouncing to
   a login that can't complete offline. The stored answer only opens the app: the
   server is asked again until it answers. [ADR-0028]
 - **FR-W4 (map snapshot).** On save, the client captures a WebP snapshot of the
   tour's map (basemap + route overlay) and uploads it (`PUT /tours/:id/preview`,
-  owner-scoped, ≤512 KB). It serves two purposes: the **thumbnail** in the My
-  Tours list, and the **offline fallback** shown in place of the live map when
-  offline. Offline is determined by an **authoritative connectivity probe**
+  owner-scoped, ≤512 KB). It is the **thumbnail** in the My Tours list, and only
+  that: it no longer replaces the map offline (FR-W3). Offline is determined by an
+  **authoritative connectivity probe**
   (`GET /api/health`, a `NetworkOnly` endpoint the SW won't answer from cache),
   re-checked on the browser online/offline events, on tab focus, periodically,
   and immediately when basemap tiles fail — not the unreliable `navigator.onLine`
@@ -114,10 +117,7 @@ See [design/frontend.md](../design/frontend.md) and
     - The position is sent only in replan requests ([ADR-0037 amendment](../adr/0037-location-awareness-and-follow-mode.md)).
   - **Offline.**
     - The last route stays, and the deadline guard runs on-device (straight-line × 1.3 at the profile pace, never faster).
-    - Replans pause, and **Found is queued** and sent when back online.
-    - That holds after the walk has ended too, by **End walk**, saving or signing out, and when the app was closed in between. The finds wait on the device and are sent only for the account that logged them, the next time it is signed in and online (on reconnecting or opening the app).
-    - A find the server didn't take is tried again the next time. Only a cache the account no longer has is dropped without a message.
-    - Before sending or dropping a find, the app confirms with the server that the account that logged it is signed in. Until then the find waits.
+    - Replans pause. **Found** goes on the account's list of finds (FR-W8), like a mark anywhere else, so it is also sent when the walk has ended or the app was closed in between.
     - A walk stored by a version from before walks knew their account is hidden until the server confirms, online, that the signed-in account owns its caches. Then it goes on, with its finds.
   - **End.** **Save as tour & end** saves the caches actually visited along the walked GPS track as a normal saved tour; **End walk** discards it.
   - **Testing mode (admins).** Admin tools → *Simulate my location*.
@@ -132,4 +132,16 @@ See [design/frontend.md](../design/frontend.md) and
   before it was built: it interrupted on open and judged the latest import, not
   the area being planned. Stale data is now signalled in *Find caches* and
   *Pick a cluster* for the area itself, with the way to update.
+
+- **FR-W8 (marking finds, also without a connection) ([ADR-0029](../adr/0029-frontend-offline-resilience-caching-and-state.md)).** *Mark as found* and *Unmark as found* work online and offline.
+  - **At once.** The cache fades, and the number still to find of the open tour changes, before anything is sent. The app sends the change by itself: right away when online, otherwise on connecting or on opening the app again. My Tours counts it once it is sent.
+  - **What the user sees while a change waits,** offline or after sending failed:
+    - in the cache window: "Not sent yet.";
+    - in the panel of the open tour: "1 change not sent yet.", "2 changes not sent yet.", counting that tour's caches.
+  - **Taking it back.** A find that still waits can be unmarked. Unmarking an older find could remove an official one, so it needs a connection: the button is off, with "Unmarking needs a connection."
+  - **Sending failed while online.** The app tries again every minute as long as it is open. A find the server refuses doesn't hold up the others. Only a cache the account no longer has is dropped, without a message.
+  - **Waiting.** The changes wait on the device, for the account that made them, also after signing out or when the session has ended. Before sending, the app confirms with the server that this account is signed in. With two tabs open each change is sent once.
+  - **The device can't store it.** Online the change is sent all the same. Offline it doesn't count, and the window says "Not saved. Try again when you’re online."
+  - **Counting official finds only** ([FR-I23](ingest.md)): the button is off. The choice is remembered on the device for the account, so that also holds after an offline restart.
+  - **Details of a cache** aren't kept on the device: "Details need a connection."
 

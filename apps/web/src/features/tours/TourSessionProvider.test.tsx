@@ -30,6 +30,11 @@ vi.mock("../shell/ConnectivityProvider.js", () => ({
   useOnline: () => mockOnline,
 }));
 
+let shownFinds = new Map<number, boolean>();
+vi.mock("../finds/FindsProvider.js", () => ({
+  useFinds: () => ({ shown: shownFinds }),
+}));
+
 // The durable store is mocked — its real IndexedDB behaviour is verified in the
 // browser. `readCachedTourDetail` is the offline fallback source.
 const cacheTourDetail = vi.fn();
@@ -90,8 +95,9 @@ function Harness(): JSX.Element {
       <span data-testid="plan">{s.planResult ? "plan" : "none"}</span>
       <span data-testid="caches">{s.tourCaches?.length ?? -1}</span>
       <span data-testid="preview">
-        {String(s.openedTour?.hasPreview ?? "none")}
+        {String(s.detail?.hasPreview ?? "none")}
       </span>
+      <span data-testid="to-find">{s.detail?.stillToFind ?? ""}</span>
       <span data-testid="err">{s.error ?? ""}</span>
       <button onClick={() => s.openTour("t1")}>open</button>
       <button onClick={() => s.closeTour()}>close</button>
@@ -127,6 +133,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  shownFinds = new Map();
   mockOnline = true;
   onlineManager.setOnline(true);
 });
@@ -181,6 +188,17 @@ describe("TourSessionProvider", () => {
       expect(screen.getByTestId("plan").textContent).toBe("plan"),
     );
     expect(screen.getByTestId("err").textContent).toBe("");
+  });
+
+  it("counts finds the server doesn't have yet, but doesn't store them with the tour", async () => {
+    shownFinds = new Map([[1, true]]);
+    getTour.mockResolvedValue({ ...detail("t1"), stillToFind: 1 });
+    renderProvider();
+    fireEvent.click(screen.getByText("open"));
+    await waitFor(() =>
+      expect(screen.getByTestId("to-find").textContent).toBe("0"),
+    );
+    expect(cacheTourDetail.mock.lastCall![0].stillToFind).toBe(1);
   });
 
   it("doesn't report an error before the offline copy was looked up", async () => {

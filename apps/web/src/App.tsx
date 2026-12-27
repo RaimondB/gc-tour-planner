@@ -29,7 +29,6 @@ import {
   saveTour,
   saveTourPreview,
   serverUnavailable,
-  tourPreviewUrl,
   updateTour,
 } from "./lib/api.js";
 import { planToGpxRoute, planToGpxTrack } from "./lib/gpx-export.js";
@@ -44,6 +43,9 @@ import {
 } from "./features/tours/TourCacheNotice.js";
 import { unavailableById } from "./features/tours/unavailable-caches.js";
 import { useFoundSource } from "./features/auth/use-profile.js";
+import { useFinds } from "./features/finds/FindsProvider.js";
+import { NotSentNote } from "./features/finds/NotSentNote.js";
+import { withFinds } from "./features/finds/with-finds.js";
 import type { ActivityDetail } from "@gctp/shared/activities";
 import { ImportWalkDialog } from "./features/activities/ImportWalkDialog.js";
 import { TourWalks } from "./features/activities/TourWalks.js";
@@ -298,22 +300,22 @@ export default function App(): JSX.Element {
     useState<SelectedParking | null>(null);
   /**
    * Authoritative connectivity (probes `/api/health`), decoupled from tile
-   * rendering so cached tiles can't make it flap. When offline, an opened tour
-   * with a snapshot shows the snapshot in place of the live map.
+   * rendering so cached tiles can't make it flap.
    */
   const online = useOnline();
+  /** Finds the server's lists don't have yet (FR-W8). */
+  const { shown: newFinds } = useFinds();
   const recheckConnectivity = useRecheckConnectivity();
   /**
    * The opened saved tour — single source of truth (persisted id + IndexedDB +
-   * React Query). Everything tour-related (`tourCaches`, the snapshot flag) is
-   * derived here, not scattered through App state/effects.
+   * React Query). Everything tour-related (`tourCaches`) is derived there, not
+   * scattered through App state/effects.
    */
   const {
     openTourId,
     detail: openedDetail,
     planResult: openedPlan,
     tourCaches,
-    openedTour,
     markPreviewCaptured,
   } = useTourSession();
   // Never both: an opened tour hides the unsaved plan.
@@ -1226,8 +1228,8 @@ export default function App(): JSX.Element {
   );
 
   const caches = useMemo(
-    () => mergeCachesById(searchedCaches, planCaches),
-    [searchedCaches, planCaches],
+    () => withFinds(mergeCachesById(searchedCaches, planCaches), newFinds),
+    [searchedCaches, planCaches, newFinds],
   );
 
   // ── Follow mode: guide the user through the open tour's stops in order ───
@@ -1385,6 +1387,11 @@ export default function App(): JSX.Element {
       new Set(
         deadTourCaches(openedDetail?.unavailableCaches ?? []).map((u) => u.id),
       ),
+    [openedDetail],
+  );
+  /** Its stops and the caches it skipped: all it draws. */
+  const openedCacheIds = useMemo(
+    () => (openedDetail?.plan.caches ?? []).map((c) => c.id),
     [openedDetail],
   );
   // The opened tour's found caches (ADR-0057): their stops are dimmed.
@@ -2323,7 +2330,10 @@ export default function App(): JSX.Element {
         />
         {planRefusal && <p className="error">{planRefusal.message}</p>}
         {viewingOpenedTour && openedDetail && (
-          <TourFindStatus tour={openedDetail} />
+          <>
+            <TourFindStatus tour={openedDetail} />
+            <NotSentNote cacheIds={openedCacheIds} />
+          </>
         )}
         {viewingOpenedTour && openedDetail && (
           <TourCacheNotice
@@ -2631,6 +2641,7 @@ export default function App(): JSX.Element {
             }}
             onViewportChange={setViewport}
             onBasemapError={recheckConnectivity}
+            online={online}
           >
             <LanduseLayer params={params} />
             <DataAgeLayer enabled={showDataAge && !walkMode} />
@@ -2875,25 +2886,6 @@ export default function App(): JSX.Element {
             >
               <Footprints size={18} aria-hidden="true" /> Back to walk
             </button>
-          )}
-
-          {/* Offline fallback: when basemap tiles can't load, show the opened
-              tour's stored snapshot (FR-W4) — it bakes in the basemap + route.
-              Driven by real tile load failures, not navigator.onLine. The image
-              is an OSM-derived "Produced Work", so it carries OSM attribution. */}
-          {viewingOpenedTour && openedTour?.hasPreview && !online && (
-            <div className="map-offline-snapshot">
-              <img
-                src={tourPreviewUrl(openedTour.id)}
-                alt="Saved tour map (offline)"
-              />
-              <span className="map-offline-snapshot__badge">
-                Offline preview
-              </span>
-              <span className="map-offline-snapshot__attribution">
-                © OpenStreetMap contributors
-              </span>
-            </div>
           )}
 
           {!walkMode && (

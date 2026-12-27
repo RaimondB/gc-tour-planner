@@ -100,6 +100,67 @@ describe("CachePopup — left out because of walking", () => {
   });
 });
 
+// Marking without a connection (FR-W8).
+describe("CachePopup — finds that wait", () => {
+  const base = {
+    code: "GCTEST1",
+    name: "Test cache 1",
+    type: "Traditional" as const,
+    difficulty: 1.5,
+    terrain: 2,
+    foundByMe: false,
+    onToggleFound: vi.fn(),
+  };
+  const button = (name: string) =>
+    screen.getByRole<HTMLButtonElement>("button", { name });
+  const note = () => screen.getByRole("status").textContent;
+
+  it("offline: a cache can be marked, and that can be undone while it waits", () => {
+    const { rerender } = render(<CachePopup {...base} online={false} />);
+    expect(button("Mark as found").disabled).toBe(false);
+    expect(note()).toBe("");
+    rerender(<CachePopup {...base} online={false} foundByMe notSent />);
+    expect(button("Unmark as found").disabled).toBe(false);
+    expect(note()).toBe("Not sent yet.");
+  });
+
+  it("offline: an older find can't be unmarked, and says why", () => {
+    render(<CachePopup {...base} online={false} foundByMe />);
+    expect(button("Unmark as found").disabled).toBe(true);
+    expect(note()).toBe("Unmarking needs a connection.");
+  });
+
+  it("online: says it only when the sending failed", () => {
+    const { rerender } = render(<CachePopup {...base} foundByMe />);
+    expect(button("Unmark as found").disabled).toBe(false);
+    expect(note()).toBe("");
+    rerender(<CachePopup {...base} foundByMe notSent />);
+    expect(note()).toBe("Not sent yet.");
+  });
+
+  it("says that the device couldn't store it", () => {
+    render(<CachePopup {...base} online={false} notSaved />);
+    expect(note()).toBe("Not saved. Try again when you’re online.");
+    expect(button("Mark as found").disabled).toBe(false);
+  });
+
+  it("without its details: says they need a connection", () => {
+    render(
+      <CachePopup
+        {...base}
+        difficulty={null}
+        terrain={null}
+        online={false}
+        loadingDetail
+        detailNeedsConnection
+      />,
+    );
+    expect(screen.getByText("Details need a connection.")).toBeTruthy();
+    expect(screen.queryByText("Loading details…")).toBeNull();
+    expect(screen.getByText(/D \? \/ T \?/)).toBeTruthy();
+  });
+});
+
 // Where a find comes from, said explicitly (ADR-0057).
 describe("CachePopup — find origin", () => {
   const base = {
