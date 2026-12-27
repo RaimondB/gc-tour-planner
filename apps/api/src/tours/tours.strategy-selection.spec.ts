@@ -369,7 +369,7 @@ describe("ToursService.planLoop — never more than a tour holds (FR-T3)", () =>
   it("says so when the only lab is larger than a tour", async () => {
     const lab = Array.from({ length: 60 }, (_, i) => stage(i + 1, "A", i));
     await expect(planned({ rows: lab, stages: lab }, true)).rejects.toThrow(
-      /up to 50 caches/,
+      "Can't plan this: a tour holds up to 50 caches, and an Adventure Lab in it has more.",
     );
   });
 });

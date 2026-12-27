@@ -113,7 +113,7 @@ kept behind `PLANNER_MARGINAL_BUDGET_AWARE=false`.
 | `PLANNER_MARGINAL_OUTLIER_FACTOR` | `2.0`   | Outlier floor as a multiple of `maxLinkMeters` (default ⇒ 3 km at the 1.5 km link cap). In budget-aware mode, a within-budget loop only loses caches whose detour exceeds this. Raise to keep more borderline caches; lower to prune fringe more aggressively. |
 
 Dropped caches surface in the `PlanResult.droppedCacheIds` field and
-get a gray-x marker on the map so the user can see they were trimmed
+get a gray marker on the map so the user can see they were trimmed
 deliberately, not just absent from the cluster.
 
 ## Pass 2 — Automatic start (default)

@@ -146,6 +146,17 @@ for (const device of [
       const file = testInfo.outputPath("large-cluster.gpx");
       writeFileSync(file, gpx());
       await importBeforeOpening(page, file);
+      // The same screens whether this server gets Adventure Labs or not.
+      await page.route("**/adventure-labs/coverage?*", (route) =>
+        route.fulfill({
+          json: {
+            enabled: false,
+            coveredFraction: 0,
+            lastSyncedAt: null,
+            windowDays: 14,
+          },
+        }),
+      );
       await storeBeforeOpening(page, {
         "planner-settings": {
           version: 2,
@@ -189,7 +200,7 @@ for (const device of [
       expect(first.leftOut).toHaveLength(14);
 
       const leftOutText = page.getByText(
-        "14 caches left out, because a tour holds up to 50. Select a gray ✕ marker for details.",
+        "14 caches left out, because a tour holds up to 50. Select a gray marker for details.",
       );
       await expect(
         page.getByRole("heading", { name: "Planned loop" }),

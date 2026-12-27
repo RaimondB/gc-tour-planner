@@ -266,22 +266,44 @@ describe("planning more caches than a tour holds (FR-T3)", () => {
     await expect(plan([...ids, theirs])).rejects.toThrow(NotFoundException);
   });
 
+  const parkingAt = (id: number, [lng, lat]: LngLat) =>
+    pg.db
+      .insertInto("additional_waypoints")
+      .values({
+        cache_id: id,
+        type: "parking",
+        location: sql<string>`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography`,
+      })
+      .execute();
+  const parkingOwners = async (cacheIds: number[], more: object = {}) =>
+    (await controller.parkingOptions(user, { cacheIds, ...more })).options.map(
+      (o) => o.ownerCacheId,
+    );
+
   it("shows the parking near the caches it would plan", async () => {
     const ids = await addAround(32);
-    const parkingAt = (id: number, [lng, lat]: LngLat) =>
-      pg.db
-        .insertInto("additional_waypoints")
-        .values({
-          cache_id: id,
-          type: "parking",
-          location: sql<string>`ST_SetSRID(ST_MakePoint(${lng}, ${lat}), 4326)::geography`,
-        })
-        .execute();
     await parkingAt(ids[0]!, at(30, 0));
     await parkingAt(ids[63]!, at(700, 0));
-    const { options } = await controller.parkingOptions(user, {
-      cacheIds: ids,
-    });
-    expect(options.map((o) => o.ownerCacheId)).toEqual([ids[0]]);
+    expect(await parkingOwners(ids)).toEqual([ids[0]]);
+  });
+
+  it("shows the parking near a lab's far stage only when the plan takes the lab whole", async () => {
+    const ordinary = await addAround(25);
+    const lab = [
+      await addCache(at(5, 0), "lab"),
+      await addCache(at(900, 0), "lab"),
+      await addCache(at(-900, 0), "lab"),
+    ];
+    // 53 caches: the lab goes in whole, or its near stage alone.
+    await parkingAt(lab[1]!, at(890, 0));
+    const ids = [...ordinary, ...lab];
+    for (const completeAdventuresOnly of [true, false]) {
+      const planned = chosen(await plan(ids, { completeAdventuresOnly }));
+      expect(planned.includes(lab[1]!)).toBe(completeAdventuresOnly);
+      expect(await parkingOwners(ids, { completeAdventuresOnly })).toEqual(
+        completeAdventuresOnly ? [lab[1]] : [],
+      );
+    }
+    expect(await parkingOwners(ids)).toEqual([lab[1]]);
   });
 });

@@ -58,10 +58,10 @@ describe("the most caches a tour holds (FR-T3)", () => {
     expect(
       leftOutOverLimit(plan("candidate-cap", "budget", "candidate-cap")),
     ).toBe(
-      "2 caches left out, because a tour holds up to 50. Select a gray ✕ marker for details.",
+      "2 caches left out, because a tour holds up to 50. Select a gray marker for details.",
     );
     expect(leftOutOverLimit(plan("candidate-cap"))).toBe(
-      "1 cache left out, because a tour holds up to 50. Select a gray ✕ marker for details.",
+      "1 cache left out, because a tour holds up to 50. Select a gray marker for details.",
     );
     expect(leftOutOverLimit(plan("budget", "found"))).toBeNull();
   });

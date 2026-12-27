@@ -260,7 +260,8 @@ const PlanInput = z.object({
 const PlanLoopInput = z.object({
   // Of more than 50 (MAX_LOOP_CACHES) only the ones nearest the centre are
   // planned; the others come back as `candidate-cap` drops (FR-T3.1).
-  // POST /tours/parking-options takes the same number and looks at the same ones.
+  // POST /tours/parking-options takes the same number and, given the same
+  // completeAdventuresOnly (default true), looks at the same ones.
   cacheIds: z.array(z.number().int().positive()).min(2).max(2_000),
   distanceBudgetMeters: z.number().int().positive().max(25_000).default(8_000),
   timeBudgetMinutes: z.number().int().positive().max(720).optional(),
@@ -300,7 +301,7 @@ type PlanResult = {
   orderedCacheIds: number[];
   // Caches the planner deliberately removed for tour quality — pre-trim
   // (maxLinkMeters) + post-leg-pick fringe trim (fringeTrimMeters,
-  // overlap-based). The UI renders these as gray-x markers so the user
+  // overlap-based). The UI gives these a gray marker so the user
   // can see what was skipped.
   droppedCacheIds: number[];
   polyline: GeoJsonLineString;

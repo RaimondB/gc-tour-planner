@@ -74,6 +74,6 @@ export function leftOutOverLimit(
     (d) => d.reason === "candidate-cap",
   ).length;
   return n > 0
-    ? `${n} cache${s(n)} left out, because ${TOUR_HOLDS}. Select a gray ✕ marker for details.`
+    ? `${n} cache${s(n)} left out, because ${TOUR_HOLDS}. Select a gray marker for details.`
     : null;
 }

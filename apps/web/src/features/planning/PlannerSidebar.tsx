@@ -690,8 +690,7 @@ export function PlanResultPanel({
               .length
           }{" "}
           selected cache(s) couldn't be linked into the loop on foot within your
-          max-link distance and were left out. Select a gray ✕ marker for
-          details.
+          max-link distance and were left out. Select a gray marker for details.
         </div>
       )}
       {overLimit && <div className="plan-note">{overLimit}</div>}

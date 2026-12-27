@@ -29,11 +29,14 @@ const HIT_LAYER = "gctp-parking-preview-hit";
 export function ParkingPreviewLayer({
   cacheIds,
   maxWalkingMeters,
+  completeAdventuresOnly,
   onParkingSelect,
 }: {
   cacheIds: readonly number[];
   /** Cap on OSRM walking distance; matches the planner's `maxLinkMeters`. */
   maxWalkingMeters?: number;
+  /** The planner's setting: which caches of a too large set it would plan. */
+  completeAdventuresOnly?: boolean;
   onParkingSelect?: (next: SelectedParking | null) => void;
 }): null {
   const { map, ready } = useMap();
@@ -43,12 +46,14 @@ export function ParkingPreviewLayer({
       "parking-options",
       [...cacheIds].sort((a, b) => a - b),
       maxWalkingMeters ?? null,
+      completeAdventuresOnly ?? null,
     ],
     queryFn: () =>
       fetchParkingOptions({
         cacheIds: [...cacheIds],
         maxOptions: 8,
         maxWalkingMeters,
+        completeAdventuresOnly,
       }),
     enabled: cacheIds.length > 0,
     staleTime: 5 * 60_000, // parking + osrm don't change mid-session

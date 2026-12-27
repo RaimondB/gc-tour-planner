@@ -27,6 +27,12 @@ import { StartPreference } from "./plan-input.js";
  */
 export const MAX_LOOP_CACHES = 50;
 
+/**
+ * Why a plan is refused when an Adventure Lab, which goes in whole, leaves
+ * fewer than two caches. The web shows this text of the server as it is.
+ */
+export const LAB_TOO_LARGE_MESSAGE = `Can't plan this: a tour holds up to ${MAX_LOOP_CACHES} caches, and an Adventure Lab in it has more.`;
+
 /** Most ids a request may name: only a safety limit, far above any cluster. */
 export const MAX_REQUESTED_CACHES = 2_000;
 

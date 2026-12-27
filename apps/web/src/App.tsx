@@ -145,6 +145,7 @@ import {
   planClusterLabel,
   planSetLabel,
 } from "./features/planning/loop-limit.js";
+import { planFailure } from "./features/planning/plan-failure.js";
 import { replanCacheIds } from "./features/planning/replan-cache-ids.js";
 import { missingPlanCacheIds } from "./features/planning/missing-plan-cache-ids.js";
 import {
@@ -1434,9 +1435,10 @@ export default function App(): JSX.Element {
     viewingOpenedTour &&
     openedDetail !== null &&
     tourNeedsUpdate(openedDetail);
-  const notPlanned = serverUnavailable(planError) ? (
+  const failure = planFailure(planError);
+  const notPlanned = failure ? (
     <p className="error" role="alert">
-      Not planned. Check your connection and try again.
+      {failure}
     </p>
   ) : null;
   const searchFailed = serverUnavailable(searchError) ? (
@@ -2751,6 +2753,7 @@ export default function App(): JSX.Element {
             <ParkingPreviewLayer
               cacheIds={parkingPreviewCacheIds}
               maxWalkingMeters={planSettings.maxLinkMeters}
+              completeAdventuresOnly={planSettings.completeAdventuresOnly}
               onParkingSelect={setSelectedParking}
             />
             <ParkingOwnerLinkLayer

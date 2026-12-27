@@ -151,9 +151,7 @@ export class ToursService {
         input.completeAdventuresOnly,
       );
       if (chosenIds.length < 2)
-        throw new BadRequestException(
-          `No tour fits these caches: a tour holds up to ${Tours.MAX_LOOP_CACHES} caches, and an Adventure Lab goes in whole or not at all.`,
-        );
+        throw new BadRequestException(Tours.LAB_TOO_LARGE_MESSAGE);
       for (const id of leftOutIds)
         overLimitDrops.push({ id, reason: "candidate-cap" });
       input = { ...input, cacheIds: chosenIds };
@@ -553,7 +551,11 @@ export class ToursService {
     let caches = await this.cachesRepo.findByIds(ownerId, input.cacheIds);
     if (caches.length > Tours.MAX_LOOP_CACHES) {
       const toFind = caches.filter((c) => !c.foundByMe);
-      const { chosenIds } = await this.chooseForLoop(ownerId, toFind, true);
+      const { chosenIds } = await this.chooseForLoop(
+        ownerId,
+        toFind,
+        input.completeAdventuresOnly,
+      );
       const chosen = new Set(chosenIds);
       caches = toFind.filter((c) => chosen.has(c.id));
     }

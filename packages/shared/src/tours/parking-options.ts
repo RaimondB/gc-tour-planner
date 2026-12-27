@@ -3,7 +3,7 @@
 
 import { z } from "zod";
 import { GeoJsonLineString, LngLat } from "../geo/index.js";
-import { MAX_REQUESTED_CACHES } from "./plan-loop-input.js";
+import { MAX_REQUESTED_CACHES, PlanLoopInput } from "./plan-loop-input.js";
 
 /**
  * Input to `POST /tours/parking-options` — preview the walking paths from
@@ -29,8 +29,12 @@ export const ParkingOptionsInput = z.object({
    * Typically wired to the planner's `maxLinkMeters`.
    */
   maxWalkingMeters: z.number().positive().optional(),
+  /** The plan's own setting, so that both choose the same caches (FR-T3). */
+  completeAdventuresOnly: PlanLoopInput.shape.completeAdventuresOnly,
 });
 export type ParkingOptionsInput = z.infer<typeof ParkingOptionsInput>;
+/** What a client sends: fields with a default may be left out. */
+export type ParkingOptionsRequest = z.input<typeof ParkingOptionsInput>;
 
 export const ParkingOption = z.object({
   /**

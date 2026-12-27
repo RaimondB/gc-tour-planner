@@ -85,7 +85,7 @@ import {
   ExplainClusterResponse,
   type AugmentClusterInput,
   AugmentClusterResult,
-  type ParkingOptionsInput,
+  type ParkingOptionsRequest,
   ParkingOptionsResponse,
   type PlanInput,
   type PlanLoopInput,
@@ -492,7 +492,7 @@ export async function augmentClusterLabs(input: AugmentClusterInput) {
   return AugmentClusterResult.parse(raw);
 }
 
-export async function fetchParkingOptions(input: ParkingOptionsInput) {
+export async function fetchParkingOptions(input: ParkingOptionsRequest) {
   const raw = await request<unknown>("/tours/parking-options", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

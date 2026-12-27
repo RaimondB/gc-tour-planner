@@ -920,6 +920,31 @@ describe("an unsaved tour and the saved tours", () => {
       saysSoBy("Replan", ".command-panel__peek");
     });
 
+    it("says by the button that an Adventure Lab is too large, without the server's codes", async () => {
+      startAt("clusters");
+      renderApp();
+      await findClusters();
+      const sentence =
+        "Can't plan this: a tour holds up to 50 caches, and an Adventure Lab in it has more.";
+      planLoop.mockRejectedValueOnce(
+        new ApiError(
+          400,
+          "/tours/plan",
+          JSON.stringify({
+            message: sentence,
+            error: "Bad Request",
+            statusCode: 400,
+          }),
+        ),
+      );
+      await click(/^Plan cluster #1/);
+      expect(alert()).toBe(sentence);
+      expect(
+        screen.getByRole("alert").closest(".command-panel__peek"),
+      ).not.toBeNull();
+      expect(screen.queryByText(/400|Bad Request/)).toBeNull();
+    });
+
     it("shows any other refusal as before, below the buttons", async () => {
       renderApp();
       await tapTour(A);
