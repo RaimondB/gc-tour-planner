@@ -815,16 +815,38 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
         w.migrations[NEW] = [FIRST, SECOND, THIRD];
         w.applied = [FIRST, THIRD];
       },
-      `the migration ${SECOND} is older than one that UAT already has, so it ` +
-        `can't run: give it a newer number`,
+      `the migration ${SECOND} is not newer than one that UAT already has: ` +
+        `give it a newer number`,
     ],
+    // The tool sorts equal numbers by name, so either can come first.
+    ...["1000000000003_before", "1000000000003_who_sorts_after"].flatMap(
+      (name): typeof unfit => [
+        [
+          `given a new migration with the number of UAT's last, ${name}`,
+          (w) => {
+            w.migrations[NEW] = [FIRST, THIRD, name];
+            w.applied = [FIRST, THIRD];
+          },
+          `the migration ${name} is not newer than one that UAT already has: ` +
+            `give it a newer number`,
+        ],
+        [
+          `given a new migration with the number of main's last, ${name}`,
+          (w) => {
+            w.migrations[MAIN] = [FIRST, THIRD];
+            w.migrations[NEW] = [FIRST, THIRD, name].sort();
+          },
+          `the migration ${name} is not newer than one on main: give it a newer number`,
+        ],
+      ],
+    ),
     [
       "given a new migration older than main's last, which UAT lacks",
       (w) => {
         w.migrations[MAIN] = [FIRST, THIRD];
         w.migrations[NEW] = [FIRST, SECOND, THIRD];
       },
-      `the migration ${SECOND} is older than one on main: give it a newer number`,
+      `the migration ${SECOND} is not newer than one on main: give it a newer number`,
     ],
     [
       "given a new migration older than the last of both UAT and main",
@@ -832,8 +854,8 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
         w.migrations[MAIN] = w.migrations[OLD] = w.applied = [FIRST, THIRD];
         w.migrations[NEW] = [FIRST, SECOND, THIRD];
       },
-      `the migration ${SECOND} is older than one that UAT already has, so it ` +
-        `can't run: give it a newer number`,
+      `the migration ${SECOND} is not newer than one that UAT already has: ` +
+        `give it a newer number`,
     ],
     [
       "given a merged migration older than UAT's last",

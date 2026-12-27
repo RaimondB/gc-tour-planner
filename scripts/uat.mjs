@@ -828,19 +828,24 @@ async function migrationProblems({ main, commit }, uat, isBehind) {
     if (!isMerged && !added.includes(name)) continue;
     if (!/^\d{13}_[\w-]+$/.test(name)) {
       problems.push(`the migration name ${JSON.stringify(name)} is not valid`);
-    } else if (time(name) < newest) {
+    } else if (isMerged) {
+      if (time(name) < newest) {
+        problems.push(
+          `the merged migration ${name} is older than one that UAT already ` +
+            `has, so it can't run: UAT's backup from before that one must be ` +
+            `restored first, with the owner's OK`,
+        );
+      }
+    } else if (time(name) <= newest) {
+      // Also an equal number: then the names decide which one comes first.
       problems.push(
-        isMerged
-          ? `the merged migration ${name} is older than one that UAT already ` +
-              `has, so it can't run: UAT's backup from before that one must be ` +
-              `restored first, with the owner's OK`
-          : `the migration ${name} is older than one that UAT already has, so ` +
-              `it can't run: give it a newer number`,
+        `the migration ${name} is not newer than one that UAT already has: ` +
+          `give it a newer number`,
       );
-    } else if (!isMerged && !isBehind && time(name) < newestOnMain) {
+    } else if (!isBehind && time(name) <= newestOnMain) {
       // Production can have main's newest already, and then refuses this one.
       problems.push(
-        `the migration ${name} is older than one on main: give it a newer number`,
+        `the migration ${name} is not newer than one on main: give it a newer number`,
       );
     }
   }

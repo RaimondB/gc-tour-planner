@@ -21,7 +21,7 @@ Plain SQL via [`node-pg-migrate`](https://github.com/salsita/node-pg-migrate), s
 
 So production gets the script that was tried on UAT.
 
-- **[`pnpm uat`](release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat) checks it.** It refuses a new migration until its PR is ready to merge, one with a number older than the newest on UAT or `main`, an edit after UAT ran it, and a branch that edits, renames or deletes a migration of `main`. When it can't tell which text UAT ran, such as after going back, it only warns. Never deploy by hand to get around a refusal.
+- **[`pnpm uat`](release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat) checks it.** It refuses a new migration until its PR is ready to merge, one whose number isn't higher than the newest on UAT and `main`, an edit after UAT ran it, and a branch that edits, renames or deletes a migration of `main`. When it can't tell which text UAT ran, such as after going back, it only warns. Never deploy by hand to get around a refusal.
 - **One more look before the merge.** For every PR that changes anything in `packages/db/migrations/`, run `pnpm uat check <branch>` just before `pnpm land:check <pr>`, also when it skips UAT ([merge policy](branching-and-prs.md#merge-policy)).
 - **Edited one that your dev database already has?** It doesn't run again: the database keeps only the names of what ran. In your worktree, run `pnpm dev:down`, `pnpm dev:slot drop` and then `pnpm dev`: that gives you a new dev database, on which it does run. Data you added there is gone.
 
@@ -37,7 +37,7 @@ So production gets the script that was tried on UAT.
 ## How migrations get applied
 
 - **Dev (`pnpm dev`):** [scripts/dev.sh](../../scripts/dev.sh) calls `pnpm --filter @gctp/db migrate:up` after Postgres becomes healthy, before launching api/web on the host.
-- **UAT ([`pnpm uat deploy`](release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat)):** backs the database up, then runs the same `migrate` service with the branch's migrations, which the command names one by one. A branch whose new migration is older than one that UAT or `main` already has is refused, and so is one whose [new migration can't be final yet](#when-a-migration-is-final).
+- **UAT ([`pnpm uat deploy`](release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat)):** backs the database up, then runs the same `migrate` service with the branch's migrations, which the command names one by one. A branch whose new migration is not newer than one that UAT or `main` already has is refused, and so is one whose [new migration can't be final yet](#when-a-migration-is-final).
 - **Prod, or UAT by hand (`cd infra && docker compose up --build -d`):** the one-shot `migrate` compose service ([Dockerfile.migrate](../../infra/Dockerfile.migrate)) bind-mounts `packages/db/migrations` and runs `node-pg-migrate up`, exiting 0. `api`, `jobs`, and `osm2pgsql-import` declare `depends_on: migrate: service_completed_successfully`, so they block until the schema is current. No manual migrate step on the host.
 - **A migration that a database already has never runs again,** also not after an edit of its file.
 
