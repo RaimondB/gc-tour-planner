@@ -4144,7 +4144,8 @@ button.danger:hover:not(:disabled) {
   border-color: #15803d;
   background: #dcfce7;
   color: #14532d;
-  font-weight: 600;
+  /* Looks bold but takes no extra room, so choosing one moves nothing. */
+  -webkit-text-stroke: 0.045em currentcolor;
 }
 .walk-backby {
   display: flex;
@@ -4536,6 +4537,10 @@ h1[tabindex="-1"] {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+/* Fits "11 h 45 min", so that + stays in place while the time changes. */
+.profile-bar__time output {
+  min-width: 6.75rem;
 }
 .profile-bar__switch {
   min-height: 36px;

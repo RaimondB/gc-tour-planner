@@ -75,6 +75,34 @@ test("a quick tweak is remembered, marked, and reset to the profile", async ({
   await expect(bar(page).getByLabel("changed")).toHaveCount(0);
 });
 
+test("the + button stays under the finger while the time changes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await openStep(page, "clusters");
+  const planner = JSON.parse(await stored(page));
+  const time = bar(page).getByRole("group", { name: "Time" });
+  const more = time.getByRole("button", { name: "More time" });
+  const left: Record<string, number> = {};
+  // The shortest text, a longer one and the longest.
+  for (const [minutes, text] of [
+    [60, "1 h"],
+    [75, "1 h 15 min"],
+    [705, "11 h 45 min"],
+  ] as const) {
+    planner.tweaks = { durationMinutes: minutes };
+    await store(page, { "planner-settings": planner });
+    await page.reload();
+    await expect(time.locator("output")).toHaveText(text);
+    left[text] = await more.evaluate((b) => b.getBoundingClientRect().left);
+  }
+  expect(left).toEqual({
+    "1 h": left["1 h"],
+    "1 h 15 min": left["1 h"],
+    "11 h 45 min": left["1 h"],
+  });
+});
+
 test("picking a profile starts from its defaults", async ({ page }) => {
   await openStep(page, "clusters");
   await bar(page).getByRole("button", { name: "More distance" }).click();

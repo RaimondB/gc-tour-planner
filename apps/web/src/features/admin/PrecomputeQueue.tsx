@@ -6,6 +6,7 @@ import type {
   PrecomputeQueueStatus,
   PrecomputeRunningJob,
 } from "@gctp/shared/admin";
+import { formatMinutes } from "../../lib/duration.js";
 
 const PHASE_LABEL: Record<string, string> = {
   scope: "Finding the caches and legs to route",
@@ -32,10 +33,7 @@ export function remainingMs(
 }
 
 function durationLabel(ms: number): string {
-  const min = Math.ceil(ms / 60_000);
-  if (min < 60) return `~${min} min left`;
-  const h = Math.floor(min / 60);
-  return `~${h} h ${min % 60} min left`;
+  return `~${formatMinutes(Math.ceil(ms / 60_000))} left`;
 }
 
 /** The walking-precompute queue: each running job's progress, then what waits. */
