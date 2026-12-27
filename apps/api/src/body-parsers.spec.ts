@@ -6,7 +6,7 @@ import type { NestExpressApplication } from "@nestjs/platform-express";
 import { Test } from "@nestjs/testing";
 import request from "supertest";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { useBodyParsers } from "./body-parsers.js";
+import { APP_OPTIONS, useBodyParsers } from "./body-parsers.js";
 
 // A real controller, decorated by hand: spec files get no decorator syntax.
 class EchoController {
@@ -35,17 +35,36 @@ describe("body parsers (main.ts)", () => {
     const mod = await Test.createTestingModule({
       controllers: [EchoController],
     }).compile();
-    app = mod.createNestApplication<NestExpressApplication>();
+    app = mod.createNestApplication<NestExpressApplication>(APP_OPTIONS);
     useBodyParsers(app);
     await app.init();
   });
   afterAll(() => app.close());
 
-  it("still parses JSON on every other route", async () => {
+  it("parses JSON on every other route", async () => {
     const res = await request(app.getHttpServer())
       .post("/echo")
       .send({ version: "2026-12-14" });
     expect(res.body).toEqual({ body: { version: "2026-12-14" } });
+  });
+
+  it("doesn't read a form", async () => {
+    const res = await request(app.getHttpServer())
+      .post("/echo")
+      .type("form")
+      .send({ version: "2026-12-14" });
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({});
+  });
+
+  it("hands over a WebP picture as it is", async () => {
+    const res = await request(app.getHttpServer())
+      .post("/echo")
+      .type("image/webp")
+      .send(Buffer.from("RIFF"));
+    expect(res.body).toEqual({
+      body: { type: "Buffer", data: [...Buffer.from("RIFF")] },
+    });
   });
 
   it("takes a large pushed walk on the Garmin route only", async () => {

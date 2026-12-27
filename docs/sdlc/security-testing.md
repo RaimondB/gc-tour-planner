@@ -61,7 +61,7 @@ An isolated compose project on fresh volumes — never shares with dev/UAT:
 
 ```bash
 cd infra
-cp pentest.env.example pentest.env     # edit the throwaway AUTH_SESSION_SECRET
+cp pentest.env.example pentest.env
 docker compose -p gctp-pentest \
   -f docker-compose.yml -f docker-compose.pentest.yml --env-file pentest.env \
   up --build -d
@@ -101,8 +101,8 @@ docker compose -p gctp-pentest -f docker-compose.yml -f docker-compose.pentest.y
   `Secure`, so a scanner can drive an authenticated session over plain-HTTP loopback.
   This is the bulk of the work. `AUTH_DEV_BYPASS` stays unset so the real guard runs.
 - **(ii) Production-config pass — `NODE_ENV=production` behind a local TLS terminator.**
-  A short pass to confirm `Secure` cookies, HSTS, and the "won't boot without
-  `AUTH_SESSION_SECRET`" guard. Front the `web` service with a throwaway
+  A short pass to confirm `Secure` cookies, HSTS, and that the API won't
+  start with `AUTH_DEV_BYPASS=1`. Front the `web` service with a throwaway
   Caddy/nginx self-signed terminator, or just inspect the raw `Set-Cookie` headers.
 
 ## Toolkit

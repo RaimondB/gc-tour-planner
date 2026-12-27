@@ -301,9 +301,8 @@ services:
       # NODE_ENV=production as a safety guard. UAT is an internal, single-tester
       # environment. As of M6-β the login UI ships, so the dev bypass is gone and
       # UAT establishes sessions through real sign-in (self-service register /
-      # password login / Google OAuth). Set AUTH_SESSION_SECRET in the env to
-      # harden session/OAuth-state signing; flip NODE_ENV to `production` (which
-      # makes that secret + Secure cookies mandatory) once UAT graduates.
+      # password login / Google OAuth). Flip NODE_ENV to `production` (which
+      # turns on Secure cookies) once UAT graduates.
       NODE_ENV: uat
       # Container-internal port. Matches `EXPOSE 3000` in Dockerfile.api and
       # the port the web nginx proxies /api to.
@@ -317,10 +316,8 @@ services:
       # public URL path to bake correct asset URLs. See
       # apps/api/src/main.ts for the rationale.
       BULL_BOARD_BASE_PATH: ${BULL_BOARD_BASE_PATH:-/api/admin/queues}
-      # Auth (M6, ADR-0021). Session secret signs the OAuth state; OAUTH_* are
-      # optional (the /auth/google routes 503 when unset). Keep real values in
-      # infra/.env, never in the repo.
-      AUTH_SESSION_SECRET: ${AUTH_SESSION_SECRET}
+      # Auth (M6, ADR-0021). OAUTH_* below are optional (/auth/google returns 503
+      # when unset). Keep real values in infra/.env, never in the repo.
       # Real-client-IP resolution behind nginx + the CF tunnel (FR-P9 rate
       # limiting). See infra/.env.example for the full rationale. Trust the
       # nginx hop, and trust CF-Connecting-IP while the tunnel is the only ingress.

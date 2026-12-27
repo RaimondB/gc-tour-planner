@@ -69,6 +69,19 @@ describe("PrecomputeQueue", () => {
     expect(screen.getByText(/10 jobs waiting \(500 caches\)/)).toBeTruthy();
   });
 
+  // A quarter is done, so three times the time so far is left.
+  it.each([
+    [10, "~30 min left"],
+    [21.5, "~1 h 5 min left"], // 64.5 min: rounded up
+    [30, "~1 h 30 min left"],
+    [40, "~2 h left"],
+  ])("after %d minutes says %s", (minutes, text) => {
+    render(<PrecomputeQueue queue={queue()} now={START + minutes * 60_000} />);
+    expect(screen.getByText(/caches routed/).textContent).toMatch(
+      new RegExp(` · ${text}$`),
+    );
+  });
+
   it("says so when the queue is idle", () => {
     render(
       <PrecomputeQueue

@@ -541,7 +541,7 @@ Session + CSRF on every route except the public `GET /privacy/policy`; the polic
 
 Session + CSRF; owner-scoped (another user's walk or tour → `404`); bodies and positions are never logged. Design: [activities.md](activities.md).
 
-**Freshness check ([ADR-0053](../adr/0053-freshness-check-for-tour-and-walk-reads.md)).** `GET /tours`, `/tours/footprints`, `/tours/:id`, `/tours/:tourId/activities`, `/activities/outings` and `/activities/:id` send `ETag: W/"<user data version>"` and `Cache-Control: private, no-cache`; a request whose `If-None-Match` matches gets `304 Not Modified` without the read being built. The browser does this by itself.
+**Freshness check ([ADR-0053](../adr/0053-freshness-check-for-tour-and-walk-reads.md)).** `GET /tours`, `/tours/footprints`, `/tours/:id`, `/tours/:tourId/activities`, `/activities/outings` and `/activities/:id` send `ETag: W/"<user data version>"` and `Cache-Control: private, no-cache`; a request whose `If-None-Match` matches gets `304 Not Modified` without the read being built. The browser does this by itself. The version moves with every change to the caller's tours and walks, every import that writes a cache (also from a file older than their newest one), every new or removed find, a find marked by hand that an import makes official, a change in how many caches are probably archived, and the choice of which finds count. `FreshnessRepository.version` is the only place that decides this.
 
 | Method + path | Body → response |
 | --- | --- |
@@ -634,13 +634,13 @@ The saved-tour reads carry the freshness check (ETag → `304`) described under 
 
 | Method + path | Auth | CSRF | Notes |
 | --- | --- | --- | --- |
-| `POST /auth/register` | public | — | Self-service signup (FR-P5); argon2id |
-| `POST /auth/login` | public | — | Sets session + `csrf` cookies |
+| `POST /auth/register` | public | — | Self-service signup (FR-P5); argon2id; JSON only |
+| `POST /auth/login` | public | — | Sets session + `csrf` cookies; JSON only |
 | `POST /auth/logout` | session | yes | Clears cookies (+ deletes Valkey session) |
 | `GET /auth/me` | session | — | Backs the web auth context |
 | `GET /auth/profile` | session | — | Editable settings — the GC account GUID (FR-I19), `foundSource` `gctp`\|`official` (FR-I23) |
 | `POST /auth/profile` | session | yes | Update profile (GC account GUID for AL completion, FR-I19; `foundSource`, FR-I23); omitted fields stay |
-| `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3); back to the app with `google_linked=1` when the first sign-in reset earlier sign-in methods (FR-P5b) |
+| `GET /auth/google` → `GET /auth/google/callback` | public | — | OAuth, link-by-verified-email (FR-P4.3); back to the app with `google_linked=1` when the first sign-in reset earlier sign-in methods (FR-P5b). Finishes only in the browser that started it; when it isn't completed, back to `/login?google=failed` |
 | `POST /tours` | session | yes | Save a `PlanResult` (FR-P1) |
 | `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044); `unavailableCaches` `[{ id, status: archived\|missing\|disabled\|probably-archived }]` (FR-P2.5, ADR-0056, ADR-0058), `foundCount`, `stillToFind` (FR-P2.6, ADR-0057) — also on `/tours/:id` (+ `foundCacheIds`) and `/tours/footprints` (which carries `walkCount` too) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |

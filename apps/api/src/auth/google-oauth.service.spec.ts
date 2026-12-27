@@ -1,7 +1,10 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { UnauthorizedException } from "@nestjs/common";
+import {
+  ServiceUnavailableException,
+  UnauthorizedException,
+} from "@nestjs/common";
 import { exportJWK, generateKeyPair, SignJWT, type JWTPayload } from "jose";
 import {
   afterEach,
@@ -21,9 +24,8 @@ import { GoogleOAuthService } from "./google-oauth.service.js";
  */
 
 const CLIENT_ID = "this-app";
-const service = (sessionSecret = "secret-of-this-server") =>
+const service = () =>
   new GoogleOAuthService({
-    sessionSecret,
     google: {
       clientId: CLIENT_ID,
       clientSecret: "client-secret",
@@ -37,7 +39,7 @@ let otherKey: PrivateKey;
 let googleKeys: object;
 
 /** What Google answers to the authorization code. */
-let tokenAnswer: () => Response;
+let tokenAnswer: (init?: RequestInit) => Response | Promise<Response>;
 
 beforeAll(async () => {
   const google = await generateKeyPair("RS256");
@@ -49,15 +51,15 @@ beforeAll(async () => {
 });
 
 beforeEach(() => {
-  vi.stubGlobal("fetch", async (url: string | URL) => {
+  vi.stubGlobal("fetch", async (url: string | URL, init?: RequestInit) => {
     if (String(url).includes("/certs")) return Response.json(googleKeys);
-    if (String(url).endsWith("/token")) return tokenAnswer();
+    if (String(url).endsWith("/token")) return tokenAnswer(init);
     throw new Error(`unexpected request to ${String(url)}`);
   });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
-  vi.useRealTimers();
+  vi.restoreAllMocks();
 });
 
 const CLAIMS = {
@@ -87,28 +89,18 @@ async function googleGives(
   tokenAnswer = () => Response.json({ id_token: token });
 }
 
-describe("coming back from Google with the state of the round-trip", () => {
-  const stateFrom = async (from: GoogleOAuthService) =>
-    new URL(await from.authorizationUrl()).searchParams.get("state")!;
-
-  it("is refused without a state, or with one that this server didn't sign", async () => {
-    const google = service();
-    const others = await stateFrom(service("secret-of-another-server"));
-    for (const state of [undefined, "", "made-up", others])
-      await expect(google.verifyState(state)).rejects.toBeInstanceOf(
-        UnauthorizedException,
-      );
+describe("going to Google", () => {
+  it("takes the state along, so that it comes back", () => {
+    const url = new URL(service().authorizationUrl("a+b/c="));
+    expect(url.origin).toBe("https://accounts.google.com");
+    expect(url.searchParams.get("state")).toBe("a+b/c=");
+    expect(url.searchParams.get("client_id")).toBe(CLIENT_ID);
   });
 
-  it("works with this server's own state, for ten minutes", async () => {
-    vi.useFakeTimers();
-    const google = service();
-    const state = await stateFrom(google);
-    vi.advanceTimersByTime(9 * 60_000);
-    await expect(google.verifyState(state)).resolves.toBeUndefined();
-    vi.advanceTimersByTime(2 * 60_000);
-    await expect(google.verifyState(state)).rejects.toBeInstanceOf(
-      UnauthorizedException,
+  it("isn't possible without the settings for it", () => {
+    const off = new GoogleOAuthService({ google: null } as AuthConfig);
+    expect(() => off.authorizationUrl("s")).toThrow(
+      ServiceUnavailableException,
     );
   });
 });
@@ -155,9 +147,25 @@ describe("the person that Google names", () => {
         UnauthorizedException,
       );
     await refused(undefined);
-    tokenAnswer = () => new Response(good().body, { status: 400 });
+    tokenAnswer = async () =>
+      new Response((await good()).body, { status: 400 });
     await refused("code");
     tokenAnswer = () => Response.json({ access_token: "x" });
     await refused("code");
+  });
+
+  it("is nobody when Google takes longer than ten seconds to answer", async () => {
+    const limit = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(limit.signal);
+    tokenAnswer = (init) =>
+      new Promise((_, reject) => {
+        const { signal } = init!;
+        signal!.addEventListener("abort", () => reject(signal!.reason));
+        limit.abort(new Error("too late")); // the ten seconds are over
+      });
+    await expect(service().exchangeCode("code")).rejects.toThrow("too late");
+    expect(timeout).toHaveBeenCalledWith(10_000);
   });
 });

@@ -9,6 +9,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
 import type { BatchFile } from "../../lib/gpx-batch.js";
+import { cachesChanged } from "../../lib/refresh.js";
 import type { UploadGpxResult } from "../../lib/api.js";
 import type * as ApiModule from "../../lib/api.js";
 
@@ -65,7 +66,24 @@ function setup() {
   const wrapper = ({ children }: { children: ReactNode }) => (
     <QueryClientProvider client={client}>{children}</QueryClientProvider>
   );
-  return { invalidate, ...renderHook(() => useImportBatch(), { wrapper }) };
+  /**
+   * The complete list, once for the whole batch: everything that shows caches,
+   * and the panel's latest import (FR-I22).
+   */
+  const expectOneRefresh = () => {
+    const other = new QueryClient();
+    const expected = vi.spyOn(other, "invalidateQueries");
+    cachesChanged(other);
+    void other.invalidateQueries({ queryKey: ["latest-import"] });
+    const sorted = (calls: unknown[][]) =>
+      calls.map((args) => JSON.stringify(args)).sort();
+    expect(sorted(invalidate.mock.calls)).toEqual(sorted(expected.mock.calls));
+  };
+  return {
+    invalidate,
+    expectOneRefresh,
+    ...renderHook(() => useImportBatch(), { wrapper }),
+  };
 }
 
 describe("uploadUnits", () => {
@@ -116,7 +134,7 @@ describe("useImportBatch", () => {
         },
       ],
     });
-    const { result: hook, invalidate } = setup();
+    const { result: hook, expectOneRefresh } = setup();
     await act(() =>
       hook.current.run(
         [bf("123-wpts.gpx", "waypoints", pq), bf("123.gpx", "caches", pq)],
@@ -136,10 +154,7 @@ describe("useImportBatch", () => {
       status: "error",
       error: "Failed to parse GPX: boom",
     });
-    // The map's caches and the panel's latest import (FR-I22).
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["caches"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["latest-import"] });
-    expect(invalidate).toHaveBeenCalledTimes(2);
+    expectOneRefresh();
   });
 
   it("marks every member of a zip failed when its request fails", async () => {
@@ -158,7 +173,7 @@ describe("useImportBatch", () => {
 
   it("uploads cache files before waypoint files and skips rejected ones", async () => {
     uploadGpx.mockResolvedValue(result());
-    const { result: hook, invalidate } = setup();
+    const { result: hook, expectOneRefresh } = setup();
     await act(() =>
       hook.current.run(
         [
@@ -182,10 +197,7 @@ describe("useImportBatch", () => {
       "done",
       "rejected",
     ]);
-    // The map's caches and the panel's latest import (FR-I22).
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["caches"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["latest-import"] });
-    expect(invalidate).toHaveBeenCalledTimes(2);
+    expectOneRefresh();
   });
 
   it("keeps going after a failed file and reports it", async () => {
@@ -205,7 +217,7 @@ describe("useImportBatch", () => {
 
   it("doesn't invalidate the map when every file was a duplicate, and force re-uploads one", async () => {
     uploadGpx.mockResolvedValue(result({ duplicate: true }));
-    const { result: hook, invalidate } = setup();
+    const { result: hook, invalidate, expectOneRefresh } = setup();
     await act(() =>
       hook.current.run([bf("a.gpx", "caches")], { solvedCoordinates: false }),
     );
@@ -216,9 +228,6 @@ describe("useImportBatch", () => {
       force: true,
       solvedCoordinates: false,
     });
-    // The map's caches and the panel's latest import (FR-I22).
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["caches"] });
-    expect(invalidate).toHaveBeenCalledWith({ queryKey: ["latest-import"] });
-    expect(invalidate).toHaveBeenCalledTimes(2);
+    expectOneRefresh();
   });
 });

@@ -71,6 +71,21 @@ describe("AllSettingsSections — the shared planner/profile form", () => {
     expect(screen.getByText(/Time available: 3 h/)).toBeTruthy();
   });
 
+  it.each([
+    [30, "30 min"],
+    [75, "1 h 15 min"],
+    [90, "1 h 30 min"],
+    [120, "2 h"],
+  ])("shows a time limit of %i minutes as %s", (minutes, text) => {
+    renderForm();
+    fireEvent.click(screen.getByLabelText("Limit the time I have"));
+    const slider = screen.getByLabelText(/Time available/);
+    fireEvent.change(slider, { target: { value: String(minutes) } });
+    expect(slider.closest("label")!.textContent).toBe(
+      `Time available: ${text}`,
+    );
+  });
+
   it("sets and clears a per-type visit time", () => {
     const latest = renderForm();
     const multi = screen.getByRole("spinbutton", { name: "Multi" });
