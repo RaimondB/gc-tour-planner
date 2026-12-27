@@ -157,6 +157,27 @@ describe("ToursService.augmentClusterWithLabs", () => {
     expect(res.skippedOverLimit).toBe(0);
   });
 
+  it("adds the labs that connect to any part of a cluster that isn't linked", async () => {
+    const pairs = ["1-11", "2-12", "12-13"];
+    const { svc } = makeService({
+      enabled: true,
+      clusterRows: [cache(1, 5.0, 52.0), cache(2, 5.001, 52.0)],
+      nearbyLabs: [
+        cache(11, 5.002, 52.0, "at-1"),
+        cache(12, 5.003, 52.0, "at-2"),
+        cache(13, 5.004, 52.0, "at-2"),
+        cache(14, 5.005, 52.0, "at-neither"),
+      ],
+      links: (a, b) => pairs.includes(`${Math.min(a, b)}-${Math.max(a, b)}`),
+    });
+    expect(await svc.augmentClusterWithLabs("o1", AUGMENT_INPUT)).toEqual({
+      cacheIds: [1, 2, 11, 12, 13],
+      added: 3,
+      skipped: 1,
+      skippedOverLimit: 0,
+    });
+  });
+
   it("adds the labs it added before the choice of a tour shared its rule", async () => {
     // The rule as it was: every stage can be reached from the cluster, step by
     // step, also over stages of other nearby labs.

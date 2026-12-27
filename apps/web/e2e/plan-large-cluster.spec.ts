@@ -350,5 +350,36 @@ for (const device of [
         { timeout: 30_000 },
       );
       await page.screenshot({ path: testInfo.outputPath("refused.png") });
+
+      // Labs may be split, in a strip with only the three stages of that lab:
+      // the near ones are a tour, so the far one is left out like any cache.
+      await store(page, {
+        "planner-settings": {
+          ...settings,
+          profile: {
+            ...settings.profile,
+            search: { radiusM: 8_000 },
+            adventures: { keepTogether: false },
+          },
+        },
+        "drawn-area": outline(
+          [FAR_LAB[0] + 0.0002, FAR_LAB[1] + 0.0225],
+          0.00025,
+          0.0227,
+        ),
+        "ui:active-step": '"clusters"',
+      });
+      await page.reload();
+      await expect(card).toContainText("3 caches", { timeout: 20_000 });
+      const split = await planWith(page, "Plan your area");
+      expect(split.unreachable).toHaveLength(1);
+      await expect(
+        page.getByRole("heading", { name: "Planned loop" }),
+      ).toBeAttached({ timeout: 30_000 });
+      await snapTo(page, "peek");
+      await tapCache(page, split.unreachable[0]!);
+      await expect(page.locator(".cache-popup__drop-reason")).toContainText(
+        "couldn't be linked to the rest",
+      );
     });
   });

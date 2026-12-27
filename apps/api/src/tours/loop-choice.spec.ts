@@ -108,6 +108,22 @@ describe("chooseForLoop", () => {
     ]);
   });
 
+  it("passes over a lab that doesn't fit in those 100, for a cache farther out", async () => {
+    // Farther than cache 98, nearer than cache 99.
+    const lab = [985, -985, 986, -986].map((north, i) =>
+      cache(201 + i, 0, north, "lab"),
+    );
+    const set = [...around(102), ...lab];
+    const lookup = matrixOf(set, straight);
+    const { overLimitIds } = await chooseForLoop(
+      set,
+      { completeAdventuresOnly: true, maxLinkMeters: LINK },
+      lookup,
+    );
+    expect(lookup.mock.calls[0]![0]).toEqual(range(1, 100));
+    expect(overLimitIds).toEqual([...range(51, 102), ...range(201, 204)]);
+  });
+
   it("calls what is beyond those 100 over the limit, not unreachable", async () => {
     const far = range(101, 105).map((id) => cache(id, 0, 50_000 + id));
     // Balanced, so that the centre stays where it is.
@@ -210,6 +226,18 @@ describe("chooseForLoop", () => {
     );
     expect(chosenIds).toHaveLength(MAX);
     expect(chosenIds).toEqual(expect.arrayContaining(range(101, 149)));
+  });
+
+  it("keeps the start nearest the centre when a later one gives as many", async () => {
+    // Two labs of 26 that link, but don't fit together. The nearer one has the
+    // higher ids.
+    const farther = range(1, 26).map((id) => cache(id, 300, id, "farther"));
+    const nearer = range(101, 126).map((id) =>
+      cache(id, id === 101 ? 140 : 0, id - 100, "nearer"),
+    );
+    const { chosenIds, overLimitIds } = await choose([...farther, ...nearer]);
+    expect(chosenIds).toEqual(range(101, 126));
+    expect(overLimitIds).toEqual(range(1, 26));
   });
 
   it.each([

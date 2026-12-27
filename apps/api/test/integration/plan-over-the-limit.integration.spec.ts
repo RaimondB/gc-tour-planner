@@ -319,6 +319,15 @@ describe("planning more caches than a tour holds (FR-T3)", () => {
     expect(unreachable(some)).toEqual([lab[2]]);
   });
 
+  it("says why when two ordinary caches can't be linked", async () => {
+    const pair = [await addCache(at(0, 0)), await addCache(at(FAR, 0))];
+    await expect(plan(pair)).rejects.toMatchObject({
+      status: 400,
+      message:
+        "Can't plan this: too few of these caches can be linked on foot.",
+    });
+  });
+
   it("gives the places of found caches to caches left out before", async () => {
     const ids = await addAround(32);
     const first = await plan(ids);

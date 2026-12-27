@@ -2,9 +2,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { OffPathRange } from "../../../routing/off-path.js";
-import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import type { Caches, Geo, Routing, Tours } from "@gctp/shared";
-import { Tsp } from "@gctp/shared";
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from "@nestjs/common";
+import type { Caches, Geo, Routing } from "@gctp/shared";
+import { Tours, Tsp } from "@gctp/shared";
 import { visitMinutesFor } from "@gctp/shared/tours";
 import { CachesService } from "../../../caches/caches.service.js";
 import { RoutingService } from "../../../routing/routing.service.js";
@@ -152,9 +158,7 @@ export class SolverTourPlanner implements Tours.TourPlannerStrategy {
     const { keptIds: ids, droppedIds: componentDropIds } =
       largestConnectedComponent(allIds, metersFull, input.maxLinkMeters);
     if (ids.length < 2) {
-      throw new NotFoundException(
-        "Selected caches are not mutually reachable on foot — pick a different cluster.",
-      );
+      throw new BadRequestException(Tours.TOO_FEW_LINKED_MESSAGE);
     }
     if (componentDropIds.length > 0) {
       this.logger.debug(

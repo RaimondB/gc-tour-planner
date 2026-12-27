@@ -2,8 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import type { OffPathRange } from "../../../routing/off-path.js";
-import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
-import type { Caches, Geo, Routing, Tours } from "@gctp/shared";
+import {
+  BadRequestException,
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from "@nestjs/common";
+import { Tours, type Caches, type Geo, type Routing } from "@gctp/shared";
 import { visitMinutesFor, type VisitTimeModel } from "@gctp/shared/tours";
 import { CachesService } from "../../../caches/caches.service.js";
 import { CachesRepository } from "../../../caches/caches.repository.js";
@@ -222,9 +228,7 @@ export class GreedyTspPlanner implements Tours.TourPlannerStrategy {
       unreachableIds,
     } = filterConnected(ids, matrix, input.maxLinkMeters);
     if (connectedIdsRaw.length < 2) {
-      throw new NotFoundException(
-        "Selected caches are not mutually reachable on foot — pick a different cluster.",
-      );
+      throw new BadRequestException(Tours.TOO_FEW_LINKED_MESSAGE);
     }
 
     // Metric closure: the kept set is connected over the ≤maxLink graph, but a

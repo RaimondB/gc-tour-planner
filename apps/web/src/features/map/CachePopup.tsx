@@ -12,7 +12,7 @@ import type { SavedTourRef } from "../tours/saved-tour-footprints.js";
 import type { CacheWalkVisit } from "../activities/use-tour-walks.js";
 import { OUTCOME_LABEL } from "../activities/walk-format.js";
 
-/** `unreachable` of a lab's stage: a lab goes in whole or not at all. */
+/** `unreachable` of a lab's stage, when the tour has no stage of that lab. */
 const LAB_UNREACHABLE_COPY =
   "Skipped: not all stages of this Adventure Lab can be reached on foot.";
 
@@ -119,6 +119,8 @@ export interface CachePopupProps {
    * drop reason, so the gray "×" marker needs no competing click handler.
    */
   dropReason?: Tours.DropReason | null;
+  /** The tour visits another stage of this one's Adventure Lab. */
+  labInTour?: boolean;
   /** Extra walking metres this cache adds — budget hint for `budget`/`outlier`. */
   neededBudgetMeters?: number | null;
   /** Extra minutes this cache adds — time hint for `time`. */
@@ -186,6 +188,7 @@ export function CachePopup({
   loadingDetail = false,
   online = true,
   dropReason = null,
+  labInTour = false,
   neededBudgetMeters = null,
   neededMinutes = null,
   onGoHereNext,
@@ -273,7 +276,7 @@ export function CachePopup({
       )}
       {dropReason && (
         <div className="cache-popup__meta cache-popup__drop-reason">
-          {dropReason === "unreachable" && type === "Adventure Lab"
+          {dropReason === "unreachable" && isAdventureLab && !labInTour
             ? LAB_UNREACHABLE_COPY
             : dropReasonCopy(dropReason, neededBudgetMeters, neededMinutes)}
         </div>

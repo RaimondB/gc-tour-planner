@@ -69,6 +69,19 @@ describe("CachePopup — left out because of walking", () => {
     expect(screen.getByText(LAB)).toBeTruthy();
   });
 
+  it("says of a lab's stage what it says of a cache when the tour has other stages of that lab", () => {
+    render(
+      <CachePopup
+        {...base}
+        type="Adventure Lab"
+        dropReason="unreachable"
+        labInTour
+      />,
+    );
+    expect(screen.queryByText(LAB)).toBeNull();
+    expect(screen.getByText(/couldn't be linked to the rest/)).toBeTruthy();
+  });
+
   it("says of another cache what it said before", () => {
     render(
       <CachePopup {...base} type="Traditional" dropReason="unreachable" />,
