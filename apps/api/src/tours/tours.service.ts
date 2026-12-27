@@ -6,6 +6,7 @@ import {
   Injectable,
   Logger,
   BadRequestException,
+  NotFoundException,
   ServiceUnavailableException,
 } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
@@ -21,10 +22,12 @@ import { OsrmVersionService } from "../routing/osrm-version.service.js";
 import { PlacesRepository } from "../osm/places.repository.js";
 import { AdventureLabEnricher } from "../sources/adventure-lab/al-enricher.service.js";
 import { GREEDY_PLANNER, SOLVER_PLANNER } from "./planner.tokens.js";
+import { linkedGroups, linkedOnFoot } from "./adventure-cohesion.js";
 import {
-  partitionAdventuresByReachability,
-  type CandidateAdventure,
-} from "./adventure-cohesion.js";
+  chooseForLoop,
+  type LoopChoice,
+  type LoopSettings,
+} from "./loop-choice.js";
 import { haversineMeters } from "./strategies/greedy/equirectangular.js";
 import { explainSelection } from "./strategies/greedy/clustering/explain.js";
 import {
@@ -42,8 +45,6 @@ const PREFETCH_TOP_N = 5;
 const AUGMENT_BUFFER_M = 500;
 /** Cluster-augment: adventures to fetch from Lab2Gpx — small + fast by design. */
 const AUGMENT_LIMIT_ADVENTURES = 25;
-/** Hard cap on the augmented id set (mirrors the planner's MAX_LOOP_CACHES). */
-const AUGMENT_MAX_CACHES = 50;
 
 @Injectable()
 export class ToursService {
@@ -114,74 +115,96 @@ export class ToursService {
     // fast greedy path. Override with TOUR_PLANNER=greedy (force fast path) or
     // =solver (force the solver for every plan).
     const mode = (this.config.get<string>("TOUR_PLANNER") ?? "auto").trim();
-    const rows = await this.cachesRepo.findByIds(ownerId, input.cacheIds);
+    const requestedIds = [...new Set(input.cacheIds)];
+    const rows = await this.cachesRepo.findByIds(ownerId, requestedIds);
+    const known = new Set(rows.map((c) => c.id));
+    const missing = requestedIds.filter((id) => !known.has(id));
+    if (missing.length > 0)
+      throw new NotFoundException(
+        `Caches not found for this user: ${missing.join(", ")}`,
+      );
     // Found caches (under the user's found-source choice, ADR-0057) are never
     // routed: discovery already leaves them out, but a replanned saved tour or a
     // cluster found since discovery still carries them. They come back as
     // `found` drops so the user sees why they left the tour.
-    const foundIds = new Set(rows.filter((c) => c.foundByMe).map((c) => c.id));
-    const foundDrops: Tours.DroppedCache[] = [...new Set(input.cacheIds)]
-      .filter((id) => foundIds.has(id))
-      .map((id) => ({ id, reason: "found" }));
-    if (foundDrops.length > 0) {
-      const left = [...new Set(input.cacheIds)].filter(
-        (id) => !foundIds.has(id),
+    const drops: Tours.DroppedCache[] = rows
+      .filter((c) => c.foundByMe)
+      .map((c) => ({ id: c.id, reason: "found" }));
+    let candidates = await this.stillToFind(ownerId, rows, input);
+    if (drops.length > 0 && candidates.length < 2)
+      throw new BadRequestException(
+        `${drops.length} of these caches are already found; ${candidates.length === 0 ? "none is" : "only one is"} left to plan a tour with.`,
       );
-      if (left.length < 2)
-        throw new BadRequestException(
-          `${foundDrops.length} of these caches are already found; ${left.length === 0 ? "none is" : "only one is"} left to plan a tour with.`,
-        );
-      input = { ...input, cacheIds: left };
+
+    // The caches a tour takes are chosen here, before a planner is picked: the
+    // planners only order and trim them (FR-T3.1). Without a lab, a set that
+    // fits needs no choice: the planners leave out what doesn't link themselves.
+    if (
+      candidates.length > Tours.MAX_LOOP_CACHES ||
+      candidates.some((c) => c.adventureId)
+    ) {
+      const choice = await this.choose(ownerId, candidates, input);
+      if (choice.refusal) throw new BadRequestException(choice.refusal);
+      const chosen = new Set(choice.chosenIds);
+      candidates = candidates.filter((c) => chosen.has(c.id));
+      // Of a lab that is left out, only the stages that were asked for.
+      const report = (ids: readonly number[], reason: Tours.DropReason) => {
+        for (const id of ids) if (known.has(id)) drops.push({ id, reason });
+      };
+      report(choice.unreachableIds, "unreachable");
+      report(choice.overLimitIds, "candidate-cap");
     }
+    const cacheIds = candidates.map((c) => c.id).sort((a, b) => a - b);
+    input = { ...input, cacheIds };
 
-    let useSolver: boolean;
-    if (mode === "solver") useSolver = true;
-    else if (mode === "greedy") useSolver = false;
-    // auto: solver only when the candidate set contains Adventure Lab stages.
-    else
-      useSolver = rows.some(
-        (c) => c.type === "Adventure Lab" && !foundIds.has(c.id),
-      );
-
-    if (!useSolver)
-      return this.assertFinitePlan(
-        await this.withPlaceLabel(
-          this.withPreplanDrops(
-            await this.greedy.planLoop(ownerId, input),
-            foundDrops,
-          ),
-        ),
-      );
-
-    // Pull in any missing stages of adventures already in the selection so the
-    // solver can keep them complete (FR-I16). Atomicity itself is enforced in the
-    // solver's constraints. Two pre-plan exclusions surface as drops: adventures
-    // that don't cohere with the cluster's walking graph (`unreachable`, FR-T13
-    // cohesion gate) and adventures that won't fit the candidate cap
-    // (`candidate-cap`) — rather than letting either vanish or drag the solver to
-    // a far stage.
-    const { cacheIds, preplanDrops } = await this.expandForCompleteAdventures(
-      ownerId,
-      input,
-    );
-    const solverInput: Tours.PlanLoopInput = { ...input, cacheIds };
+    // auto: solver only when there are Adventure Lab stages to plan.
+    const useSolver =
+      mode === "solver" ||
+      (mode !== "greedy" && candidates.some((c) => c.type === "Adventure Lab"));
     let result: Tours.PlanResult;
     try {
-      result = await this.solver.planLoop(ownerId, solverInput);
+      const planner = useSolver ? this.solver : this.greedy;
+      result = await planner.planLoop(ownerId, input);
     } catch (err) {
-      if (err instanceof ServiceUnavailableException) {
-        this.logger.warn(
-          `Solver unavailable (${err.message}); falling back to greedy for this plan.`,
-        );
-        result = await this.greedy.planLoop(ownerId, solverInput);
-      } else {
+      if (!useSolver || !(err instanceof ServiceUnavailableException))
         throw err;
-      }
+      this.logger.warn(
+        `Solver unavailable (${err.message}); falling back to greedy for this plan.`,
+      );
+      result = await this.greedy.planLoop(ownerId, input);
     }
     return this.assertFinitePlan(
-      await this.withPlaceLabel(
-        this.withPreplanDrops(result, [...foundDrops, ...preplanDrops]),
-      ),
+      await this.withPlaceLabel(this.withPreplanDrops(result, drops)),
+    );
+  }
+
+  /**
+   * The caches of `rows` still to find. With `completeAdventuresOnly` also the
+   * other stages still to find of their Adventure Labs (FR-I16), so which stages
+   * were asked for makes no difference.
+   */
+  private async stillToFind(
+    ownerId: string,
+    rows: readonly Caches.CacheDTO[],
+    { completeAdventuresOnly }: Pick<LoopSettings, "completeAdventuresOnly">,
+  ): Promise<Caches.CacheDTO[]> {
+    const toFind = rows.filter((c) => !c.foundByMe);
+    if (!completeAdventuresOnly) return toFind;
+    const stages = await this.cachesRepo.findAdventureStages(ownerId, [
+      ...new Set(toFind.flatMap((c) => c.adventureId || [])),
+    ]);
+    const all = [...toFind, ...stages.filter((s) => !s.foundByMe)];
+    return [...new Map(all.map((c) => [c.id, c])).values()];
+  }
+
+  /** See {@link chooseForLoop}; `candidates` come from `stillToFind`. */
+  private choose(
+    ownerId: string,
+    candidates: readonly Caches.CacheDTO[],
+    settings: LoopSettings,
+  ): Promise<LoopChoice> {
+    return chooseForLoop(candidates, settings, (ids) =>
+      this.routing.getMatrix(ownerId, ids, PREFETCH_PROFILE),
     );
   }
 
@@ -247,109 +270,6 @@ export class ToursService {
   }
 
   /**
-   * Expand a cluster's cache ids with the missing stages of any Adventure Lab it
-   * already touches, so the solver can complete adventures. Each touched
-   * adventure is gated **whole-or-none** on two rules, in order:
-   *  1. **Cohesion** (FR-T13 / follow-up #1): every stage must connect to the
-   *     cluster's walking graph within `maxLinkMeters` (real OSRM distance, reusing
-   *     the `route_legs` cache via `getMatrix`). A spread adventure with a stage
-   *     across a barrier is excluded whole rather than dragging the solver to it.
-   *     When `completeAdventuresOnly` (the default) the excluded adventure's
-   *     stages — including the one already in the selection — surface as
-   *     `unreachable` drops; when atomicity is off we just skip the far stragglers
-   *     and keep whatever was already selected.
-   *  2. **Candidate cap**: a cohesive adventure that would overflow
-   *     `AUGMENT_MAX_CACHES` is skipped whole and surfaces as `candidate-cap`.
-   * Non-AL caches are always kept. Returns the ids unchanged when no AL is present.
-   */
-  private async expandForCompleteAdventures(
-    ownerId: string,
-    input: Tours.PlanLoopInput,
-  ): Promise<{ cacheIds: number[]; preplanDrops: Tours.DroppedCache[] }> {
-    const cacheIds = input.cacheIds;
-    const rows = await this.cachesRepo.findByIds(ownerId, cacheIds);
-    const adventureIds = [
-      ...new Set(
-        rows
-          .map((r) => r.adventureId)
-          .filter((x): x is string => x != null && x.length > 0),
-      ),
-    ];
-    if (adventureIds.length === 0)
-      return { cacheIds: [...new Set(cacheIds)], preplanDrops: [] };
-
-    const stages = await this.cachesRepo.findAdventureStages(
-      ownerId,
-      adventureIds,
-    );
-    const byAdventure = new Map<string, number[]>();
-    for (const s of stages) {
-      // A found stage is done (FR-I19): the adventure is complete without it.
-      if (s.adventureId == null || s.foundByMe) continue;
-      const arr = byAdventure.get(s.adventureId) ?? [];
-      arr.push(s.id);
-      byAdventure.set(s.adventureId, arr);
-    }
-
-    // Cohesion gate: which touched adventures connect to the cluster's walking
-    // graph within maxLinkMeters? One cache-aware matrix over cluster + stages.
-    const candidates: CandidateAdventure[] = [...byAdventure].map(
-      ([adventureId, stageIds]) => ({ adventureId, stageIds }),
-    );
-    const allStageIds = candidates.flatMap((c) => c.stageIds);
-    const matrix = await this.routing.getMatrix(
-      ownerId,
-      [...new Set([...cacheIds, ...allStageIds])],
-      PREFETCH_PROFILE,
-    );
-    const { rejected } = partitionAdventuresByReachability({
-      seedIds: cacheIds,
-      candidates,
-      matrix,
-      maxLinkMeters: input.maxLinkMeters,
-    });
-    const rejectedAdvIds = new Set(rejected.map((r) => r.adventureId));
-
-    const selectionSet = new Set<number>(cacheIds);
-    // Non-AL caches from the original selection are always kept.
-    const result = new Set<number>(
-      rows.filter((r) => r.adventureId == null).map((r) => r.id),
-    );
-    const preplanDrops: Tours.DroppedCache[] = [];
-    let cappedCount = 0;
-
-    for (const [advId, ids] of byAdventure) {
-      if (rejectedAdvIds.has(advId)) {
-        if (input.completeAdventuresOnly) {
-          // Atomic: exclude the whole adventure (incl. the selected stage) and
-          // tell the user why.
-          for (const id of ids)
-            preplanDrops.push({ id, reason: "unreachable" });
-        } else {
-          // Non-atomic: keep whatever was already in the selection; just don't
-          // drag the far stragglers in.
-          for (const id of ids) if (selectionSet.has(id)) result.add(id);
-        }
-        continue;
-      }
-      if (result.size + ids.length > AUGMENT_MAX_CACHES) {
-        // whole-or-none: skip a cohesive adventure that won't fit the cap
-        cappedCount += ids.length;
-        for (const id of ids)
-          preplanDrops.push({ id, reason: "candidate-cap" });
-        continue;
-      }
-      for (const id of ids) result.add(id);
-    }
-    if (rejectedAdvIds.size > 0 || cappedCount > 0) {
-      this.logger.debug(
-        `expandForCompleteAdventures: excluded ${rejectedAdvIds.size} non-cohesive adventure(s) (maxLink=${input.maxLinkMeters} m) + ${cappedCount} stage(s) over cap ${AUGMENT_MAX_CACHES}`,
-      );
-    }
-    return { cacheIds: [...result], preplanDrops };
-  }
-
-  /**
    * FR-I15 cluster augmentation: pull nearby Adventure Lab stages into a chosen
    * cluster. Does a *small* Lab2Gpx fetch around the cluster's own extent
    * (+buffer), imports the stages via the GPX path, then returns the cluster's
@@ -363,10 +283,11 @@ export class ToursService {
     input: Tours.AugmentClusterInput,
   ): Promise<Tours.AugmentClusterResult> {
     const cacheIds = Array.from(new Set(input.cacheIds));
-    if (!this.adventureLab.enabled) return { cacheIds, added: 0, skipped: 0 };
+    const unchanged = { cacheIds, added: 0, skipped: 0, skippedOverLimit: 0 };
+    if (!this.adventureLab.enabled) return unchanged;
 
     const rows = await this.cachesRepo.findByIds(ownerId, cacheIds);
-    if (rows.length === 0) return { cacheIds, added: 0, skipped: 0 };
+    if (rows.length === 0) return unchanged;
 
     const coords = rows.map((c) => c.location.coordinates as [number, number]);
     const centroid: [number, number] = [
@@ -413,62 +334,61 @@ export class ToursService {
       arr.push({ id: c.id, d });
       byAdventure.set(key, arr);
     }
-    if (byAdventure.size === 0) return { cacheIds, added: 0, skipped: 0 };
+    if (byAdventure.size === 0) return unchanged;
 
     // Cohesion gate: only add adventures that connect to the cluster's walking
     // graph within maxLinkMeters (real OSRM distance, cache-aware). A lab a short
     // straight-line away but across a barrier is skipped, not added.
-    const candidates: CandidateAdventure[] = [...byAdventure].map(
-      ([adventureId, labs]) => ({
-        adventureId,
-        stageIds: labs.map((l) => l.id),
-      }),
-    );
-    const allStageIds = candidates.flatMap((c) => c.stageIds);
+    const labs = [...byAdventure.values()].map((stages) => ({
+      stageIds: stages.map((s) => s.id),
+      nearest: Math.min(...stages.map((s) => s.d)),
+    }));
     const matrix = await this.routing.getMatrix(
       ownerId,
-      [...new Set([...cacheIds, ...allStageIds])],
+      [...cacheIds, ...labs.flatMap((l) => l.stageIds)],
       PREFETCH_PROFILE,
     );
-    const { rejected } = partitionAdventuresByReachability({
-      seedIds: cacheIds,
-      candidates,
-      matrix,
-      maxLinkMeters: input.maxLinkMeters,
-    });
-    const rejectedAdvIds = new Set(rejected.map((r) => r.adventureId));
+    const linked = linkedOnFoot(
+      matrix.cacheIds,
+      (i, j) => matrix.legs[i]?.[j]?.meters,
+      input.maxLinkMeters,
+    );
+    const reachable = new Set(
+      linkedGroups(matrix.cacheIds, linked)
+        .filter((group) => cacheIds.some((id) => group.has(id)))
+        .flatMap((group) => [...group]),
+    );
 
     // Accepted adventures, nearest-first (by each adventure's closest stage),
     // added whole while they fit the loop cap.
-    const acceptedAdvs = [...byAdventure]
-      .filter(([advId]) => !rejectedAdvIds.has(advId))
-      .map(([, labs]) => ({
-        stageIds: labs.map((l) => l.id),
-        nearest: Math.min(...labs.map((l) => l.d)),
-      }))
+    const acceptedAdvs = labs
+      .filter((l) => l.stageIds.every((id) => reachable.has(id)))
       .sort((a, b) => a.nearest - b.nearest);
+    const notConnected = labs.length - acceptedAdvs.length;
 
     const addedIds: number[] = [];
-    let skipped = rejectedAdvIds.size; // non-cohesive adventures
+    let skippedOverLimit = 0; // cohesive but doesn't fit the loop cap
     for (const adv of acceptedAdvs) {
       if (
         cacheIds.length + addedIds.length + adv.stageIds.length >
-        AUGMENT_MAX_CACHES
+        Tours.MAX_LOOP_CACHES
       ) {
-        skipped += 1; // cohesive but doesn't fit the loop cap
+        skippedOverLimit += 1;
         continue;
       }
       addedIds.push(...adv.stageIds);
     }
+    const skipped = notConnected + skippedOverLimit;
     if (skipped > 0) {
       this.logger.debug(
-        `augmentClusterWithLabs: added ${addedIds.length} stage(s); skipped ${skipped} adventure(s) (${rejectedAdvIds.size} non-cohesive @ maxLink=${input.maxLinkMeters} m)`,
+        `augmentClusterWithLabs: added ${addedIds.length} stage(s); skipped ${skipped} adventure(s) (${notConnected} non-cohesive @ maxLink=${input.maxLinkMeters} m)`,
       );
     }
     return {
       cacheIds: [...cacheIds, ...addedIds],
       added: addedIds.length,
       skipped,
+      skippedOverLimit,
     };
   }
 
@@ -480,13 +400,20 @@ export class ToursService {
    *
    * Costs one OSRM /route per unique parking; capped at `maxOptions` (≤20)
    * so a cluster with many parkings can't fan out unboundedly. Results
-   * sorted by walking distance ascending.
+   * sorted by walking distance ascending. Of a cluster that is too large for
+   * one tour, only the caches that a plan would choose count (FR-T3).
    */
   async getParkingOptions(
     ownerId: string,
     input: Tours.ParkingOptionsInput,
   ): Promise<Tours.ParkingOptionsResponse> {
-    const caches = await this.cachesRepo.findByIds(ownerId, input.cacheIds);
+    let caches = await this.cachesRepo.findByIds(ownerId, input.cacheIds);
+    if (caches.length > Tours.MAX_LOOP_CACHES) {
+      const candidates = await this.stillToFind(ownerId, caches, input);
+      const { chosenIds } = await this.choose(ownerId, candidates, input);
+      const chosen = new Set(chosenIds);
+      caches = candidates.filter((c) => chosen.has(c.id));
+    }
     if (caches.length === 0) return { options: [] };
 
     // Deduplicate parking waypoints by rounded coord — the same physical

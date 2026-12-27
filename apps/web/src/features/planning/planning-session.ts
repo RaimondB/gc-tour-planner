@@ -195,7 +195,12 @@ export function planningStep(
         },
       };
     case "cachesSelected":
-      return { ...s, found: { ...s.found, selectedCacheIds: step.ids } };
+      return {
+        ...s,
+        found: { ...s.found, selectedCacheIds: step.ids },
+        // Why the set before wasn't planned says nothing about this one.
+        failedPlan: s.found.chosenClusterId === "manual" ? null : s.failedPlan,
+      };
 
     case "searchAreaChanged":
       // Looking elsewhere, with no plan on screen: what is planned next is new.

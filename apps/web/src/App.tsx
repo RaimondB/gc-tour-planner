@@ -138,6 +138,14 @@ import {
 } from "./features/planning/plan-request.js";
 import { usePlanningSession } from "./features/planning/PlanningSessionProvider.js";
 import { ClusterCarousel } from "./features/planning/ClusterCarousel.js";
+import {
+  addedLabsText,
+  noRoomForLabs,
+  overLimitNote,
+  planClusterLabel,
+  planSetLabel,
+} from "./features/planning/loop-limit.js";
+import { planFailure } from "./features/planning/plan-failure.js";
 import { replanCacheIds } from "./features/planning/replan-cache-ids.js";
 import { missingPlanCacheIds } from "./features/planning/missing-plan-cache-ids.js";
 import {
@@ -1019,7 +1027,6 @@ export default function App(): JSX.Element {
             skipIds: planSettings.excludeSavedTourCaches
               ? new Set(savedTours.byCacheId.keys())
               : undefined,
-            max: MAX_LOOP_CACHES,
           })
         : null,
     [
@@ -1355,6 +1362,10 @@ export default function App(): JSX.Element {
   const chosenClusterRank = chosenCluster
     ? (clusters?.findIndex((c) => c.clusterId === chosenClusterId) ?? -1) + 1
     : 0;
+  const chosenClusterSize = chosenCluster?.cacheIds.length ?? 0;
+  const clusterNote = overLimitNote(chosenClusterSize, "cluster");
+  const setNote = overLimitNote(selectedCacheIds.size, "set");
+  const noLabRoom = noRoomForLabs(chosenClusterSize);
   const planStale =
     unsavedPlan !== null &&
     plannedKey !== null &&
@@ -1423,9 +1434,10 @@ export default function App(): JSX.Element {
     viewingOpenedTour &&
     openedDetail !== null &&
     tourNeedsUpdate(openedDetail);
-  const notPlanned = serverUnavailable(planError) ? (
+  const failure = planFailure(planError);
+  const notPlanned = failure ? (
     <p className="error" role="alert">
-      Not planned. Check your connection and try again.
+      {failure}
     </p>
   ) : null;
   const searchFailed = serverUnavailable(searchError) ? (
@@ -1746,7 +1758,9 @@ export default function App(): JSX.Element {
           onStartDrawing={() => setDrawingArea(true)}
           onCancelDrawing={stopDrawing}
           onPlan={planArea}
-          onEditByHand={() => selectCaches(new Set(areaIds ?? []))}
+          onEditByHand={() =>
+            selectCaches(new Set(areaIds?.slice(0, MAX_LOOP_CACHES)))
+          }
           onClear={() => setDrawnArea(null)}
         />
       );
@@ -1830,10 +1844,9 @@ export default function App(): JSX.Element {
                         ? "Select at least 2 caches"
                         : undefined
                   }
+                  aria-describedby={setNote ? "set-limit-note" : undefined}
                 >
-                  {planning
-                    ? "Planning…"
-                    : `Plan this set (${selectedCacheIds.size})`}
+                  {planning ? "Planning…" : planSetLabel(selectedCacheIds.size)}
                 </button>
                 <button
                   type="button"
@@ -1843,6 +1856,11 @@ export default function App(): JSX.Element {
                   Clear
                 </button>
               </div>
+              {setNote && (
+                <span id="set-limit-note" className="muted">
+                  {setNote}
+                </span>
+              )}
               <span className="muted selected-set__hint">
                 Shift-click caches on the map to add or remove.
               </span>
@@ -1885,24 +1903,37 @@ export default function App(): JSX.Element {
                     onClick={() => planCluster(chosenCluster)}
                     disabled={planning || needsPickedStart || !online}
                     title={!online ? OFFLINE_REASON : undefined}
+                    aria-describedby={clusterNote ? "limit-note" : undefined}
                   >
                     {planning
                       ? "Planning…"
                       : needsPickedStart
                         ? "Pick your start on the map"
-                        : `Plan cluster #${chosenClusterRank} (${chosenCluster.cacheIds.length} caches)`}
+                        : planClusterLabel(
+                            chosenClusterRank,
+                            chosenClusterSize,
+                          )}
                   </button>
+                  {clusterNote && (
+                    <span id="limit-note" className="muted">
+                      {clusterNote}
+                    </span>
+                  )}
                   <div className="button-row">
                     <button
                       type="button"
                       className="secondary"
                       onClick={() => augmentMutation.mutate(chosenCluster)}
-                      disabled={augmentMutation.isPending || !online}
+                      disabled={
+                        augmentMutation.isPending || !online || !!noLabRoom
+                      }
                       title={
                         !online
                           ? OFFLINE_REASON
-                          : "Fetch nearby Adventure Lab stages and add them to this cluster"
+                          : (noLabRoom ??
+                            "Fetch nearby Adventure Lab stages and add them to this cluster")
                       }
+                      aria-describedby={noLabRoom ? "no-lab-room" : undefined}
                     >
                       {augmentMutation.isPending
                         ? "Finding Adventure Labs…"
@@ -1917,13 +1948,14 @@ export default function App(): JSX.Element {
                       Edit by hand
                     </button>
                   </div>
+                  {noLabRoom && (
+                    <span id="no-lab-room" className="muted">
+                      {noLabRoom}
+                    </span>
+                  )}
                   {augmentMutation.data && !augmentMutation.isPending && (
                     <span className="muted">
-                      {augmentMutation.data.added > 0
-                        ? `Added ${augmentMutation.data.added} stage${augmentMutation.data.added === 1 ? "" : "s"}.`
-                        : "No nearby labs added."}
-                      {augmentMutation.data.skipped > 0 &&
-                        ` ${augmentMutation.data.skipped} nearby adventure${augmentMutation.data.skipped === 1 ? "" : "s"} didn't connect to this cluster.`}
+                      {addedLabsText(augmentMutation.data)}
                     </span>
                   )}
                 </>
@@ -2175,6 +2207,7 @@ export default function App(): JSX.Element {
               onClick={replan}
               disabled={planning || needsPickedStart || !online}
               title={!online ? OFFLINE_REASON : undefined}
+              aria-describedby={clusterNote ? "limit-note" : undefined}
             >
               {planning
                 ? "Planning…"
@@ -2183,6 +2216,11 @@ export default function App(): JSX.Element {
                   : "Plan"}
             </button>
           </div>
+          {clusterNote && (
+            <span id="limit-note" className="muted">
+              {clusterNote}
+            </span>
+          )}
           {notPlanned}
         </div>
       );
@@ -2715,7 +2753,8 @@ export default function App(): JSX.Element {
             />
             <ParkingPreviewLayer
               cacheIds={parkingPreviewCacheIds}
-              maxWalkingMeters={planSettings.maxLinkMeters}
+              maxLinkMeters={planSettings.maxLinkMeters}
+              completeAdventuresOnly={planSettings.completeAdventuresOnly}
               onParkingSelect={setSelectedParking}
             />
             <ParkingOwnerLinkLayer

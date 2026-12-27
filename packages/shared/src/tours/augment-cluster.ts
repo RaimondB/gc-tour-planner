@@ -32,8 +32,10 @@ export const AugmentClusterResult = z.object({
   /**
    * How many nearby adventures were found but **not** added — because they don't
    * connect to the cluster's walking graph within `maxLinkMeters`, or wouldn't fit
-   * the loop cap. Lets the UI say "N nearby adventures didn't fit this cluster".
+   * the loop cap.
    */
   skipped: z.number().int().nonnegative().default(0),
+  /** How many of `skipped` do connect, but wouldn't fit `MAX_LOOP_CACHES`. */
+  skippedOverLimit: z.number().int().nonnegative().default(0),
 });
 export type AugmentClusterResult = z.infer<typeof AugmentClusterResult>;

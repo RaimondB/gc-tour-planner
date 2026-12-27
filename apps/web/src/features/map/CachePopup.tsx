@@ -6,10 +6,15 @@ import { classifyMulti } from "@gctp/shared/caches";
 import type { CacheType, FindSource } from "@gctp/shared/caches";
 import type { FoundSource } from "@gctp/shared/auth";
 import type { Tours } from "@gctp/shared";
+import { MAX_LOOP_CACHES } from "@gctp/shared/tours";
 import { AttributeChips } from "../caches/AttributeChips.js";
 import type { SavedTourRef } from "../tours/saved-tour-footprints.js";
 import type { CacheWalkVisit } from "../activities/use-tour-walks.js";
 import { OUTCOME_LABEL } from "../activities/walk-format.js";
+
+/** `unreachable` of a lab's stage, when the tour has no stage of that lab. */
+const LAB_UNREACHABLE_COPY =
+  "Skipped: not all stages of this Adventure Lab can be reached on foot.";
 
 /**
  * Human copy for why a cache was left out of the current tour. `null` when the
@@ -43,7 +48,7 @@ export function dropReasonCopy(
     case "adventure-incomplete":
       return "Skipped — part of an adventure that didn't fully fit (kept whole).";
     case "candidate-cap":
-      return "Skipped — the adventure didn't fit the candidate cap for this tour.";
+      return `Skipped: a tour holds up to ${MAX_LOOP_CACHES} caches.`;
     case "found":
       return "Left out — you've already found it.";
   }
@@ -114,6 +119,8 @@ export interface CachePopupProps {
    * drop reason, so the gray "×" marker needs no competing click handler.
    */
   dropReason?: Tours.DropReason | null;
+  /** The tour visits another stage of this one's Adventure Lab. */
+  labInTour?: boolean;
   /** Extra walking metres this cache adds — budget hint for `budget`/`outlier`. */
   neededBudgetMeters?: number | null;
   /** Extra minutes this cache adds — time hint for `time`. */
@@ -181,6 +188,7 @@ export function CachePopup({
   loadingDetail = false,
   online = true,
   dropReason = null,
+  labInTour = false,
   neededBudgetMeters = null,
   neededMinutes = null,
   onGoHereNext,
@@ -268,7 +276,9 @@ export function CachePopup({
       )}
       {dropReason && (
         <div className="cache-popup__meta cache-popup__drop-reason">
-          {dropReasonCopy(dropReason, neededBudgetMeters, neededMinutes)}
+          {dropReason === "unreachable" && isAdventureLab && !labInTour
+            ? LAB_UNREACHABLE_COPY
+            : dropReasonCopy(dropReason, neededBudgetMeters, neededMinutes)}
         </div>
       )}
       {savedTours.map((t) => (

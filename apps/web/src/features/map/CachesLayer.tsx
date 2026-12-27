@@ -302,6 +302,8 @@ export function CachesLayer({
   // the live drop-reason map through a ref instead of rebinding the layer.
   const droppedByIdRef = useRef(droppedById);
   droppedByIdRef.current = droppedById;
+  const tourOwnedIdsRef = useRef(tourOwnedIds);
+  tourOwnedIdsRef.current = tourOwnedIds;
   const onGoHereNextRef = useRef(onGoHereNext);
   onGoHereNextRef.current = onGoHereNext;
   const popupsEnabledRef = useRef(popupsEnabled);
@@ -956,6 +958,11 @@ export function CachesLayer({
             loadingDetail={detail === null}
             online={onlineRef.current}
             dropReason={drop?.reason ?? null}
+            labInTour={advStages.some(
+              (c) =>
+                tourOwnedIdsRef.current?.has(c.id) &&
+                !droppedByIdRef.current?.has(c.id),
+            )}
             neededBudgetMeters={drop?.neededBudgetMeters ?? null}
             neededMinutes={drop?.neededMinutes ?? null}
             savedTours={savedToursByCacheIdRef.current?.get(id) ?? []}

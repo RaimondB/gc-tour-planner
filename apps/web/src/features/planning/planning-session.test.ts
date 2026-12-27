@@ -163,6 +163,27 @@ describe("a plan", () => {
     ] satisfies PlanningStep[])
       expect(after([next], s).failedPlan, next.type).toBeNull();
   });
+
+  it("of a set picked by hand no longer failed once the set changes", () => {
+    const failed = (clusterId: string) =>
+      after([
+        { type: "cachesSelected", ids: new Set([1, 2, 3]) },
+        { ...start(1), clusterId },
+        {
+          type: "planFailed",
+          request: 1,
+          error: new Error("Too large"),
+          shown: null,
+        },
+      ]);
+    const smaller: PlanningStep = {
+      type: "cachesSelected",
+      ids: new Set([1, 2]),
+    };
+    expect(after([smaller], failed("manual")).failedPlan).toBeNull();
+    // Why a cluster wasn't planned has nothing to do with the set.
+    expect(after([smaller], failed("c1")).failedPlan).not.toBeNull();
+  });
 });
 
 describe("the clusters", () => {

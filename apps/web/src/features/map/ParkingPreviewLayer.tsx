@@ -18,7 +18,7 @@ const HIT_LAYER = "gctp-parking-preview-hit";
  * to its nearest cache, and renders them as dashed lines beneath the
  * main tour polyline. Lets the user compare parking options at a glance.
  *
- * Bogus options (OSRM walk > `maxWalkingMeters`, almost always an OSM
+ * Bogus options (OSRM walk > `maxLinkMeters`, almost always an OSM
  * data gap) render red so the user can still see them and pick a better
  * candidate.
  *
@@ -28,12 +28,17 @@ const HIT_LAYER = "gctp-parking-preview-hit";
  */
 export function ParkingPreviewLayer({
   cacheIds,
-  maxWalkingMeters,
+  maxLinkMeters,
+  completeAdventuresOnly,
   onParkingSelect,
 }: {
   cacheIds: readonly number[];
-  /** Cap on OSRM walking distance; matches the planner's `maxLinkMeters`. */
-  maxWalkingMeters?: number;
+  /**
+   * The planner's settings: which caches of a too large set it would plan. The
+   * link limit is also the cap on the walk from a parking.
+   */
+  maxLinkMeters?: number;
+  completeAdventuresOnly?: boolean;
   onParkingSelect?: (next: SelectedParking | null) => void;
 }): null {
   const { map, ready } = useMap();
@@ -42,13 +47,16 @@ export function ParkingPreviewLayer({
     queryKey: [
       "parking-options",
       [...cacheIds].sort((a, b) => a - b),
-      maxWalkingMeters ?? null,
+      maxLinkMeters ?? null,
+      completeAdventuresOnly ?? null,
     ],
     queryFn: () =>
       fetchParkingOptions({
         cacheIds: [...cacheIds],
         maxOptions: 8,
-        maxWalkingMeters,
+        maxWalkingMeters: maxLinkMeters,
+        maxLinkMeters,
+        completeAdventuresOnly,
       }),
     enabled: cacheIds.length > 0,
     staleTime: 5 * 60_000, // parking + osrm don't change mid-session

@@ -101,26 +101,27 @@ export function thinStroke(
   return out;
 }
 
+/** Most caches of an area that the server gets to choose a tour from. */
+const MAX_SENT = 200;
+
 export interface AreaCandidate {
-  /** What the planner gets: up to `max` caches, nearest the area's centre. */
+  /** What the server gets: up to 200 caches, nearest the area's centre first. */
   ids: number[];
   /** Caches inside the area that match the filters. */
   inside: number;
   /** Of those, left out because they're in a saved tour. */
   leftOutSaved: number;
-  /** Left out over the planner's cap (the farthest from the centre). */
-  capped: number;
 }
 
 /**
  * The candidate a drawn area stands for: the caches inside it (already
  * filtered like the map), minus saved-tour caches when the profile skips them
- * (ADR-0038), capped at the planner's limit by distance to the centre.
+ * (ADR-0038). Of more than a tour holds the server chooses (ADR-0048).
  */
 export function areaCandidate(
   ring: Ring,
   caches: readonly { id: number; location: { coordinates: number[] } }[],
-  opts: { skipIds?: ReadonlySet<number>; max: number },
+  opts: { skipIds?: ReadonlySet<number> } = {},
 ): AreaCandidate {
   const center = ringCentroid(ring);
   const seen = new Set<number>();
@@ -138,11 +139,9 @@ export function areaCandidate(
     inside.push({ id: c.id, d: metresBetween(center, p) });
   }
   inside.sort((a, b) => a.d - b.d || a.id - b.id);
-  const kept = inside.slice(0, opts.max);
   return {
-    ids: kept.map((k) => k.id),
+    ids: inside.slice(0, MAX_SENT).map((k) => k.id),
     inside: inside.length + leftOutSaved,
     leftOutSaved,
-    capped: inside.length - kept.length,
   };
 }
