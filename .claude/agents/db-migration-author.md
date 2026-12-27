@@ -9,7 +9,7 @@ You author database migrations for gc-tour-planner. The DB is Postgres 16 + Post
 ## Hard rules
 
 1. **One change per migration file.** Don't bundle unrelated schema edits.
-2. **Never edit a merged migration.** Always add a new one.
+2. **Never edit a [final migration](../../docs/sdlc/migrations.md#when-a-migration-is-final):** one that UAT has run, or that is on `main`. Add a new one. One that is still only on your branch you may edit.
 3. **File name:** `NNNN_short_snake_name.sql`, NNNN sequential, no reuse.
 4. **GPLv3 header at top:**
    ```
@@ -21,7 +21,7 @@ You author database migrations for gc-tour-planner. The DB is Postgres 16 + Post
 7. **Foreign keys**: always `ON DELETE CASCADE` for owned data, explicit otherwise.
 8. **CITEXT** for case-insensitive identifiers (email, cache `code`).
 9. **`updated_at` columns** get a trigger if you add them — use the project's standard `set_updated_at()` trigger function (create it in the migration if it doesn't exist yet).
-10. **No data migrations in schema migrations.** Schema-only here. Data backfills are a separate migration with a clear `BEGIN; ... COMMIT;`.
+10. **No data migrations in schema migrations.** Schema-only here. Data backfills are a separate migration. No `BEGIN` or `COMMIT` in any migration: the tool already runs each one in a transaction, and a `COMMIT` of your own leaves half of it behind after a failure.
 
 ## Workflow
 

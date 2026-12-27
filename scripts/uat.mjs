@@ -42,6 +42,9 @@ import { isDeepStrictEqual } from "node:util";
 // No option changes this: the tests use a copy of the script with another name.
 const PROJECT = "gctp";
 
+const OWNER = "RaimondB"; // as in land.mjs
+const REPO = `${OWNER}/gc-tour-planner`;
+
 const ROOT = realpathSync(join(dirname(fileURLToPath(import.meta.url)), ".."));
 const ENV_FILE = join(ROOT, "infra/.env");
 const MIGRATIONS = "packages/db/migrations";
@@ -93,6 +96,13 @@ const childEnv = Object.fromEntries(
     ),
   ),
 );
+// gh can be signed in through its own variables or the desktop's key store, so
+// what only asks GitHub gets everything, as when somebody starts it by hand.
+const githubEnv = {
+  ...process.env,
+  GH_PROMPT_DISABLED: "1",
+  GH_HOST: "github.com",
+};
 
 /**
  * Runs a program in its own process group, where an interrupt of ours doesn't
@@ -102,14 +112,20 @@ const childEnv = Object.fromEntries(
 function run(
   command,
   args,
-  { stdin = "ignore", stdout = "pipe", timeout = MINUTE, canStop = false } = {},
+  {
+    stdin = "ignore",
+    stdout = "pipe",
+    timeout = MINUTE,
+    canStop = false,
+    env = childEnv,
+  } = {},
 ) {
   return new Promise((done) => {
     const child = spawn(command, args, {
       cwd: ROOT,
       detached: true,
       stdio: [stdin, stdout, "pipe", lockFd ?? "ignore"],
-      env: childEnv,
+      env,
     });
     let out = "";
     let err = "";
@@ -250,7 +266,8 @@ async function requireMainFolder() {
   if (branch !== "main") stop(`the main folder is on '${branch}', not on main`);
   const changed = await git(
     "the main folder can't be read",
-    ...["status", "--porcelain", "--", "scripts/uat.mjs", "package.json"],
+    ...["status", "--porcelain", "--"],
+    ...["scripts/uat.mjs", "scripts/land.mjs", "package.json"],
   );
   if (changed) stop("the main folder has another version of this command");
 }
@@ -282,6 +299,69 @@ async function readGitHub(branch) {
 }
 const isCommit = async (commit) =>
   (await run("git", ["cat-file", "-e", `${commit}^{commit}`])).ok;
+
+/** The number of the branch's open PR to main, or nothing. */
+async function findPr(branch) {
+  const what = "the branch's PR";
+  const answer = parse(
+    what,
+    await read(
+      `GitHub could not be asked for ${what}`,
+      "gh",
+      [
+        ...["api", "--method", "GET", `repos/${REPO}/pulls`],
+        ...["-f", "state=open", "-f", "base=main"],
+        ...["-f", `head=${OWNER}:${branch}`],
+      ],
+      { env: githubEnv },
+    ),
+  );
+  if (!Array.isArray(answer)) stop(`unexpected answer for ${what}`);
+  // Looked at again here: a fork can have a branch with the same name.
+  const pr = answer.find(
+    ({ head, base }) =>
+      head?.repo?.full_name === REPO &&
+      head.ref === branch &&
+      base?.ref === "main",
+  );
+  if (pr && !Number.isInteger(pr.number)) stop(`unexpected answer for ${what}`);
+  return pr?.number;
+}
+
+/**
+ * Why migrations that main lacks can't become final yet. When the PR is ready to
+ * merge is for land.mjs to say, about exactly the commit that goes to UAT.
+ */
+async function notReadyToMerge(branch, commit, names) {
+  const final =
+    names.length === 1
+      ? `the new migration ${names[0]} becomes final on UAT`
+      : `the new migrations ${names.join(", ")} become final on UAT`;
+  const number = await findPr(branch);
+  if (!number) {
+    return [
+      `${final}, so the branch first needs an open PR that is ready to merge`,
+    ];
+  }
+  const { ok, out, error } = await run(
+    process.execPath,
+    [join(ROOT, "scripts/land.mjs"), "--check", String(number)],
+    { env: githubEnv, timeout: 5 * MINUTE },
+  );
+  if (ok && out.includes(`\npnpm land ${number} ${commit} `)) return [];
+  const listed = error.split("\n").filter((line) => line.startsWith("  - "));
+  const reasons = ok
+    ? [
+        "  - its last commit is no longer the one looked at here: run this again",
+      ]
+    : listed.length > 0
+      ? listed
+      : [`  - 'pnpm land:check ${number}' failed: ${error.replace(/^✘ /, "")}`];
+  return [
+    `${final}, so PR ${number} must be ready to merge first:` +
+      reasons.map((reason) => `\n    ${reason}`).join(""),
+  ];
+}
 
 // ─── What UAT runs ──────────────────────────────────────────────────────────
 
@@ -698,20 +778,35 @@ async function changedMigrations(commit, branch, applied, uat) {
   return { problems, warnings };
 }
 
-async function migrationProblems(commit, uat) {
+async function migrationProblems({ main, commit }, uat, isBehind) {
   const problems = [];
   const applied = await appliedMigrations();
   const branch = await branchMigrations(commit);
+  const merged = await branchMigrations(main);
   const { names: files, others } = branch;
   for (const file of others) {
     problems.push(`${MIGRATIONS}/${file} is not an .sql file`);
   }
+  // A branch behind main can lack a migration without having changed anything.
+  const spoiled = isBehind
+    ? []
+    : merged.names.filter(
+        (name) => branch.textOf(name) !== merged.textOf(name),
+      );
+  for (const name of spoiled) {
+    problems.push(
+      `${name}.sql is not the same as on main: put it back, and make a new ` +
+        `migration for the change`,
+    );
+  }
   const pending = files.filter((name) => !applied.includes(name));
+  // Main's text is what counts for the spoiled ones, so that reason is enough.
+  const compared = applied.filter((name) => !spoiled.includes(name));
   const changed = await changedMigrations(
-    ...[commit, branch, applied.filter((name) => files.includes(name)), uat],
+    ...[commit, branch, compared.filter((name) => files.includes(name)), uat],
   );
   problems.push(...changed.problems);
-  for (const name of applied.filter((name) => !files.includes(name))) {
+  for (const name of compared.filter((name) => !files.includes(name))) {
     problems.push(
       `UAT's database has the migration ${name}, which the branch lacks. If ` +
         `it was renamed, give the file its old name back. If it comes from ` +
@@ -726,8 +821,12 @@ async function migrationProblems(commit, uat) {
       problems.push(`the migration name ${JSON.stringify(name)} is not valid`);
     } else if (time(name) < newest) {
       problems.push(
-        `the migration ${name} is older than one that UAT already has, so it ` +
-          `can't run: give it a newer number`,
+        merged.names.includes(name)
+          ? `the merged migration ${name} is older than one that UAT already ` +
+              `has, so it can't run: UAT's backup from before that one must be ` +
+              `restored first, with the owner's OK`
+          : `the migration ${name} is older than one that UAT already has, so ` +
+              `it can't run: give it a newer number`,
       );
     }
   }
@@ -740,7 +839,8 @@ async function migrationProblems(commit, uat) {
     }
     problems.push(...(await backupProblems()));
   }
-  return { problems, pending, warnings: changed.warnings };
+  const added = pending.filter((name) => !merged.names.includes(name));
+  return { problems, pending, added, warnings: changed.warnings };
 }
 
 const backupDir = () => settings.get("UAT_BACKUP_DIR") ?? "";
@@ -1320,18 +1420,19 @@ async function examine(branch, uat) {
     "the branch can't be compared with main",
     ...["rev-list", "--count", `${commit}..${main}`],
   );
-  if (behind !== "0") {
+  const isBehind = behind !== "0";
+  if (isBehind) {
     problems.push(`the branch is ${behind} commit(s) behind main`);
   }
   const compose = await composeProblems(heads, uat);
-  const migrations = await migrationProblems(commit, uat);
-  return {
-    commit,
-    notes: compose.notes,
-    warnings: migrations.warnings,
-    pending: migrations.pending,
-    problems: [...problems, ...compose.problems, ...migrations.problems],
-  };
+  const migrations = await migrationProblems(heads, uat, isBehind);
+  const { pending, added, warnings } = migrations;
+  problems.push(...compose.problems, ...migrations.problems);
+  // Taking in main makes another commit, with checks of its own.
+  if (added.length > 0 && !isBehind) {
+    problems.push(...(await notReadyToMerge(branch, commit, added)));
+  }
+  return { commit, notes: compose.notes, warnings, pending, added, problems };
 }
 const runsCommit = (uat, commit) =>
   RUNNING.every((service) => uat[service].ok && uat[service].commit === commit);
@@ -1359,7 +1460,7 @@ async function check(branch) {
       `an earlier change stopped halfway. Finish it first, with:\n\n${job.line}`,
     );
   }
-  const { commit, problems, notes, warnings, pending } = await examine(
+  const { commit, problems, notes, warnings, pending, added } = await examine(
     branch,
     uat,
   );
@@ -1373,16 +1474,23 @@ async function check(branch) {
         "better wait until they are done",
     );
   }
-  if (pending.length > 0) {
-    notes.push(
-      "going back later doesn't undo the migration(s): the old version then " +
-        "runs on the newer database",
-    );
-  }
   if (problems.length > 0) {
     if (notes.length > 0) say(`Good to know:${lines(notes)}\n`);
     warn(warnings);
     stop(`${branch} can't go to UAT yet:${lines(problems)}`);
+  }
+  for (const name of added) {
+    notes.push(
+      `this makes the migration ${name} final: a later change needs a new ` +
+        `migration, and going back to the old version doesn't undo it`,
+    );
+  }
+  // A merged one is final already.
+  if (pending.length > added.length) {
+    notes.push(
+      "going back later doesn't undo the merged migration(s): the old version " +
+        "then runs on the newer database",
+    );
   }
   const replaces = versionText(uat);
   if (!oneCommit(replaces)) {

@@ -56,6 +56,11 @@ Keep PRs small enough to review in one sitting (~400 lines diff is a rough north
 - **0 required approvals** while this is a solo project: you can't approve your own PR, so `owner-approval` does that job. Raise this once there are collaborators.
 - Conversation resolution is required before merge.
 
+**A PR with a new migration first gets one extra look,** also when it skips UAT: run `pnpm uat check <branch>` in the main folder on the UAT host, just before step 1. It finds an edit [after UAT ran the migration](migrations.md#when-a-migration-is-final) and migrations that would merge in the wrong order. It only reads and needs no Allow. `pnpm land` doesn't do this for you.
+
+- Solve every reason that is about a migration before you go on. Its warnings under "Look at this first" are about migrations too: tell the owner.
+- For a PR that skips UAT, the other reasons don't count, such as a missing setting or a change to another service.
+
 Land a PR with two commands ([scripts/land.mjs](../../scripts/land.mjs)):
 
 1. `pnpm land:check <pr>` only reads. It says why the PR can't land yet, or prints the exact command for step 2.

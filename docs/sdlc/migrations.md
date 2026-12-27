@@ -5,7 +5,8 @@ Plain SQL via [`node-pg-migrate`](https://github.com/salsita/node-pg-migrate), s
 ## Rules
 
 - **One change per file.** Adding a column AND its index AND a backfill = one migration. Adding a column for feature A and another for feature B = two migrations.
-- **Never edit a merged migration.** Once a migration ran in prod (or even in another contributor's local DB), it is immutable. Need to change its effect? Write a new migration that fixes it.
+- **[Final before UAT](#when-a-migration-is-final).** After its first UAT deploy, or the merge when it skips UAT, a migration never changes. Need another effect? Write a new migration.
+- **No `BEGIN` or `COMMIT` in a migration.** `node-pg-migrate` already runs each one in a transaction. A `COMMIT` of your own ends that early, and a failure then leaves half of the migration behind.
 - **Indexes live with the column they support.** Don't merge "add column" in one migration and "add index" in the next — the gap is a perf-regression window.
 - **GPL header** on every `.sql` file:
   ```
@@ -13,6 +14,16 @@ Plain SQL via [`node-pg-migrate`](https://github.com/salsita/node-pg-migrate), s
   -- SPDX-License-Identifier: GPL-3.0-or-later
   ```
 - **Naming:** `<unix-ms-timestamp>_<short-kebab-slug>.sql`. The timestamp gives a stable lexical order across branches; the slug describes the change.
+
+## When a migration is final
+
+> **A migration becomes final just before its first UAT deploy**, once the review is finished and all checks pass, also on GitHub. One that skips UAT becomes final at the merge. Before that, edit it freely, but run it only in your worktree's own dev database and in test databases. After that it never changes: make a new migration. If it failed on UAT and the command says the database has none of the new migrations, correct it and deploy again. One that worked is final, also when the deploy failed after it. To drop a feature that UAT had, add a migration that undoes it, or restore the backup with the owner's OK.
+
+So production gets the script that was tried on UAT.
+
+- **[`pnpm uat`](release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat) checks it.** It refuses a new migration until its PR is ready to merge, an edit after UAT ran it, and a branch that edits, renames or deletes a migration of `main`. Never deploy by hand to get around that.
+- **One more look before the merge.** For every PR with a new migration, run `pnpm uat check <branch>` just before `pnpm land:check <pr>`, also when it skips UAT ([merge policy](branching-and-prs.md#merge-policy)).
+- **Edited one that your dev database already has?** It doesn't run again: the database keeps only the names of what ran. In your worktree, run `pnpm dev:down`, `pnpm dev:slot drop` and then `pnpm dev`: that gives you a new dev database, on which it does run. Data you added there is gone.
 
 ## How to add one
 
@@ -26,9 +37,9 @@ Plain SQL via [`node-pg-migrate`](https://github.com/salsita/node-pg-migrate), s
 ## How migrations get applied
 
 - **Dev (`pnpm dev`):** [scripts/dev.sh](../../scripts/dev.sh) calls `pnpm --filter @gctp/db migrate:up` after Postgres becomes healthy, before launching api/web on the host.
-- **UAT ([`pnpm uat deploy`](release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat)):** backs the database up, then runs the same `migrate` service with the branch's migrations, which the command names one by one. A branch whose new migration is older than one UAT already has is refused.
+- **UAT ([`pnpm uat deploy`](release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat)):** backs the database up, then runs the same `migrate` service with the branch's migrations, which the command names one by one. A branch whose new migration is older than one UAT already has is refused, and so is one whose [new migration can't be final yet](#when-a-migration-is-final).
 - **Prod, or UAT by hand (`cd infra && docker compose up --build -d`):** the one-shot `migrate` compose service ([Dockerfile.migrate](../../infra/Dockerfile.migrate)) bind-mounts `packages/db/migrations` and runs `node-pg-migrate up`, exiting 0. `api`, `jobs`, and `osm2pgsql-import` declare `depends_on: migrate: service_completed_successfully`, so they block until the schema is current. No manual migrate step on the host.
-- **To force a re-run** (e.g. after editing a SQL file without bumping any image): `docker compose up -d --force-recreate migrate`.
+- **A migration that a database already has never runs again,** also not after an edit of its file.
 
 ## PostGIS specifics
 
@@ -40,4 +51,4 @@ Plain SQL via [`node-pg-migrate`](https://github.com/salsita/node-pg-migrate), s
 
 - `CREATE INDEX CONCURRENTLY` cannot run inside a transaction — node-pg-migrate wraps your migration in one by default. Disable with `pgm.noTransaction()` at the top of the migration when you need it.
 - `DROP TYPE … CASCADE` on an enum will cascade through every column that uses it. Almost never what you want — drop the column first.
-- Big backfills should be batched (`UPDATE … LIMIT 10000` in a loop) or done in a separate migration with `noTransaction` + explicit `COMMIT`s.
+- A big backfill goes in a migration of its own, without `COMMIT`s in between.

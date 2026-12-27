@@ -83,6 +83,20 @@ const world = () => ({
     "refs/heads/main": MAIN,
     "refs/heads/claude/x": NEW,
   } as Record<string, string>,
+  /** The open PRs, each at the last commit of its branch unless `head` is set. */
+  prs: [{ number: 180, branch: "claude/x" }] as {
+    number: number;
+    branch: string;
+    head?: string;
+    /** Where the branch is, when that isn't this repo; null when it's gone. */
+    repo?: string | null;
+    /** Checks that still run. */
+    unfinished?: string[];
+    /** What land:check says instead of its reasons. */
+    landError?: string;
+  }[],
+  /** What GitHub answers when it is asked for the PR, when that isn't a list. */
+  prAnswer: "",
   commits: [OLD, MAIN, OTHER],
   behind: 0,
   diffs: {} as Record<string, string[]>,
@@ -175,6 +189,8 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
         // They would win over infra/.env if they reached compose.
         POSTGRES_USER: "wrong",
         COMPOSE_FILE: "wrong",
+        // Only for what asks GitHub.
+        GH_TOKEN: "a-token",
       },
     });
     child.on("message", (message: { id: number }) =>
@@ -198,7 +214,9 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
     mkdirSync(join(root, ".git/gctp-dev-slots"));
     writeFileSync(join(root, ".git/gctp-uat/lock"), "");
     writeFileSync(join(root, ".git/gctp-dev-slots/test.lock"), "");
-    cpSync(join(repo, "scripts/uat.mjs"), join(root, "scripts/uat.mjs"));
+    for (const file of ["scripts/uat.mjs", "scripts/land.mjs"]) {
+      cpSync(join(repo, file), join(root, file));
+    }
     const backups = `${root}-backups`;
     mkdirSync(backups);
     const settings = {
@@ -319,7 +337,11 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
     it("prints the exact line, and changes nothing", async () => {
       const result = await uat("check claude/x", withMigration);
       expect(result.stdout).toContain(`\npnpm uat ${MIGRATE}\n`);
-      expect(result.stdout).toContain("going back later doesn't undo");
+      expect(result.stdout).toContain(
+        `Good to know:\n  - this makes the migration ${SECOND} final: a later ` +
+          `change needs a new migration, and going back to the old version ` +
+          `doesn't undo it\n`,
+      );
       expect(result.status).toBe(0);
       expectUntouched(result);
       expect(
@@ -536,6 +558,132 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       expect(status).toBe(0);
     });
 
+    describe("a migration that becomes final", () => {
+      const asksGitHub = ({ calls }: Result) =>
+        calls.some((call) => /^gh |land\.mjs --check/.test(call));
+      const unfinished = (w: World) => (w.prs[0].unfinished = ["build"]);
+      /** UAT runs a version of the branch, with its migration. */
+      const ran = (w: World) => {
+        withMigration(w);
+        w.migrations[OLD] = [FIRST, SECOND];
+        w.applied = [FIRST, SECOND];
+      };
+
+      it("waits for the checks on GitHub, then gets the line", async () => {
+        const state = world();
+        withMigration(state);
+        unfinished(state);
+        const { root } = mainFolder();
+        const early = await runIn(root, "check claude/x", state);
+        expect(early.stderr).toBe(
+          `✘ claude/x can't go to UAT yet:\n` +
+            `  - the new migration ${SECOND} becomes final on UAT, so PR 180 must be ready to merge first:\n` +
+            `      - the check 'build' has not finished\n`,
+        );
+        expect(early.stdout).not.toContain("final");
+        expect(early.status).toBe(1);
+
+        early.state.prs[0].unfinished = [];
+        const later = await runIn(root, "check claude/x", early.state);
+        expect(later.stderr).toBe("");
+        expect(later.stdout).toContain(`\npnpm uat ${MIGRATE}\n`);
+      });
+
+      it("names several in one reason", async () => {
+        const { stderr } = await uat("check claude/x", (w) => {
+          w.migrations[NEW] = [FIRST, SECOND, THIRD];
+          unfinished(w);
+        });
+        expect(stderr).toContain(
+          `the new migrations ${SECOND}, ${THIRD} become final on UAT, so PR 180`,
+        );
+      });
+
+      it("doesn't wait when the branch has no new one", async () => {
+        const result = await uat("check claude/x", unfinished);
+        expect(result.stdout).toContain(`\npnpm uat ${DEPLOY}\n`);
+        expect(asksGitHub(result)).toBe(false);
+      });
+
+      it("doesn't wait when UAT already ran it, also for deploy", async () => {
+        const change = (w: World) => {
+          ran(w);
+          unfinished(w);
+        };
+        const result = await uat("check claude/x", change);
+        expect(result.stderr).toBe("");
+        expect(result.stdout).toContain(`\npnpm uat ${DEPLOY}\n`);
+        expect(result.stdout).not.toContain("final");
+        expect((await uat(DEPLOY, change)).status).toBe(0);
+      });
+
+      it("refuses an edit after UAT ran it", async () => {
+        const { stderr, status } = await uat("check claude/x", (w) => {
+          ran(w);
+          w.edits[NEW] = { [`${SECOND}.sql`]: "other text" };
+        });
+        expect(stderr).toBe(
+          `✘ claude/x can't go to UAT yet:\n` +
+            `  - packages/db/migrations/${SECOND}.sql changed after it ran on UAT: ` +
+            `put it back, and make a new migration for the change\n`,
+        );
+        expect(status).toBe(1);
+      });
+
+      it("refuses when UAT has one of another branch", async () => {
+        const { stderr, status } = await uat("check claude/x", (w) => {
+          w.migrations[NEW] = [FIRST, THIRD];
+          w.migrations[OLD] = w.applied = [FIRST, SECOND];
+        });
+        expect(stderr).toContain(`${SECOND}, which the branch lacks`);
+        expect(stderr).toContain("merge that branch first");
+        expect(status).toBe(1);
+      });
+
+      it("finds the branch's own PR next to one from a fork", async () => {
+        const { stdout } = await uat("check claude/x", (w) => {
+          withMigration(w);
+          const fork = { number: 7, branch: "claude/x", unfinished: ["build"] };
+          w.prs.unshift({ ...fork, repo: "someone/gc-tour-planner" });
+          w.prs.unshift({ ...fork, repo: null });
+        });
+        expect(stdout).toContain(`\npnpm uat ${MIGRATE}\n`);
+      });
+
+      it("says 'behind' once, and nothing about main's migrations", async () => {
+        const result = await uat("check claude/x", (w) => {
+          w.behind = 1;
+          w.migrations[MAIN] = [FIRST, SECOND];
+          w.migrations[NEW] = [FIRST, THIRD];
+          unfinished(w);
+        });
+        expect(result.stderr).toBe(
+          "✘ claude/x can't go to UAT yet:\n" +
+            "  - the branch is 1 commit(s) behind main\n",
+        );
+        expect(asksGitHub(result)).toBe(false);
+      });
+
+      it("is final already on main, which needs no PR", async () => {
+        const change = (w: World) => {
+          w.prs = [];
+          w.migrations[MAIN] = [FIRST, SECOND];
+        };
+        const checked = await uat("check main", change);
+        expect(checked.stderr).toBe("");
+        expect(checked.stdout).toContain(
+          "going back later doesn't undo the merged migration(s)",
+        );
+        expect(checked.stdout).not.toContain("final");
+        expect(asksGitHub(checked)).toBe(false);
+        const line = /^pnpm uat (deploy main .*)$/m.exec(checked.stdout)![1];
+        expect(line).toContain(`--migration ${SECOND}`);
+        const { status, state } = await uat(line, change);
+        expect(status).toBe(0);
+        expect(state.applied).toEqual([FIRST, SECOND]);
+      });
+    });
+
     it("says how many migrations it can't compare without a commit", async () => {
       const { stdout, status } = await uat("check claude/x", (w) => {
         for (const s of SERVICES) w.images[oldImage[s]].label = undefined;
@@ -667,8 +815,98 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
         w.migrations[NEW] = [FIRST, SECOND, THIRD];
         w.applied = [FIRST, THIRD];
       },
-      `${SECOND} is older`,
+      `the migration ${SECOND} is older than one that UAT already has, so it ` +
+        `can't run: give it a newer number`,
     ],
+    [
+      "given a merged migration older than UAT's last",
+      (w) => {
+        w.migrations[MAIN] = [FIRST, SECOND];
+        w.migrations[NEW] = [FIRST, SECOND, THIRD];
+        w.applied = [FIRST, THIRD];
+      },
+      `the merged migration ${SECOND} is older than one that UAT already has, ` +
+        `so it can't run: UAT's backup from before that one must be restored ` +
+        `first, with the owner's OK`,
+    ],
+    [
+      "given a new migration while a check runs",
+      (w) => {
+        withMigration(w);
+        w.prs[0].unfinished = ["e2e"];
+      },
+      "PR 180 must be ready to merge first:\n      - the check 'e2e' has not finished",
+    ],
+    [
+      "given a new migration without a PR",
+      (w) => {
+        withMigration(w);
+        w.prs = [];
+      },
+      `the new migration ${SECOND} becomes final on UAT, so the branch first ` +
+        `needs an open PR that is ready to merge`,
+    ],
+    [
+      "given a new migration with only a fork's PR",
+      (w) => {
+        withMigration(w);
+        w.prs[0].repo = "someone/gc-tour-planner";
+      },
+      "needs an open PR that is ready to merge",
+    ],
+    [
+      "given a new migration and a PR that is ready at another commit",
+      (w) => {
+        withMigration(w);
+        w.prs[0].head = OTHER;
+      },
+      "\n      - its last commit is no longer the one looked at here",
+    ],
+    [
+      "given a new migration while land:check doesn't work",
+      (w) => {
+        withMigration(w);
+        w.prs[0].landError = "✘ GitHub could not be asked for PR 180: HTTP 502";
+      },
+      "\n      - 'pnpm land:check 180' failed: GitHub could not be asked for PR 180: HTTP 502",
+    ],
+    [
+      "given a new migration while GitHub's answer is no list",
+      (w) => {
+        withMigration(w);
+        w.prAnswer = '{"message":"Not Found"}';
+      },
+      "unexpected answer for the branch's PR",
+    ],
+    ...[true, false].flatMap((onUat): typeof unfit => {
+      const merged = (change: (w: World) => void) => (w: World) => {
+        w.migrations[MAIN] = [FIRST, SECOND];
+        w.migrations[NEW] = [FIRST, SECOND];
+        if (onUat) w.migrations[OLD] = w.applied = [FIRST, SECOND];
+        change(w);
+      };
+      const reason =
+        `:\n  - ${SECOND}.sql is not the same as on main: put it back, ` +
+        `and make a new migration for the change\n`;
+      const when = `a merged migration that UAT ${onUat ? "ran" : "lacks"}`;
+      return [
+        [
+          `given a branch that edits ${when}`,
+          merged((w) => (w.edits[NEW] = { [`${SECOND}.sql`]: "other text" })),
+          reason,
+        ],
+        [
+          `given a branch that renames ${when}`,
+          merged((w) => (w.migrations[NEW] = [FIRST, THIRD])),
+          reason,
+        ],
+        [
+          `given a branch that deletes ${when}`,
+          merged((w) => (w.migrations[NEW] = [FIRST])),
+          reason,
+        ],
+      ];
+    }),
     [
       "used without a backup folder",
       withMigration,
@@ -1596,7 +1834,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       const { root } = mainFolder();
       const home = `${root}-home`;
       mkdirSync(home);
-      for (const name of ["docker", "git", "tar", "flock"]) {
+      for (const name of ["docker", "git", "tar", "flock", "gh"]) {
         writeFileSync(
           join(home, name),
           `#!/bin/sh\nexec "${process.execPath}" "${join(repo, "apps/api/test/uat-stand-in.mjs")}" --as ${name} "$@"\n`,
@@ -1617,7 +1855,7 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
           detached: true, // its own process group, as in a terminal
           stdio: ["ignore", "pipe", "pipe"],
           env: {
-            PATH: `${home}:${process.env.PATH}`,
+            PATH: home, // only stand-ins: no way to the real Docker or GitHub
             HOME: home,
             TMPDIR: top,
             UAT_RETRY_MS: "0",
@@ -1656,6 +1894,25 @@ describe("pnpm uat", { timeout: 60_000 }, () => {
       const after = JSON.parse(readFileSync(stateFile, "utf8")) as World;
       return { status, output, state: after };
     }
+
+    // Everywhere else a stand-in answers for land.mjs.
+    it.each([
+      [["build"], "\n      - the check 'build' has not finished\n", 1],
+      [[], `\npnpm uat ${MIGRATE}\n`, 0],
+    ])("the real land:check with %j unfinished", async (checks, text, code) => {
+      const { status, output } = await real(
+        "never",
+        "check claude/x",
+        (w) => {
+          withMigration(w);
+          w.prs[0].unfinished = checks;
+        },
+        () => {},
+      );
+      expect(output).toContain(text);
+      expect(output.includes("PR 180 must be ready")).toBe(code === 1);
+      expect(status).toBe(code);
+    });
 
     const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
     it.each(signals)("%s during the switch lets it finish", async (name) => {
