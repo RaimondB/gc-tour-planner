@@ -15,6 +15,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
+import { gpxReader } from "./integration-helpers.js";
 import { IngestController } from "../../src/ingest/ingest.controller.js";
 import {
   type PostgresFixture,
@@ -65,6 +66,7 @@ describe("machine ingestion API (FR-I14)", () => {
       new GpxRepository(pg.db),
       new GpxStorageService(dir),
       queueStub as unknown as Queue,
+      gpxReader,
     );
     controller = new IngestController(service);
   });

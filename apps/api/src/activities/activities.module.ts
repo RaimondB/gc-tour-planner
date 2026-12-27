@@ -3,6 +3,7 @@
 
 import { Module } from "@nestjs/common";
 import { DatabaseModule } from "../database/database.module.js";
+import { FileReadingModule } from "../file-reading/file-reading.module.js";
 import { FreshnessModule } from "../freshness/freshness.module.js";
 import { OsmModule } from "../osm/osm.module.js";
 import { PrivacyModule } from "../privacy/privacy.module.js";
@@ -15,6 +16,7 @@ import { ActivitiesService } from "./activities.service.js";
 @Module({
   imports: [
     DatabaseModule,
+    FileReadingModule,
     FreshnessModule,
     ToursModule,
     OsmModule,

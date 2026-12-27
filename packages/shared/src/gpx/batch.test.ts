@@ -6,8 +6,11 @@ import { strFromU8, strToU8, zipSync } from "fflate";
 
 import {
   GPX_MAX_FILE_BYTES,
+  GPX_MAX_POINTS,
   GPX_MAX_ZIP_MEMBERS,
+  IMPORT_TEXTS,
   classifyGpxText,
+  hasTooManyPoints,
   isZipBytes,
   listZipGpxMembers,
   orderGpxFiles,
@@ -49,6 +52,27 @@ const zipDeclaring = (size: number, first: string, second: string) => {
   z[30 + first.length] = 0xff;
   return z;
 };
+
+describe("the limits", () => {
+  it("allows 20,000 caches and waypoints in a file, and no more", () => {
+    const points = (n: number) => `<gpx>${"<wpt></wpt>".repeat(n)}</gpx>`;
+    expect(hasTooManyPoints(points(GPX_MAX_POINTS))).toBe(false);
+    expect(hasTooManyPoints(points(GPX_MAX_POINTS + 1))).toBe(true);
+  });
+
+  it("says so in the agreed words", () => {
+    expect(IMPORT_TEXTS).toEqual({
+      tooManyPoints:
+        "Too big: a file can hold up to 20,000 caches and waypoints. Split it into smaller files.",
+      tooSlow: "This file takes too long to read. Split it into smaller files.",
+      accountFull:
+        "Not imported: an account can hold up to 100,000 caches, and this file would go over that.",
+      hourFull: "You can import 100 files an hour.",
+      tooManyWaiting:
+        "Too many imports at once. Wait until one is ready, then try again.",
+    });
+  });
+});
 
 describe("classifyGpxText", () => {
   it("recognises a Pocket Query cache file and counts its caches", () => {

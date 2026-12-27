@@ -51,14 +51,21 @@ browser and the API:
 
 The browser opens a zip only to show its files (review screen, result rows).
 It **uploads the original zip** to `POST /gpx/upload-zip`, which ingests each
-member through the unchanged `GpxService.ingest` — own upload row, FR-I9 raw
+member like a loose file — own upload row, FR-I9 raw
 storage, FR-I12 dedup, FR-I10 staleness, FR-I4 owner isolation — in the order
-above, and answers one result per member. It inflates one member at a time
-(twice: once to classify, once to ingest), so peak memory on the memory-capped
-API container is one member, not the zip. Loose `.gpx` files still go one by
+above, and answers one result per member. It inflates one member at a time, so
+peak memory on the memory-capped API container is one member, not the zip. A
+member is classified and parsed in one go; a waypoint file is passed over in
+the first round and read in the second. Loose `.gpx` files still go one by
 one through `POST /gpx/upload`. Across the batch, units holding a cache file
 (a zip or a loose file) go before waypoint-only units. A failed member or file
 doesn't stop the batch.
+
+*Added 2026-12-27.* Reaching the **hourly limit** does stop a batch
+([FR-I25](../requirements/ingest.md)): the files after it would be refused too.
+The answer says when to go on, and the user can then import the same files
+again, because the ones already imported are skipped. A zip that was begun is
+finished first.
 
 *Revised 2026-12-02.* The first cut unzipped in the browser and uploaded each
 member as plain GPX. PQ XML compresses ~5–10×, so on mobile data that
@@ -66,10 +73,12 @@ multiplied the transfer; sending the zip keeps the compressed bytes on the
 wire. Parallel uploads were considered and rejected: the API parses on one
 thread, overlapping PQs would contend for the same cache rows in concurrent
 transactions (deadlock → a failed file), and on a phone they share one uplink.
+Since 2026-12-27 the server keeps to this itself: one upload at a time per
+account (FR-I25).
 
 **Timing.** Each ingest logs one line with its phases
-(`gpx ingest file=… hash= dedup= store= parse= upsert= finish= total=`, and
-`gpx zip … unzip= members= total=` per zip); nginx logs `rt` (whole request)
+(`gpx ingest file=… read= store= upsert= statistics= stale= finish= total=`, and
+`gpx zip … open= files= total=` per zip; `read` includes waiting for a turn); nginx logs `rt` (whole request)
 and `urt` (api time) per request, so `rt − urt` is the upload transfer.
 
 ### 2. Web Share Target, staged by the service worker

@@ -3,10 +3,13 @@
 
 import { Module } from "@nestjs/common";
 import { DatabaseModule } from "../database/database.module.js";
+import { FileReadingModule } from "../file-reading/file-reading.module.js";
 import { GpxController } from "./gpx.controller.js";
 import { GpxRepository } from "./gpx.repository.js";
 import { GpxService } from "./gpx.service.js";
 import { GpxStorageService, UPLOADS_DIR } from "./gpx-storage.service.js";
+import { ImportCount } from "./import-count.service.js";
+import { UploadsService } from "./uploads.service.js";
 
 /**
  * `UPLOADS_DIR` is bound from env at module construction. In the docker
@@ -29,10 +32,12 @@ function resolveUploadsDir(): string {
 }
 
 @Module({
-  imports: [DatabaseModule],
+  imports: [DatabaseModule, FileReadingModule],
   controllers: [GpxController],
   providers: [
     GpxService,
+    UploadsService,
+    ImportCount,
     GpxRepository,
     GpxStorageService,
     { provide: UPLOADS_DIR, useFactory: resolveUploadsDir },

@@ -8,6 +8,12 @@ import {
   type WaypointType,
 } from "../caches/index.js";
 import { scanDescriptionHints } from "../caches/description-hints.js";
+import {
+  GPX_MAX_CODE_LENGTH,
+  GPX_MAX_NAME_LENGTH,
+  GPX_MAX_TEXT_LENGTH,
+  GPX_MAX_WARNINGS,
+} from "./batch.js";
 import type { ParsedCache, ParsedGpx, ParsedWaypoint } from "./types.js";
 
 /**
@@ -21,6 +27,8 @@ import type { ParsedCache, ParsedGpx, ParsedWaypoint } from "./types.js";
  *   the `<name>` prefix conventions used by GSAK and the Groundspeak app.
  * - The parser never throws on a recoverable problem; it records the issue in
  *   `warnings` and skips the offending row. Catastrophic XML errors do throw.
+ * - Long names, hints and notes are cut, rows with a code that is too long are
+ *   skipped, and the warnings end after `GPX_MAX_WARNINGS` with a total.
  */
 export function parseGpx(xml: string): ParsedGpx {
   const parser = new XMLParser({
@@ -63,7 +71,7 @@ export function parseGpx(xml: string): ParsedGpx {
     const lon = numOrNull(wpt["@_lon"]);
     if (lat === null || lon === null) {
       warnings.push(
-        `<wpt> missing lat/lon (name="${wpt.name ?? ""}") — skipped`,
+        `<wpt> missing lat/lon (name="${inWarning(wpt.name)}") — skipped`,
       );
       continue;
     }
@@ -95,21 +103,51 @@ export function parseGpx(xml: string): ParsedGpx {
     const wpType = classifyWaypoint(sym, name);
     if (!wpType) {
       warnings.push(
-        `<wpt name="${name}" sym="${sym ?? ""}"> not recognized — skipped`,
+        `<wpt name="${inWarning(name)}" sym="${inWarning(sym)}"> not recognized — skipped`,
       );
       continue;
     }
 
+    const parentCode = extractParentCode(name);
+    if (parentCode.length > GPX_MAX_CODE_LENGTH) {
+      warnings.push(`<wpt> with a code that is too long — skipped`);
+      continue;
+    }
+
     waypoints.push({
-      parentCode: extractParentCode(name),
+      parentCode,
       type: wpType,
-      name,
+      name: name.slice(0, GPX_MAX_NAME_LENGTH),
       location: [lon, lat],
-      note: textOrNull(wpt.desc) ?? textOrNull(wpt.cmt),
+      note:
+        (textOrNull(wpt.desc) ?? textOrNull(wpt.cmt))?.slice(
+          0,
+          GPX_MAX_TEXT_LENGTH,
+        ) ?? null,
     });
   }
 
-  return { caches, waypoints, warnings, exportedAt, isMyFinds };
+  return {
+    caches,
+    waypoints,
+    warnings: shortList(warnings),
+    exportedAt,
+    isMyFinds,
+  };
+}
+
+/** The first warnings and, when there are more, how many there are in total. */
+function shortList(warnings: string[]): string[] {
+  if (warnings.length <= GPX_MAX_WARNINGS) return warnings;
+  return [
+    ...warnings.slice(0, GPX_MAX_WARNINGS),
+    `${warnings.length} warnings in total, of which the first ${GPX_MAX_WARNINGS} are listed`,
+  ];
+}
+
+/** Text from the file as a warning quotes it. */
+function inWarning(v: unknown): string {
+  return (textOrNull(v) ?? "").slice(0, GPX_MAX_CODE_LENGTH);
 }
 
 /**
@@ -181,7 +219,7 @@ function extractAdventureId(url: string | null): string | null {
   if (!url) return null;
   const m = url.match(/labs\.geocaching\.com\/goto\/([^\s/?#<>"']+)/i);
   const seg = m?.[1];
-  if (!seg) return null;
+  if (!seg || seg.length > GPX_MAX_CODE_LENGTH) return null;
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
     seg,
   )
@@ -275,12 +313,16 @@ function toParsedCache(
     warnings.push("<wpt> with groundspeak:cache but no <name> — skipped");
     return null;
   }
+  if (code.length > GPX_MAX_CODE_LENGTH) {
+    warnings.push("cache with a code that is too long — skipped");
+    return null;
+  }
   const type = normalizeCacheType(
     textOrNull(gs["groundspeak:type"]) ?? undefined,
   );
   if (!type) {
     warnings.push(
-      `cache ${code} has unknown type "${gs["groundspeak:type"]}" — using 'Other'`,
+      `cache ${code} has unknown type "${inWarning(gs["groundspeak:type"])}" — using 'Other'`,
     );
   }
   const archivedAttr = gs["@_archived"];
@@ -326,9 +368,9 @@ function toParsedCache(
   // `null` for ordinary caches so they're never mistaken for random-order ALs.
   const rawName = (textOrNull(gs["groundspeak:name"]) ?? code).trim();
   const linearMark = /^\[L\]\s*/i.exec(rawName);
-  const displayName = linearMark
-    ? rawName.slice(linearMark[0].length)
-    : rawName;
+  const displayName = (
+    linearMark ? rawName.slice(linearMark[0].length) : rawName
+  ).slice(0, GPX_MAX_NAME_LENGTH);
   const adventureSequential =
     adventure.adventureId !== null ? linearMark !== null : null;
 
@@ -340,7 +382,9 @@ function toParsedCache(
     location: [lon, lat],
     difficulty: numOrNull(gs["groundspeak:difficulty"]),
     terrain: numOrNull(gs["groundspeak:terrain"]),
-    size: textOrNull(gs["groundspeak:container"]),
+    size:
+      textOrNull(gs["groundspeak:container"])?.slice(0, GPX_MAX_NAME_LENGTH) ??
+      null,
     archived,
     disabled,
     attributes,
@@ -358,7 +402,8 @@ function toParsedCache(
 
 /**
  * The hint as stored: the export's plain text, numeric character references
- * decoded (the XML parser leaves `&#233;` as is), trimmed; `null` when empty.
+ * decoded (the XML parser leaves `&#233;` as is), trimmed and cut; `null` when
+ * empty.
  */
 function hintText(raw: unknown): string | null {
   const text =
@@ -371,7 +416,8 @@ function hintText(raw: unknown): string | null {
       fromCode(parseInt(h, 16), m),
     )
     .replace(/&#(\d+);/g, (m, d: string) => fromCode(Number(d), m))
-    .trim();
+    .trim()
+    .slice(0, GPX_MAX_TEXT_LENGTH);
   return decoded === "" ? null : decoded;
 }
 

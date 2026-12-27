@@ -19,6 +19,7 @@ import type { Database } from "@gctp/db";
 import { Tsp } from "@gctp/shared";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { CachesService } from "../../src/caches/caches.service.js";
+import { GpxReader } from "../../src/file-reading/gpx-reader.service.js";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
@@ -51,15 +52,23 @@ export function fakeWalkingQueue(): Queue<WalkingPrecomputeJobData> {
   } as unknown as Queue<WalkingPrecomputeJobData>;
 }
 
+/** Reads files as the app does, in a worker that starts with the first file. */
+export const gpxReader = new GpxReader();
+
 /**
  * Build a real GpxService against the Testcontainer DB. Raw uploads are
  * written to a throwaway temp dir; the precompute queue is faked.
  */
-export function makeGpxService(db: Kysely<Database>): GpxService {
-  const storage = new GpxStorageService(
-    mkdtempSync(join(tmpdir(), "gctp-it-")),
+export function makeGpxService(
+  db: Kysely<Database>,
+  uploadsDir = mkdtempSync(join(tmpdir(), "gctp-it-")),
+): GpxService {
+  return new GpxService(
+    new GpxRepository(db),
+    new GpxStorageService(uploadsDir),
+    fakeWalkingQueue(),
+    gpxReader,
   );
-  return new GpxService(new GpxRepository(db), storage, fakeWalkingQueue());
 }
 
 /**

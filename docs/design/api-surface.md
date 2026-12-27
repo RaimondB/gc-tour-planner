@@ -143,17 +143,38 @@ type UploadGpxResult = {
 
 Side effects:
 
-- **FR-I9**: raw `.gpx` bytes gzipped and persisted to `{UPLOADS_DIR}/{uploadId}.gpx.gz` before parse. Status transitions: `received` → (`parsed` | `failed`). The raw file is kept on the failed path too so a parser fix can be replayed.
+- **FR-I9**: once the file is read, its raw bytes are gzipped and persisted to `{UPLOADS_DIR}/{uploadId}.gpx.gz`. Status transitions: `received` → `parsed`. A file that can't be read or that a limit refuses answers `400` and leaves a `failed` row without its original. Above 500 MB per account the oldest originals are removed.
 - **FR-I10**: every upserted row's `source_exported_at` is set to the PQ's `<gpx><time>`. The upsert's staleness guard compares incoming vs. existing — older PQs are skipped (counted under `stats.stale`; those ≥ 24 h older than the stored copy also under `stats.outdated`).
 - **FR-I24** ([ADR-0058](../adr/0058-caches-probably-archived-by-staleness.md)): after a Pocket Query import (not My Finds, solved-coordinate or Adventure Lab files) the user's caches within 1 km of the file's caches are re-judged: probably archived ones are deleted (`stats.probablyArchived.removed`) unless a tour, walk, solved coordinates or a find holds them — those are marked and hidden (`marked`).
 - **FR-I12**: the uncompressed XML is SHA-256-hashed and matched against this owner's existing `status='parsed'` uploads (`raw_sha256`). On a match, processing is skipped — no second file stored, no re-parse — and the response is `duplicate: true` with `uploadId` = the existing upload and all counts/stats zero. `force=true` re-processes the existing stored upload instead of skipping. Dedup is per-owner.
 - **FR-I13** (`solvedCoordinates=true`): every cache in the file is marked `solved` and its `location` set to the file's coord; `published_location` (the posted coord) is preserved, and a solved upload never overwrites it (nor does a later normal PQ overwrite a solved `location`). Bypasses the FR-I10 staleness guard. Because the coordinate moved, the upsert deletes those caches' `route_legs` + `cache_landuse` in-transaction and the walking-precompute re-warm recomputes them.
 
 Each ingest (and reprocess) logs one timing line, e.g.
-`gpx ingest file="123.gpx" chars=… caches=812 waypoints=0 hash=4ms dedup=2ms store=95ms parse=640ms upsert=1180ms finish=12ms total=1933ms`
-(a duplicate stops after `dedup`). nginx's access log adds `rt=` (whole
+`gpx ingest file="123.gpx" caches=812 waypoints=0 read=640ms store=95ms upsert=1180ms statistics=1ms stale=40ms finish=12ms total=1968ms`
+(`read` includes waiting for the file's turn; a duplicate stops after it). nginx's access log adds `rt=` (whole
 request) and `urt=` (api time); `rt − urt` ≈ the client's upload. Its last
 field, `app="…"`, is a device app's `X-GCTP-Client` header (FR-D1.6).
+
+### Limits on uploads (FR-I25)
+
+The limits are explained in [FR-I25](../requirements/ingest.md); this is how the
+API answers them. The turns hold for every endpoint that takes such a file:
+`/gpx/upload`, `/gpx/upload-zip`, `/ingest/gpx`, `/activities/preview` and
+`/activities`. A request waits for its turn before its body is received.
+
+| When | Answer |
+|---|---|
+| Ten uploads of the account are waiting, or this one waited 100 seconds | `429` with `code: "too_many_imports"` |
+| The hour is full (`/gpx/upload` and `/gpx/upload-zip` only) | `429` with `code: "import_hour_full"` and `Retry-After` in seconds |
+| One file has too many points, takes too long to read, or would give the account too many caches | `400` with the reason as `message`; in a zip, that file's `status` is `error` with the reason, and the request answers `201` |
+
+```ts
+type UploadRefused = {
+  statusCode: 429;
+  code: "too_many_imports" | "import_hour_full"; // IMPORT_REFUSALS
+  message: string; // IMPORT_TEXTS
+};
+```
 
 ## `POST /gpx/upload-zip` (FR-I21, ADR-0042)
 
@@ -166,7 +187,7 @@ can't be opened. Limits (shared with the browser, `@gctp/shared/gpx`): only
 together ≤ 128 MB uncompressed, checked on the declared sizes before inflating;
 members over a limit come back `rejected`.
 
-Each member goes through `GpxService.ingest` unchanged — so every side effect
+Each member is imported like a loose file — so every side effect
 of `POST /gpx/upload` applies per member (own `gpx_uploads` row named after the
 member, FR-I9 raw storage, FR-I10 staleness, FR-I12 dedup) — **cache files
 before waypoint files**, so a `-wpts.gpx` finds its parent caches. A failing
@@ -184,12 +205,12 @@ type GpxZipUploadResult = {
 };
 ```
 
-Logs `gpx zip file=… bytes=… members=… rejected=… unzip=… members=… total=…`
+Logs `gpx zip file=… bytes=… members=… rejected=… open=… files=… total=…`
 plus one `gpx ingest` line per member.
 
 ## `POST /ingest/gpx` (FR-I14, ADR-0033)
 
-Machine ingestion for trusted non-browser clients (scripts, scheduled jobs, future external source adapters) to upload GPX cache files programmatically. Identical multipart contract, flags, response shape (`UploadGpxResult`), and side effects as [`POST /gpx/upload`](#post-gpxupload) — it reuses `GpxService.ingest()` unchanged. The only difference is authentication:
+Machine ingestion for trusted non-browser clients (scripts, scheduled jobs, future external source adapters) to upload GPX cache files programmatically. Identical multipart contract, flags, response shape (`UploadGpxResult`), and side effects as [`POST /gpx/upload`](#post-gpxupload) — it reuses `GpxService.ingest()`. It takes turns and has the same size limits, but no hourly limit ([FR-I14](../requirements/ingest.md)). The other difference is authentication:
 
 - **Credential:** `Authorization: Bearer <INGEST_API_KEY>` (no session cookie, no CSRF — a bearer is not an ambient credential). `@MachineAuth()` makes the global session guard step aside; `IngestAuthGuard` does the bearer check.
 - **Owner:** caches are attributed to the token's actor (`INGEST_OWNER_ID`), never a request-supplied id.
@@ -201,11 +222,9 @@ Not a `@Public()` route — it is authenticated by a different credential, pinne
 
 FR-I13 — remove a cache's solved coordinate, reverting `location = COALESCE(published_location, location)` and clearing `solved`/`solved_at`. Owner-scoped (**404** for another user's id). Idempotent: returns `{ cleared: boolean }` — `false` when the cache had no solved coordinate. On a successful clear the cache moved back to its posted coord, so its `route_legs` + `cache_landuse` are invalidated and a single-cache walking-precompute is enqueued.
 
-Parsing is synchronous for small files (< 5 MB); large files are queued to `jobs/gpx-parse` and the client polls `GET /gpx/uploads/:id` (M3+).
-
 ## `POST /admin/uploads/:id/reprocess`
 
-Re-runs the GPX parser against the stored raw bytes for an upload and re-upserts. Used after the parser learns about a new field — e.g. once the upcoming `disabled` parsing lands, replaying yesterday's uploads back-fills the column. Body: optional `{ markAsFound?: boolean }`. Returns the same shape as `POST /gpx/upload`. Per-owner isolation: cross-tenant ids return 404. Uploads predating FR-I9 (raw_size_bytes IS NULL) return 400 with a "no raw bytes stored" message.
+Re-runs the GPX parser against the stored raw bytes for an upload and re-upserts. Used after the parser learns about a new field — e.g. once the upcoming `disabled` parsing lands, replaying yesterday's uploads back-fills the column. Body: optional `{ markAsFound?: boolean }`. Returns the same shape as `POST /gpx/upload`. Per-owner isolation: cross-tenant ids return 404. Uploads without an original (`raw_size_bytes` IS NULL: older than FR-I9, unreadable, or removed above 500 MB) return 400 with a "no raw bytes stored" message.
 
 ## `POST /tours/clusters` + `POST /tours/plan`
 

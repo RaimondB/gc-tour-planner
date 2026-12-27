@@ -38,6 +38,7 @@ import {
   JOB_FORGET,
 } from "../../src/garmin/garmin.service.js";
 import type { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
+import { gpxReader } from "./integration-helpers.js";
 import { PlacesRepository } from "../../src/osm/places.repository.js";
 import { PrivacyRepository } from "../../src/privacy/privacy.repository.js";
 import {
@@ -284,6 +285,7 @@ describe("Garmin walk sync (ADR-0052, PostGIS via Testcontainers)", () => {
       new PlacesRepository(pg.db),
       privacy,
       registry,
+      gpxReader,
     );
     activities.onModuleInit();
     const url = await fake.start();

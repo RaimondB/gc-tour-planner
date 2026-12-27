@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
+import { gpxReader } from "./integration-helpers.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import {
   type PostgresFixture,
@@ -83,6 +84,7 @@ describe("PR3 smart filtering — stageCount + descriptionHints + tool bonus", (
       new GpxRepository(pg.db),
       new GpxStorageService(dir),
       queueStub as unknown as Queue,
+      gpxReader,
     );
     cachesRepo = new CachesRepository(pg.db);
   });
