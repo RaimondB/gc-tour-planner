@@ -6,7 +6,7 @@ import { BadRequestException, Inject, Injectable } from "@nestjs/common";
 import type { Admin } from "@gctp/shared";
 import type { Queue } from "bullmq";
 import { QUEUE_ADVENTURE_LAB_IMPORT } from "../../queues/queue.tokens.js";
-import type { AdventureLabQueueData } from "../../jobs/adventure-lab-import/adventure-lab-import.types.js";
+import type { AdventureLabQueueData } from "../../queues/adventure-lab-import.types.js";
 import { BACKFILL_JOB_NAME } from "../../jobs/adventure-lab-import/adventure-lab-import.processor.js";
 import {
   ADVENTURE_LAB_CONFIG,

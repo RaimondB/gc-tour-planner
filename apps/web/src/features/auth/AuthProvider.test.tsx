@@ -30,7 +30,7 @@ import {
 // jsdom has no IndexedDB; e2e covers the real store.
 let walk: { userId: string } | null = null;
 const finds = new Map<string, number[]>();
-vi.mock("../walk/walk-store.js", () => ({
+vi.mock("../../lib/walk-store.js", () => ({
   loadWalk: async () => walk,
   clearWalk: async () => void (walk = null),
   loadUnsentFinds: async (id: string) => [...(finds.get(id) ?? [])],

@@ -22,7 +22,7 @@ import { CachesService } from "../../src/caches/caches.service.js";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
-import type { WalkingPrecomputeJobData } from "../../src/jobs/walking-precompute/walking-precompute.types.js";
+import type { WalkingPrecomputeJobData } from "../../src/queues/walking-precompute.types.js";
 import { OsrmVersionService } from "../../src/routing/osrm-version.service.js";
 import type { ComputePool } from "../../src/tours/compute/compute-pool.service.js";
 import { computeClusters } from "../../src/tours/strategies/greedy/discover-compute.js";

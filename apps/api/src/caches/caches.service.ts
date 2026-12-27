@@ -5,7 +5,7 @@ import { InjectQueue } from "@nestjs/bullmq";
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Caches } from "@gctp/shared";
 import type { Queue } from "bullmq";
-import type { WalkingPrecomputeJobData } from "../jobs/walking-precompute/walking-precompute.types.js";
+import type { WalkingPrecomputeJobData } from "../queues/walking-precompute.types.js";
 import { QUEUE_WALKING_PRECOMPUTE } from "../queues/queue.tokens.js";
 import { CachesRepository } from "./caches.repository.js";
 import { buildFreshnessGrid, fetchBboxFor } from "./freshness-grid.js";

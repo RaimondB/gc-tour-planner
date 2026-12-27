@@ -5,14 +5,14 @@
 
 import type { SavedTourDetail } from "@gctp/shared/tours";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { WalkSession } from "../features/walk/walk-session.js";
-import type * as WalkStore from "../features/walk/walk-store.js";
 import type * as AccountEpoch from "./account-epoch.js";
 import type * as AccountStorage from "./account-storage.js";
 import { fakeCacheStorage } from "./fake-cache-storage.js";
 import { fakeIndexedDb } from "./fake-indexed-db.js";
 import type * as LocalData from "./local-data.js";
 import type * as TourCache from "./tour-cache.js";
+import type { WalkSession } from "./walk-record.js";
+import type * as WalkStore from "./walk-store.js";
 
 /** Stored data belongs to the signed-in account (FR-P6, FR-P15). */
 
@@ -34,7 +34,7 @@ beforeEach(async () => {
   vi.resetModules();
   localData = await import("./local-data.js");
   epoch = await import("./account-epoch.js");
-  walks = await import("../features/walk/walk-store.js");
+  walks = await import("./walk-store.js");
   accounts = await import("./account-storage.js");
   tours = await import("./tour-cache.js");
 });

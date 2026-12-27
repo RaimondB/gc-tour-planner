@@ -3,9 +3,9 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
+import { loadUnsentFinds, removeUnsentFind } from "../../lib/walk-store.js";
 import { refreshAfterFind } from "../map/refresh-after-find.js";
 import { sendFind } from "./walk-account.js";
-import { loadUnsentFinds, removeUnsentFind } from "./walk-store.js";
 
 /**
  * Found marks that outlive their walk (FR-W6): a walk that ends with unsent

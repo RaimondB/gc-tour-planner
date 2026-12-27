@@ -5,6 +5,7 @@ import { type Provider } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Garmin } from "@gctp/shared";
 import type { z } from "zod";
+import { loadGarminSyncConfig } from "../config/garmin-sync.config.js";
 
 /**
  * Client for the optional Garmin sync service (FR-A6, ADR-0052). That service
@@ -120,19 +121,6 @@ export class HttpGarminSync implements GarminSync {
     }
     return schema.parse(await res.json());
   }
-}
-
-/** The sync service's base URL and token; either null → the feature is off. */
-export function loadGarminSyncConfig(config: ConfigService): {
-  url: string | null;
-  token: string | null;
-} {
-  const url = config.get<string>("GARMIN_SYNC_URL")?.trim();
-  const token = config.get<string>("GARMIN_SYNC_TOKEN")?.trim();
-  return {
-    url: url ? url.replace(/\/+$/, "") : null,
-    token: token && token.length >= 32 ? token : null,
-  };
 }
 
 export const garminSyncProvider: Provider = {

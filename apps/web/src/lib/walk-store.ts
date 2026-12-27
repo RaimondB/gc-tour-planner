@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { WalkSession } from "./walk-session.js";
+import type { WalkSession } from "./walk-record.js";
 
 /**
  * Durable home of the active walk (FR-T18): written on every intent so a

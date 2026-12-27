@@ -5,8 +5,8 @@ import type { Provider } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Privacy } from "@gctp/shared";
 import { AUTH_CONFIG, type AuthConfig } from "../auth/auth.config.js";
+import { loadGarminSyncConfig } from "../config/garmin-sync.config.js";
 import { loadAdventureLabConfig } from "../sources/adventure-lab/al.config.js";
-import { loadGarminSyncConfig } from "../garmin/garmin-sync.client.js";
 
 export const PRIVACY_CONFIG = Symbol.for("@gctp/api/privacy/PRIVACY_CONFIG");
 

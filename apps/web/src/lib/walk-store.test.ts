@@ -4,8 +4,8 @@
 // @vitest-environment node
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fakeIndexedDb } from "../../lib/fake-indexed-db.js";
-import type { WalkSession } from "./walk-session.js";
+import { fakeIndexedDb } from "./fake-indexed-db.js";
+import type { WalkSession } from "./walk-record.js";
 import type * as WalkStore from "./walk-store.js";
 
 let store: typeof WalkStore;

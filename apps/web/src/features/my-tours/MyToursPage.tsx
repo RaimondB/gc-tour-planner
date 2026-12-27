@@ -42,7 +42,10 @@ import { useLocation } from "../location/LocationProvider.js";
 import { usePlanningSession } from "../planning/PlanningSessionProvider.js";
 import { ImportWalkDialog } from "../activities/ImportWalkDialog.js";
 import { outingLine } from "../activities/walk-format.js";
-import { deadCachesLabel, disabledCachesLabel } from "./unavailable-caches.js";
+import {
+  deadCachesLabel,
+  disabledCachesLabel,
+} from "../tours/unavailable-caches.js";
 
 const TOURS_KEY = ["tours"] as const;
 

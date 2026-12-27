@@ -17,7 +17,7 @@ import { AffectedSetRepository } from "./affected-set.repository.js";
 import type {
   WalkingPrecomputeJobData,
   WalkingPrecomputeJobResult,
-} from "./walking-precompute.types.js";
+} from "../../queues/walking-precompute.types.js";
 
 const PROFILE: Routing.RoutingProfile = "foot";
 
