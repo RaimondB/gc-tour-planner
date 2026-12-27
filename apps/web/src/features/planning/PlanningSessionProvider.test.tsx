@@ -18,6 +18,7 @@ import {
   useAuth,
   type AuthContextValue,
 } from "../auth/AuthProvider.js";
+import { FindsProvider } from "../finds/FindsProvider.js";
 import { TourSessionProvider } from "../tours/TourSessionProvider.js";
 import type { DiscoverRequest, PlanRequest } from "./plan-request.js";
 import {
@@ -95,11 +96,13 @@ async function annaHasPlanned(): Promise<void> {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <AuthProvider>
-        <TourSessionProvider>
-          <PlanningSessionProvider>
-            <Probe />
-          </PlanningSessionProvider>
-        </TourSessionProvider>
+        <FindsProvider>
+          <TourSessionProvider>
+            <PlanningSessionProvider>
+              <Probe />
+            </PlanningSessionProvider>
+          </TourSessionProvider>
+        </FindsProvider>
       </AuthProvider>
     </QueryClientProvider>,
   );
