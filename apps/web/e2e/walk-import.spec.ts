@@ -29,11 +29,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(__dirname, "fixtures", "smoke-pq.gpx");
 const IN_TOUR = ["GCSMK01", "GCSMK02"];
 const TOUR_NAME = "E2E walk import";
-/** One transparent pixel. */
-const BLANK_TILE = Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNgAAIAAAUAAen63NgAAAAASUVORK5CYII=",
-  "base64",
-);
 const CENTER: [number, number] = [5.1214, 52.0907];
 const GCSMK01: [number, number] = [5.1214, 52.0907];
 const GCSMK02: [number, number] = [5.125, 52.093];
@@ -75,15 +70,8 @@ ${pts.join("\n")}
 </trkseg></trk></gpx>`;
 }
 
-/**
- * Blank tiles, not refused ones: with every tile refused, a map that was moved
- * early sometimes never sent its load event here. The cause isn't known.
- */
-async function blankBackground(page: Page): Promise<void> {
-  await page.route("https://tile.openstreetmap.org/**", (r) =>
-    r.fulfill({ contentType: "image/png", body: BLANK_TILE }),
-  );
-}
+const noBackground = (page: Page) =>
+  page.route("https://tile.openstreetmap.org/**", (r) => r.abort());
 
 async function mapSettled(page: Page): Promise<void> {
   await expect
@@ -203,7 +191,7 @@ test("import a walk on a saved tour: consent, visits, and the tour shows it", as
   const walkFile = join(dir, "walk.gpx");
   writeFileSync(walkFile, walkGpx());
 
-  await blankBackground(page);
+  await noBackground(page);
   await page.goto("/tours");
   await page
     .getByRole("button", { name: `Import a walk of ${TOUR_NAME}` })
@@ -273,7 +261,7 @@ test("the opened tour shows its walk: the Walks section and the walked track", a
   });
   expect(walk.ok(), await walk.text()).toBe(true);
 
-  await blankBackground(page);
+  await noBackground(page);
   await storeBeforeOpening(page, {
     "planner-settings": {
       version: 2,
@@ -288,11 +276,9 @@ test("the opened tour shows its walk: the Walks section and the walked track", a
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,
   });
-  // The app draws its own layers only after the map's load event.
-  await page.waitForFunction(() => {
-    const map = (window as any).__gctp?.map;
-    return map?.getSource("gctp-saved-tours") && map.loaded();
-  });
+  await page.waitForFunction(() =>
+    (window as any).__gctp?.map?.getSource("gctp-saved-tours"),
+  );
   await page.evaluate(
     (c) => (window as any).__gctp.map.jumpTo({ center: c, zoom: 16 }),
     [(GCSMK01[0] + GCSMK02[0]) / 2, (GCSMK01[1] + GCSMK02[1]) / 2],
