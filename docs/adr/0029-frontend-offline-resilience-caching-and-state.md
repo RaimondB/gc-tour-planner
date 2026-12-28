@@ -116,10 +116,10 @@ with a follow-up ADR.
   (`useOnline`); an offline indicator + banner; online-only actions disabled with
   a stated reason; view/open/export of an already-loaded tour and marking finds
   (*since 2026-12-27*) stay available.
-- **The map must finish loading without a network** (*added 2026-12-27*).
-  MapLibre looks whether it has loaded only while drawing, and a tile that fails
-  asks for no drawing. So `MapView` asks for one after every error; otherwise the
-  last failing tile can leave a map without a route or stops.
+- **The route and the stops don't wait for the background** (*added 2026-12-28*).
+  MapLibre's `load` and `idle` wait for every tile, and on a weak connection a
+  tile can stay away without failing. So the map counts as `ready` as soon as its
+  style is there (`style.load`).
 - **Edge-auth challenge ≠ offline.** Behind Cloudflare Access, a lapsed session
   makes the SW-served shell boot unauthenticated and every `/api/*` redirect
   cross-origin — which a default `fetch` follows into a CORS error that reads as

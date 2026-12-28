@@ -35,8 +35,8 @@ class FakeMap {
     this.credit = opts.attributionControl;
     this.center = opts.center;
     this.zoom = opts.zoom;
-    // Fire `load` asynchronously like the real map so `ready` flips true.
-    if (loadsByItself) queueMicrotask(() => this.fire("load"));
+    // The style arrives asynchronously like in the real map.
+    if (loadsByItself) queueMicrotask(() => this.fire("style.load"));
   }
   /** A camera move that has ended. */
   moveTo(center: [number, number], zoom: number): void {
@@ -97,8 +97,8 @@ class FakeMap {
     this.fire("webglcontextlost");
   }
   restoreContext(): void {
-    this.style = { getLayer: () => undefined };
-    this.fire("webglcontextrestored");
+    this.restoreContextStillLoading();
+    this.finishStyleLoad();
   }
   getLayer(id: string): object | undefined {
     // Throws "Cannot read properties of null (reading 'getLayer')" when dead.
@@ -113,9 +113,8 @@ class FakeMap {
   getZoom(): number {
     return this.zoom;
   }
-  styleLoaded = true;
   isStyleLoaded(): boolean {
-    return this.style !== null && this.styleLoaded;
+    return this.style !== null;
   }
   loaded(): boolean {
     return this.isStyleLoaded();
@@ -123,13 +122,11 @@ class FakeMap {
   /** Restore where MapLibre has re-set the style but it isn't loaded yet. */
   restoreContextStillLoading(): void {
     this.style = { getLayer: () => undefined };
-    this.styleLoaded = false;
     this.fire("webglcontextrestored");
   }
-  /** The restored style finishes loading (MapLibre fires `idle`). */
+  /** The restored style is there; its tiles may still be on their way. */
   finishStyleLoad(): void {
-    this.styleLoaded = true;
-    this.fire("idle");
+    this.fire("style.load");
   }
   resize(): void {}
   triggerRepaint(): void {}
@@ -251,7 +248,7 @@ describe("a map that is still loading", () => {
   it("comes back at the view it had when the user left", () => {
     const view = show();
     act(() => lastMap!.moveTo(TOUR.center, TOUR.zoom));
-    act(() => lastMap!.fire("load"));
+    act(() => lastMap!.fire("style.load"));
     view.unmount();
     show();
     expect(viewOf(lastMap)).toEqual(TOUR);
@@ -276,7 +273,8 @@ describe("a map that is still loading", () => {
     expect(stored).toEqual(TOUR);
   });
 
-  it("draws no search circle and keeps the search centre until it has loaded", () => {
+  // The tiles never arrive here: MapLibre fires no `load` and no `idle`.
+  it("draws no search circle and keeps the search centre until its style is there", () => {
     const onCenterChange = vi.fn();
     render(
       <MapView initialCenter={START.center} initialZoom={START.zoom}>
@@ -293,7 +291,7 @@ describe("a map that is still loading", () => {
     expect([...lastMap!.drawn]).toEqual([]);
     expect(onCenterChange).not.toHaveBeenCalled();
 
-    act(() => lastMap!.fire("load"));
+    act(() => lastMap!.fire("style.load"));
     expect(lastMap!.drawn.size).toBeGreaterThan(0);
     act(() => lastMap!.fire("moveend"));
     expect(onCenterChange).not.toHaveBeenCalled(); // not moved by the user
@@ -301,25 +299,28 @@ describe("a map that is still loading", () => {
     expect(onCenterChange).toHaveBeenCalledExactlyOnceWith(TOUR.center);
   });
 
-  // MapLibre looks whether it has loaded only while drawing, and a tile that
-  // fails asks for no drawing: offline the stops could stay away for good.
-  it("finishes loading when its last tile fails", () => {
-    render(
-      <MapView>
-        <RadiusLayer params={DEFAULT_SEARCH} />
-      </MapView>,
-    );
+  // MapLibre only becomes idle while drawing, and a tile that fails asks for no
+  // drawing.
+  it("hints that we may be offline when its last tile fails", () => {
+    const onBasemapError = vi.fn();
+    render(<MapView onBasemapError={onBasemapError} />);
     const map = lastMap!;
-    map.triggerRepaint = () => map.fire("load");
-    expect(map.drawn.size).toBe(0);
+    act(() => map.fire("style.load"));
+    map.triggerRepaint = () => map.fire("idle");
     act(() => map.fire("error", { error: { message: "a tile" } }));
-    expect(map.drawn.size).toBeGreaterThan(0);
+    expect(onBasemapError).toHaveBeenCalledOnce();
   });
 
-  it("doesn't react to a tap yet", () => {
+  it("reacts to a tap once its style is there, also after a restored context", () => {
     show();
-    act(() => lastMap!.fire("click"));
+    const tap = { lngLat: { lng: 5.1, lat: 52 } };
+    act(() => lastMap!.fire("click", tap));
     expect(onPick).not.toHaveBeenCalled();
+    act(() => lastMap!.fire("style.load"));
+    act(() => lastMap!.loseContext());
+    act(() => lastMap!.restoreContext());
+    act(() => lastMap!.fire("click", tap));
+    expect(onPick).toHaveBeenCalledExactlyOnceWith([5.1, 52]);
   });
 });
 
@@ -528,7 +529,7 @@ describe("WebGL context loss", () => {
     act(() => map.restoreContextStillLoading());
     expect(ready).toBe(false);
 
-    // Style finishes loading (idle) → now safe to re-enable layers.
+    // The style is there → now safe to re-enable layers, without its tiles.
     act(() => map.finishStyleLoad());
     expect(ready).toBe(true);
   });

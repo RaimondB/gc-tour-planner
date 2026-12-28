@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { writeFileSync } from "node:fs";
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "./account.js";
 import { goOffline, goOnline, knowsConnection } from "./connection.js";
 import { importBeforeOpening } from "./import-files.js";
 import {
   closeCacheWindow,
   expectMapCredit,
+  expectTourDrawn,
   foundOnMap,
   look,
   openCacheWindow,
@@ -39,6 +40,7 @@ const AT: Record<string, [number, number]> = {
   GCOFF04: [5.3, 52.202],
 };
 const CODES = Object.keys(AT);
+const TILES = "https://tile.openstreetmap.org/**";
 
 const gpx = () => `<?xml version="1.0" encoding="utf-8"?>
 <gpx xmlns="http://www.topografix.com/GPX/1/0"
@@ -95,7 +97,7 @@ async function prepare(
   await apiOutsidePage(page, "/tours", "POST", { name: TOUR, plan });
   // The background fails late, as on a phone without a connection: after the
   // zoom to the tour. The stops must be drawn all the same.
-  await page.route("https://tile.openstreetmap.org/**", async (r) => {
+  await page.route(TILES, async (r) => {
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     await r.abort().catch(() => {});
   });
@@ -245,6 +247,38 @@ for (const [size, hideFound, use] of [
     });
   });
 }
+
+test.describe("the background of the map doesn't come", () => {
+  test.use({ viewport: { width: 412, height: 915 } });
+
+  for (const [how, answer] of [
+    // A weak connection: no picture, and no error either.
+    ["never answers", () => {}],
+    // One after the other, the last one when nothing else asks for a drawing.
+    [
+      "fails bit by bit",
+      async (r: Route, n: number) => {
+        await new Promise((done) => setTimeout(done, 200 + n * 150));
+        await r.abort().catch(() => {});
+      },
+    ],
+  ] as const)
+    test(`it ${how}: the route and the stops are drawn all the same`, async ({
+      page,
+    }, info) => {
+      await prepare(page, info, false);
+      let asked = 0;
+      await page.route(TILES, (r) => answer(r, asked++));
+      await page.goto("/tours");
+      await page
+        .locator(".tours-list__item")
+        .filter({ hasText: TOUR })
+        .getByRole("button", { name: "Open" })
+        .click({ timeout: 15_000 });
+      await expectTourDrawn(page, CODES.length, 15_000);
+      expect(asked).toBeGreaterThan(0);
+    });
+});
 
 test("the wrong stop, unmarked while offline, stays not found; an older find stays found", async ({
   page,

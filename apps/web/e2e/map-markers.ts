@@ -27,6 +27,58 @@ export async function foundOnMap(
   }, SOURCES[what]);
 }
 
+/**
+ * The tour's route, and every stop in view, are really on the canvas: read from
+ * its pixels, as a layer can exist while nothing of it is drawn.
+ */
+export async function expectTourDrawn(
+  page: Page,
+  stops: number,
+  timeout: number,
+): Promise<void> {
+  const drawn = () =>
+    page.evaluate(() => {
+      const none = { route: false, stops: 0 };
+      const map = (window as any).__gctp?.map;
+      if (!map?.style || !map.getLayer("gctp-tour-stops-circle")) return none;
+      const canvas = map.getCanvas() as HTMLCanvasElement;
+      const gl = canvas.getContext("webgl2")!;
+      const px = new Uint8Array(canvas.width * canvas.height * 4);
+      gl.readPixels(
+        0,
+        0,
+        canvas.width,
+        canvas.height,
+        gl.RGBA,
+        gl.UNSIGNED_BYTE,
+        px,
+      );
+      const has = (at: number, hex: string) =>
+        [1, 3, 5].every(
+          (from, i) =>
+            Math.abs(px[at + i]! - parseInt(hex.slice(from, from + 2), 16)) <
+            14,
+        );
+      let route = 0;
+      for (let at = 0; at < px.length; at += 16)
+        if (has(at, "#d84315")) route += 1; // TourLayer's line
+      const ratio = canvas.width / canvas.clientWidth;
+      const seen = new Set<string>();
+      for (const f of map.queryRenderedFeatures(undefined, {
+        layers: ["gctp-tour-stops-circle"],
+      })) {
+        // Left of its number.
+        const p = map.project(f.geometry.coordinates);
+        const x = Math.round((p.x - 8) * ratio);
+        const y = canvas.height - Math.round(p.y * ratio);
+        if (has((y * canvas.width + x) * 4, f.properties.color))
+          seen.add(f.properties.code);
+      }
+      return { route: route > 100, stops: seen.size };
+    });
+  await expect.poll(drawn, { timeout }).toEqual({ route: true, stops });
+}
+
 export async function look(
   page: Page,
   center: [number, number],

@@ -51,7 +51,8 @@ See [design/frontend.md](../design/frontend.md) and
   download itself is SW-mediated (FR-W2), so neither needs the network. Map **tiles are deliberately not cached** (OSM's tile policy
   forbids downloading tiles for offline use). Offline the live map stays: the
   route, the stops and the position are drawn from the device, over the parts of
-  the background that the browser still has. After a restart the background can be
+  the background that the browser still has. They don't wait for the background,
+  so they also show on a connection too weak to load it. After a restart the background can be
   plain. That also holds when a deployment's own map style can't be loaded: the
   map then starts on a plain one, and gets its own back once online. A tour never
   opened online does not render offline. The offline bar says: "You’re offline.
@@ -72,8 +73,8 @@ See [design/frontend.md](../design/frontend.md) and
   online). As an OSM-derived Produced Work the snapshot carries OSM attribution
   when displayed. Tours saved before this feature backfill their snapshot on the
   next online open. Capture is best-effort: it requires the tile host to send
-  CORS headers (else the WebGL canvas is tainted and capture is skipped) and
-  never blocks the save. [ADR-0028]
+  CORS headers (else the WebGL canvas is tainted and capture is skipped), it is
+  skipped when the background doesn't arrive in time, and it never blocks the save. [ADR-0028]
 - **FR-W5 (location awareness & follow-mode navigation).** Opt-in current-location
   support ([ADR-0037](../adr/0037-location-awareness-and-follow-mode.md)). A
   "locate me" control turns on a live GPS watch and shows a "you are here" dot +

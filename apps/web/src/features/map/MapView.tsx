@@ -200,8 +200,8 @@ export function MapView({
         return;
       }
       // Skip if the click hit a feature layer (those have their own
-      // handlers). `map.getLayer` requires `map.style` to be loaded —
-      // bound only after the `"load"` event below so this is safe.
+      // handlers). `map.getLayer` requires a style — bound only after the
+      // first `style.load` below so this is safe.
       const hits = map.queryRenderedFeatures(e.point, {
         layers: [
           "gctp-caches-circle",
@@ -231,7 +231,8 @@ export function MapView({
         zoom: map.getZoom(),
       });
     };
-    // Not in "load": the zoom to a tour just opened often ends before that.
+    // From the start: the zoom to a tour just opened can end before the style is
+    // there.
     map.on("moveend", onMoveEnd);
     // Tile-failure hint: tally tile/source load errors per render cycle and, if
     // any occurred, ping the caller ONCE at `idle` to re-check connectivity.
@@ -251,19 +252,14 @@ export function MapView({
     const styleTimer = awaitingStyle
       ? setTimeout(goPlain, STYLE_LIMIT_MS)
       : undefined;
-    map.once("style.load", () => {
-      awaitingStyle = false;
-      clearTimeout(styleTimer);
-    });
     const onMapError = (e: { error?: { message?: string } }) => {
       tileErrorCount += 1;
       // Surface the actual failure — style/sprite/glyph/tile fetch errors are
       // the usual cause of a blank basemap and were previously swallowed.
       logEvent(`ERROR ${e?.error?.message ?? "(no message)"}`, true);
       goPlain();
-      // MapLibre looks whether it has loaded only while drawing, and a tile
-      // that fails asks for no drawing. Without this the last failing tile can
-      // leave the map loading for good: no route and no stops (offline).
+      // MapLibre only becomes `idle` while drawing, and a tile that fails asks
+      // for no drawing: without this the hint in `onIdle` can stay away.
       map.triggerRepaint();
     };
     let loggedIdle = false;
@@ -347,31 +343,26 @@ export function MapView({
       }, 1500);
     };
     const onMapContextRestored = () => {
-      logEvent(`webglcontextRESTORED styleLoaded=${map.isStyleLoaded()}`);
+      logEvent("webglcontextRESTORED");
       clearTimeout(recreateTimer);
-      // MapLibre re-applies the saved style via setStyle() ASYNC on restore, so
-      // the style isn't loaded yet. Flipping `ready` true now makes a layer
-      // effect call addSource → "Style is not done loading." (the error screen).
-      // Wait for the style to finish; keep `contextLost` true until then so the
-      // recreate safety net still fires if the restore never actually completes.
-      const reenable = () => {
-        contextLost = false;
-        logEvent(`reenable after restore styleLoaded=${map.isStyleLoaded()}`);
-        setApi((prev) => (prev ? { map: prev.map, ready: true } : prev));
-        map.resize();
-        map.triggerRepaint();
-      };
-      if (map.isStyleLoaded()) reenable();
-      else map.once("idle", reenable);
     };
     map.on("webglcontextlost", onMapContextLost);
     map.on("webglcontextrestored", onMapContextRestored);
 
-    map.on("load", () => {
-      logEvent(`load styleLoaded=${map.isStyleLoaded()}`);
-      map.on("click", clickHandler);
+    // The first style, and again when MapLibre re-applies it after a restored
+    // context (async: before this event a layer effect's `addSource` throws
+    // "Style is not done loading."). Not `load` or `idle`: those wait for every
+    // tile, and on a weak connection a tile can stay away without failing. The
+    // style's own layers are there already, so ours come on top.
+    const onStyleLoad = () => {
+      logEvent("style.load");
+      awaitingStyle = false;
+      clearTimeout(styleTimer);
+      contextLost = false;
       setApi({ map, ready: true });
-    });
+    };
+    map.on("style.load", onStyleLoad);
+    map.once("style.load", () => map.on("click", clickHandler));
     setApi({ map, ready: false });
     onReadyRef.current?.(map);
 
@@ -439,6 +430,7 @@ export function MapView({
       map.off("idle", onIdle);
       map.off("webglcontextlost", onMapContextLost);
       map.off("webglcontextrestored", onMapContextRestored);
+      map.off("style.load", onStyleLoad);
       onReadyRef.current?.(null);
       setApi(null);
       // React runs effect cleanups PARENT-FIRST on unmount, so this cleanup
