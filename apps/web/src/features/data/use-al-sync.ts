@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useCallback, useEffect, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { AdventureLabSyncStatus } from "@gctp/shared/adventure-labs";
-import { getAdventureLabSyncStatus, syncAdventureLabs } from "../../lib/api.js";
-import { cachesChanged } from "../../lib/refresh.js";
+import { syncAdventureLabs } from "../../lib/api.js";
+import { useAlJob } from "./use-al-job.js";
 
 export interface AreaCircle {
   center: [number, number];
@@ -39,22 +39,10 @@ export function useAlSync(): AlSync {
     onSuccess: (res) => setJobId(res.jobId),
   });
 
-  const status = useQuery({
-    queryKey: ["al-sync", jobId],
-    queryFn: () => getAdventureLabSyncStatus(jobId as string),
-    enabled: jobId !== null,
-    refetchInterval: (q) => {
-      const phase = q.state.data?.phase;
-      return phase === "done" || phase === "failed" ? false : 1500;
-    },
-  });
-
-  const phase = status.data?.phase;
-  const finished = phase === "done" || phase === "failed";
+  const { status, finished } = useAlJob(jobId);
   useEffect(() => {
-    if (!finished) return;
-    void cachesChanged(queryClient);
-    void queryClient.invalidateQueries({ queryKey: ["al-coverage"] });
+    if (finished)
+      void queryClient.invalidateQueries({ queryKey: ["al-coverage"] });
   }, [finished, queryClient]);
 
   const { mutate } = startMutation;
@@ -69,7 +57,7 @@ export function useAlSync(): AlSync {
   return {
     start,
     running: startMutation.isPending || (jobId !== null && !finished),
-    status: jobId !== null ? (status.data ?? null) : null,
+    status,
     startError: startMutation.isError
       ? startMutation.error instanceof Error
         ? startMutation.error.message

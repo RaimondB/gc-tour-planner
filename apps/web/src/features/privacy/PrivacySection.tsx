@@ -13,6 +13,7 @@ import {
   isAccountMissing,
   withdrawConsent,
 } from "../../lib/api.js";
+import { toursChanged } from "../../lib/refresh.js";
 import { useAuth } from "../auth/AuthProvider.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 
@@ -63,7 +64,11 @@ export function PrivacySection(): JSX.Element {
 
   const withdraw = useMutation({
     mutationFn: withdrawConsent,
-    onSuccess: () => qc.invalidateQueries({ queryKey: PRIVACY_STATUS_KEY }),
+    onSuccess: (_, purpose) => {
+      // Their walks are deleted, and the tours made from them.
+      if (purpose === "walks") void toursChanged(qc);
+      return qc.invalidateQueries({ queryKey: PRIVACY_STATUS_KEY });
+    },
   });
   const remove = useMutation({
     mutationFn: (input: DeleteAccountInput) => deleteAccount(input, user),

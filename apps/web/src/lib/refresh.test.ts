@@ -7,7 +7,19 @@ import {
   cachesChanged,
   loadThroughRefreshes,
   reloadFailed,
+  tourEdited,
+  tourRemoved,
+  toursChanged,
 } from "./refresh.js";
+
+/** What a change loads again. */
+function refreshedBy(change: (qc: QueryClient) => unknown) {
+  const qc = new QueryClient();
+  const invalidate = vi.spyOn(qc, "invalidateQueries");
+  change(qc);
+  return invalidate.mock.calls;
+}
+const soon = () => new Promise((resolve) => setTimeout(resolve));
 
 describe("reloadFailed", () => {
   it("loads again only what is on screen and ended in an error", async () => {
@@ -59,13 +71,6 @@ describe("reloadFailed", () => {
 
 // The complete list, written out: each once, and nothing else.
 describe("cachesChanged", () => {
-  function refreshedBy(change: (qc: QueryClient) => unknown) {
-    const qc = new QueryClient();
-    const invalidate = vi.spyOn(qc, "invalidateQueries");
-    change(qc);
-    return invalidate.mock.calls;
-  }
-
   it("after a find: refreshes every read that shows that cache", () => {
     expect(refreshedBy((qc) => cachesChanged(qc, 7))).toEqual([
       [{ queryKey: ["caches"] }],
@@ -77,8 +82,9 @@ describe("cachesChanged", () => {
     ]);
   });
 
-  it("when any cache may have changed: refreshes every cache's details", () => {
+  it("when any cache may have changed: every cache's details and the parkings too", () => {
     expect(refreshedBy((qc) => cachesChanged(qc))).toEqual([
+      [{ queryKey: ["parking-options"] }],
       [{ queryKey: ["caches"] }],
       [{ queryKey: ["cache-detail"] }],
       [{ queryKey: ["tour"] }],
@@ -108,7 +114,23 @@ describe("cachesChanged", () => {
     const shown = () => observer.getCurrentResult().data;
     return { qc, loads, shown, stop };
   }
-  const soon = () => new Promise((resolve) => setTimeout(resolve));
+
+  it("doesn't wait for the parkings", async () => {
+    const { qc, loads, stop } = listOnScreen();
+    loads[0]!.answer("before");
+    const parkings = new QueryObserver(qc, {
+      queryKey: ["parking-options", [1]],
+      queryFn: () => new Promise<string>(() => {}),
+    });
+    const stopParkings = parkings.subscribe(() => {});
+    await soon();
+    const refreshed = cachesChanged(qc);
+    await soon();
+    loads[1]!.answer("after");
+    expect(await refreshed).toBe(true);
+    stopParkings();
+    stop();
+  });
 
   it("starts a first load again: its answer may be from before the change", async () => {
     const { qc, loads, shown, stop } = listOnScreen();
@@ -176,5 +198,108 @@ describe("cachesChanged", () => {
     expect(await refreshed).toBe(false);
     expect(shown()).toBe("before");
     stop();
+  });
+});
+
+describe("toursChanged", () => {
+  it("with a tour: that one, and the lists it is in", () => {
+    expect(refreshedBy((qc) => toursChanged(qc, "a"))).toEqual([
+      [{ queryKey: ["tour", "a"] }],
+      [{ queryKey: ["tours"] }],
+      [{ queryKey: ["tour-footprints"] }],
+      [{ queryKey: ["tour-walks", "a"] }],
+    ]);
+  });
+
+  it("without: every tour", () => {
+    expect(refreshedBy((qc) => toursChanged(qc))).toEqual([
+      [{ queryKey: ["tour"] }],
+      [{ queryKey: ["tours"] }],
+      [{ queryKey: ["tour-footprints"] }],
+      [{ queryKey: ["tour-walks"] }],
+    ]);
+  });
+});
+
+describe("tourEdited", () => {
+  const tours = [
+    { id: "a", name: "A", isShared: false },
+    { id: "b", name: "B", isShared: false },
+  ];
+
+  it("changes that tour everywhere, and loads nothing", () => {
+    const calls = refreshedBy((qc) => {
+      qc.setQueryData(["tour", "a"], tours[0]);
+      qc.setQueryData(["tour", "b"], tours[1]);
+      qc.setQueryData(["tours"], tours);
+      qc.setQueryData(["tour-footprints"], tours);
+      tourEdited(qc, "a", { name: "New" });
+      const renamed = [{ ...tours[0], name: "New" }, tours[1]];
+      expect(qc.getQueryData(["tour", "a"])).toEqual(renamed[0]);
+      expect(qc.getQueryData(["tour", "b"])).toEqual(tours[1]);
+      expect(qc.getQueryData(["tours"])).toEqual(renamed);
+      expect(qc.getQueryData(["tour-footprints"])).toEqual(renamed);
+    });
+    expect(calls).toEqual([]);
+  });
+
+  it("leaves the map's tours alone when their name stays", () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["tour-footprints"], tours);
+    tourEdited(qc, "a", { isShared: true });
+    expect(qc.getQueryData(["tour-footprints"])).toBe(tours);
+  });
+
+  it("a list that had to be loaded again still has to, and is as old as it was", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(["tours"], tours, { updatedAt: 1000 });
+    await qc.invalidateQueries({ queryKey: ["tours"] });
+    tourEdited(qc, "a", { isShared: true });
+    expect(qc.getQueryState(["tours"])).toMatchObject({
+      data: [{ id: "a", isShared: true }, { id: "b" }],
+      dataUpdatedAt: 1000,
+      isInvalidated: true,
+    });
+  });
+
+  it("an answer from before the change doesn't bring the old name back", async () => {
+    const qc = new QueryClient();
+    const answers: ((v: typeof tours) => void)[] = [];
+    const observer = new QueryObserver(qc, {
+      queryKey: ["tours"],
+      queryFn: () =>
+        new Promise<typeof tours>((resolve) => answers.push(resolve)),
+      initialData: tours,
+    });
+    const stop = observer.subscribe(() => {});
+    await soon();
+    expect(answers).toHaveLength(1);
+    tourEdited(qc, "a", { name: "New" });
+    await soon();
+    expect(answers).toHaveLength(2);
+    answers[0]!(tours);
+    await soon();
+    expect(observer.getCurrentResult().data?.[0]?.name).toBe("New");
+    stop();
+  });
+});
+
+describe("tourRemoved", () => {
+  it("forgets the tour and its walks, and loads the lists again", () => {
+    const calls = refreshedBy((qc) => {
+      for (const id of ["a", "b"]) {
+        qc.setQueryData(["tour", id], { id });
+        qc.setQueryData(["tour-walks", id], []);
+      }
+      tourRemoved(qc, "a");
+      expect(qc.getQueryData(["tour", "a"])).toBeUndefined();
+      expect(qc.getQueryData(["tour-walks", "a"])).toBeUndefined();
+      expect(qc.getQueryData(["tour", "b"])).toEqual({ id: "b" });
+      expect(qc.getQueryData(["tour-walks", "b"])).toEqual([]);
+    });
+    expect(calls).toEqual([
+      [{ queryKey: ["tours"] }],
+      [{ queryKey: ["tour-footprints"] }],
+    ]);
   });
 });

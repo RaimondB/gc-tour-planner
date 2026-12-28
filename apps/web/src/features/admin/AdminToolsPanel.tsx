@@ -2,7 +2,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useState, type JSX } from "react";
-import { useMutation, useQuery } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  type UseMutationResult,
+} from "@tanstack/react-query";
 import type {
   TestRouteResponse,
   WalkingGraphResponse,
@@ -18,6 +22,7 @@ import {
   DebugOverlaysPanel,
   type PlanSettings,
 } from "../planning/PlannerSidebar.js";
+import { useAlJob } from "../data/use-al-job.js";
 import { useLocation } from "../location/LocationProvider.js";
 import { AdminPrecomputePanel } from "./AdminPrecomputePanel.js";
 import { AdminRegionRequestsPanel } from "./AdminRegionRequestsPanel.js";
@@ -55,6 +60,9 @@ export function AdminToolsPanel({
   testRoute,
   onTestRouteChange,
 }: AdminToolsPanelProps): JSX.Element | null {
+  // Here, because it goes on when the panel is closed to look at the map.
+  const backfill = useMutation({ mutationFn: backfillAdventureLabIds });
+  useAlJob(backfill.data?.jobId ?? null);
   if (!open) return null;
   return (
     <div
@@ -89,7 +97,7 @@ export function AdminToolsPanel({
           </p>
           <AdminPrecomputePanel />
           <AdminRegionRequestsPanel />
-          <AdventureLabBackfillPanel />
+          <AdventureLabBackfillPanel mutation={backfill} />
           <AdventureLabWalkingPanel />
           <DebugOverlaysPanel
             search={search}
@@ -118,9 +126,12 @@ export function AdminToolsPanel({
  * their stages). Enqueues a background job that re-fetches each affected
  * adventure from Lab2Gpx; watch progress in Bull-Board (/api/admin/queues).
  */
-function AdventureLabBackfillPanel(): JSX.Element {
+function AdventureLabBackfillPanel({
+  mutation,
+}: {
+  mutation: UseMutationResult<{ jobId: string }, Error, void>;
+}): JSX.Element {
   const [open, setOpen] = useState(false);
-  const mutation = useMutation({ mutationFn: backfillAdventureLabIds });
   return (
     <details
       className="admin-precompute"

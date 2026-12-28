@@ -19,7 +19,12 @@ import {
   listCaches,
   type ListCachesParams,
 } from "../../lib/api.js";
-import { loadThroughRefreshes } from "../../lib/refresh.js";
+import {
+  cacheDetailKey,
+  CACHES_KEY,
+  cachesChanged,
+  loadThroughRefreshes,
+} from "../../lib/refresh.js";
 import type { TourCacheStatus } from "@gctp/shared/tours";
 import type { FoundSource } from "@gctp/shared/auth";
 import { useFinds } from "../finds/FindsProvider.js";
@@ -331,7 +336,7 @@ export function CachesLayer({
   // handlers below and ./pointer-drag.
   const downPointRef = useRef<{ x: number; y: number } | null>(null);
   const query = useQuery({
-    queryKey: ["caches", queryInput],
+    queryKey: [...CACHES_KEY, queryInput],
     queryFn: ({ signal }) => listCaches(queryInput, signal),
     placeholderData: (prev) => prev,
   });
@@ -1027,14 +1032,8 @@ export function CachesLayer({
                       const { cleared } = await clearSolvedCoordinates(id);
                       if (cleared) solved = false;
                       renderPopup();
-                      // The cache's location reverted — refetch so the marker
-                      // jumps back to the posted coord.
-                      void queryClient.invalidateQueries({
-                        queryKey: ["caches"],
-                      });
-                      void queryClient.invalidateQueries({
-                        queryKey: ["cache-detail", id],
-                      });
+                      // The marker jumps back to the posted coord.
+                      void cachesChanged(queryClient);
                     } catch (err) {
                       console.error("clear solved failed", err);
                     }
@@ -1048,7 +1047,7 @@ export function CachesLayer({
       const loadDetail = () => {
         detailState = "loading";
         void loadThroughRefreshes(queryClient, {
-          queryKey: ["cache-detail", id],
+          queryKey: cacheDetailKey(id),
           queryFn: () => fetchCacheDetail(id),
           gcTime: 60_000,
         })
