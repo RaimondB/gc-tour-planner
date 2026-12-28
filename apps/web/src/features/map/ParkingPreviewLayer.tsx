@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import type * as maplibregl from "maplibre-gl";
 import { useQuery } from "@tanstack/react-query";
 import { fetchParkingOptions } from "../../lib/api.js";
+import { PARKING_OPTIONS_KEY } from "../../lib/refresh.js";
 import type { SelectedParking } from "./CachesLayer.js";
 import { useMap } from "./MapContext.js";
 
@@ -45,7 +46,7 @@ export function ParkingPreviewLayer({
 
   const query = useQuery({
     queryKey: [
-      "parking-options",
+      ...PARKING_OPTIONS_KEY,
       [...cacheIds].sort((a, b) => a - b),
       maxLinkMeters ?? null,
       completeAdventuresOnly ?? null,
@@ -59,7 +60,7 @@ export function ParkingPreviewLayer({
         completeAdventuresOnly,
       }),
     enabled: cacheIds.length > 0,
-    staleTime: 5 * 60_000, // parking + osrm don't change mid-session
+    staleTime: 5 * 60_000, // only an import or a moved cache changes them
   });
 
   useEffect(() => {

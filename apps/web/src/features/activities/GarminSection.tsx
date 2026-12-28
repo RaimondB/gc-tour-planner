@@ -13,6 +13,7 @@ import {
   grantConsent,
   syncGarminNow,
 } from "../../lib/api.js";
+import { toursChanged } from "../../lib/refresh.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import { PRIVACY_STATUS_KEY } from "../privacy/PrivacySection.js";
 import {
@@ -81,10 +82,8 @@ export function GarminSection(): JSX.Element | null {
     onSuccess: (r) => {
       setNotice(syncResultMessage(r));
       void qc.invalidateQueries({ queryKey: GARMIN_CONNECTION_KEY });
-      if (r.imported > 0) {
-        void qc.invalidateQueries({ queryKey: ["tours"] });
-        void qc.invalidateQueries({ queryKey: ["tour-footprints"] });
-      }
+      // Which tours got one isn't in the answer.
+      if (r.imported > 0) void toursChanged(qc);
     },
   });
   const disconnect = useMutation({

@@ -13,7 +13,9 @@ import {
   removeItemsOf,
 } from "./account-storage.js";
 import { deleteSharedBatchesOf, labelSharedBatches } from "./shared-files.js";
+import type { SavedTourSummary } from "@gctp/shared/tours";
 import {
+  deleteAdhocTours,
   deleteToursOf,
   deleteUnlabelledTours,
   pruneCachedTours,
@@ -37,6 +39,38 @@ export async function removeAccountData(account: string): Promise<void> {
   await deleteSharedBatchesOf(account).catch(() => {
     /* Cache Storage unavailable: nothing was stored in it either */
   });
+}
+
+/**
+ * Remove the offline copies of tours made from a walk: their route is the walked
+ * track, and it goes with the consent for walks (FR-A5). Other tours stay
+ * available offline. The service worker's store has them too, with their image,
+ * and in the list.
+ */
+export async function removeAdhocTourCopies(account: string): Promise<void> {
+  const adhoc = new Set(await deleteAdhocTours(account));
+  if (typeof caches === "undefined") return;
+  const cache = await caches.open("saved-tours");
+  const answers = (await cache.keys())
+    .map((req) => ({ req, url: new URL(req.url) }))
+    .filter(({ url }) => url.searchParams.get("account") === account);
+  for (const { req, url } of answers) {
+    if (url.pathname.endsWith("/preview")) continue;
+    const answer = await cache.match(req);
+    const body = (await answer?.json().catch(() => undefined)) as
+      | SavedTourSummary
+      | SavedTourSummary[]
+      | undefined;
+    for (const tour of [body ?? []].flat())
+      if (tour.origin === "adhoc") adhoc.add(tour.id);
+    if (Array.isArray(body))
+      await cache.put(
+        req,
+        Response.json(body.filter((tour) => tour.origin !== "adhoc")),
+      );
+  }
+  for (const { req, url } of answers)
+    if (adhoc.has(url.pathname.split("/")[3] ?? "")) await cache.delete(req);
 }
 
 /**

@@ -12,13 +12,13 @@ import {
   previewWalk,
 } from "../../lib/api.js";
 import { formatMinutes } from "../../lib/duration.js";
+import { toursChanged } from "../../lib/refresh.js";
 import { PRIVACY_STATUS_KEY } from "../privacy/PrivacySection.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import {
   OUTCOME_LABEL,
   OUTCOME_RULE,
   km,
-  tourWalksKey,
   visitLabel,
   walkDate,
   walkErrorMessage,
@@ -77,12 +77,8 @@ export function ImportWalkDialog({
       return importWalk(file, tourChoice === NEW_TOUR ? null : tourChoice, []);
     },
     onSuccess: (created) => {
-      void qc.invalidateQueries({ queryKey: ["tours"] });
-      void qc.invalidateQueries({ queryKey: ["tour-footprints"] });
+      void toursChanged(qc, created.activity.tourId);
       void qc.invalidateQueries({ queryKey: PRIVACY_STATUS_KEY });
-      void qc.invalidateQueries({
-        queryKey: tourWalksKey(created.activity.tourId),
-      });
       onImported?.(created);
       onClose();
     },

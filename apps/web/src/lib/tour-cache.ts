@@ -151,6 +151,22 @@ export async function pruneCachedTours(
   await deleteStored((id) => !keep.has(id));
 }
 
+/** The account's tours that were made from a walk; returns their ids. */
+export async function deleteAdhocTours(account: string): Promise<string[]> {
+  const stored = await withStore<IDBValidKey[]>("readonly", (s) =>
+    s.getAllKeys(),
+  );
+  const adhoc: string[] = [];
+  // One at a time: tours are large.
+  for (const id of (stored ?? []).map(String)) {
+    if (!id.startsWith(storedId(account, ""))) continue;
+    const tour = await withStore<StoredTour>("readonly", (s) => s.get(id));
+    if (tour?.detail.origin === "adhoc") adhoc.push(id);
+  }
+  await deleteStored((id) => adhoc.includes(id));
+  return adhoc.map((id) => id.slice(storedId(account, "").length));
+}
+
 /** The tours of one account. */
 export async function deleteToursOf(account: string): Promise<void> {
   await deleteStored((id) => id.startsWith(storedId(account, "")));

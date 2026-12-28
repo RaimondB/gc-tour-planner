@@ -13,13 +13,13 @@ import {
 import type { PlanResult, TourCacheSnapshot } from "@gctp/shared/tours";
 import { deleteWalk, updateWalkOutcomes } from "../../lib/api.js";
 import { formatMinutes } from "../../lib/duration.js";
+import { toursChanged } from "../../lib/refresh.js";
 import {
   OUTCOME_LABEL,
   OUTCOME_RULE,
   outingLine,
   sportWords,
   km,
-  tourWalksKey,
   visitLabel,
   walkDate,
 } from "./walk-format.js";
@@ -48,10 +48,7 @@ export function TourWalks({
 }: TourWalksProps): JSX.Element {
   const qc = useQueryClient();
   const [open, setOpen] = useState<string | null>(null);
-  const refresh = () => {
-    void qc.invalidateQueries({ queryKey: tourWalksKey(tourId) });
-    void qc.invalidateQueries({ queryKey: ["tours"] });
-  };
+  const refresh = () => void toursChanged(qc, tourId);
   const remove = useMutation({ mutationFn: deleteWalk, onSuccess: refresh });
   const setOutcome = useMutation({
     mutationFn: (a: {

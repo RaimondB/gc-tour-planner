@@ -50,7 +50,7 @@ export function FindsProvider({
   const userId = user?.id ?? null;
   const foundSource = useFoundSource();
   const [list] = useState(
-    () => new FindList((cacheId) => cachesChanged(queryClient, cacheId)),
+    () => new FindList((cacheIds) => cachesChanged(queryClient, cacheIds)),
   );
   const { shown, notSent, notSaved, busy } = useSyncExternalStore(
     list.subscribe,
