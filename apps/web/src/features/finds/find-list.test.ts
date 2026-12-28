@@ -309,6 +309,19 @@ describe("sending fails", () => {
     expect([...server.found]).toEqual([3]);
   });
 
+  it("the connection is back while a try still gets no answer: it is tried again right after", async () => {
+    vi.useFakeTimers();
+    server.before = () => new Promise(() => {});
+    const { list, view } = openTab();
+    void list.mark(3, true);
+    await vi.advanceTimersByTimeAsync(10_000);
+    server.before = async () => {};
+    list.update("anna", true);
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect([...server.found]).toEqual([3]);
+    expect(view()).toEqual(NOTHING);
+  });
+
   it("undone after a failed try: the server is told, it may have the find", async () => {
     server.before = down;
     const { list } = openTab();

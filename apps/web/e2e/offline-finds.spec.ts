@@ -384,6 +384,30 @@ test("online, but sending fails: the stop stays faded, and it is tried again eve
   expect(new Set(sent).size).toBe(1);
 });
 
+test("marked in a drop too short to show as offline: sent as soon as the connection is back", async ({
+  page,
+}, info) => {
+  test.setTimeout(90_000);
+  await prepare(page, info, false);
+  await openTour(page);
+  const popup = await openWindowOf(page, "GCOFF03");
+  const down = /\/api\/(health|auth\/me|caches\/\d+\/finds)/;
+  await page.route(down, (r) => r.abort());
+  await popup.getByRole("button", { name: "Mark as found" }).click();
+  await expect(waitingNote(page)).toHaveText("1 change not sent yet.");
+  // The app checks now, and the check fails.
+  const failedCheck = page.waitForEvent("requestfailed", (r) =>
+    r.url().endsWith("/api/health"),
+  );
+  await page.evaluate(() => void window.dispatchEvent(new Event("offline")));
+  await failedCheck;
+  await page.unroute(down);
+  // Well before the next try of every minute.
+  await expect(waitingNote(page)).toHaveText("", { timeout: 15_000 });
+  await expect(page.locator(".offline-banner")).toHaveCount(0);
+  await stopIsFound(page, "GCOFF03").toBe(1);
+});
+
 for (const hideFound of [true, false])
   test(`with clusters shown and slow lists, Hide found ${hideFound ? "on" : "off"}: a marked cache never looks unfound again`, async ({
     page,

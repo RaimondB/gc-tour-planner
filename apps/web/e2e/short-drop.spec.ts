@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { writeFileSync } from "node:fs";
-import type { Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, Route, TestInfo } from "@playwright/test";
 import { expect, test } from "./account.js";
 import { importBeforeOpening } from "./import-files.js";
 import { apiOutsidePage } from "./saved-tours.js";
@@ -40,6 +40,27 @@ const gpx = () => `<?xml version="1.0" encoding="utf-8"?>
   </wpt>`,
   ).join("")}
 </gpx>`;
+
+/** My Tours with a saved tour; returns that tour in the list. */
+async function openSavedTour(page: Page, info: TestInfo): Promise<Locator> {
+  await importCaches(page, info);
+  const { caches } = await apiOutsidePage<{ caches: { id: number }[] }>(
+    page,
+    `/caches?lng=${MIDDLE[0]}&lat=${MIDDLE[1]}&radiusM=1000`,
+  );
+  const plan = await apiOutsidePage(page, "/tours/plan", "POST", {
+    cacheIds: caches.map((c) => c.id),
+    timePerCacheMinutes: 3,
+  });
+  await apiOutsidePage(page, "/tours", "POST", { name: TOUR, plan });
+  await page.goto("/tours");
+  const tour = page.locator(".tours-list__item").filter({ hasText: TOUR });
+  await expect(deleteButton(tour)).toBeEnabled({ timeout: 20_000 });
+  return tour;
+}
+
+const deleteButton = (tour: Locator) =>
+  tour.getByRole("button", { name: `Delete ${TOUR}` });
 
 async function importCaches(page: Page, info: TestInfo): Promise<void> {
   const file = info.outputPath("short-drop.gpx");
@@ -94,20 +115,8 @@ for (const [size, use] of [
       page,
     }, info) => {
       test.setTimeout(90_000);
-      await importCaches(page, info);
-      const { caches } = await apiOutsidePage<{ caches: { id: number }[] }>(
-        page,
-        `/caches?lng=${MIDDLE[0]}&lat=${MIDDLE[1]}&radiusM=1000`,
-      );
-      const plan = await apiOutsidePage(page, "/tours/plan", "POST", {
-        cacheIds: caches.map((c) => c.id),
-        timePerCacheMinutes: 3,
-      });
-      await apiOutsidePage(page, "/tours", "POST", { name: TOUR, plan });
-      await page.goto("/tours");
-      const tour = page.locator(".tours-list__item").filter({ hasText: TOUR });
-      const remove = tour.getByRole("button", { name: `Delete ${TOUR}` });
-      await expect(remove).toBeEnabled({ timeout: 20_000 });
+      const tour = await openSavedTour(page, info);
+      const remove = deleteButton(tour);
       let deletes = 0;
       page.on("request", (r) => {
         if (r.method() === "DELETE") deletes += 1;
@@ -130,6 +139,43 @@ for (const [size, use] of [
       expect(deletes).toBeLessThanOrEqual(1);
     });
   });
+
+test("a delete without an answer is given up with a message, and doesn't go out later", async ({
+  page,
+}, info) => {
+  test.setTimeout(90_000);
+  const tour = await openSavedTour(page, info);
+  // The signal dies unnoticed: the request stays open.
+  let held: Route | undefined;
+  await page.route("**/api/tours/*", (r) =>
+    r.request().method() === "DELETE" ? void (held = r) : r.fallback(),
+  );
+  page.once("dialog", (d) => void d.accept());
+  await deleteButton(tour).press("Enter");
+  await expect(tour.getByRole("alert")).toHaveText(
+    "Couldn’t delete this tour. Try again.",
+    { timeout: 20_000 },
+  );
+  await expect(deleteButton(tour)).toBeFocused();
+  await held!.continue().catch(() => {});
+  await page.reload();
+  await expect(tour).toBeVisible({ timeout: 20_000 });
+});
+
+test("a deleted tour leaves the list, also when the answer is lost", async ({
+  page,
+}, info) => {
+  test.setTimeout(90_000);
+  const tour = await openSavedTour(page, info);
+  await page.route("**/api/tours/*", async (r) => {
+    if (r.request().method() !== "DELETE") return r.fallback();
+    await r.fetch();
+    await r.abort();
+  });
+  page.once("dialog", (d) => void d.accept());
+  await deleteButton(tour).click();
+  await expect(tour).toHaveCount(0, { timeout: 15_000 });
+});
 
 test("caches that couldn't be loaded in a short drop appear by themselves", async ({
   page,

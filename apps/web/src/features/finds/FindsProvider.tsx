@@ -15,7 +15,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { cachesChanged } from "../../lib/refresh.js";
 import { useAuth } from "../auth/AuthProvider.js";
 import { useFoundSource } from "../auth/use-profile.js";
-import { useOnline } from "../shell/ConnectivityProvider.js";
+import { useOnline, useTimesBack } from "../shell/ConnectivityProvider.js";
 import { EMPTY_FINDS, FindList, type FindsState } from "./find-list.js";
 
 const RETRY_MS = 60_000;
@@ -45,6 +45,7 @@ export function FindsProvider({
 }): JSX.Element {
   const queryClient = useQueryClient();
   const online = useOnline();
+  const timesBack = useTimesBack();
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const foundSource = useFoundSource();
@@ -57,7 +58,11 @@ export function FindsProvider({
   );
 
   useEffect(() => list.open(), [list]);
-  useEffect(() => list.update(userId, online), [list, userId, online]);
+  // Also when the connection is back after a drop too short to show as offline.
+  useEffect(
+    () => list.update(userId, online),
+    [list, userId, online, timesBack],
+  );
   useEffect(() => {
     if (!busy || !online) return;
     const timer = setInterval(() => void list.reload(), RETRY_MS);

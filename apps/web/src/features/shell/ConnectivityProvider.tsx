@@ -5,6 +5,7 @@ import {
   createContext,
   useContext,
   useMemo,
+  useState,
   type JSX,
   type ReactNode,
 } from "react";
@@ -26,6 +27,7 @@ import {
 interface ConnectivityContextValue {
   status: Connectivity;
   online: boolean;
+  timesBack: number;
   recheck: () => void;
 }
 
@@ -39,12 +41,14 @@ export function ConnectivityProvider({
   children: ReactNode;
 }): JSX.Element {
   const queryClient = useQueryClient();
-  const { status, online, recheck } = useConnectivity(
-    () => void reloadFailed(queryClient),
-  );
+  const [timesBack, setTimesBack] = useState(0);
+  const { status, online, recheck } = useConnectivity(() => {
+    setTimesBack((n) => n + 1);
+    void reloadFailed(queryClient);
+  });
   const value = useMemo<ConnectivityContextValue>(
-    () => ({ status, online, recheck }),
-    [status, online, recheck],
+    () => ({ status, online, timesBack, recheck }),
+    [status, online, timesBack, recheck],
   );
   return (
     <ConnectivityContext.Provider value={value}>
@@ -69,6 +73,14 @@ function useConnectivityContext(): ConnectivityContextValue {
  */
 export function useOnline(): boolean {
   return useConnectivityContext().online;
+}
+
+/**
+ * Goes up at the first good check after a failed one, also after a drop too
+ * short to show as offline. For an effect that does again what failed meanwhile.
+ */
+export function useTimesBack(): number {
+  return useConnectivityContext().timesBack;
 }
 
 /**

@@ -81,9 +81,12 @@ See [design/frontend.md](../design/frontend.md) and
     map's background fails to load. Coming back to the app starts the count again,
     and what it said before stays until that check is done. Nothing is checked
     while the app is hidden.
-  - **During the count** the buttons stay on. A save or delete then fails with a
-    message and is never sent later by itself; only finds wait and are sent
-    (FR-W8).
+  - **During the count** the buttons stay on. When the device reports no network, a
+    save or delete then fails at once with a message and is never sent later by
+    itself; only finds wait and are sent (FR-W8). When the signal dies without the
+    device noticing, the request stays open. The changes in My Tours are given up
+    after 15 seconds ([FR-P2.3](persistence-sharing.md)); other changes wait until
+    the browser gives up.
   - **Back online** shows at the first good check, so within about 5 seconds.
     What couldn't be loaded meanwhile is loaded again, also after a drop too
     short to show.
@@ -162,7 +165,7 @@ See [design/frontend.md](../design/frontend.md) and
     - in the cache window: "Not sent yet.";
     - at the top of the open tour's panel, under the distance and time: "1 change not sent yet.", "2 changes not sent yet.", counting that tour's caches.
   - **Taking it back.** A find that still waits can be unmarked. Unmarking an older find could remove an official one, so it needs a connection: the button is off, with "Unmarking needs a connection." The second tap of a quick double tap is ignored, so it doesn't take the find back.
-  - **Sending failed while online.** The app tries again every minute as long as it is open. A find the server refuses doesn't hold up the others. Only a cache the account no longer has is dropped, without a message.
+  - **Sending failed while online.** The app tries again when the connection is back, also after a drop too short to show as offline (FR-W4), and every minute as long as it is open. A find the server refuses doesn't hold up the others. Only a cache the account no longer has is dropped, without a message.
   - **Waiting.** The changes wait on the device, for the account that made them, also after signing out or when the session has ended. Before sending, the app confirms with the server that this account is signed in. With two tabs open one of them sends it. When the app is closed while it sends a change, it can send that change again later; the server ends up with the user's last choice.
   - **The device can't store it,** because its storage is full or switched off. Online the change is sent all the same. Offline it doesn't count, and the window says "Not saved. Try again when you’re online." *Found* in an ad-hoc walk isn't refused: it counts and is sent later, as long as the app stays open. Closing the app, signing out or an ended session before that loses it.
   - **Counting official finds only** ([FR-I23](ingest.md)): the button is off. The choice is remembered on the device for the account, so that also holds after an offline restart.

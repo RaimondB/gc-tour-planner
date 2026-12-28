@@ -71,6 +71,8 @@ export class FindList {
   private storing = 0;
   private sending = false;
   private sendAgain = false;
+  /** Each find gets one try per `send`, or another once `update` is called. */
+  private readonly tried = new Set<string>();
   private state = EMPTY_FINDS;
   private readonly listeners = new Set<() => void>();
   private tabs: BroadcastChannel | null = null;
@@ -102,8 +104,12 @@ export class FindList {
     };
   }
 
-  /** Who is signed in, and whether there is a connection. */
+  /**
+   * Who is signed in, and whether there is a connection. Also called with the
+   * same values when the connection is back after a short drop.
+   */
   update(account: string | null, online: boolean): void {
+    this.tried.clear();
     if (account !== this.account) {
       this.account = account;
       for (const part of [
@@ -203,12 +209,12 @@ export class FindList {
       return;
     }
     this.sending = true;
-    const tried = new Set<string>();
+    this.tried.clear();
     try {
       do {
         this.sendAgain = false;
         if (this.account !== null && this.online && this.waiting().size > 0)
-          await this.sendAll(this.account, tried);
+          await this.sendAll(this.account);
       } while (this.sendAgain);
     } finally {
       this.sending = false;
@@ -216,7 +222,8 @@ export class FindList {
     await this.refreshSent();
   };
 
-  private async sendAll(account: string, tried: Set<string>): Promise<void> {
+  private async sendAll(account: string): Promise<void> {
+    const { tried } = this;
     await underLock(`gctp-finds:${account}`, async () => {
       const done = new Map<number, WaitingFind>();
       /** What the server took, for the stored tours. */

@@ -33,8 +33,12 @@ function render(ui: ReactNode) {
   );
 }
 
-const { ConnectivityProvider, useOnline, useRecheckConnectivity } =
-  await import("./ConnectivityProvider.js");
+const {
+  ConnectivityProvider,
+  useOnline,
+  useRecheckConnectivity,
+  useTimesBack,
+} = await import("./ConnectivityProvider.js");
 const { OfflineBadge, OfflineBanner } = await import("./OfflineBadge.js");
 
 function Probe(): JSX.Element {
@@ -92,6 +96,20 @@ describe("ConnectivityProvider", () => {
     works = true;
     connectionBack();
     expect(await screen.findByText("3 caches")).toBeTruthy();
+  });
+
+  it("counts how often the connection came back", async () => {
+    function Times(): JSX.Element {
+      return <p>back {useTimesBack()}</p>;
+    }
+    render(
+      <ConnectivityProvider>
+        <Times />
+      </ConnectivityProvider>,
+    );
+    expect(screen.getByText("back 0")).toBeTruthy();
+    connectionBack();
+    expect(await screen.findByText("back 1")).toBeTruthy();
   });
 
   it("throws when useOnline is used outside the provider", () => {
