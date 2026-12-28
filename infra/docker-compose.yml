@@ -3,7 +3,7 @@
 #
 # Full local stack for gc-tour-planner.
 #
-#   cp .env.example .env
+#   cp .env.example .env    # then choose a database password in it
 #   docker compose up --build
 #
 # First boot preprocesses an OSRM extract for OSRM_REGION (~10 min for a
@@ -297,13 +297,6 @@ services:
     # `/api/*` to this container (port 3000), stripping the `/api` prefix.
     # The public edge is the cloudflared tunnel in front of web (ADR-0015).
     environment:
-      # `uat` (not `production`): the auth config refuses AUTH_DEV_BYPASS under
-      # NODE_ENV=production as a safety guard. UAT is an internal, single-tester
-      # environment. As of M6-β the login UI ships, so the dev bypass is gone and
-      # UAT establishes sessions through real sign-in (self-service register /
-      # password login / Google OAuth). Flip NODE_ENV to `production` (which
-      # turns on Secure cookies) once UAT graduates.
-      NODE_ENV: uat
       # Container-internal port. Matches `EXPOSE 3000` in Dockerfile.api and
       # the port the web nginx proxies /api to.
       API_PORT: 3000
@@ -451,9 +444,6 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      # Same UAT override as api — jobs stub doesn't have the auth guard
-      # today but stays consistent with the rest of the stack.
-      NODE_ENV: uat
       DATABASE_URL: ${DATABASE_URL}
       VALKEY_URL: ${VALKEY_URL}
       LOG_LEVEL: ${LOG_LEVEL}

@@ -142,15 +142,15 @@ const FILES: Record<string, string> = {
   "infra/Dockerfile.api":
     'FROM node:22-bookworm-slim\nCOPY api.cjs /\nCMD ["node", "/api.cjs"]\n',
   "infra/Dockerfile.jobs":
-    'FROM nginx:1.27-alpine\nCMD ["sleep", "infinity"]\n',
+    'FROM nginx:1.30.9-alpine\nCMD ["sleep", "infinity"]\n',
   "infra/Dockerfile.web":
-    "FROM nginx:1.27-alpine\nCOPY web /usr/share/nginx/html\n" +
+    "FROM nginx:1.30.9-alpine\nCOPY web /usr/share/nginx/html\n" +
     "COPY infra/nginx.conf /etc/nginx/conf.d/default.conf\n",
   "infra/nginx.conf":
     "server { listen 80; root /usr/share/nginx/html;\n" +
     "  location ^~ /api/ { proxy_pass http://api:3000/; } }\n",
   "infra/solver/Dockerfile":
-    'FROM nginx:1.27-alpine\nCMD ["sleep", "infinity"]\n',
+    'FROM nginx:1.30.9-alpine\nCMD ["sleep", "infinity"]\n',
   "infra/osm/regions.sh": "true\n",
   "api.cjs": API,
   "web/index.html": PAGE("one"),

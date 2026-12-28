@@ -22,9 +22,9 @@ Single `docker compose up` brings everything up locally and in production. Servi
 | `web`      | `infra/Dockerfile.web`                                          | Nginx serving the Vite build; in dev, Vite dev server with HMR (override compose file).                                                                                                                                                                                                  |
 | `jobs`     | `infra/Dockerfile.jobs`                                         | BullMQ workers; shares image layer cache with `api`.                                                                                                                                                                                                                                     |
 
-Production differs only in:
+The images set `NODE_ENV=production`, so UAT and production run in the same server mode. Production differs only in:
 
-- `NODE_ENV=production`.
+- `VITE_APP_ENV=production`: the app's name and icons, without the UAT badge.
 - TLS terminated upstream (reverse proxy / load balancer).
 - Backups on `pgdata` and `osrm-data`.
 - A **separate host** from UAT; it tracks `main` and is promoted manually after each merge (UAT runs the in-flight feature branch when the owner wants to try it before the merge). See [sdlc/release-and-deploy.md](../sdlc/release-and-deploy.md#environments--promotion).
