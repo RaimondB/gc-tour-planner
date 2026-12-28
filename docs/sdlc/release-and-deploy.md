@@ -181,13 +181,15 @@ Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architect
 
 ## Changing the database password
 
-For UAT or prod, in `infra/` of the main folder. On UAT it needs the owner's OK. The app is away from step 2 until step 4, so read all steps first. Postgres reads `POSTGRES_PASSWORD` only when it creates an empty database, so changing `infra/.env` alone isn't enough.
+For UAT or prod, in `infra/` of the main folder. On UAT it needs the owner's OK. The app is away from step 3 until step 4 is done, so read all steps first. Postgres reads `POSTGRES_PASSWORD` only when it creates an empty database, so changing `infra/.env` alone isn't enough.
 
 1. Choose a password with letters and digits only: other characters can break `DATABASE_URL`.
-2. Set it in Postgres. Open `docker compose exec postgres sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`, type `\password`, give the new password twice, and leave with `\q`. It isn't shown, and not kept in a history or log.
-3. Put it in `infra/.env` in both places: `POSTGRES_PASSWORD`, and `DATABASE_URL` between the `:` and the `@`.
-4. At once: `docker compose up -d --no-deps --no-build --pull never --force-recreate api jobs`, and then `docker compose restart web`.
-5. Check: `docker compose ps` shows `api` and `jobs` as up, `docker compose logs --tail 50 api` has no `password authentication failed`, and you can open a saved tour.
+2. Put it in `infra/.env` in both places: `POSTGRES_PASSWORD`, and `DATABASE_URL` between the `:` and the `@`. A running container keeps the old password, which still works. Run no other `docker compose up` and no `pnpm uat` until step 4 is done.
+3. Set the same password in Postgres. Open `docker compose exec postgres sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`, type `\password`, give the password twice, and leave with `\q`. It isn't shown, and not kept in a history or log. Go on at once: after this change the running app loses its database within seconds.
+4. Recreate the containers that use it: `docker compose up -d --no-deps --no-build --pull never --force-recreate api jobs`, and then `docker compose restart web`. This uses the compose file of the main folder, so if the host runs a branch that isn't merged, `api` and `jobs` get the settings of `main`.
+5. Check, in this order: first open a saved tour, then read `docker compose logs --tail 50 api`; it has no `password authentication failed`. With a wrong password the API is up and healthy, and its log is clean, until the first request that reads the database.
+
+If the API can't sign in to the database, repeat step 3 with the password that is in `infra/.env`.
 
 A later `docker compose up` also recreates the `postgres` container, because its settings changed. The data stays. Does something outside this stack use the password, such as a backup job? Change it there too.
 

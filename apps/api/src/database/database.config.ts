@@ -28,9 +28,9 @@ export function loadDatabaseUrl(config: ConfigService): string {
     passwordIn(url) === EXAMPLE_DB_PASSWORD
   ) {
     throw new Error(
-      "The database still has the example password. Change it in Postgres " +
-        "first, then in POSTGRES_PASSWORD and DATABASE_URL in infra/.env. " +
-        "See docs/sdlc/release-and-deploy.md.",
+      "The database still has the example password. Changing infra/.env " +
+        "alone isn't enough: follow 'Changing the database password' in " +
+        "docs/sdlc/release-and-deploy.md.",
     );
   }
   return url;

@@ -38,7 +38,7 @@ badged UAT variant.**
   plugin) the `<title>`, `apple-mobile-web-app-title`, and `apple-touch-icon` href.
   UAT names get a `" (UAT)"` suffix; UAT icons use the `-uat` files.
 
-  *Correction (December 2026):* `NODE_ENV` is no longer set per deployment. The images run in production mode everywhere, so `VITE_APP_ENV` only decides the name and icons.
+  *Correction (December 2026):* `NODE_ENV` is no longer set per deployment. UAT and production both run the images in production mode; only the attack test stack sets its own. So `VITE_APP_ENV` only decides the name and icons.
 
 - **Two icon intents.**
   - **Maskable / full-bleed** (`icon-maskable.svg`) → `pwa-maskable-512.png`

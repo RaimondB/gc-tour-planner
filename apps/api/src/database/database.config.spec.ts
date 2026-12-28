@@ -12,9 +12,9 @@ import { DatabaseModule } from "./database.module.js";
 import { KYSELY } from "./database.tokens.js";
 
 const REFUSED =
-  "The database still has the example password. Change it in Postgres first, " +
-  "then in POSTGRES_PASSWORD and DATABASE_URL in infra/.env. " +
-  "See docs/sdlc/release-and-deploy.md.";
+  "The database still has the example password. Changing infra/.env alone " +
+  "isn't enough: follow 'Changing the database password' in " +
+  "docs/sdlc/release-and-deploy.md.";
 const url = (password: string) =>
   `postgresql://gctp:${password}@postgres:5432/gctp`;
 
