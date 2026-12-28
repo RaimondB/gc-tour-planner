@@ -53,6 +53,8 @@ A spike on a Garmin outdoor handheld (made-up caches, 2026-12-22) showed:
    (FR-D2.6). The course keeps its course points. For a device that already
    holds all the tour's caches as geocaches, a device app may ask for a course
    without them, because such a device can draw them away from their caches.
+   On a watch, saved locations may mark a tour's caches beside its course
+   points; they don't replace geocaches on a handheld.
 2. **Contents:** per cache the code, name, type, size, D/T, found state
    (the user's found-source choice), `available`/`archived` and the **hint**,
    at the location the course uses, in tour order. No descriptions or logs:
