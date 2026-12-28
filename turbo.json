@@ -1,6 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
-  "globalDependencies": [".env.example", "tsconfig.base.json"],
+  "globalDependencies": ["tsconfig.base.json"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -30,6 +30,7 @@
         "$TURBO_ROOT$/scripts/dev-sql.sh",
         "$TURBO_ROOT$/scripts/verify.sh",
         "$TURBO_ROOT$/scripts/land.mjs",
+        "$TURBO_ROOT$/scripts/uat.mjs",
         "$TURBO_ROOT$/scripts/modules.mjs",
         "$TURBO_ROOT$/scripts/lib/**",
         "$TURBO_ROOT$/.github/workflows/**",
@@ -43,7 +44,11 @@
     },
     "@gctp/web#test": {
       "dependsOn": ["^build"],
-      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/apps/api/test/**"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/api/test/**",
+        "$TURBO_ROOT$/infra/nginx.conf"
+      ],
       "outputs": ["coverage/**"]
     },
     "test:e2e": {

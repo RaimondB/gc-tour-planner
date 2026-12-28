@@ -50,7 +50,7 @@ cd infra && cp .env.example .env    # then choose a database password in .env
 docker compose up --build
 ```
 
-Before a push: `pnpm verify` (all local checks) and the browser tests your change affects; [some changes need fewer](docs/sdlc/testing.md#which-checks-a-change-needs). GitHub runs all browser tests on the PR. Single tasks: `pnpm lint` · `pnpm typecheck` · `pnpm test` · `pnpm test:e2e` · `pnpm licenses:check`. More detail — including the dev/UAT split — is in [CLAUDE.md](CLAUDE.md) and [docs/sdlc/](docs/sdlc/index.md).
+Before a push: `pnpm verify` (all local checks) and the browser tests your change affects; [some changes need fewer](docs/sdlc/testing.md#which-checks-a-change-needs). GitHub runs all browser tests on the PR. Single tasks: `pnpm lint` · `pnpm typecheck` · `pnpm verify unit` · `pnpm test:e2e` · `pnpm licenses:check`. More detail — including the dev/UAT split — is in [CLAUDE.md](CLAUDE.md) and [docs/sdlc/](docs/sdlc/index.md).
 
 ## Repository
 
