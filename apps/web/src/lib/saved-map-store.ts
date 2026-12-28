@@ -26,8 +26,7 @@ export interface SavedMapInfo {
 /** Vector tiles by `z/x/y`; an empty one where the map has nothing. */
 export type MapTiles = Map<string, ArrayBuffer>;
 
-/** "gone": the tour was deleted meanwhile. */
-export type StoreResult = "stored" | "full" | "failed" | "gone";
+export type StoreResult = "stored" | "full" | "failed" | "stopped";
 
 const INFO = "info";
 const TILES = "tiles";
@@ -94,35 +93,64 @@ async function write(
   return new Promise((resolve) => {
     const isFull = (error: unknown) =>
       (error as DOMException | null)?.name === "QuotaExceededError";
+    let tx: IDBTransaction | undefined;
     try {
-      const tx = db.transaction(STORE, "readwrite");
+      tx = db.transaction(STORE, "readwrite");
       tx.oncomplete = () => resolve("stored");
-      tx.onabort = () => resolve(isFull(tx.error) ? "full" : "failed");
+      tx.onabort = () => resolve(isFull(tx?.error) ? "full" : "failed");
       change(tx.objectStore(STORE));
     } catch (error) {
       resolve(isFull(error) ? "full" : "failed");
+      // Without this, what was written before the error would stay.
+      tx?.abort();
     }
   });
 }
 
-/** Tours deleted in this page: a download that was still running stores nothing. */
-const deletedTours = new Set<string>();
+/** The maps being downloaded in this page, each with whose map it is. */
+const downloads = new Map<AbortController, [account: string, tour: string]>();
 
-/** Store a complete map, in place of the tour's previous one. */
+/**
+ * Whatever removes this tour's map also stops its download: call this at the
+ * start of one, and the returned function at the end. Pass the signal on to
+ * `storeMap`.
+ */
+export function stopWhenRemoved(
+  account: string,
+  tourId: string,
+  download: AbortController,
+): () => void {
+  downloads.set(download, [account, tourId]);
+  return () => void downloads.delete(download);
+}
+
+/**
+ * Remove the maps of everyone, one account or one tour, whoever asks for it and
+ * why, and those still on their way. One that is being stored right now is
+ * written first and then removed. False when they are still there.
+ */
+async function remove(...start: string[]): Promise<boolean> {
+  for (const [download, owner] of downloads)
+    if (start.every((part, i) => owner[i] === part)) download.abort();
+  return (await write((s) => s.delete(entriesOf(...start)))) === "stored";
+}
+
+/**
+ * Store a complete map, in place of the tour's previous one. Nothing is stored
+ * once `signal` has stopped its download.
+ */
 export async function storeMap(
   account: string,
   tourId: string,
   info: SavedMapInfo,
   tiles: MapTiles,
+  signal: AbortSignal,
 ): Promise<StoreResult> {
-  if (deletedTours.has(tourId)) return "gone";
-  const result = await write((store) => {
+  if (signal.aborted) return "stopped";
+  return write((store) => {
     store.put(info, [account, tourId, INFO]);
     store.put(tiles, [account, tourId, TILES]);
   });
-  if (!deletedTours.has(tourId)) return result;
-  await deleteMap(account, tourId);
-  return "gone";
 }
 
 /** What is known of the tour's saved map; null when there is none. */
@@ -147,26 +175,21 @@ export async function toursWithMap(account: string): Promise<string[]> {
 }
 
 /** False when it is still there. */
-export async function deleteMap(
-  account: string,
-  tourId: string,
-): Promise<boolean> {
-  const result = await write((s) => s.delete(entriesOf(account, tourId)));
-  return result === "stored";
+export function deleteMap(account: string, tourId: string): Promise<boolean> {
+  return remove(account, tourId);
 }
 
 /** The signed-in account's tour is gone, and its map with it. */
 export async function deleteMapOfDeletedTour(tourId: string): Promise<void> {
-  deletedTours.add(tourId);
   const account = currentAccount();
-  if (account !== null) await deleteMap(account, tourId);
+  if (account !== null) await remove(account, tourId);
 }
 
 export async function deleteMapsOf(account: string): Promise<void> {
-  await write((s) => s.delete(entriesOf(account)));
+  await remove(account);
 }
 
 /** Like the stored tours, a map doesn't outlive the session of its account. */
 export async function deleteAllMaps(): Promise<void> {
-  await write((s) => s.delete(entriesOf()));
+  await remove();
 }

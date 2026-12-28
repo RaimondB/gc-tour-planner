@@ -32,6 +32,7 @@ function fakeMap() {
   let order = ["background", "roads", "gctp-tour-line", "gctp-tour-stops"];
   const sources = new Set<string>();
   const sprites = new Set<string>();
+  const waiting: (() => void)[] = [];
   const map = {
     style: {} as object | null,
     getLayer: (id: string) => order.includes(id) || undefined,
@@ -50,8 +51,20 @@ function fakeMap() {
     getSprite: () => [...sprites].map((id) => ({ id })),
     addSprite: (id: string) => void sprites.add(id),
     removeSprite: (id: string) => void sprites.delete(id),
+    once: (_event: "style.load", then: () => void) => void waiting.push(then),
   };
-  return { map, order: () => order };
+  return {
+    map,
+    order: () => order,
+    loseContext: () => {
+      map.style = null;
+    },
+    /** MapLibre brings the style back as it was, with everything in it. */
+    restoreContext: () => {
+      map.style = {};
+      for (const then of waiting.splice(0)) then();
+    },
+  };
 }
 
 let fake: ReturnType<typeof fakeMap>;
@@ -114,14 +127,34 @@ describe("the saved map as background (FR-W9)", () => {
     const { rerender } = render(view());
     await settle();
     const shown = fake.order();
-    fake.map.style = null;
+    fake.loseContext();
     rerender(view(false));
     await settle();
-    fake.map.style = {};
+    fake.restoreContext();
     rerender(view());
     await settle();
     expect(fake.order()).toEqual(shown);
   });
+
+  it.each(["back online", "with the tour closed"])(
+    "is gone when the graphics come back %s",
+    async (how) => {
+      const before = fake.order();
+      const { rerender } = render(view());
+      await settle();
+      fake.loseContext();
+      rerender(view(false));
+      connection.online = how === "back online";
+      const now = (ready: boolean) => (connection.online ? view(ready) : <></>);
+      rerender(now(false));
+      await settle();
+      fake.restoreContext();
+      rerender(now(true));
+      await settle();
+      expect(fake.order()).toEqual(before);
+      expect(fake.map.getSprite()).toEqual([]);
+    },
+  );
 
   it("gives a tile more than once, and an empty one outside the area", async () => {
     render(view());
@@ -140,6 +173,13 @@ describe("the layers of the saved map", () => {
       type: "background",
       paint: { "background-color": expect.stringMatching(/^#[0-9a-f]{6}$/) },
     });
+  });
+
+  it("show the footpaths as soon as the map has them, at zoom 13", () => {
+    // The first view of a walk of a few kilometres is just below 14.
+    expect(
+      layers.find((l) => l.id === "saved-map-road_path_pedestrian"),
+    ).toMatchObject({ minzoom: 13 });
   });
 
   it("have names and a source of their own", () => {

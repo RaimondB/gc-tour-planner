@@ -189,9 +189,9 @@ export function fakeIndexedDb() {
         upper: valid(upper),
       }),
     } as unknown as typeof IDBKeyRange,
-    /** From now on the device has no room for anything more. */
-    fillUp: () => {
-      full = true;
+    /** From now on the device has no room for anything more, or has it again. */
+    fillUp: (isFull = true) => {
+      full = isFull;
     },
     /** The keys of everything that is stored. */
     keys: () =>

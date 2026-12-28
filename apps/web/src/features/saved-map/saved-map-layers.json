@@ -1049,7 +1049,7 @@
     "type": "line",
     "source": "saved-map",
     "source-layer": "transportation",
-    "minzoom": 14,
+    "minzoom": 13,
     "filter": [
       "all",
       [

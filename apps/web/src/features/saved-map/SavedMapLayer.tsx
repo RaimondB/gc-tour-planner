@@ -43,8 +43,6 @@ function hide(map: maplibregl.Map): void {
 }
 
 function show(map: maplibregl.Map, { area }: SavedMapInfo): void {
-  // A style that came back after a lost WebGL context still has them.
-  hide(map);
   map.addSprite(SYMBOLS.id, new URL(SYMBOLS.path, window.location.href).href);
   map.addSource(SOURCE, {
     type: "vector",
@@ -83,6 +81,9 @@ export function SavedMapLayer({ tourId }: { tourId: string }): null {
       live = false;
       shown = null;
       if (isMapStyleLive(map)) hide(map);
+      // The WebGL context is lost: MapLibre brings the style back as it was,
+      // and by then there may be nothing here that still looks at it.
+      else void map.once("style.load", () => hide(map));
     };
   }, [map, ready, online, tourId, info]);
 

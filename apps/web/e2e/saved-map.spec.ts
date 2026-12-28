@@ -206,6 +206,73 @@ test("a weak signal: cancel while it hangs, an error, trying again, and a failed
   expect(await entries(page)).toBe(0);
 });
 
+test("graphics that come back after the connection bring the usual map", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await serveMap(page.context());
+  await openTour(page);
+  await button(page, "Save map offline").click();
+  await expect(row(page)).toContainText("Map saved");
+  await goOffline(page);
+  await expect.poll(() => partWater(page)).toBeGreaterThan(0.7);
+
+  await page.evaluate(() => {
+    const { map } = (window as any).__gctp;
+    const gl = map.getCanvas().getContext("webgl2");
+    const context = gl.getExtension("WEBGL_lose_context");
+    // In the background the app doesn't build a new map after 1.5 seconds.
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    (window as any).restoreGraphics = () => context.restoreContext();
+    context.loseContext();
+    return new Promise<void>((resolve) =>
+      setTimeout(() => {
+        delete (document as any).visibilityState;
+        resolve();
+      }, 2_000),
+    );
+  });
+  expect(await page.evaluate(() => (window as any).__gctp.map.style)).toBe(
+    null,
+  );
+  await goOnline(page);
+  await expect(row(page)).toContainText("Map saved");
+  await page.evaluate(() => (window as any).restoreGraphics());
+
+  await expectTourDrawn(page, STOPS, 10_000);
+  const left = await page.evaluate(() =>
+    (window as any).__gctp.map
+      .getLayersOrder()
+      .filter((id: string) => id.startsWith("saved-map-")),
+  );
+  expect(left).toEqual([]);
+});
+
+/**
+ * In a real browser: the unit tests' database doesn't undo a write. The browser
+ * throws like this when it has no memory left to copy the tiles.
+ */
+test("a map that can't be stored whole isn't stored at all", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await serveMap(page.context());
+  await openTour(page);
+  await page.evaluate(() => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (value instanceof Map) throw new DOMException("", "DataCloneError");
+      return put.call(this, value, key);
+    };
+  });
+  await button(page, "Save map offline").click();
+  await expect(row(page)).toContainText("Map not saved.");
+  expect(await entries(page)).toBe(0);
+});
+
 test("deleting the tour takes its map off the device", async ({ page }) => {
   test.setTimeout(90_000);
   await serveMap(page.context());

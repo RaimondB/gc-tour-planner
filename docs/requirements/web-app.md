@@ -181,9 +181,9 @@ See [design/frontend.md](../design/frontend.md) and
   - **When it doesn't work:**
     - "Map not saved." or "Map not refreshed. The old one is still saved.", with *Try again*. Also when nothing arrives for 20 seconds.
     - "Not enough space on this device."
-    - "This tour is too large to save its map." OpenFreeMap allows 3,000 tiles and 50 MB for one map.
+    - "This tour is too large to save its map." OpenFreeMap allows 3,000 tiles and 50 MB for one map. The button comes back when the tour gets smaller.
     - "The map doesn’t cover the whole tour." with *Refresh*, when the tour changed after saving.
   - **Offline** the saved map takes over by itself. Position, zoom, route and stops stay as they are. The panel says "Saved map, less detail", or "This tour’s map isn’t saved." Saving and refreshing are hidden. Removing asks first: "Remove this map? You need a connection to save it again." Back online the usual map returns.
-  - **The map leaves the device** when the user removes it, deletes the tour, or signs out, when the session has ended, and when the account is deleted. A tour deleted on another device loses its map the next time the app is online.
+  - **The map leaves the device** when the user removes it, deletes the tour, or signs out, when the session has ended, and when the account is deleted. The map of a tour made from a walk also goes when the user withdraws the consent for walks. A map that is still being saved then stops, and nothing of it stays. A tour deleted on another device loses its map the next time the app is online.
   - **Per account.** A saved map belongs to the account that saved it (FR-P6).
 

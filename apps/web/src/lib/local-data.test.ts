@@ -37,6 +37,7 @@ const saveMap = (account: string) =>
       area: { minLng: 5, minLat: 52, maxLng: 6, maxLat: 53 },
     },
     new Map(),
+    new AbortController().signal,
   );
 
 beforeEach(async () => {

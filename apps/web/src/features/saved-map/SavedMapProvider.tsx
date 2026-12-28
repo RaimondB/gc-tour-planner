@@ -13,6 +13,7 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
+import type { BoundingBox } from "@gctp/shared/geo";
 import { accountEpoch } from "../../lib/account-epoch.js";
 import {
   currentAccount,
@@ -22,10 +23,12 @@ import { ApiError, getTour, listTours } from "../../lib/api.js";
 import {
   deleteMap,
   readMapInfo,
+  stopWhenRemoved,
   storeMap,
   toursWithMap,
   type SavedMapInfo,
 } from "../../lib/saved-map-store.js";
+import { underLock } from "../../lib/under-lock.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import { downloadMap, MapTooLargeError } from "./download-map.js";
 import { tourArea, withMargin, type MappedPlan } from "./map-area.js";
@@ -33,7 +36,12 @@ import { tourArea, withMargin, type MappedPlan } from "./map-area.js";
 /** A download that runs, or how the last one ended when that wasn't well. */
 export type SaveState =
   | { status: "saving"; percent: number }
-  | { status: "problem"; problem: "failed" | "full" | "too-large" };
+  | { status: "problem"; problem: "failed" | "full" }
+  /** `tour`: the area of the tour as it was then. */
+  | { status: "problem"; problem: "too-large"; tour: BoundingBox };
+
+/** For all tabs together: see `SavedMapProvider`. */
+const DOWNLOAD_LOCK = "gctp-map-download";
 
 interface SavedMapsValue {
   saves: ReadonlyMap<string, SaveState>;
@@ -78,8 +86,8 @@ function withEntry<T>(
 /**
  * Saving the maps of tours (FR-W9). Above the router, so that a download goes on
  * while the user visits another page; a reload ends it and leaves nothing. One
- * download at a time, the next one waits: together they stay within the number
- * of requests that OpenFreeMap allows.
+ * download at a time, the next one waits, also when it runs in another tab:
+ * together they stay within the number of requests that OpenFreeMap allows.
  */
 export function SavedMapProvider({
   children,
@@ -121,66 +129,62 @@ export function SavedMapProvider({
   }, []);
 
   const cancel = useCallback(
-    (tourId: string) => {
-      running.current.get(tourId)?.abort();
-      running.current.delete(tourId);
-      setSave(tourId);
-    },
-    [setSave],
+    (tourId: string) => running.current.get(tourId)?.abort(),
+    [],
   );
 
   const save = useCallback(
     (tourId: string, plan: MappedPlan) => {
       const account = currentAccount();
       if (account === null || running.current.has(tourId)) return;
-      const epoch = accountEpoch();
-      const mine = new AbortController();
-      running.current.set(tourId, mine);
-      const isMine = () => running.current.get(tourId) === mine;
+      const download = new AbortController();
+      const { signal } = download;
+      const forget = stopWhenRemoved(account, tourId, download);
+      running.current.set(tourId, download);
       setSave(tourId, { status: "saving", percent: 0 });
+      const isRunning = () => running.current.get(tourId) === download;
+      const end = (state?: SaveState) => {
+        if (!isRunning()) return;
+        running.current.delete(tourId);
+        forget();
+        setSave(tourId, state);
+      };
+      signal.addEventListener("abort", () => end());
       // Asks the browser not to clear this site's data when space runs low.
       void navigator.storage?.persist?.().catch(() => false);
 
+      const tour = tourArea(plan);
       const run = async (): Promise<SaveState | undefined> => {
-        const area = withMargin(tourArea(plan));
+        const area = withMargin(tour);
         let percent = 0;
-        const { tiles, bytes } = await downloadMap(
-          area,
-          mine.signal,
-          (part) => {
-            const now = Math.floor(part * 100);
-            if (now === percent || !isMine()) return;
-            percent = now;
-            setSave(tourId, { status: "saving", percent });
-          },
-        );
-        if (!isMine() || accountEpoch() !== epoch) return;
+        const { tiles, bytes } = await downloadMap(area, signal, (part) => {
+          const now = Math.floor(part * 100);
+          // Not running: after a failure, tiles that were already in still count.
+          if (now === percent || !isRunning()) return;
+          percent = now;
+          setSave(tourId, { status: "saving", percent });
+        });
         const info = { savedAt: new Date().toISOString(), bytes, area };
-        const result = await storeMap(account, tourId, info, tiles);
-        if (accountEpoch() !== epoch) {
-          // The account's maps were removed while this one was being stored.
-          await deleteMap(account, tourId);
-          return;
-        }
-        // Cancelled while it was being stored: it is there, so it shows.
-        if (result === "stored") setInfo(tourId, info);
-        else if (result !== "gone")
+        const result = await storeMap(account, tourId, info, tiles, signal);
+        if (result === "full" || result === "failed")
           return { status: "problem", problem: result };
+        // Stopped while it was being stored: the device knows if it is there.
+        await lookUp(tourId);
       };
       queue.current = queue.current.then(async () => {
-        if (!isMine()) return;
-        const end = await run().catch(
-          (error: unknown): SaveState => ({
-            status: "problem",
-            problem: error instanceof MapTooLargeError ? "too-large" : "failed",
-          }),
-        );
-        if (!isMine()) return;
-        running.current.delete(tourId);
-        setSave(tourId, end);
+        if (signal.aborted) return;
+        try {
+          end(await underLock(DOWNLOAD_LOCK, run, signal));
+        } catch (error) {
+          end(
+            error instanceof MapTooLargeError
+              ? { status: "problem", problem: "too-large", tour }
+              : { status: "problem", problem: "failed" },
+          );
+        }
       });
     },
-    [setInfo, setSave],
+    [lookUp, setSave],
   );
 
   const remove = useCallback(
@@ -197,8 +201,7 @@ export function SavedMapProvider({
   useEffect(() => {
     const downloads = running.current;
     return () => {
-      for (const download of downloads.values()) download.abort();
-      downloads.clear();
+      for (const download of [...downloads.values()]) download.abort();
       setSaves(new Map());
       setInfos(new Map());
     };

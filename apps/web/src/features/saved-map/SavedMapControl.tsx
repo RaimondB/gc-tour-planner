@@ -23,6 +23,7 @@ export function SavedMapControl({
   const online = useOnline();
   const { info, state, save, cancel, remove } = useSavedMap(tourId);
   const main = useRef<HTMLButtonElement>(null);
+  const message = useRef<HTMLSpanElement>(null);
   // Not known yet: a button that turns into something else gets tapped.
   if (info === undefined) return null;
 
@@ -37,6 +38,9 @@ export function SavedMapControl({
     if (saving) return [`Saving map… ${state.percent}%`, "Cancel", cancel];
     if (!online)
       return [info ? "Saved map, less detail" : "This tour’s map isn’t saved."];
+    // Until the tour gets smaller: then it is worth another try.
+    if (state?.problem === "too-large" && covers(tourArea(plan), state.tour))
+      return ["This tour is too large to save its map."];
     switch (state?.problem) {
       case "failed":
         return [
@@ -52,8 +56,6 @@ export function SavedMapControl({
           info ? "Refresh" : "Save",
           start,
         ];
-      case "too-large":
-        return ["This tour is too large to save its map."];
     }
     if (!info) return ["", "Save", start];
     return [
@@ -73,15 +75,20 @@ export function SavedMapControl({
       )
     )
       return;
-    // This button goes away; the keyboard stays here.
-    main.current?.focus();
+    // This button goes away; the keyboard stays here. Offline it is the only one.
+    (main.current ?? message.current)?.focus();
     void remove();
   };
 
   return (
     <div className="saved-map">
       {/* Always there: a screen reader only announces a change of its text. */}
-      <span role="status" aria-live={saving ? "off" : "polite"}>
+      <span
+        ref={message}
+        tabIndex={-1}
+        role="status"
+        aria-live={saving ? "off" : "polite"}
+      >
         {text}
       </span>
       {/* One button for all states, so that it keeps the keyboard focus. */}
