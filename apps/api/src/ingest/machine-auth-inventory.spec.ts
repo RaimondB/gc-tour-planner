@@ -74,6 +74,8 @@ const EXPECTED_MACHINE = new Set<string>([
   "GET /device/v1/tours/:id/course.fit",
   // FR-D2.6: the tour's caches as a geocache GPX.
   "GET /device/v1/tours/:id/caches.gpx",
+  // FR-D2.7: where the tour's caches are.
+  "GET /device/v1/tours/:id/places",
   // FR-D3: same guard, scope device:walks:sync.
   "POST /device/v1/walks/sync",
   // Garmin sync service hand-over (FR-A6, ADR-0052): GarminSyncGuard, env token.

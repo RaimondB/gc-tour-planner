@@ -5,6 +5,8 @@
 // course-service contract (ADR-0043 §6): cumulative distances along a thinned
 // path, and each cache as a course point at its distance along the route.
 
+import { Tours } from "@gctp/shared";
+
 export type LngLat = readonly [number, number];
 
 const EARTH_M = 6_371_008.8;
@@ -94,11 +96,52 @@ export function thinSections(
   return out;
 }
 
+/**
+ * A leg cut where its last stretch without a path starts (ADR-0051): the spot
+ * where you leave the path for the cache is then the end of `path`, which
+ * thinning keeps. `last` is that stretch, null when the leg ends on a path;
+ * `path` is null when the whole leg has none (caches closer to each other than
+ * to any path).
+ */
+export function cutWherePathEnds(
+  leg: LngLat[],
+  offPath: Tours.OffPathRanges | undefined,
+): { path: LngLat[] | null; last: LngLat[] | null } {
+  const pieces = Tours.splitByOffPath(leg as [number, number][], offPath);
+  const end = pieces[pieces.length - 1];
+  if (!end?.offPath) return { path: leg, last: null };
+  if (pieces.length === 1) return { path: null, last: leg };
+  return {
+    path: leg.slice(0, leg.length - end.coordinates.length + 1),
+    last: end.coordinates,
+  };
+}
+
 export interface CourseRequest {
   name: string;
   /** `[lng, lat, distanceM]` along the path. */
   points: [number, number, number][];
-  coursePoints: { name: string; lng: number; lat: number; distanceM: number }[];
+  coursePoints: CoursePoint[];
+}
+
+export interface CoursePoint {
+  name: string;
+  lng: number;
+  lat: number;
+  distanceM: number;
+  /** FIT course point type; the course service's default when absent. */
+  type?: string;
+}
+
+/** A cache on the course, in tour order. */
+export interface CourseStop {
+  name: string;
+  at: LngLat;
+  /** The section that ends at this stop; absent for a plan without legs. */
+  section?: number;
+  /** Put the course point on the path, at its distance, instead of at `at`. */
+  onPath?: boolean;
+  type?: string;
 }
 
 /** How close (m) the path must come to a cache to count as "passing" it. */
@@ -117,11 +160,14 @@ const PASS_RADIUS_M = 40;
  *   first close approach (within PASS_RADIUS_M, at its closest), so a loop
  *   that ends back at the start doesn't pull early caches to the end; if the
  *   path never comes that close, the nearest spot on the rest of it.
+ *
+ * The course point itself sits at the cache, or with `onPath` at that spot on
+ * the path.
  */
 export function buildCourse(
   name: string,
   sections: readonly (readonly LngLat[])[],
-  stops: readonly { code: string; at: LngLat; section?: number }[],
+  stops: readonly CourseStop[],
   maxPoints: number,
 ): CourseRequest {
   const { path, ends } = thinSections(sections, maxPoints);
@@ -132,17 +178,27 @@ export function buildCourse(
   });
 
   let from = 0;
-  const coursePoints = stops.map((s) => {
+  const coursePoints = stops.map((s): CoursePoint => {
     let distanceM: number;
+    let spot: LngLat;
     if (s.section !== undefined) {
       from = ends[s.section]!;
       distanceM = points[from]![2];
+      spot = path[from]!;
     } else {
       const hit = firstApproach(points, s.at, from);
       from = hit.segment;
       distanceM = Math.round(hit.along * 10) / 10;
+      spot = hit.spot;
     }
-    return { name: s.code, lng: s.at[0], lat: s.at[1], distanceM };
+    const [lng, lat] = s.onPath ? spot : s.at;
+    return {
+      name: s.name,
+      lng,
+      lat,
+      distanceM,
+      ...(s.type ? { type: s.type } : {}),
+    };
   });
   return { name, points, coursePoints };
 }
@@ -152,35 +208,42 @@ function firstApproach(
   points: readonly [number, number, number][],
   at: LngLat,
   from: number,
-): { segment: number; along: number } {
+): { segment: number; along: number; spot: LngLat } {
   const seg = (i: number) => {
     const a = points[i]!;
     const b = points[i + 1]!;
     const { d, t } = project(at, [a[0], a[1]], [b[0], b[1]]);
-    return { d, along: a[2] + t * (b[2] - a[2]) };
+    const spot: LngLat = [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])];
+    return { d, along: a[2] + t * (b[2] - a[2]), spot };
   };
-  if (points.length < 2) return { segment: 0, along: 0 };
-  let nearest = { segment: from, along: points[from]?.[2] ?? 0 };
+  const start = points[from];
+  if (points.length < 2)
+    return { segment: 0, along: 0, spot: start ? [start[0], start[1]] : at };
+  let nearest = {
+    segment: from,
+    along: start?.[2] ?? 0,
+    spot: start ? ([start[0], start[1]] as LngLat) : at,
+  };
   let nearestD = Infinity;
   for (let i = from; i < points.length - 1; i++) {
     const s = seg(i);
     if (s.d <= PASS_RADIUS_M) {
       // Inside the radius: follow this pass down to its closest point.
-      let best = { segment: i, along: s.along };
+      let best = { segment: i, along: s.along, spot: s.spot };
       let bestD = s.d;
       for (let j = i + 1; j < points.length - 1; j++) {
         const sj = seg(j);
         if (sj.d > PASS_RADIUS_M) break;
         if (sj.d < bestD) {
           bestD = sj.d;
-          best = { segment: j, along: sj.along };
+          best = { segment: j, along: sj.along, spot: sj.spot };
         }
       }
       return best;
     }
     if (s.d < nearestD) {
       nearestD = s.d;
-      nearest = { segment: i, along: s.along };
+      nearest = { segment: i, along: s.along, spot: s.spot };
     }
   }
   return nearest;

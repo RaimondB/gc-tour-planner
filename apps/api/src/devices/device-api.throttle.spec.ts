@@ -37,6 +37,7 @@ describe("device API rate limits", () => {
             list: async () => ({ v: 1, t: [] }),
             courseFit: async () => Buffer.from([1]),
             cachesGpx: async () => "<gpx/>",
+            cachePlaces: async () => ({ v: 1, r: 1, c: [] }),
           },
         },
         {
@@ -98,6 +99,16 @@ describe("device API rate limits", () => {
         .get(COURSE.replace("course.fit", "caches.gpx"))
         .set("authorization", "device-e");
     const s = await hits(get, DEVICE_LIMITS.caches + 1);
+    expect(s.slice(0, -1).every((x) => x === 200)).toBe(true);
+    expect(s.at(-1)).toBe(429);
+  });
+
+  it("limits the places of the caches per device", async () => {
+    const get = () =>
+      request(app.getHttpServer())
+        .get(COURSE.replace("course.fit", "places"))
+        .set("authorization", "device-f");
+    const s = await hits(get, DEVICE_LIMITS.places + 1);
     expect(s.slice(0, -1).every((x) => x === 200)).toBe(true);
     expect(s.at(-1)).toBe(429);
   });

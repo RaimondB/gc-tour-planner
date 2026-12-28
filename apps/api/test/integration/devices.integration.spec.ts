@@ -536,6 +536,23 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     );
   });
 
+  it("lists where the tour's caches are, with the rev of the tour list (FR-D2.7)", async () => {
+    const tours = new DeviceToursService(
+      new SavedToursRepository(pg.db),
+      new FakeCourseService(false),
+      new CachesRepository(pg.db),
+    );
+    const row = (await tours.list(ownerId)).t.find(([id]) => id === tourId)!;
+    expect(await tours.cachePlaces(ownerId, tourId)).toEqual({
+      v: 1,
+      r: row[4],
+      c: [51.9005, 5.9, 51.901, 5.902],
+    });
+    await expect(tours.cachePlaces(otherId, tourId)).rejects.toBeInstanceOf(
+      NotFoundException,
+    );
+  });
+
   it("writes the tour's caches as a geocache GPX: current details, saved location, found state (FR-D2.6)", async () => {
     const [c1, c2] = plan.orderedCacheIds;
     await pg.db

@@ -41,7 +41,11 @@ describe("device downloads: options, type and name", () => {
             },
             courseFit: async (...args: unknown[]) => {
               calls.push(args);
-              return Buffer.from(args[2] ? "with points" : "line only");
+              return Buffer.from(`course ${String(args[2])}`);
+            },
+            cachePlaces: async (...args: unknown[]) => {
+              calls.push(args);
+              return { v: 1, r: 7, c: [51.9, 5.9, null, null] };
             },
           },
         },
@@ -108,30 +112,43 @@ describe("device downloads: options, type and name", () => {
     expect(calls).toEqual([]);
   });
 
-  it("answers a course with its course points unless c=0", async () => {
+  it("answers the places of the caches as JSON, and refuses a malformed tour id", async () => {
+    const res = await get(`/device/v1/tours/${TOUR}/places`).expect(200);
+    expect(res.headers["content-type"]).toMatch(/^application\/json/);
+    expect(res.body).toEqual({ v: 1, r: 7, c: [51.9, 5.9, null, null] });
+    await get("/device/v1/tours/nope/places").expect(400);
+    expect(calls).toEqual([["user-1", TOUR]]);
+  });
+
+  it("answers a course with its course points at the caches unless c says otherwise", async () => {
     const res = await get(`/device/v1/tours/${TOUR}/course.fit`).expect(200);
     expect(res.headers["content-type"]).toBe("application/vnd.ant.fit");
     await get(`/device/v1/tours/${TOUR}/course.fit?c=1`).expect(200);
     await get(`/device/v1/tours/${TOUR}/course.fit?c=0`).expect(200);
+    await get(`/device/v1/tours/${TOUR}/course.fit?c=2`).expect(200);
     expect(calls).toEqual([
-      ["user-1", TOUR, true],
-      ["user-1", TOUR, true],
-      ["user-1", TOUR, false],
+      ["user-1", TOUR, "at-cache"],
+      ["user-1", TOUR, "at-cache"],
+      ["user-1", TOUR, "none"],
+      ["user-1", TOUR, "on-path"],
     ]);
   });
 
   it("refuses any other value for c, so a device never gets a form it didn't ask for", async () => {
-    for (const query of ["c=2", "c=no", "c=", "c=0&c=1"])
+    for (const query of ["c=3", "c=no", "c=", "c=0&c=1"])
       await get(`/device/v1/tours/${TOUR}/course.fit?${query}`).expect(400);
     expect(calls).toEqual([]);
   });
 
-  it("never answers 'not modified' for the other form of a course", async () => {
+  it("never answers 'not modified' for another form of a course", async () => {
     const full = `/device/v1/tours/${TOUR}/course.fit`;
     const lineOnly = `${full}?c=0`;
+    const onPath = `${full}?c=2`;
     for (const [held, other] of [
       [full, lineOnly],
       [lineOnly, full],
+      [full, onPath],
+      [onPath, full],
     ] as const) {
       const tag = (await get(held).expect(200)).headers.etag as string;
       expect(tag).toBeTruthy();
