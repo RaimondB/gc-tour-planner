@@ -64,7 +64,10 @@ run_check() {
   case "$1" in
     format) pnpm format:check ;;
     lint | typecheck | build) TURBO_FORCE=true pnpm run "$1" "$go_on" ;;
-    unit) TURBO_FORCE=true pnpm run test "$go_on" ;;
+    # One package at a time: all at once they are too much for the processor, and
+    # web tests reach their time limit. At low priority, so that the browser tests
+    # of another worktree don't reach theirs.
+    unit) TURBO_FORCE=true nice -n 19 pnpm run test "$go_on" --concurrency=1 ;;
     integration)
       pnpm exec turbo run build --filter=@gctp/db --filter=@gctp/shared &&
         pnpm --filter @gctp/api test:integration
