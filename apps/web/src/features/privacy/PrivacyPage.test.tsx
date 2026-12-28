@@ -82,6 +82,15 @@ describe("privacy policy page (FR-P13)", () => {
     );
   });
 
+  it("says that a watch can save a tour's caches as locations, only when turned on, and how they go again (FR-D2.7)", () => {
+    render(<PrivacyPolicy facts={facts} browser={browser} />);
+    expect(
+      screen.getByText(/^Paired Garmin devices:/).parentElement?.textContent,
+    ).toMatch(
+      /with Caches as locations on \(it is off until you turn it on\).*among the watch’s own saved locations.*removes them when you start another tour, turn the setting off or unpair it, and after the walk.*Turn the setting off before you delete the app, or they stay/,
+    );
+  });
+
   it("says when a session ends, and how long its cookies stay (FR-P7)", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     expect(

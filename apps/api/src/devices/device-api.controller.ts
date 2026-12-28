@@ -33,13 +33,17 @@ import {
   DeviceScope,
   type DeviceActor,
 } from "./device-auth.guard.js";
-import { DeviceToursService } from "./device-tours.service.js";
+import {
+  DeviceToursService,
+  type CoursePointForm,
+} from "./device-tours.service.js";
 
 /** Requests per device token per minute (FR-D2, FR-D3). */
 export const DEVICE_LIMITS = {
   tours: 30,
   courses: 60,
   caches: 60,
+  places: 60,
   syncs: 6,
 } as const;
 
@@ -66,6 +70,14 @@ function onUnlessZero(value: string | undefined, name: string): boolean {
     throw new BadRequestException(`Invalid ${name} switch`);
   return value !== "0";
 }
+
+/** `?c=` of the course; anything else is refused. */
+const COURSE_POINT_FORMS = new Map<string | undefined, CoursePointForm>([
+  [undefined, "at-cache"],
+  ["0", "none"],
+  ["1", "at-cache"],
+  ["2", "on-path"],
+]);
 
 /**
  * Compact device API (FR-D2, ADR-0043 §5), reached through the edge path bypass
@@ -166,9 +178,9 @@ export class DeviceApiController {
     name: "c",
     required: false,
     description:
-      "`0`: without course points, for a device that already holds all the tour's caches as geocaches (default: one per cache).",
+      "`0`: without course points, for a device that already holds all the tour's caches as geocaches. `1` (default): one at each cache. `2`: one per cache where you leave the path for it, with its number, for a device that marks the caches themselves (`places`).",
   })
-  @ApiResponse({ status: 400, description: "`c` is not 0 or 1." })
+  @ApiResponse({ status: 400, description: "`c` is not 0, 1 or 2." })
   @ApiResponse({
     status: 404,
     description: "Unknown tour, or no course service configured.",
@@ -183,12 +195,34 @@ export class DeviceApiController {
     @Res() res: Response,
     @Query("c") coursePointsParam?: string,
   ): Promise<void> {
-    const fit = await this.tours.courseFit(
-      device.userId,
-      id,
-      onUnlessZero(coursePointsParam, "course points"),
-    );
+    const form = COURSE_POINT_FORMS.get(coursePointsParam);
+    if (!form) throw new BadRequestException("Invalid course points");
+    const fit = await this.tours.courseFit(device.userId, id, form);
     res.type("application/vnd.ant.fit").send(fit);
+  }
+
+  @Get("tours/:id/places")
+  @UseGuards(ThrottlerGuard)
+  @Throttle(perDevice(DEVICE_LIMITS.places))
+  @ApiOperation({
+    summary:
+      "Device: where the tour's caches are, in tour order, for a device that marks them as saved locations (FR-D2.7)",
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      "r the tour's rev, c flat lat, lon per cache; null, null for a cache missing from the saved tour.",
+  })
+  @ApiResponse({ status: 404, description: "Unknown tour." })
+  @ApiResponse({
+    status: 429,
+    description: "Too many requests from this device.",
+  })
+  async cachePlaces(
+    @CurrentDevice() device: DeviceActor,
+    @Param("id", new ParseUUIDPipe()) id: string,
+  ): Promise<Devices.DeviceCachePlaces> {
+    return this.tours.cachePlaces(device.userId, id);
   }
 
   @Get("tours/:id/caches.gpx")

@@ -146,7 +146,7 @@ const DETAIL_COLUMNS = sql`
   cardinality(cache_ids)::int AS cache_count,
   (share_slug IS NOT NULL) AS is_shared,
   (preview_image IS NOT NULL) AS has_preview,
-  created_at,
+  created_at, updated_at,
   ST_AsGeoJSON(start_point) AS start_geojson,
   ST_AsGeoJSON(parking_point) AS parking_geojson,
   origin,

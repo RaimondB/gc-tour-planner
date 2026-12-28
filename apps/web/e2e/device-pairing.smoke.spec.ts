@@ -77,6 +77,12 @@ test("pair a device on the Account page, use the device API, revoke it", async (
     { headers: auth },
   );
   expect(gpx.status()).toBe(404);
+  // And the places of the caches (FR-D2.7).
+  const places = await request.get(
+    "/api/device/v1/tours/00000000-0000-4000-8000-000000000000/places",
+    { headers: auth },
+  );
+  expect(places.status()).toBe(404);
   expect((await request.get("/api/device/v1/tours")).status()).toBe(401);
 
   // User: the device is listed; revoking it cuts the device off.

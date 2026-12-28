@@ -25,7 +25,7 @@ device                         API                              user (signed in)
 - **Clean-up.** Expired pairings are deleted whenever a new pairing starts. Revoking sets `device_tokens.revoked_at` (the row stays for the record).
 - **Idle tokens.** A token whose `coalesce(last_used_at, created_at)` is older than `DEVICE_TOKEN_IDLE_DAYS` (180) is refused by the guard (`401`, as revoked) and left off `GET /devices`. `last_used_at` is stamped at most once a minute, so an app in use never comes near it.
 - **First Google sign-in.** It drops the user's approved pairings and revokes all their tokens (`disconnectAll`, [auth-and-sharing.md §6a](auth-and-sharing.md#6a-the-first-google-sign-in-fr-p5b)); a device then gets `401` and returns to pairing. `approve` answers `401` when the user's session ended while it ran.
-- **Rate limits** (Valkey-backed `ThrottlerGuard`): per client IP — pair 10/min, token 30/min, approve 10/min; per device token (`device:<tokenId>`, the guard runs after `DeviceAuthGuard`) — tours 30/min, course.fit 60/min, caches.gpx 60/min, walks/sync 6/min (`DEVICE_LIMITS`). Over a limit: `429`.
+- **Rate limits** (Valkey-backed `ThrottlerGuard`): per client IP — pair 10/min, token 30/min, approve 10/min; per device token (`device:<tokenId>`, the guard runs after `DeviceAuthGuard`) — tours 30/min, course.fit 60/min, caches.gpx 60/min, places 60/min, walks/sync 6/min (`DEVICE_LIMITS`). Over a limit: `429`.
 - **Pairing cap.** `pair` refuses with `429` while `MAX_LIVE_PAIRINGS` (1000) unexpired pairings exist, so a flood of pairings from many addresses can't grow the table without bound; a pairing lives 10 minutes.
 - **Client header** (FR-D1.6). Device apps send `X-GCTP-Client: <app>/<version> (<details>)` on every request — the GCTP app for Garmin devices sends `GCTP-CIQ/<version> (<part number>; fw <x.yy>; ciq <a.b.c>)`, e.g. `GCTP-CIQ/0.9.0 (006-Bnnnn-00; fw 24.20; ciq 6.0.3)`: the device model by its part number, never a unique id. Only nginx reads it (`app="…"` in the access log, `infra/nginx.conf`); the API ignores it, so no client is refused or answered differently for it.
 - **Phishing.** The approve form says to enter only a code the user's own device shows right now (RFC 8628 §5.4, remote phishing).
@@ -40,8 +40,9 @@ device                         API                              user (signed in)
 | `GET /devices` | session | — | `DeviceSummary[]` (active only) |
 | `DELETE /devices/:id` | session | yes | Revoke; 404 if not the user's |
 | `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }`, newest first, ≤ 30; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones (≤ 30 each); `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals), `label` = the name to list (§3); `?n=1–30` fewer per part; header `X-GCTP-Near: lat,lon` (rounded to 2 decimals server-side, used for this sort only, not stored or logged) → closest `tours.start_point` first, ties newest first (FR-D2.5); 400 bad `n`/position; 429 over the device limit |
-| `GET /device/v1/tours/:id/course.fit` | device bearer | — | `?c=0` without course points (§4) → `application/vnd.ant.fit`; 400 bad `c`; 404 unknown tour / no course service; 429 over the device limit |
+| `GET /device/v1/tours/:id/course.fit` | device bearer | — | `?c=0` without course points, `?c=2` with them where you leave the path (§4) → `application/vnd.ant.fit`; 400 bad `c`; 404 unknown tour / no course service; 429 over the device limit |
 | `GET /device/v1/tours/:id/caches.gpx` | device bearer | — | `?p=` part from 0 (default 0), `?h=0` without hints → `application/gpx+xml`, `Content-Disposition: attachment; filename="gctp-tour-<id>-<p>.gpx"`; ≤ 35 caches per part (§4c); 400 bad `p` / `h`; 404 unknown tour / part past the end; 429 over the device limit |
+| `GET /device/v1/tours/:id/places` | device bearer | — | `DeviceCachePlaces` `{ v: 1, r, c: [lat, lon, …] }` (§4d); 404 unknown tour; 429 over the device limit |
 | `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | — | `{ a?: 1 }` → 200 `DeviceSyncResult` `{ s, n, l }` (FR-D3, §4a); 429 over the device limit |
 
 Scopes: `DeviceAuthGuard` checks the scope a route names with `@DeviceScope()` (default `device:tours:read`). An active token without it gets **403** — never 401, because the device app forgets its pairing on a 401. New pairings get both scopes; migration `1790100000005` granted `device:walks:sync` to the tokens paired before FR-D3.
@@ -71,15 +72,27 @@ POST {FIT_COURSE_SERVICE_URL}/course.fit
 Content-Type: application/json
 { "name": "Wageningen 8.3k",
   "points": [[lng, lat, distanceM], …],               // ≤ 600, distance cumulative from 0
-  "coursePoints": [{ "name": "GC12345", "lng": …, "lat": …, "distanceM": … }, …] }
+  "coursePoints": [{ "name": "GC12345", "lng": …, "lat": …, "distanceM": …,
+                     "type": "navaid" }, …] }         // type: optional
 → 200 application/vnd.ant.fit
 ```
 
 - **Path:** the stored plan's legs joined in order (its polyline when it has none). Each leg is Douglas–Peucker thinned on its own, all with the same tolerance, from 2 m upwards until the whole path is ≤ 600 points (a FIT record is ~17 bytes → ≤ ~10 KB). A leg's end is always kept.
-- **Course points**, one per cache in tour order: where the leg to that cache ends on the path. Not at the sum of the legs' metres, because the drawn route also holds stretches that no leg counts: after a group of caches close together, the next leg starts at the group's first cache, so the line goes back there. Without legs (such as a tour made from an imported walk), at the route's **first close pass** (≤ 40 m, projected onto the segment) after the previous cache, else the nearest point — so a loop that ends where it started doesn't pull early caches to the finish.
-- **Without course points** (`?c=0`): the same name and path, with `coursePoints` empty. For a device that already holds **all** the tour's caches as geocaches (§4c): such a device can draw course points away from their caches. Possible cost, not yet tested with a solved mystery: a device keeps its own position for a cache it already held (§4c), which can be the published one, and then the course point was the only marker at the corrected coordinates. The line still leads there. A device app asks for it only once every part of the cache file has arrived, and otherwise asks without `c`. Without `c`, or with `c=1`, the course has its course points; any other value is `400`. An API from before this option ignores `c` and sends the course points.
-- **Courses already on a device** keep the points they were downloaded with until they are downloaded again: `rev` follows only the tour, not how a course is built or whether it was asked for with `c=0`. An app that wants the other form of a course it holds downloads it again.
-- **Course point type:** `generic` (FIT 0), which a watch draws as a flag — no type looks like a geocache, and a device that takes GPX gets the caches as geocaches as well (§4c, ADR-0059). Until ADR-0059 it was `checkpoint` (ADR-0043); a course already on a device keeps its icons until its tour changes.
+- **Course points**, one per cache in tour order, at the cache, named with its GC code. Their distance is where the leg to that cache ends on the path. Not at the sum of the legs' metres, because the drawn route also holds stretches that no leg counts: after a group of caches close together, the next leg starts at the group's first cache, so the line goes back there. Without legs (such as a tour made from an imported walk), at the route's **first close pass** (≤ 40 m, projected onto the segment) after the previous cache, else the nearest point — so a loop that ends where it started doesn't pull early caches to the finish.
+- **Without course points** (`?c=0`): the same name and path, with `coursePoints` empty. For a device that already holds **all** the tour's caches as geocaches (§4c): such a device can draw course points away from their caches. A solved mystery is not lost by it: tested on a handheld, its icon is at the solved place. A device app asks for it only once every part of the cache file has arrived, and otherwise asks without `c`.
+- **Course points where you leave the path** (`?c=2`, form `on-path`), for a device that marks the caches themselves (§4d): the warning comes at the path, and from there the mark shows the way. Each is named `#<number> <GC code>`, the number being the cache's place in the tour as on the web map, and has type `navaid`. Its place and its distance come from the stretches without a path that the leg to the cache already carries (`offPath`, [ADR-0051](../adr/0051-off-path-stretches.md)):
+
+  | The leg to the cache | Course point |
+  | --- | --- |
+  | ends with a stretch without a path | where that last stretch starts |
+  | has no path at all (caches closer to each other than to any path) | at the cache |
+  | ends on a path, or was saved before `offPath` existed | where the leg ends |
+  | doesn't exist (a tour without legs) | at the route's first close pass, as above |
+
+  `cutWherePathEnds()` cuts such a leg in two before thinning, so the spot stays on the line: the line can hold a few more points than in the other forms, within the same limit of 600. A mapped side path up to the cache counts as path.
+- **Values of `c`:** absent or `1` = at the caches, `0` = none, `2` = where you leave the path; any other value is `400`. An API that doesn't know a value yet answers `400` to it, and one from before `c` existed ignores `c` and sends the course points at the caches. A device app that gets `400` asks again without `c`.
+- **Courses already on a device** keep the points they were downloaded with until they are downloaded again: `rev` follows only the tour, not how a course is built or which form was asked for. An app that wants another form of a course it holds downloads it again.
+- **Course point type:** `type` is optional, a FIT course point type by its name in the FIT profile. Absent, the service writes `generic` (FIT 0), which a watch draws as a flag — no type looks like a geocache, and a device that takes GPX gets the caches as geocaches as well (§4c, ADR-0059). Only `c=2` sends one: `navaid` (FIT 50), a crosshair on a watch, easy to tell from the marks at the caches. The API chooses it, so another icon needs no new device app. The course service must support `type` before a device app uses `c=2`; until then those points can come out as `generic`. Until ADR-0059 the type was `checkpoint` (ADR-0043); a course already on a device keeps its icons until its tour changes.
 - `FIT_COURSE_SERVICE_URL` unset → the client reports disabled and the route answers 404; a service error or timeout (10 s) is logged and answered 404.
 
 ## 4a. Walk sync from the device (FR-D3)
@@ -128,24 +141,33 @@ How an app does this (when it refreshes, its settings, its storage, its list) is
 - **Name of the file:** `Content-Disposition: attachment; filename="gctp-tour-<id>-<p>.gpx"`. A device that keeps the file under that name would replace a tour's earlier file instead of adding one; whether a device does is for the device app's tests (Connect IQ itself can't name the file).
 - **What a device does with it** (found on a Garmin handheld; ADR-0059): each download is kept as its own file; a code the device already holds — from an earlier file or the official Geocaching data — keeps its details and found state; later files only add codes. A device app should therefore fetch a tour's file **once per `rev`**, and only when the user allows it.
 
+## 4d. Places of the caches (FR-D2.7)
+
+`DeviceToursService.cachePlaces(userId, tourId)`. For a device that marks a tour's caches as saved locations, beside the course points of `c=2` (§4).
+
+- **`c`:** flat `lat, lon` (5 decimals) per id in `plan.orderedCacheIds`, from the tour's saved snapshot (`plan.caches`). The n-th pair is the cache numbered n on the web map and in the `c=2` course points: `stopsOf()` makes the stops for both. A cache missing from the snapshot is `null, null`. A cache since removed from the user's data is still in the snapshot, so it keeps its position.
+- **`r`:** the tour's `rev`, as in its list row. An app uses the places only with a course of the same `rev`; otherwise the tour changed in between, and the numbers may differ.
+- **Size:** under 1.2 KB for 50 caches. No codes or names: the course points have those.
+- **No course service needed:** this answers also where `course.fit` is `404`.
+
 ## 5. Data
 
 `device_tokens` (`1788000000000`; scopes widened by `1790100000005`) and `device_pairings` (`1788000000001`) — see [data-model.md](data-model.md#device-tokens-and-pairings-fr-d1).
 
 ## 6. Tests
 
-- Unit: course geometry (thinning per leg, fallback placement), the course a saved tour gives (`device-tours.service.spec.ts`: each cache where its leg ends, also after a group of close caches, with a cache missing from the snapshot and on a thinned path; the same line without course points), device names, user-code normalisation, the cache GPX (`cache-gpx.spec.ts`: form, read back by our own parser, found, Adventure Lab as Virtual, escaping), the HTTP answers of the course and the cache file (`device-api.downloads.spec.ts`: options, content type, file name), the type map round trip.
+- Unit: course geometry (thinning per leg, fallback placement), the course a saved tour gives (`device-tours.service.spec.ts`: each cache where its leg ends, also after a group of close caches, with a cache missing from the snapshot and on a thinned path; the same line without course points; with `c=2` each place in the table of §4, the same spot passed twice, an edited leg and a full tour of 50 caches), the places of the caches, device names, user-code normalisation, the cache GPX (`cache-gpx.spec.ts`: form, read back by our own parser, found, Adventure Lab as Virtual, escaping), the HTTP answers of the course and the cache file (`device-api.downloads.spec.ts`: options, content type, file name), the type map round trip.
 - Unit: per-device rate limits (`device-api.throttle.spec.ts`: one device over the limit gets 429, another doesn't), the walk-sync cooldown store.
-- Integration (PostGIS): the pairing lifecycle (pending → approve → token once → spent), refusals (unknown/expired/approved codes), the pairing cap (429), the guard with active/revoked/idle tokens and per-route scopes (403 without the scope), owner scoping of the tour list, course and cache file (current details, saved location, found state, a removed cache from the snapshot, parts), 404 without a course service. DI wiring spec for the module slice (incl. `GarminModule` exporting `GarminService`, `CachesModule` exporting `CachesRepository`). The walk sync from a device (statuses, follow-up chain, cooldown) is in `garmin.integration.spec.ts`.
+- Integration (PostGIS): the pairing lifecycle (pending → approve → token once → spent), refusals (unknown/expired/approved codes), the pairing cap (429), the guard with active/revoked/idle tokens and per-route scopes (403 without the scope), owner scoping of the tour list, course, places of the caches and cache file (current details, saved location, found state, a removed cache from the snapshot, parts), 404 without a course service. DI wiring spec for the module slice (incl. `GarminModule` exporting `GarminService`, `CachesModule` exporting `CachesRepository`). The walk sync from a device (statuses, follow-up chain, cooldown) is in `garmin.integration.spec.ts`.
 - E2E (`device-pairing.smoke.spec.ts`): pair through the API as the device does, approve on the Account page, use the device API, revoke.
-- Inventories: `public-inventory.spec.ts` (pair, token) and `machine-auth-inventory.spec.ts` (tours, course.fit, caches.gpx, walks/sync).
+- Inventories: `public-inventory.spec.ts` (pair, token) and `machine-auth-inventory.spec.ts` (tours, course.fit, caches.gpx, places, walks/sync).
 
 ## 7. Other device brands
 
 The integration is not Garmin-specific. A device app for another brand would reuse, unchanged:
 
 - pairing (RFC 8628 user code on a small screen, per-device token, revocation on the Account page — §1);
-- the tour list and its semantics (§2, §3, §4b) and the walk-sync trigger (§4a);
+- the tour list and its semantics (§2, §3, §4b), the places of the caches (§4d) and the walk-sync trigger (§4a);
 - the response rules shaped by the weakest link (small, flat payloads; errors as `200` + status where a relay may drop bodies).
 
 Brand-specific are only: the **course format** (FIT for Garmin, via the optional course service of §4 — another brand would add its format as another `course.<ext>` route, e.g. GPX, behind its own adapter; the cache file of §4c is already plain GPX) and the **activity source** the walk sync imports from (Garmin Connect today, ADR-0052; another brand needs its own source connection). The Account page section is named for Garmin today ("Garmin devices"); it lists every paired device.
