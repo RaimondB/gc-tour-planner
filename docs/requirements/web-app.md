@@ -73,10 +73,13 @@ See [design/frontend.md](../design/frontend.md) and
   and not tile-render success (a cached tile is indistinguishable from being
   online). As an OSM-derived Produced Work the snapshot carries OSM attribution
   when displayed. A snapshot shows one route: when a tour gets a new route the
-  server drops it in the same update; a rename or a share keeps it. A tour
-  without a snapshot gets one on the next online open. Capture is best-effort: it
-  requires the tile host to send CORS headers (else the WebGL canvas is tainted
-  and capture is skipped), it is skipped when the background doesn't arrive in time, and it never blocks the save. [ADR-0028]
+  server drops it in the same update; a rename or a share keeps it. None is
+  made while the map shows another route than the saved one, such as after a
+  replan or opening another tour during the save. A tour without a
+  snapshot gets one on the next online open. Capture is best-effort: it requires
+  the tile host to send CORS headers (else the WebGL canvas is tainted and
+  capture is skipped), it is skipped when the background doesn't arrive in time,
+  and it never blocks the save. [ADR-0028]
 - **FR-W5 (location awareness & follow-mode navigation).** Opt-in current-location
   support ([ADR-0037](../adr/0037-location-awareness-and-follow-mode.md)). A
   "locate me" control turns on a live GPS watch and shows a "you are here" dot +

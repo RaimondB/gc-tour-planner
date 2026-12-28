@@ -19,6 +19,7 @@ import {
   tourDone,
   tourNeedsUpdate,
   type ClusterCandidate,
+  type PlanResult,
   type SavedTourDetail,
   type SavedTourSummary,
 } from "@gctp/shared/tours";
@@ -28,7 +29,6 @@ import {
   listCaches,
   listCachesByIds,
   saveTour,
-  saveTourPreview,
   serverUnavailable,
   updateTour,
 } from "./lib/api.js";
@@ -42,6 +42,7 @@ import {
   TourCacheNotice,
   TourFindStatus,
 } from "./features/tours/TourCacheNotice.js";
+import { storeTourImage } from "./features/tours/tour-image.js";
 import { unavailableById } from "./features/tours/unavailable-caches.js";
 import { useFoundSource } from "./features/auth/use-profile.js";
 import { useFinds } from "./features/finds/FindsProvider.js";
@@ -61,7 +62,6 @@ import {
 } from "./features/planning/drawn-area.js";
 import { downloadGpx } from "./lib/gpx-download.js";
 import { suggestTourName, tourFilename } from "./lib/tour-filename.js";
-import { captureMapSnapshot } from "./lib/map-snapshot.js";
 import { formatMinutes, walkingMinutes } from "./lib/duration.js";
 import {
   useOnline,
@@ -353,6 +353,8 @@ export default function App(): JSX.Element {
   /** Last OSRM /route probe result, rendered as a bright-green polyline. */
   const [testRoute, setTestRoute] = useState<TestRouteResponse | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  /** The route the map draws now, with the user's edits of its legs. */
+  const shownRouteRef = useRef<PlanResult | null>(null);
 
   // ── Current location (opt-in GPS) ────────────────────────────────────
   const location = useLocation();
@@ -589,19 +591,11 @@ export default function App(): JSX.Element {
         // Capture + upload the preview while the map is still mounted (FR-W4).
         // Best-effort: a failed/blocked capture must not fail the save.
         setSaving("preview");
-        let hasPreview = detail.hasPreview;
         const map = mapRef.current;
-        if (map) {
-          const blob = await captureMapSnapshot(map).catch(() => null);
-          if (blob) {
-            try {
-              await saveTourPreview(detail.id, blob);
-              hasPreview = true;
-            } catch {
-              /* tour is saved; the preview is best-effort */
-            }
-          }
-        }
+        const hasPreview =
+          (map !== null &&
+            (await storeTourImage(map, detail, () => shownRouteRef.current))) ||
+          detail.hasPreview;
 
         // Make My Tours deterministic: optimistically upsert the summary +
         // cache the detail, then await the reconcile so the list is correct the
@@ -679,27 +673,28 @@ export default function App(): JSX.Element {
   // Backfill a missing snapshot for a freshly opened tour (saved before FR-W4 or
   // whose capture failed). Online only — offline has no fresh tiles. Once per
   // opening; updates the session's cached `hasPreview`.
-  const withoutPreviewId =
-    openedDetail && !openedDetail.hasPreview && online ? openedDetail.id : null;
+  const withoutPreview =
+    openedDetail && !openedDetail.hasPreview && online ? openedDetail : null;
+  const withoutPreviewId = withoutPreview?.id;
+  const withoutPreviewPlan = withoutPreview?.plan;
   useEffect(() => {
     const map = mapRef.current;
-    if (withoutPreviewId === null || !map) return;
-    const id = withoutPreviewId;
-    let shown = true;
-    void captureMapSnapshot(map, { awaitNextIdle: true }).then((blob) => {
-      // The map may show another route by now.
-      if (!blob || !shown) return;
-      void saveTourPreview(id, blob)
-        .then(() => {
-          markPreviewCaptured(id);
-          return queryClient.invalidateQueries({ queryKey: ["tours"] });
-        })
-        .catch(() => {});
+    if (!withoutPreviewId || !withoutPreviewPlan || !map) return;
+    let current = true;
+    void storeTourImage(
+      map,
+      { id: withoutPreviewId, plan: withoutPreviewPlan },
+      () => (current ? shownRouteRef.current : null),
+      { awaitNextIdle: true },
+    ).then((stored) => {
+      if (!stored) return;
+      markPreviewCaptured(withoutPreviewId);
+      void queryClient.invalidateQueries({ queryKey: ["tours"] });
     });
     return () => {
-      shown = false;
+      current = false;
     };
-  }, [withoutPreviewId, markPreviewCaptured, queryClient]);
+  }, [withoutPreviewId, withoutPreviewPlan, markPreviewCaptured, queryClient]);
 
   // A fresh search (center/radius change) is a new exploration → leave the
   // opened tour. Compared by VALUE against the last search seen, starting from
@@ -1671,6 +1666,13 @@ export default function App(): JSX.Element {
   // it is framed again after one. In a timer, so that StrictMode's first map,
   // which is thrown away, doesn't count.
   const shownTour = walkMode ? null : planResult;
+  // After the map's layers got the route, as effects of children run first.
+  useEffect(() => {
+    shownRouteRef.current = shownTour && applyLegEdits(shownTour, legPicks);
+    return () => {
+      shownRouteRef.current = null;
+    };
+  }, [shownTour, legPicks]);
   useEffect(() => {
     const t = window.setTimeout(() => {
       if (!mapRef.current || !firstTime("framedPlan", shownTour)) return;

@@ -54,14 +54,20 @@ function waitUntilIdle(
  *  - `toBlob` throws `SecurityError` if the WebGL canvas is tainted by a tile
  *    source that didn't send CORS headers (the prod style host must, or the
  *    snapshot is simply skipped and the tour still saves).
+ *  - `onlyIf`, asked just before taking the picture, says no.
  *  - requires `preserveDrawingBuffer: true` on the map (set in MapView).
  */
 export async function captureMapSnapshot(
   map: maplibregl.Map,
-  opts: IdleOpts = {},
+  {
+    onlyIf = () => true,
+    ...idle
+  }: IdleOpts & {
+    onlyIf?: () => boolean;
+  } = {},
 ): Promise<Blob | null> {
   try {
-    if (!(await waitUntilIdle(map, opts))) return null;
+    if (!(await waitUntilIdle(map, idle)) || !onlyIf()) return null;
     return await new Promise<Blob | null>((resolve) => {
       try {
         map.getCanvas().toBlob((blob) => resolve(blob), "image/webp", 0.72);

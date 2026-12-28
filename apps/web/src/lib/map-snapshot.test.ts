@@ -51,6 +51,15 @@ describe("the small image of a tour", () => {
     expect(listening()).toBe(false);
   });
 
+  it("isn't taken when it is no longer wanted once the background is there", async () => {
+    const { map, fire } = fakeMap(false);
+    let wanted = true;
+    const image = captureMapSnapshot(map, { onlyIf: () => wanted });
+    wanted = false;
+    fire("idle");
+    expect(await image).toBeNull();
+  });
+
   it("isn't taken when a part of the background fails", async () => {
     const { map, fire, listening } = fakeMap(false);
     const image = captureMapSnapshot(map);

@@ -5,7 +5,7 @@ import { writeFileSync } from "node:fs";
 import type { Page, TestInfo } from "@playwright/test";
 import { expect, test } from "./account.js";
 import { importBeforeOpening } from "./import-files.js";
-import { look } from "./map-markers.js";
+import { look, openCacheWindow } from "./map-markers.js";
 import { apiOutsidePage } from "./saved-tours.js";
 import { storeBeforeOpening } from "./stored-settings.js";
 
@@ -24,8 +24,11 @@ const AT: Record<string, [number, number]> = {
   GCIMG02: [5.404, 52.3],
   GCIMG03: [5.404, 52.302],
   GCIMG04: [5.4, 52.302],
+  GCIMG05: [5.407, 52.301],
 };
-const CODES = Object.keys(AT);
+/** Not in the tour. */
+const ELSEWHERE = "GCIMG05";
+const CODES = Object.keys(AT).filter((code) => code !== ELSEWHERE);
 const TILES = "https://tile.openstreetmap.org/**";
 const FONTS = "https://demotiles.maplibre.org/font/**";
 const TILE = Buffer.from(
@@ -37,8 +40,9 @@ const gpx = () => `<?xml version="1.0" encoding="utf-8"?>
 <gpx xmlns="http://www.topografix.com/GPX/1/0"
      xmlns:groundspeak="http://www.groundspeak.com/cache/1/0/1">
   <name>GCTP tour image</name>
-  <time>${new Date().toISOString()}</time>${CODES.map(
-    (code, i) => `
+  <time>${new Date().toISOString()}</time>${Object.keys(AT)
+    .map(
+      (code, i) => `
   <wpt lat="${AT[code]![1]}" lon="${AT[code]![0]}">
     <name>${code}</name>
     <groundspeak:cache id="${980 + i}" available="True" archived="False">
@@ -46,7 +50,8 @@ const gpx = () => `<?xml version="1.0" encoding="utf-8"?>
       <groundspeak:type>Traditional Cache</groundspeak:type>
     </groundspeak:cache>
   </wpt>`,
-  ).join("")}
+    )
+    .join("")}
 </gpx>`;
 
 /** A saved tour along all caches; `background.answers` is the map's. */
@@ -99,16 +104,14 @@ const imageStored = (page: Page, id: string) =>
     { timeout: 20_000 },
   );
 
-/** Replan the opened tour without its last cache, and Save changes. */
-async function saveShorter(page: Page, ids: Map<string, number>) {
-  const stats = page.locator(".tour-peek__stats").first();
-  await expect(stats).toContainText(`${CODES.length} caches`, {
-    timeout: 20_000,
-  });
+const shownStats = (page: Page) => page.locator(".tour-peek__stats").first();
+
+/** Replan the opened tour with only its first caches. */
+async function replanWith(page: Page, count: number, ids: Map<string, number>) {
   await page.route(
     "**/api/tours/plan",
     async (r) => {
-      const cacheIds = CODES.slice(0, -1).map((c) => ids.get(c)!);
+      const cacheIds = CODES.slice(0, count).map((c) => ids.get(c)!);
       const response = await r.fetch({
         postData: JSON.stringify({ cacheIds, timePerCacheMinutes: 3 }),
       });
@@ -116,12 +119,23 @@ async function saveShorter(page: Page, ids: Map<string, number>) {
     },
     { times: 1 },
   );
+  const before = await shownStats(page).innerText();
   await page.getByRole("button", { name: "Replan" }).first().click();
-  await expect(stats).not.toContainText(`${CODES.length} caches`, {
+  await expect(shownStats(page)).not.toHaveText(before, { timeout: 20_000 });
+}
+
+/** Replan the opened tour without its last cache, and press Save changes. */
+async function startSavingShorter(page: Page, ids: Map<string, number>) {
+  await expect(shownStats(page)).toContainText(`${CODES.length} caches`, {
     timeout: 20_000,
   });
+  await replanWith(page, CODES.length - 1, ids);
   await look(page, MIDDLE, 15.5);
   await page.getByRole("button", { name: /Save changes/ }).click();
+}
+
+async function saveShorter(page: Page, ids: Map<string, number>) {
+  await startSavingShorter(page, ids);
   await expect(page.getByRole("button", { name: /Saved ✓/ })).toBeVisible({
     timeout: 20_000,
   });
@@ -184,6 +198,72 @@ test("saving a new route ends with its image in My Tours, not the one from befor
   await page.reload();
   await expectStoredImage(page, id);
 });
+
+for (const [what, change] of [
+  [
+    "a replan",
+    (page: Page, ids: Map<string, number>) =>
+      replanWith(page, CODES.length, ids),
+  ],
+  [
+    "another tour opened",
+    async (page: Page) => {
+      const popup = await openCacheWindow(page, ELSEWHERE, AT[ELSEWHERE]!);
+      const before = await shownStats(page).innerText();
+      await popup.getByRole("button", { name: "Open" }).click();
+      await expect(shownStats(page)).not.toHaveText(before);
+    },
+  ],
+] as const)
+  test(`${what} during a slow save doesn't become the image of the saved tour`, async ({
+    page,
+  }, info) => {
+    test.setTimeout(90_000);
+    const { id, ids } = await prepare(page, info);
+    await apiOutsidePage(page, "/tours", "POST", {
+      name: "E2E other tour",
+      plan: await apiOutsidePage(page, "/tours/plan", "POST", {
+        cacheIds: [ELSEWHERE, CODES[1]!].map((c) => ids.get(c)!),
+        timePerCacheMinutes: 3,
+      }),
+    });
+    await page.goto("/tours");
+    await expect(row(page)).toBeVisible({ timeout: 15_000 });
+    const first = imageStored(page, id);
+    await openIt(page);
+    expect((await first).ok()).toBe(true);
+
+    let answer = () => {};
+    const changed = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(`**/api/tours/${id}`, async (r) => {
+      if (r.request().method() !== "PUT") return r.fallback();
+      const response = await r.fetch();
+      await changed;
+      await r.fulfill({ response });
+    });
+    let stored = 0;
+    page.on("request", (r) => {
+      if (r.method() === "PUT" && r.url().endsWith(`/tours/${id}/preview`))
+        stored += 1;
+    });
+    await startSavingShorter(page, ids);
+    await change(page, ids);
+    // Read again once the save is done with the image.
+    const redrawn = page.waitForResponse("**/api/tours/footprints", {
+      timeout: 20_000,
+    });
+    answer();
+    await redrawn;
+    expect(stored).toBe(0);
+    await toMyTours(page);
+    await expect(image(page)).toHaveCount(0);
+
+    const next = imageStored(page, id);
+    await openIt(page);
+    expect((await next).ok()).toBe(true);
+    await toMyTours(page);
+    await expectStoredImage(page, id);
+  });
 
 test("saved while the background hangs: no old image, and the next opening makes one", async ({
   page,

@@ -1309,6 +1309,55 @@ describe("the small image of a saved tour (FR-W4)", () => {
     );
   });
 
+  describe("saving a new route", () => {
+    beforeEach(async () => {
+      updateTour.mockImplementation(async (id, input) => {
+        tours.set(id, tour(id, input.name, input.plan));
+        withoutImage(id);
+        return tours.get(id);
+      });
+      saveTourPreview.mockImplementation(async (id) => {
+        tours.set(id, { ...tours.get(id)!, hasPreview: true });
+      });
+      renderApp();
+      await tapTour(A);
+      await sees("3.0 km");
+      await replanTo(2);
+    });
+
+    it("has its image in My Tours on arrival", async () => {
+      captureMapSnapshot.mockResolvedValue(IMAGE);
+      await click(/Save changes/);
+      await waitFor(() => expect(button(/Saved/)).toBeTruthy());
+      expect(saveTourPreview.mock.calls).toEqual([[A, IMAGE]]);
+      await visit("/tours");
+      await screen.findByText("Tour A");
+      expect(thumbs()).toHaveLength(2);
+    });
+
+    it.each([
+      ["a replan", () => replanTo(4)],
+      ["opening another tour", () => tapTour(B).then(() => sees("5.0 km"))],
+    ])("stores no image of %s during the save", async (_, change) => {
+      const image = answerLater<Blob | null>();
+      captureMapSnapshot.mockReturnValueOnce(image.promise);
+      await click(/Save changes/);
+      await waitFor(() => expect(captureMapSnapshot).toHaveBeenCalled());
+      await change();
+      await act(async () => image.resolve(IMAGE));
+      await waitFor(() => expect(tours.get(A)!.totalMeters).toBe(2000));
+      expect(saveTourPreview).not.toHaveBeenCalled();
+
+      captureMapSnapshot.mockResolvedValue(IMAGE);
+      await visit("/tours");
+      await inRow("Tour A", /^Open/);
+      await sees("2.0 km");
+      await waitFor(() =>
+        expect(saveTourPreview.mock.calls).toEqual([[A, IMAGE]]),
+      );
+    });
+  });
+
   it("isn't made of a route that replaced the saved one on the map meanwhile", async () => {
     withoutImage(A);
     const image = answerLater<Blob | null>();

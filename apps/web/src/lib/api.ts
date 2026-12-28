@@ -653,7 +653,8 @@ export async function renameTour(
 /**
  * Overwrite an existing tour in place with a re-planned / edited route
  * (FR-P2.4). Same body shape as {@link saveTour}; the server re-derives the
- * snapshot and preserves the tour's share link + thumbnail.
+ * snapshot, preserves the tour's share link and drops the thumbnail, which shows
+ * the old route.
  */
 export async function updateTour(
   id: string,
