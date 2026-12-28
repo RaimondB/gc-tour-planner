@@ -1,10 +1,47 @@
 # Security testing
 
-How we penetration-test gc-tour-planner, and the **go/no-go gates** that must be
+The [questions about misuse](#questions-about-misuse) that a change has to answer, how
+we penetration-test gc-tour-planner, and the **go/no-go gates** that must be
 green before we remove a Cloudflare protection layer. Read alongside
 [ADR-0023](../adr/0023-staged-cloudflare-access-tunnel-removal.md) (why), [ADR-0021](../adr/0021-auth-and-session-strategy.md)
 (auth contract), and [auth-and-sharing.md](../design/auth-and-sharing.md) (the
 normative public-endpoint inventory).
+
+## Questions about misuse
+
+This is the only place that defines them. They apply when the changed files touch
+one of these:
+
+- login, accounts or paired devices
+- an address that works without signing in, or that a program calls
+- an upload
+- a costly calculation, such as finding clusters or planning a tour
+- stored personal data
+- the setup: `infra/`, the workflows on GitHub, the scripts that start or deploy a stack
+
+A change that touches none of them, such as most web-only changes, skips them.
+
+1. **What if I do this first, in someone else's name?** For example: sign up with their
+   address, send their id, or use a code or link meant for them before they do.
+2. **What if I do this a thousand times, or with the largest input?** Does the rest of the
+   site keep answering, and where does it stop me?
+3. **What do I see as another account, or without one?** Also when I change something, or
+   only learn that it exists.
+
+**Who answers them:** the brief says whether they apply. The reviewer decides it again,
+from the changed files, and tries each question on the dev stack as someone who wants to
+misuse the change. They report every answer, also when all is well: what they did and
+what the app did.
+
+- **Another account:** sign up two on the dev stack and use the API with the session of each.
+- **Without an account:** the dev stack answers a request without a session as its dev
+  user. So look in the code whether the address is `@Public()`, and what its guard refuses.
+- **A thousand times:** send them only to the worktree's own dev stack, and take the
+  [test lock](testing.md#e2e-tests--playwright) first.
+
+**A weakness that production still has goes to the owner privately.** It never goes into a
+PR, a commit, a test name or another file of this public repo. The fix describes what the
+app does, not what was possible before.
 
 ## Why this exists
 
@@ -176,7 +213,9 @@ tripping CF abuse protection):
 
 ## Findings handling
 
-- Keep the findings report **out of the repo** if it contains live-prod specifics.
+- A finding that production still has goes to the owner privately, as with the
+  [questions about misuse](#questions-about-misuse). Keep every findings report **out of
+  the repo**.
 - Each finding → a follow-up fix PR (one per Gate item; don't fold fixes into the
   harness PR) or a written accepted-risk note.
 - Re-run `scripts/pentest/run-all.sh` after each fix; a Gate flips only when its items
