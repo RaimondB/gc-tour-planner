@@ -60,6 +60,13 @@ function perDevice(limit: number) {
   };
 }
 
+/** An option that is on unless the device sends `0`; only `0` and `1` are known. */
+function onUnlessZero(value: string | undefined, name: string): boolean {
+  if (value !== undefined && value !== "0" && value !== "1")
+    throw new BadRequestException(`Invalid ${name} switch`);
+  return value !== "0";
+}
+
 /**
  * Compact device API (FR-D2, ADR-0043 §5), reached through the edge path bypass
  * for `/api/device/*`. Bearer device token, no session — `@MachineAuth()` + the
@@ -155,6 +162,13 @@ export class DeviceApiController {
     summary:
       "Device: the tour as a native FIT course (caches as course points)",
   })
+  @ApiQuery({
+    name: "c",
+    required: false,
+    description:
+      "`0`: without course points, for a device that already holds all the tour's caches as geocaches (default: one per cache).",
+  })
+  @ApiResponse({ status: 400, description: "`c` is not 0 or 1." })
   @ApiResponse({
     status: 404,
     description: "Unknown tour, or no course service configured.",
@@ -167,8 +181,13 @@ export class DeviceApiController {
     @CurrentDevice() device: DeviceActor,
     @Param("id", new ParseUUIDPipe()) id: string,
     @Res() res: Response,
+    @Query("c") coursePointsParam?: string,
   ): Promise<void> {
-    const fit = await this.tours.courseFit(device.userId, id);
+    const fit = await this.tours.courseFit(
+      device.userId,
+      id,
+      onUnlessZero(coursePointsParam, "course points"),
+    );
     res.type("application/vnd.ant.fit").send(fit);
   }
 
@@ -210,13 +229,11 @@ export class DeviceApiController {
   ): Promise<void> {
     const part = Devices.DeviceCachePartIndex.safeParse(partParam ?? "0");
     if (!part.success) throw new BadRequestException("Invalid part");
-    if (hintsParam !== undefined && hintsParam !== "0" && hintsParam !== "1")
-      throw new BadRequestException("Invalid hints switch");
     const gpx = await this.tours.cachesGpx(
       device.userId,
       id,
       part.data,
-      hintsParam !== "0",
+      onUnlessZero(hintsParam, "hints"),
     );
     // A device that names the stored file after it could replace the tour's
     // earlier file instead of adding a copy (ADR-0059).
