@@ -191,9 +191,8 @@ describe("the setup files", () => {
     ).toEqual([]);
   });
 
-  it("publish only the database and the routing service of a deployment", () => {
+  it("publish only the routing service of a deployment", () => {
     expect(publishedPorts(read(COMPOSE)).map(({ port }) => port)).toEqual([
-      '"127.0.0.1:${POSTGRES_PORT}:5432"',
       '"127.0.0.1:${OSRM_PORT}:5000"',
     ]);
   });

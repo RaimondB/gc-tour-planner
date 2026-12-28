@@ -48,7 +48,7 @@ dedicated Cloudflare Tunnel.**
 - **No host ports** are published for any gctp service. The tunnel's outbound
   connection to the Cloudflare edge is the _only_ ingress; `gctp_default` keeps
   egress (NAT) so `cloudflared` can dial out.
-  *Correction (December 2026):* two services are the exception. Routing publishes its port on `127.0.0.1` only, for the dev stacks and the map data refresh on the same host, and Postgres does the same for database backups made on the host.
+  *Correction (December 2026):* the routing service is the one exception. It publishes its port on `127.0.0.1` only, for the dev stacks and the map data refresh on the same host.
 - **TLS terminates at the Cloudflare edge.** No on-box certificate is needed.
 - **All access goes through Cloudflare**, including from the local network, so
   every client passes Cloudflare Access. There is intentionally no

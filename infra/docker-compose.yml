@@ -20,9 +20,8 @@ name: gctp
 #     (pre-auth) API. The only ingress is the
 #     cloudflared tunnel below; this bridge still has egress (NAT) so
 #     cloudflared can dial out to the Cloudflare edge.
-#   - Published ports: only postgres and osrm, on 127.0.0.1, so for programs on
-#     the host itself. A unit test checks this
-#     (apps/api/test/setup-files.spec.ts).
+#   - Published ports: only osrm, on 127.0.0.1, so for programs on the host
+#     itself. A unit test checks this (apps/api/test/setup-files.spec.ts).
 networks:
   default:
 
@@ -50,9 +49,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - pgdata:/var/lib/postgresql/data
-    ports:
-      # For database backups made on the host.
-      - "127.0.0.1:${POSTGRES_PORT}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s

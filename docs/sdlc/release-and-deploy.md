@@ -60,7 +60,7 @@ The dev stack runs in its own compose project with its own state. The one delibe
 | ------------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------- |
 | Compose project    | `gctp`                                                                                                         | `gctp-dev`                                                           | no                  |
 | Compose file       | `infra/docker-compose.yml`                                                                                     | `infra/docker-compose.dev.yml`                                       | no                  |
-| Postgres host port | `127.0.0.1:5432`                                                                                               | `127.0.0.1:15432`                                                    | no                  |
+| Postgres host port | none (only the containers of the stack reach it)                                                               | `127.0.0.1:15432`                                                    | no                  |
 | Valkey host port   | none (only the containers of the stack reach it)                                                               | `127.0.0.1:16379`                                                    | no                  |
 | OSRM               | container, port 5000                                                                                           | **same container** via host:5000                                     | **YES (read-only)** |
 | API host port      | none (only `web` nginx reaches it)                                                                             | 3030                                                                 | no                  |
@@ -81,7 +81,7 @@ For the full container-shape stack (api + web also in compose), use the producti
 
 Three tiers, each with a clear owner and a clear source. A deployed stack is
 isolated on its own Docker network behind a **dedicated Cloudflare Tunnel** with
-**Cloudflare Access** in front ([ADR-0015](../adr/0015-isolated-network-dedicated-cloudflare-tunnel.md)); the only published ports are for [programs on the host itself](#which-ports-are-open), and `web` (nginx) is the single same-origin edge that serves the SPA and reverse-proxies `/api/*` → `api:3000`.
+**Cloudflare Access** in front ([ADR-0015](../adr/0015-isolated-network-dedicated-cloudflare-tunnel.md)); the only published port is for [programs on the host itself](#which-ports-are-open), and `web` (nginx) is the single same-origin edge that serves the SPA and reverse-proxies `/api/*` → `api:3000`.
 
 | Tier     | Where                                          | Source                                              | Validated by                                      |
 | -------- | ---------------------------------------------- | --------------------------------------------------- | ------------------------------------------------- |
@@ -98,7 +98,7 @@ The path for any change:
 5. **prod** — prod tracks `main` on a separate host; promote **manually** after the merge. On the prod host:
    - `git checkout main && git pull --ff-only` — prod must sit exactly on `main`; if `--ff-only` refuses, the checkout drifted (don't force — investigate).
    - The API starts only with a database password of your own, not with the one in `infra/.env.example` ([how to change it](#changing-the-database-password)).
-   - `POSTGRES_PORT` and `OSRM_PORT` in `infra/.env` hold only a number ([how to check](#which-ports-are-open)).
+   - `OSRM_PORT` in `infra/.env` holds only a number ([how to check](#which-ports-are-open)).
    - In `infra/`: `docker compose pull postgres valkey cloudflared` and `docker compose build --pull`. The first gets the current builds of the ready-made images, the second also those that our own images are built on. **Never a plain `docker compose pull`:** that also gets a newer routing image, which may not accept the map data prepared by the old one.
    - `docker compose up -d`, then tail logs to confirm health + tunnel registration.
 
@@ -182,27 +182,26 @@ Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architect
 
 ## Which ports are open
 
-On UAT and prod, people reach the app only through the Cloudflare Tunnel. The stack publishes two ports, both on `127.0.0.1`: programs on the host reach them, other computers don't.
+On UAT and prod, people reach the app only through the Cloudflare Tunnel. The stack publishes one port, on `127.0.0.1`: programs on the host reach it, other computers don't.
 
-| Service                             | On the host                            | For                                                                                |
-| ----------------------------------- | -------------------------------------- | ---------------------------------------------------------------------------------- |
-| `postgres`                          | `127.0.0.1:5432` (`POSTGRES_PORT`)     | database backups made on the host                                                  |
-| `osrm`                              | `127.0.0.1:5000` (`OSRM_PORT`)         | the dev stacks on the same host, and [the map data refresh](#osm-data-refresh)     |
-| `valkey`, `solver`, `api`, `web`    | none                                   | the containers reach each other over the stack's own network                       |
+| Service                                      | On the host                        | For                                                                                |
+| -------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------- |
+| `osrm`                                       | `127.0.0.1:5000` (`OSRM_PORT`)     | the dev stacks on the same host, and [the map data refresh](#osm-data-refresh)     |
+| `postgres`, `valkey`, `solver`, `api`, `web` | none                               | the containers reach each other over the stack's own network                       |
 
 The dev stack's Postgres and Valkey are on `127.0.0.1` too. A unit test checks that every port in the compose files is (`apps/api/test/setup-files.spec.ts`).
 
-**Opening the database from another computer:** through an SSH tunnel. Run `ssh -L 5433:127.0.0.1:5432 <user>@<host>` there and leave it open; the database is then at `localhost:5433` on that computer.
+**Opening the database:** in `infra/` on the host, `docker compose exec postgres sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`. Backups are made in the container too, with `docker compose exec -T postgres pg_dump`.
 
-**Only a number in the settings.** The compose file puts `127.0.0.1:` in front of `POSTGRES_PORT` and `OSRM_PORT`. When a value in `infra/.env` starts with it too, compose refuses every command (`invalid IP address`) and changes nothing. To check: `grep -n '127.0.0.1:' infra/.env`. Take `127.0.0.1:` out of those two values.
+**Only a number in `OSRM_PORT`.** The compose file puts `127.0.0.1:` in front. When the value in `infra/.env` starts with it too, compose refuses the command (`invalid IP address`) and changes nothing. To check: `grep '^OSRM_PORT=' infra/.env` shows a number and nothing else. Lines with `POSTGRES_PORT`, `VALKEY_PORT` or `SOLVER_PORT` do nothing any more and can stay.
 
-**When a port in the compose file changes** (once, for the change of December 2026): prod gets it with the usual `docker compose up -d`. On UAT it is done by hand, with the owner's OK, because `pnpm uat` doesn't touch these services. First update the main folder to the `main` that has the change and check the settings as above. Then run in `infra/`; the app is away for a short while:
+**When a port in the compose file changes** (once, for the change of December 2026): prod gets it with the usual `docker compose up -d`. On UAT it is done by hand, with the owner's OK, because `pnpm uat` doesn't touch these services. First update the main folder to the `main` that has the change and check `OSRM_PORT` as above. Then run in `infra/`; the app is away for a short while:
 
 1. `docker compose up -d --no-deps --no-build --pull never postgres valkey osrm solver`
 2. `docker compose restart api jobs`
 3. `docker compose restart web`
 
-The data stays. In `docker compose ps` only `postgres` and `osrm` then have a port with an address in front, `127.0.0.1:`. `VALKEY_PORT` and `SOLVER_PORT` in `infra/.env` do nothing any more and can go.
+The data stays. In `docker compose ps` only `osrm` then has a port with an address in front, `127.0.0.1:`.
 
 ## Changing the database password
 
