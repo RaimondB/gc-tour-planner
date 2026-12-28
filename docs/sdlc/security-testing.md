@@ -22,7 +22,8 @@ one of these:
 A change that touches none of them, such as most web-only changes, skips them.
 
 1. **What if I do this first, in someone else's name?** For example: sign up with their
-   address, send their id, or use a code or link meant for them before they do.
+   address, send their id, or use a code or link meant for them before they do. And what
+   do I still have once the real owner arrives?
 2. **What if I do this a thousand times, or with the largest input?** Does the rest of the
    site keep answering, and where does it stop me?
 3. **What do I see as another account, or without one?** Also when I change something, or
@@ -31,7 +32,8 @@ A change that touches none of them, such as most web-only changes, skips them.
 **Who answers them:** the brief says whether they apply. The reviewer decides it again,
 from the changed files, and tries each question on the dev stack as someone who wants to
 misuse the change. They report every answer, also when all is well: what they did and
-what the app did.
+what the app did. A [Low](testing.md#how-much-review-a-change-needs) change has no brief
+and no separate reviewer: there the builder does all this and puts the answers in the PR.
 
 - **Another account:** sign up two on the dev stack and use the API with the session of each.
 - **Without an account:** the dev stack answers a request without a session as its dev
@@ -104,12 +106,10 @@ scripts/pentest/up.sh            # start it; --run also runs every check
 scripts/pentest/down.sh --wipe   # remove it with its data
 ```
 
-`up.sh` runs this, and `down.sh` the same with `down`:
-
-```bash
-docker compose -p gctp-attack -f infra/docker-compose.yml \
-  -f infra/docker-compose.pentest.yml --env-file infra/pentest.env.example up --build -d
-```
+Start it only with `up.sh`, not with a `docker compose` command of your own: the checks
+refuse a stack that `up.sh` didn't start. It always uses the Docker of this computer, and
+no variable of your shell reaches the stack. All worktrees share the one stack, so
+`up.sh` replaces what another worktree left there.
 
 The override ([`infra/docker-compose.pentest.yml`](../../infra/docker-compose.pentest.yml)):
 
@@ -122,8 +122,8 @@ The override ([`infra/docker-compose.pentest.yml`](../../infra/docker-compose.pe
 - **sets `TRUST_CF_CONNECTING_IP=0`**, as any deployment without the Tunnel does,
 - **sets `NODE_ENV=uat`**; the images say `production` (see [two config passes](#two-config-passes)).
 
-The settings are in [`infra/pentest.env.example`](../../infra/pentest.env.example). To
-change one, copy it to `infra/pentest.env` (git-ignored), which the scripts then use.
+The settings are in [`infra/pentest.env.example`](../../infra/pentest.env.example), and
+no other file is read. To try another value, change it there and don't commit that.
 
 Two first-boot gotchas:
 
@@ -159,8 +159,13 @@ Free/OSS, run-not-bundled (so no GPL dependency-licensing concern):
 ## Run the scripted checks
 
 ```bash
-scripts/pentest/run-all.sh
+scripts/pentest/up.sh --run
 ```
+
+This starts the stack from your worktree and tests it in one turn, so no other worktree
+can replace the stack in between. The result names the commit it tested.
+`scripts/pentest/run-all.sh` runs the checks again on the stack that is there now, and
+warns when that was made from another commit than your worktree's.
 
 **When:**
 
@@ -170,7 +175,7 @@ scripts/pentest/run-all.sh
 
 **Where:** only on this computer, against the attack stack. Never against UAT or
 production: the checks make accounts, fill limits and try to break in. The scripts refuse
-an address that isn't on this computer. They take the
+every other address, also a dev stack's. They take the
 [test lock](testing.md#e2e-tests--playwright) themselves, so start them without it.
 
 Seeds two tenants (A, B) with cross-tenant cache data, then runs every check.
@@ -228,5 +233,5 @@ tripping CF abuse protection):
   the repo**.
 - Each finding → a follow-up fix PR (one per Gate item; don't fold fixes into the
   harness PR) or a written accepted-risk note.
-- Re-run `scripts/pentest/run-all.sh` after each fix; a Gate flips only when its items
+- Run `scripts/pentest/up.sh --run` again after each fix; a Gate flips only when its items
   are green **and** the ZAP/sqlmap passes are clean.

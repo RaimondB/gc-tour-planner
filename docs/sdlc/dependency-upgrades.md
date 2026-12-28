@@ -17,7 +17,11 @@ It is a separate [High](testing.md#how-much-review-a-change-needs) change, never
 1. Copies the update to an own `claude/` branch in an own worktree, so that all checks run before the push. The Dependabot PR closes once `main` has the versions.
 2. Checks the licences of the changed packages by hand, transitive ones too (step 4 of the [checklist](#per-cluster-checklist)).
 3. Runs [`pnpm verify`](testing.md#before-every-push-pnpm-verify) and all browser tests. When something fails, takes the update that causes it out and lists it in the PR as held back.
-4. Adds `docker compose build --pull` to the steps for the next upgrade. The Node image names only a major version (`node:22-…`), so no PR announces a newer one; `--pull` fetches it. The [steps for prod](release-and-deploy.md#environments--promotion) have it already. `pnpm uat deploy` doesn't fetch newer images, so on UAT it is a step by hand, with the owner's OK. Don't run it in a worktree: it can replace the images UAT uses.
+4. Adds two commands to the steps for the next upgrade, for images that name only a major version, so no PR announces a newer one:
+   - `docker compose build --pull` for Node (`node:22-…`), which our own images are built on.
+   - `docker compose pull postgres valkey cloudflared` for the ready-made images, such as Valkey (`valkey:8`). Name them as here: without names it also gets a newer OSRM.
+
+   The [steps for prod](release-and-deploy.md#environments--promotion) have both already. `pnpm uat deploy` does neither, so on UAT both are steps by hand, with the owner's OK. Don't run them in a worktree: they can replace the images UAT uses.
 
 **Security updates** don't wait for the 1st. GitHub opens a PR for each as soon as it knows of a weakness, also when the fix is a major version. [Triage](#triage-not-every-advisory-needs-a-code-change) it right away.
 
