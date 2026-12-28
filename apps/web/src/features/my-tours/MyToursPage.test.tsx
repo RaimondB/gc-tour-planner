@@ -10,6 +10,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { JSX, ReactNode } from "react";
@@ -87,12 +88,16 @@ const TOUR = {
 const listTours = vi.fn();
 const fetchWalkOutings = vi.fn();
 const getTour = vi.fn();
+/** Everything the page asks the server to change about a tour. */
+const change = vi.fn();
 vi.mock("../../lib/api.js", () => ({
   listTours: () => listTours(),
   fetchWalkOutings: () => fetchWalkOutings(),
   getTour: (id: string) => getTour(id),
-  deleteTour: vi.fn(),
-  renameTour: vi.fn(),
+  deleteTour: (id: string) => change("delete", id),
+  renameTour: (id: string, name: string) => change("rename", id, name),
+  shareTour: (id: string) => change("share", id),
+  unshareTour: (id: string) => change("unshare", id),
   tourPreviewUrl: (id: string) => `/api/tours/${id}/preview`,
 }));
 
@@ -282,6 +287,68 @@ describe("MyToursPage", () => {
     ).toBe(true);
     // Offline → no cache-warming prefetch.
     expect(getTour).not.toHaveBeenCalled();
+  });
+
+  describe("a change that fails says so in that tour", () => {
+    const SHARED = {
+      ...TOUR,
+      id: "55555555-5555-5555-5555-555555555555",
+      name: "Shared loop",
+      isShared: true,
+    };
+    const cardOf = (name: string) =>
+      within(screen.getByText(name).closest("li")!);
+
+    beforeEach(() => {
+      listTours.mockResolvedValue([TOUR, SHARED]);
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      vi.spyOn(window, "prompt").mockReturnValue("Another name");
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ["Delete Forest loop", "Couldn’t delete this tour. Try again."],
+      ["Rename Forest loop", "Couldn’t rename this tour. Try again."],
+      ["Share Forest loop", "Couldn’t share this tour. Try again."],
+      [
+        "Copy share link for Shared loop",
+        "Couldn’t share this tour. Try again.",
+      ],
+      [
+        "Stop sharing Shared loop",
+        "Couldn’t stop sharing this tour. Try again.",
+      ],
+    ])("%s", async (button, message) => {
+      change.mockRejectedValue(new TypeError("no connection"));
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: button }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(message);
+      const name = button.includes("Forest") ? "Forest loop" : "Shared loop";
+      expect(cardOf(name).getByRole("alert")).toBe(alert);
+      expect(tourDeleted).not.toHaveBeenCalled();
+      expect(tourRenamed).not.toHaveBeenCalled();
+    });
+
+    it("goes away at the next try, and shows one failure at a time", async () => {
+      change.mockRejectedValue(new TypeError("no connection"));
+      renderPage();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Delete Forest loop" }),
+      );
+      await screen.findByRole("alert");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Stop sharing Shared loop" }),
+      );
+      await cardOf("Shared loop").findByRole("alert");
+      expect(cardOf("Forest loop").queryByRole("alert")).toBeNull();
+
+      change.mockResolvedValue(undefined);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Stop sharing Shared loop" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    });
   });
 
   it("opens a tour via the session, then navigates to the planner (no router state)", async () => {

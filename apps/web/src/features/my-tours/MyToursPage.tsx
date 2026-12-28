@@ -188,9 +188,18 @@ export function MyToursPage(): JSX.Element {
     }
   }, [online, tours]);
 
+  /** The change that failed last, shown in its tour until the next one. */
+  const [failed, setFailed] = useState<{ id: string; text: string } | null>(
+    null,
+  );
+  const clearFailed = () => setFailed(null);
+
   const renameMutation = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) =>
       renameTour(id, name),
+    onMutate: clearFailed,
+    onError: (_, { id }) =>
+      setFailed({ id, text: "Couldn’t rename this tour. Try again." }),
     onSuccess: (renamed) => {
       tourRenamed(renamed.id, renamed.name);
       void qc.invalidateQueries({ queryKey: TOURS_KEY });
@@ -199,6 +208,9 @@ export function MyToursPage(): JSX.Element {
 
   const deleteMutation = useMutation({
     mutationFn: (id: string) => deleteTour(id),
+    onMutate: clearFailed,
+    onError: (_, id) =>
+      setFailed({ id, text: "Couldn’t delete this tour. Try again." }),
     onSuccess: (_, id) => {
       tourDeleted(id);
       void qc.invalidateQueries({ queryKey: TOURS_KEY });
@@ -212,6 +224,9 @@ export function MyToursPage(): JSX.Element {
   // current origin so the server never needs to know its public hostname.
   const shareMutation = useMutation({
     mutationFn: (id: string) => shareTour(id),
+    onMutate: clearFailed,
+    onError: (_, id) =>
+      setFailed({ id, text: "Couldn’t share this tour. Try again." }),
     onSuccess: async (res) => {
       await copyShareLink(`${window.location.origin}${res.path}`);
       void qc.invalidateQueries({ queryKey: TOURS_KEY });
@@ -220,6 +235,9 @@ export function MyToursPage(): JSX.Element {
 
   const unshareMutation = useMutation({
     mutationFn: (id: string) => unshareTour(id),
+    onMutate: clearFailed,
+    onError: (_, id) =>
+      setFailed({ id, text: "Couldn’t stop sharing this tour. Try again." }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: TOURS_KEY }),
   });
 
@@ -428,6 +446,11 @@ export function MyToursPage(): JSX.Element {
                     <span className="tours-list__outing">
                       Last walk: {outingLine(outingOf.get(tour.id)!)}
                     </span>
+                  )}
+                  {failed?.id === tour.id && (
+                    <p className="auth-error" role="alert">
+                      {failed.text}
+                    </p>
                   )}
                 </div>
                 <div className="tours-list__actions">
