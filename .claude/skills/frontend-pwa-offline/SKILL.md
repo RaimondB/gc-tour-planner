@@ -64,6 +64,10 @@ Each rule below is a real incident that cost UAT round-trips.
   `pnpm --filter @gctp/web check:pwa [waitMs] [single|twice|waiting-on-load|hard-refresh|first-visit]`
   (real SW in Chromium, stub API: saved-tours fresh online + cached offline,
   update → Reload reloads), or preview + DevTools → Network → Offline.
+- **A saved map (FR-W9, [ADR-0061](../../../docs/adr/0061-saved-map-for-offline-use.md))
+  is laid over the usual map; never `setStyle`.** Its files in `public/map-symbols/`
+  have a version in the folder name: change one, make a new folder. OpenFreeMap's
+  limits (3,000 tiles, 50 MB, 4 requests, started by the user) are part of its terms.
 - **Stored data belongs to an account (FR-P6).** Store through
   `lib/account-storage.ts` (`useAccountState`), never `localStorage` directly;
   a guard test fails otherwise. A runtime cache with account data needs the

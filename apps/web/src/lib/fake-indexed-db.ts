@@ -25,6 +25,7 @@ interface FakeRequest {
 }
 interface FakeTransaction {
   objectStore: () => unknown;
+  error?: DOMException;
   oncomplete?: () => void;
   onabort?: () => void;
 }
@@ -87,6 +88,7 @@ function transaction(
   const askPut = (run: () => unknown): FakeRequest => {
     if (!isFull()) return ask(run);
     aborted = true;
+    tx.error = new DOMException("No room", "QuotaExceededError");
     queueMicrotask(() => tx.onabort?.());
     return {};
   };

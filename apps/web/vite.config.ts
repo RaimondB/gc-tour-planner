@@ -97,7 +97,8 @@ export default defineConfig({
         share_target: SHARE_TARGET,
       },
       workbox: {
-        globPatterns: ["**/*.{js,css,html,svg,png,ico,webp,woff2}"],
+        // json: the list of the saved map's symbols (`public/map-symbols`).
+        globPatterns: ["**/*.{js,css,html,svg,png,ico,webp,woff2,json}"],
         // Loaded into the generated SW; handles only POST /share-target.
         importScripts: [SHARE_TARGET_SW],
         // Take control of the open page as soon as a new SW activates. Without
@@ -211,7 +212,8 @@ export default defineConfig({
           // NB: map tiles are deliberately NOT cached by the SW. OSM's tile
           // usage policy forbids downloading tiles for offline use, and a
           // self-hosted style would be a per-deployment choice. Offline, the
-          // tour is drawn over what the browser still has (FR-W3).
+          // tour is drawn over what the browser still has (FR-W3), or over the
+          // map the user saved with it (FR-W9, IndexedDB).
         ],
       },
       // Keep the SW out of `pnpm dev` so a stale precache never masks hot reload.
