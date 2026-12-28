@@ -259,6 +259,22 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     });
   });
 
+  it("gives no token for an approved code collected after it expired", async () => {
+    const p = await pairing.start({});
+    await pairing.approve(
+      ownerId,
+      { userCode: p.userCode, name: "Collected late" },
+      undefined,
+    );
+    const afterExpiry = new Date(Date.now() + 11 * 60_000);
+    expect(
+      await pairing.poll({ deviceCode: p.deviceCode }, afterExpiry),
+    ).toEqual({ status: "expired" });
+    expect(
+      (await pairing.list(ownerId)).some((d) => d.name === "Collected late"),
+    ).toBe(false);
+  });
+
   it("the guard accepts an active token, then refuses it once revoked", async () => {
     const token = await pairDevice(ownerId, "GPSMAP 67i");
     const ok = contextWith(`Bearer ${token}`);

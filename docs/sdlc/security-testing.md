@@ -96,47 +96,43 @@ Everything in Gate 1, plus:
 
 ## Stand up the target
 
-An isolated compose project on fresh volumes — never shares with dev/UAT:
+The **attack stack**: an isolated compose project, `gctp-attack`, on fresh volumes. It
+never shares anything with dev/UAT.
 
 ```bash
-cd infra
-cp pentest.env.example pentest.env
-docker compose -p gctp-pentest \
-  -f docker-compose.yml -f docker-compose.pentest.yml --env-file pentest.env \
-  up --build -d
+scripts/pentest/up.sh            # start it; --run also runs every check
+scripts/pentest/down.sh --wipe   # remove it with its data
+```
+
+`up.sh` runs this, and `down.sh` the same with `down`:
+
+```bash
+docker compose -p gctp-attack -f infra/docker-compose.yml \
+  -f infra/docker-compose.pentest.yml --env-file infra/pentest.env.example up --build -d
 ```
 
 The override ([`infra/docker-compose.pentest.yml`](../../infra/docker-compose.pentest.yml)):
 
 - **drops `cloudflared`** (disabled via an unselected profile),
-- **publishes `web` → `127.0.0.1:18080`** so a scanner hits the real same-origin
-  `nginx → api` path directly (the no-CF shape),
+- **publishes `web` → `127.0.0.1:18081`**, its only port, so a scanner hits the real
+  same-origin `nginx → api` path directly (the no-CF shape),
+- **replaces OSRM by the fake routing service** of the browser tests on GitHub
+  ([ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)): straight lines, so there is no map
+  data to download or prepare. The landuse import doesn't run either,
 - **sets `TRUST_CF_CONNECTING_IP=0`**, as any deployment without the Tunnel does,
-- **sets `NODE_ENV=uat`**; the images say `production` (see [two config passes](#two-config-passes)),
+- **sets `NODE_ENV=uat`**; the images say `production` (see [two config passes](#two-config-passes)).
 
-`pentest.env` shifts the port that osrm publishes on this machine, so the stack can
-run beside a dev/UAT stack. Postgres, Valkey and the solver publish none.
+The settings are in [`infra/pentest.env.example`](../../infra/pentest.env.example). To
+change one, copy it to `infra/pentest.env` (git-ignored), which the scripts then use.
 
-First boot preprocesses an OSRM extract; pick the **smallest** `OSRM_REGION` in
-`pentest.env` (the security surface barely uses routing). The api depends on
-osrm being healthy, so it boots once OSRM finishes (~minutes for a small region).
-Landuse import runs in parallel and is not needed for the test.
-
-Target origin: **`http://127.0.0.1:18080`**. Two first-boot gotchas:
+Two first-boot gotchas:
 
 - **`migrate` can lose a race on a cold volume.** On the very first boot Postgres
   briefly accepts then restarts during cluster init; the one-shot `migrate`
   (`restart: "no"`) may hit `ECONNREFUSED` and exit 1, which leaves `api`/`web`/`jobs`
-  in `Created`. Just re-run `up -d` — Postgres is healthy by then and migrate succeeds.
-- **The published port must be free on the host.** `web` binds `127.0.0.1:18080`; if a
-  host service already holds it, `web` fails to bind. Change the port in the override if
-  needed.
-
-Teardown wipes everything:
-
-```bash
-docker compose -p gctp-pentest -f docker-compose.yml -f docker-compose.pentest.yml down -v
-```
+  in `Created`. Just start it again — Postgres is healthy by then and migrate succeeds.
+- **The published port must be free on the host.** If a host service already holds it,
+  `web` fails to bind. Change the port in the override and in `scripts/pentest/target.sh`.
 
 ### Two config passes
 
@@ -163,9 +159,19 @@ Free/OSS, run-not-bundled (so no GPL dependency-licensing concern):
 ## Run the scripted checks
 
 ```bash
-cd scripts/pentest
-BASE_URL=http://127.0.0.1:18080 ./run-all.sh
+scripts/pentest/run-all.sh
 ```
+
+**When:**
+
+- for a change to login, to an address that works without signing in or that a program
+  calls, or to the setup. `pnpm verify` doesn't include them: paste the result in the PR,
+- before a production upgrade, on the version that production gets.
+
+**Where:** only on this computer, against the attack stack. Never against UAT or
+production: the checks make accounts, fill limits and try to break in. The scripts refuse
+an address that isn't on this computer. They take the
+[test lock](testing.md#e2e-tests--playwright) themselves, so start them without it.
 
 Seeds two tenants (A, B) with cross-tenant cache data, then runs every check.
 `PASS` = the app behaved securely; `FAIL (finding)` = a defence failed open. The
@@ -183,6 +189,10 @@ runner exits non-zero if any finding fired. Map each finding to its Gate item.
 | CSRF double-submit | scripted | `check-csrf.sh` |
 | Session fixation / replay | scripted | `check-session.sh` |
 | Headers / cookies / CORS | scripted | `check-headers.sh` + production-config pass |
+| Internal addresses closed from outside | scripted; the web server's rule also in `web-server.integration.spec.ts` | `check-internal.sh` |
+| Paired devices: access ends when disconnected | scripted | `check-devices.sh` |
+| Paired devices: a pairing and an unused device expire | integration test: 10 minutes and 180 days are too long to wait for | `devices.integration.spec.ts` |
+| Uploads: the site answers during a large zip; 100 files an hour | scripted | `check-upload.sh` |
 | GPX XXE / XML-bomb | manual payloads vs `scripts/pentest/fixtures/*.gpx` | ZAP / curl |
 | SQL injection | scripted ZAP active scan (SQLi rules) on `GET /caches` filters + `POST /tours/clusters` body; `sqlmap` for deeper coverage | `zap-sqli.sh` / sqlmap |
 | Broad active scan | authenticated ZAP context + nuclei | ZAP / nuclei |
