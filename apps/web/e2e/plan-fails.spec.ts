@@ -144,7 +144,9 @@ for (const [device, use] of [
 
       // The connection goes and comes back: only the user tries again.
       await page.context().setOffline(true);
-      await expect(page.locator(".offline-banner")).toBeInViewport();
+      await expect(page.locator(".offline-banner")).toBeInViewport({
+        timeout: 20_000,
+      });
       await page.context().setOffline(false);
       await expect(page.locator(".offline-banner")).toBeHidden({
         timeout: 15_000,

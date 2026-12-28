@@ -165,6 +165,14 @@ describe("saved-tours api client", () => {
     expect(init.method).toBe("DELETE");
   });
 
+  it("deleteTour: a tour that is gone counts as deleted; another failure doesn't", async () => {
+    // The answer to an earlier try can get lost.
+    fetchMock.mockResolvedValue(jsonResponse({ message: "Not Found" }, 404));
+    await expect(deleteTour(DETAIL.id)).resolves.toBeUndefined();
+    fetchMock.mockResolvedValue(jsonResponse({}, 500));
+    await expect(deleteTour(DETAIL.id)).rejects.toMatchObject({ status: 500 });
+  });
+
   it("updateTour PUTs /tours/:id with the plan and parses the detail", async () => {
     fetchMock.mockResolvedValue(jsonResponse({ ...DETAIL, name: "Edited" }));
     const updated = await updateTour(DETAIL.id, {

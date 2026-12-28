@@ -90,7 +90,10 @@ map; see Map snapshot.)
   an interface but no connectivity) and not tile-render success (a cached tile is
   indistinguishable from being online; an earlier tile-based version flapped
   during pan/zoom). The probe re-runs on online/offline events, tab focus,
-  periodically, and the moment tiles fail (a fast nudge). As an OSM-derived
+  periodically, and the moment tiles fail (a fast nudge). *Amended 2026-12-28*:
+  three failed probes in a row mean offline, instead of one, so a short drop no
+  longer switches the app; any answer ends the count. The times are in
+  [FR-W4](../requirements/web-app.md). As an OSM-derived
   Produced Work the snapshot carries OSM attribution when shown. Capture is
   best-effort and non-fatal.
 

@@ -26,7 +26,10 @@ import {
   usePlanningSession,
 } from "./PlanningSessionProvider.js";
 
-vi.mock("../shell/ConnectivityProvider.js", () => ({ useOnline: () => true }));
+vi.mock("../shell/ConnectivityProvider.js", () => ({
+  useOnline: () => true,
+  useTimesBack: () => 0,
+}));
 let answerPlan: () => Promise<PlanResult>;
 vi.mock("../../lib/api.js", async (orig) => ({
   ...(await orig<typeof ApiModule>()),

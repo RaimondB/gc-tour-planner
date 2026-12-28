@@ -641,11 +641,13 @@ export async function getTour(id: string): Promise<SavedTourDetail> {
 export async function renameTour(
   id: string,
   name: string,
+  signal?: AbortSignal,
 ): Promise<SavedTourDetail> {
   const raw = await request<unknown>(`/tours/${id}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ name }),
+    signal,
   });
   return SavedTourDetail.parse(raw);
 }
@@ -668,20 +670,39 @@ export async function updateTour(
   return SavedTourDetail.parse(raw);
 }
 
-/** Delete a saved tour (FR-P2.3). */
-export async function deleteTour(id: string): Promise<void> {
-  await request<void>(`/tours/${id}`, { method: "DELETE" });
+/**
+ * Delete a saved tour (FR-P2.3). One that is already gone counts as deleted: the
+ * answer to an earlier try can get lost.
+ */
+export async function deleteTour(
+  id: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  try {
+    await request<void>(`/tours/${id}`, { method: "DELETE", signal });
+  } catch (err) {
+    if (!(err instanceof ApiError && err.status === 404)) throw err;
+  }
 }
 
 /** Mint (or return the existing) read-only share link for a tour (FR-P3.1). */
-export async function shareTour(id: string): Promise<ShareResponse> {
-  const raw = await request<unknown>(`/tours/${id}/share`, { method: "POST" });
+export async function shareTour(
+  id: string,
+  signal?: AbortSignal,
+): Promise<ShareResponse> {
+  const raw = await request<unknown>(`/tours/${id}/share`, {
+    method: "POST",
+    signal,
+  });
   return ShareResponse.parse(raw);
 }
 
 /** Revoke a tour's share link (FR-P3.4); the old URL immediately 404s. */
-export async function unshareTour(id: string): Promise<void> {
-  await request<void>(`/tours/${id}/share`, { method: "DELETE" });
+export async function unshareTour(
+  id: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  await request<void>(`/tours/${id}/share`, { method: "DELETE", signal });
 }
 
 /**

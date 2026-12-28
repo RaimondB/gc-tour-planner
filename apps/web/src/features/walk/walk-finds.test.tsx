@@ -53,6 +53,7 @@ vi.mock("../../lib/walk-store.js", async (orig) => {
 let online: boolean;
 vi.mock("../shell/ConnectivityProvider.js", () => ({
   useOnline: () => online,
+  useTimesBack: () => 0,
 }));
 vi.mock("../auth/AuthProvider.js", () => ({
   useAuth: () => ({ user: { id: "anna" } }),
