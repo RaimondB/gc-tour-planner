@@ -36,6 +36,12 @@ import {
 import { withAnswerLimit } from "../../lib/answer-limit.js";
 import { parkingNavTarget } from "../../lib/maps.js";
 import { formatMinutes } from "../../lib/duration.js";
+import {
+  tourEdited,
+  TOURS_KEY,
+  toursChanged,
+  WALK_OUTINGS_KEY,
+} from "../../lib/refresh.js";
 import { cacheTourDetail, pruneCachedTours } from "../../lib/tour-cache.js";
 import { OfflineBadge } from "../shell/OfflineBadge.js";
 import { useOnline, useTimesBack } from "../shell/ConnectivityProvider.js";
@@ -47,8 +53,6 @@ import {
   deadCachesLabel,
   disabledCachesLabel,
 } from "../tours/unavailable-caches.js";
-
-const TOURS_KEY = ["tours"] as const;
 
 function km(meters: number): string {
   return `${(meters / 1000).toFixed(1)} km`;
@@ -155,7 +159,7 @@ export function MyToursPage(): JSX.Element {
   ).length;
   // How each walked tour's latest outing went (found / not found / skipped).
   const outingsQuery = useQuery({
-    queryKey: [...TOURS_KEY, "outings"],
+    queryKey: WALK_OUTINGS_KEY,
     queryFn: () => fetchWalkOutings(),
     enabled: online && walkedCount > 0,
   });
@@ -204,8 +208,7 @@ export function MyToursPage(): JSX.Element {
   const timesBack = useTimesBack();
   useEffect(() => {
     if (!failed) return;
-    void qc.invalidateQueries({ queryKey: TOURS_KEY });
-    void qc.invalidateQueries({ queryKey: ["tour-footprints"] });
+    void toursChanged(qc, failed.id);
   }, [qc, failed, timesBack]);
 
   const renameMutation = useMutation({
@@ -218,10 +221,7 @@ export function MyToursPage(): JSX.Element {
         text: "Couldn’t rename this tour.",
         isDone: (tour) => tour.name === name,
       }),
-    onSuccess: (renamed) => {
-      tourRenamed(renamed.id, renamed.name);
-      void qc.invalidateQueries({ queryKey: TOURS_KEY });
-    },
+    onSuccess: (renamed) => tourRenamed(renamed.id, renamed.name),
   });
 
   const deleteMutation = useMutation({
@@ -229,25 +229,20 @@ export function MyToursPage(): JSX.Element {
       withAnswerLimit((signal) => deleteTour(id, signal)),
     onMutate: clearFailed,
     onError: (_, id) => setFailed({ id, text: "Couldn’t delete this tour." }),
-    onSuccess: (_, id) => {
-      tourDeleted(id);
-      void qc.invalidateQueries({ queryKey: TOURS_KEY });
-      // Drop the deleted loop from the planner-map footprints layer.
-      void qc.invalidateQueries({ queryKey: ["tour-footprints"] });
-    },
+    onSuccess: (_, id) => tourDeleted(id),
   });
 
-  // Share: mint (idempotent) → copy the absolute link → refresh so the badge
-  // appears. The API returns a client-relative path; we build the URL from the
-  // current origin so the server never needs to know its public hostname.
+  // Share: mint (idempotent) → show the badge → copy the absolute link. The API
+  // returns a client-relative path; we build the URL from the current origin so
+  // the server never needs to know its public hostname.
   const shareMutation = useMutation({
     mutationFn: (id: string) =>
       withAnswerLimit((signal) => shareTour(id, signal)),
     onMutate: clearFailed,
     onError: (_, id) => setFailed({ id, text: "Couldn’t share this tour." }),
-    onSuccess: async (res) => {
+    onSuccess: async (res, id) => {
+      tourEdited(qc, id, { isShared: true });
       await copyShareLink(`${window.location.origin}${res.path}`);
-      void qc.invalidateQueries({ queryKey: TOURS_KEY });
     },
   });
 
@@ -261,7 +256,7 @@ export function MyToursPage(): JSX.Element {
         text: "Couldn’t stop sharing this tour.",
         isDone: (tour) => !tour.isShared,
       }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: TOURS_KEY }),
+    onSuccess: (_, id) => tourEdited(qc, id, { isShared: false }),
   });
 
   // While one is sent its buttons are only `aria-disabled`: a button that is

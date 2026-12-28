@@ -31,23 +31,32 @@ import { fakeCacheStorage } from "./lib/fake-cache-storage.js";
  * share-target-sw.test.ts, and `check:pwa-account` runs both in a browser.
  */
 
-vi.mock("./App.js", () => ({
-  default: () => (
-    <>
-      <p>The map</p>
-      <button
-        type="button"
-        onClick={() =>
-          void import("./lib/api.js").then((api) =>
-            api.listTours().catch(() => {}),
-          )
-        }
-      >
-        Ask the server
-      </button>
-    </>
-  ),
-}));
+vi.mock("./App.js", async () => {
+  const { useAlJob } = await import("./features/data/use-al-job.js");
+  return {
+    default: function App() {
+      const { follow } = useAlJob("sync");
+      return (
+        <>
+          <p>The map</p>
+          <button
+            type="button"
+            onClick={() =>
+              void import("./lib/api.js").then((api) =>
+                api.listTours().catch(() => {}),
+              )
+            }
+          >
+            Ask the server
+          </button>
+          <button type="button" onClick={() => follow("job-1")}>
+            Update the labs
+          </button>
+        </>
+      );
+    },
+  };
+});
 vi.mock("./features/landing/LandingPage.js", () => ({
   LandingPage: () => <p>Welcome page</p>,
 }));
@@ -77,6 +86,8 @@ let session: typeof ANNA | null | "down";
 /** The service worker's stored answer, which opens the page first. */
 let storedAnswer: typeof ANNA | null;
 let fake: ReturnType<typeof fakeCacheStorage>;
+/** What the server was asked for. */
+let asked: string[];
 
 const waiting = () =>
   [...(fake.stores.get("shared-files")?.keys() ?? [])].map(
@@ -145,7 +156,9 @@ beforeEach(() => {
   fake = fakeCacheStorage();
   vi.stubGlobal("caches", fake.storage);
   vi.stubGlobal("scrollTo", () => {});
+  asked = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    asked.push(url);
     if (url === "/api/auth/login")
       session = String(init?.body).includes(ANNA.email) ? ANNA : BEN;
     if (url === "/api/auth/me" && storedAnswer)
@@ -161,6 +174,22 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+it("follows an Adventure Lab update on every page, not only on the map", async () => {
+  session = ANNA;
+  await load("/");
+  await screen.findByText("The map");
+  fireEvent.click(screen.getByRole("button", { name: "Update the labs" }));
+  const { router } = await import("./router.js");
+  await act(() => router.navigate({ to: "/privacy" }));
+  expect(screen.queryByText("The map")).toBeNull();
+  asked = [];
+  // It is asked for every 1.5 s.
+  await waitFor(
+    () => expect(asked.some((url) => url.endsWith("/sync/job-1"))).toBe(true),
+    { timeout: 4_000 },
+  );
 });
 
 describe("sharing a file while signed out", () => {

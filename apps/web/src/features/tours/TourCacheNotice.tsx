@@ -2,7 +2,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useState, type JSX } from "react";
-import { useQueryClient } from "@tanstack/react-query";
 import { TriangleAlert } from "lucide-react";
 import {
   tourAllFound,
@@ -39,9 +38,9 @@ export function TourCacheNotice({
   /** The message that the replan asked for here failed, if it did. */
   notPlanned: JSX.Element | null;
   onReplan: () => void;
+  /** Tells the planning session, which takes the tour off every screen. */
   onDeleted: () => void;
 }): JSX.Element | null {
-  const qc = useQueryClient();
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dead = deadCachesLabel(tour.unavailableCaches);
@@ -55,8 +54,6 @@ export function TourCacheNotice({
     setError(null);
     try {
       await deleteTour(tour.id);
-      void qc.invalidateQueries({ queryKey: ["tours"] });
-      void qc.invalidateQueries({ queryKey: ["tour-footprints"] });
       onDeleted();
     } catch (err) {
       setError((err as Error).message);

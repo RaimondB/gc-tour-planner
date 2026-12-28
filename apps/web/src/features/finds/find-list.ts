@@ -77,9 +77,12 @@ export class FindList {
   private readonly listeners = new Set<() => void>();
   private tabs: BroadcastChannel | null = null;
 
-  /** `refresh` loads the lists again; true when all on screen are back. */
+  /**
+   * `refresh` loads again what shows these caches; true when all on screen are
+   * back.
+   */
   constructor(
-    private readonly refresh: (cacheId?: number) => Promise<boolean>,
+    private readonly refresh: (cacheIds: number[]) => Promise<boolean>,
   ) {}
 
   getState = (): FindsState => this.state;
@@ -295,9 +298,7 @@ export class FindList {
     const { account } = this;
     const sent = [...this.sent];
     if (sent.length === 0 || !this.online) return;
-    const back = await this.refresh(
-      sent.length === 1 ? sent[0]![0] : undefined,
-    );
+    const back = await this.refresh(sent.map(([id]) => id));
     if (!back || !this.online || account !== this.account) return;
     // One sent again meanwhile waits for its own refresh.
     for (const [id, find] of sent)

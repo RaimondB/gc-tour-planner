@@ -4,9 +4,9 @@
 // @vitest-environment jsdom
 
 /**
- * What the user sees of an import or an Adventure Lab update without a reload.
- * The real map page and My Tours page, without the map itself and with a fake
- * server.
+ * What the user sees without a reload after a change: an import, an Adventure
+ * Lab update, a walk or another name. The real map page and My Tours page, with
+ * a fake server and, instead of the map, a list of the saved tours on it.
  */
 import {
   afterEach,
@@ -58,14 +58,25 @@ vi.mock("@tanstack/react-router", () => ({
 }));
 
 let openOnMap: (id: string) => void;
-vi.mock("./features/map/MapView.js", () => ({
-  MapView: ({ children }: { children: ReactNode }) => {
+vi.mock("./features/map/MapView.js", async () => {
+  const { useSavedTourFootprints } = await import(
+    "./features/tours/saved-tour-footprints.js"
+  );
+  const MapView = ({ children }: { children: ReactNode }) => {
     for (const child of Children.toArray(children))
       if (isValidElement<object>(child) && "onOpenSavedTour" in child.props)
         openOnMap = child.props.onOpenSavedTour as typeof openOnMap;
-    return null;
-  },
-}));
+    const { footprints } = useSavedTourFootprints();
+    return (
+      <ul className="tours-on-map">
+        {footprints.map((f) => (
+          <li key={f.id}>{`${f.name}, walked ${f.walkCount}×. `}</li>
+        ))}
+      </ul>
+    );
+  };
+  return { MapView };
+});
 vi.mock("./features/shell/ConnectivityProvider.js", () => ({
   useOnline: () => true,
   useTimesBack: () => 0,
@@ -110,15 +121,18 @@ vi.mock("./lib/gpx-batch.js", async (orig) => ({
 // ── The server ─────────────────────────────────────────────────────────
 let tours: Map<string, SavedTourDetail>;
 let walks: Map<string, ActivityDetail>;
+const getTour = vi.fn(async (id: string) => tours.get(id));
+const listTours = vi.fn(async () => [...tours.values()]);
 const uploadGpx = vi.fn<(file: File) => Promise<unknown>>();
 const syncStatus = vi.fn<() => Promise<unknown>>();
 vi.mock("./lib/api.js", async (orig) => ({
   ...(await orig<typeof ApiModule>()),
   listCaches: async () => ({ caches: [], total: 0 }),
   listCachesByIds: async () => ({ caches: [] }),
-  getTour: async (id: string) => tours.get(id),
-  listTours: async () => [...tours.values()],
-  listTourFootprints: async () => [],
+  getTour: (id: string) => getTour(id),
+  listTours: () => listTours(),
+  listTourFootprints: async () =>
+    [...tours.values()].map((t) => ({ ...t, cacheIds: [1, 2] })),
   listTourWalks: async (id: string) => (walks.has(id) ? [walks.get(id)] : []),
   fetchWalkOutings: async () => [],
   fetchLatestImport: async () => null,
@@ -131,6 +145,38 @@ vi.mock("./lib/api.js", async (orig) => ({
   syncAdventureLabs: async () => ({ jobId: "job" }),
   getAdventureLabSyncStatus: () => syncStatus(),
   uploadGpx: (file: File) => uploadGpx(file),
+  fetchPrivacyStatus: async () => ({
+    policyVersion: "1",
+    consents: [{ purpose: "walks", granted: true }],
+  }),
+  previewWalk: async () => ({
+    name: "Morning walk",
+    startedAt: "2026-06-02T10:00:00.000Z",
+    meters: 3000,
+    seconds: 3600,
+    movingKmh: null,
+    matches: [],
+    visits: [],
+  }),
+  importWalk: async (_: File, tourId: string) => {
+    walks.set(tourId, walk(tourId, "pending"));
+    change(tourId, { walkCount: 1, walkedDays: 1 });
+    return { activity: walks.get(tourId), tourCreated: false };
+  },
+  deleteWalk: async (id: string) => {
+    const tourId = id.replace("walk-", "");
+    walks.delete(tourId);
+    change(tourId, { walkCount: 0, walkedDays: 0 });
+  },
+  renameTour: async (id: string, name: string) => {
+    change(id, { name });
+    return tours.get(id);
+  },
+  shareTour: async (id: string) => {
+    change(id, { isShared: true });
+    return { slug: "s", path: "/shared/s" };
+  },
+  unshareTour: async (id: string) => change(id, { isShared: false }),
 }));
 
 const at: [number, number] = [5, 52];
@@ -235,6 +281,7 @@ const imported = {
 // ── The app ────────────────────────────────────────────────────────────
 let App: () => JSX.Element;
 let MyToursPage: () => JSX.Element;
+let AlJobFollower: () => null;
 let FindsProvider: (p: { children: ReactNode }) => JSX.Element;
 let TourSessionProvider: (p: { children: ReactNode }) => JSX.Element;
 let PlanningSessionProvider: (p: { children: ReactNode }) => JSX.Element;
@@ -260,6 +307,7 @@ function renderApp(): void {
       <FindsProvider>
         <TourSessionProvider>
           <PlanningSessionProvider>
+            <AlJobFollower />
             <Pages />
           </PlanningSessionProvider>
         </TourSessionProvider>
@@ -289,6 +337,7 @@ const findStatus = () =>
   document.querySelector(".tour-find-status")?.textContent ?? "";
 const notice = () =>
   document.querySelector(".tour-cache-notice")?.textContent ?? "";
+const onMap = () => document.querySelector(".tours-on-map")!.textContent;
 const walkList = () =>
   document.querySelector(".tour-walks__list")?.textContent ?? "";
 const row = async (name: string) =>
@@ -306,6 +355,7 @@ beforeAll(async () => {
   // The first load reads all of the map page from disk: not on a test's time.
   ({ default: App } = await import("./App.js"));
   ({ MyToursPage } = await import("./features/my-tours/MyToursPage.js"));
+  ({ AlJobFollower } = await import("./features/data/use-al-job.js"));
   ({ FindsProvider } = await import("./features/finds/FindsProvider.js"));
   ({ TourSessionProvider } = await import(
     "./features/tours/TourSessionProvider.js"
@@ -344,6 +394,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -436,6 +487,107 @@ describe("after an import, without a reload", () => {
   });
 });
 
+describe("after a walk changes, without a reload", () => {
+  const importWalkFile = async () => {
+    await click(/^Import a walk/);
+    const input = document.querySelector('.walk-import input[type="file"]')!;
+    const files = [new File(["<gpx/>"], "walk.gpx")];
+    await act(async () => void fireEvent.change(input, { target: { files } }));
+    await waitFor(() => expect(button(/^Save walk/).disabled).toBe(false));
+    await click(/^Save walk/);
+  };
+
+  it("imported into the open tour: nothing is still to find, and the map agrees", async () => {
+    renderApp();
+    await openTour("a");
+    expect(findStatus()).toContain("2 of 2 caches still to find");
+    expect(onMap()).toContain("Tour A, walked 0×");
+
+    await importWalkFile();
+
+    await waitFor(() => expect(walkList()).toContain("1 cache"));
+    await waitFor(() => expect(findStatus()).toBe(""));
+    await waitFor(() => expect(onMap()).toContain("Tour A, walked 1×"));
+  });
+
+  it("deleted: the caches are to find again, and the map agrees", async () => {
+    walks.set("a", walk("a", "pending"));
+    change("a", { walkCount: 1, walkedDays: 1 });
+    renderApp();
+    await act(async () => openOnMap("a"));
+    await waitFor(() => expect(walkList()).toContain("1 cache"));
+    expect(findStatus()).toBe("");
+    expect(onMap()).toContain("Tour A, walked 1×");
+
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await click(/^Delete the walk of/);
+
+    await waitFor(() => expect(walkList()).toBe(""));
+    await waitFor(() =>
+      expect(findStatus()).toContain("2 of 2 caches still to find"),
+    );
+    await waitFor(() => expect(onMap()).toContain("Tour A, walked 0×"));
+  });
+
+  it("only that tour is loaded again, not another one opened before", async () => {
+    renderApp();
+    await openTour("b");
+    await openTour("a");
+    getTour.mockClear();
+    await importWalkFile();
+    await waitFor(() => expect(findStatus()).toBe(""));
+    await openTour("b");
+    expect(getTour.mock.calls).toEqual([["a"]]);
+  });
+});
+
+describe("after a change in My Tours, without a reload", () => {
+  it("another name: the list, the map and the open tour show it, and nothing is loaded for it", async () => {
+    renderApp();
+    await openTour("a");
+    expect(onMap()).toContain("Tour A");
+    await visit("/tours");
+    await screen.findByText("Tour A");
+    // By now the page has stored every tour for offline use.
+    getTour.mockClear();
+    listTours.mockClear();
+
+    vi.spyOn(window, "prompt").mockReturnValue("Evening round");
+    await click(/^Rename Tour A/);
+
+    await screen.findByText("Evening round");
+    expect(screen.queryByText("Tour A")).toBeNull();
+    await visit("/");
+    expect(onMap()).toContain("Evening round, walked 0×");
+    expect(onMap()).not.toContain("Tour A");
+    expect(getTour).not.toHaveBeenCalled();
+    expect(listTours).not.toHaveBeenCalled();
+  });
+
+  it("a share link: the list shows it, and isn't loaded again", async () => {
+    renderApp();
+    await visit("/tours");
+    await screen.findByText("Tour A");
+    listTours.mockClear();
+    vi.spyOn(window, "prompt").mockReturnValue(null);
+    await click(/^Share Tour A/);
+    await waitFor(() => button(/^Stop sharing Tour A/));
+    expect(listTours).not.toHaveBeenCalled();
+  });
+
+  it("no longer shared: the list shows it, and isn't loaded again", async () => {
+    change("a", { isShared: true });
+    renderApp();
+    await visit("/tours");
+    await screen.findByText("Tour A");
+    listTours.mockClear();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await click(/^Stop sharing Tour A/);
+    await waitFor(() => button(/^Share Tour A/));
+    expect(listTours).not.toHaveBeenCalled();
+  });
+});
+
 describe("after an Adventure Lab update, without a reload", () => {
   it("the open tour shows a completed stage", async () => {
     renderApp();
@@ -449,6 +601,32 @@ describe("after an Adventure Lab update, without a reload", () => {
     await click(/^Your caches/);
     await click(/^Update Adventure Labs for/);
 
+    await waitFor(() => expect(findStatus()).toContain("1 already found"));
+  });
+
+  it("also when it ends while the user is in My Tours", async () => {
+    renderApp();
+    await openTour("a");
+    syncStatus.mockResolvedValue({ phase: "fetching" });
+    await click(/^Your caches/);
+    await click(/^Update Adventure Labs for/);
+    await waitFor(() => expect(syncStatus).toHaveBeenCalled());
+    await visit("/tours");
+    expect(await row("Tour A")).toContain("2 of 2 still to find");
+
+    findOneOf("a");
+    syncStatus.mockResolvedValue({
+      phase: "done",
+      importedCaches: 0,
+      crossedOff: 1,
+    });
+
+    // It is asked for every 1.5 s.
+    await waitFor(
+      async () => expect(await row("Tour A")).toContain("1 of 2 still to find"),
+      { timeout: 4_000 },
+    );
+    await visit("/");
     await waitFor(() => expect(findStatus()).toContain("1 already found"));
   });
 });

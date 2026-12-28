@@ -10,6 +10,7 @@ import {
   type FreshnessBand,
 } from "@gctp/shared/caches";
 import { fetchFreshnessGrid } from "../../lib/api.js";
+import { CACHES_KEY } from "../../lib/refresh.js";
 import {
   hexViewKey,
   useHexOverlay,
@@ -41,7 +42,7 @@ const OPACITY: Record<FreshnessBand, number> = {
 export function DataAgeLayer({ enabled }: { enabled: boolean }): null {
   const view = useHexView(FRESHNESS_MIN_ZOOM, h3ResolutionForZoom);
   const query = useQuery({
-    queryKey: ["caches", "freshness-grid", hexViewKey(view)],
+    queryKey: [...CACHES_KEY, "freshness-grid", hexViewKey(view)],
     queryFn: ({ signal }) => fetchFreshnessGrid(view!.bbox, view!.res, signal),
     enabled: enabled && view !== null,
     placeholderData: keepPreviousData,

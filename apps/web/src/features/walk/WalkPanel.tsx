@@ -9,6 +9,7 @@ import { hhmm } from "../../lib/clock-time.js";
 import { formatMinutes } from "../../lib/duration.js";
 import { parkingNavTarget, walkNavTarget } from "../../lib/maps.js";
 import { useAccountState } from "../../lib/persistent-state.js";
+import { toursChanged } from "../../lib/refresh.js";
 import { useLocation } from "../location/LocationProvider.js";
 import { ROUTE_PROFILES_KEY } from "../route-profiles/RouteProfilesSection.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
@@ -580,9 +581,11 @@ export function WalkBody(): JSX.Element | null {
         day: "numeric",
         month: "short",
       });
-      await saveTour({ name: `${s.profileName} walk ${date}`, plan });
-      await queryClient.invalidateQueries({ queryKey: ["tours"] });
-      await queryClient.invalidateQueries({ queryKey: ["tour-footprints"] });
+      const saved = await saveTour({
+        name: `${s.profileName} walk ${date}`,
+        plan,
+      });
+      await toursChanged(queryClient, saved.id);
     },
     onSuccess: () => walk.end(),
   });

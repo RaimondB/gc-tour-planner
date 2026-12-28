@@ -18,6 +18,7 @@ import {
   DebugOverlaysPanel,
   type PlanSettings,
 } from "../planning/PlannerSidebar.js";
+import { useAlJob } from "../data/use-al-job.js";
 import { useLocation } from "../location/LocationProvider.js";
 import { AdminPrecomputePanel } from "./AdminPrecomputePanel.js";
 import { AdminRegionRequestsPanel } from "./AdminRegionRequestsPanel.js";
@@ -120,7 +121,12 @@ export function AdminToolsPanel({
  */
 function AdventureLabBackfillPanel(): JSX.Element {
   const [open, setOpen] = useState(false);
-  const mutation = useMutation({ mutationFn: backfillAdventureLabIds });
+  const { follow } = useAlJob("backfill");
+  const mutation = useMutation({
+    mutationFn: backfillAdventureLabIds,
+    onMutate: () => follow(null),
+    onSuccess: (res) => follow(res.jobId),
+  });
   return (
     <details
       className="admin-precompute"

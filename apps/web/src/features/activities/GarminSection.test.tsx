@@ -11,10 +11,16 @@ import {
   screen,
   waitFor,
 } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import type { GarminConnection } from "@gctp/shared/garmin";
 
 import type * as ApiModule from "../../lib/api.js";
+import { tourKey } from "../../lib/refresh.js";
 
 const fetchConnection = vi.fn<() => Promise<GarminConnection>>();
 const connect = vi.fn();
@@ -71,10 +77,11 @@ const CONNECTED: GarminConnection = {
 };
 const KEY = "k".repeat(40);
 
-function renderSection() {
+function renderSection(beside?: ReactNode) {
   return render(
     <QueryClientProvider client={new QueryClient()}>
       <GarminSection />
+      {beside}
     </QueryClientProvider>,
   );
 }
@@ -151,6 +158,27 @@ describe("GarminSection", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Sync now" }));
     expect(await screen.findByText("2 new walks imported.")).toBeTruthy();
+  });
+
+  it("an opened tour shows a walk that came in", async () => {
+    fetchConnection.mockResolvedValue(CONNECTED);
+    let walks = 0;
+    syncNow.mockImplementation(async () => {
+      walks = 1;
+      return { imported: 1, ignored: 0, problem: null };
+    });
+    const OpenTour = () => {
+      const tour = useQuery({
+        queryKey: tourKey("t1"),
+        queryFn: async () => ({ walks }),
+        staleTime: Infinity,
+      });
+      return <p>{`Walks of the tour: ${tour.data?.walks}`}</p>;
+    };
+    renderSection(<OpenTour />);
+    await screen.findByText("Walks of the tour: 0");
+    fireEvent.click(await screen.findByRole("button", { name: "Sync now" }));
+    expect(await screen.findByText("Walks of the tour: 1")).toBeTruthy();
   });
 });
 
