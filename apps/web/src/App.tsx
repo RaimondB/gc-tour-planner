@@ -676,19 +676,19 @@ export default function App(): JSX.Element {
   // `TourSessionProvider`; what opening does to the unsaved tour and the step
   // is in `PlanningSessionProvider`.
 
-  // Backfill a missing offline snapshot for a freshly opened tour (saved before
-  // FR-W4 or whose capture failed). Online only — offline has no fresh tiles.
-  // Once per tour id; updates the session's cached `hasPreview`.
-  const backfilledRef = useRef<string | null>(null);
+  // Backfill a missing snapshot for a freshly opened tour (saved before FR-W4 or
+  // whose capture failed). Online only — offline has no fresh tiles. Once per
+  // opening; updates the session's cached `hasPreview`.
+  const withoutPreviewId =
+    openedDetail && !openedDetail.hasPreview && online ? openedDetail.id : null;
   useEffect(() => {
-    if (!openedDetail || openedDetail.hasPreview || !online) return;
-    if (backfilledRef.current === openedDetail.id) return;
     const map = mapRef.current;
-    if (!map) return;
-    const id = openedDetail.id;
-    backfilledRef.current = id;
+    if (withoutPreviewId === null || !map) return;
+    const id = withoutPreviewId;
+    let shown = true;
     void captureMapSnapshot(map, { awaitNextIdle: true }).then((blob) => {
-      if (!blob) return;
+      // The map may show another route by now.
+      if (!blob || !shown) return;
       void saveTourPreview(id, blob)
         .then(() => {
           markPreviewCaptured(id);
@@ -696,7 +696,10 @@ export default function App(): JSX.Element {
         })
         .catch(() => {});
     });
-  }, [openedDetail, online, markPreviewCaptured, queryClient]);
+    return () => {
+      shown = false;
+    };
+  }, [withoutPreviewId, markPreviewCaptured, queryClient]);
 
   // A fresh search (center/radius change) is a new exploration → leave the
   // opened tour. Compared by VALUE against the last search seen, starting from

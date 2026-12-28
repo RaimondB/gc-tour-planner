@@ -159,9 +159,16 @@ const discoverClusters = vi.fn();
 const getTour = vi.fn<(id: string) => Promise<SavedTourDetail>>();
 const updateTour = vi.fn();
 const saveTour = vi.fn();
+const saveTourPreview = vi.fn<(id: string, image: Blob) => Promise<void>>();
+/** The small image of what the map shows, or null when it can't be made. */
+const captureMapSnapshot = vi.fn<() => Promise<Blob | null>>();
+vi.mock("./lib/map-snapshot.js", () => ({
+  captureMapSnapshot: () => captureMapSnapshot(),
+}));
 let tours: Map<string, SavedTourDetail>;
 vi.mock("./lib/api.js", async (orig) => ({
   ...(await orig<typeof ApiModule>()),
+  saveTourPreview: (id: string, image: Blob) => saveTourPreview(id, image),
   listCaches: async () => ({ caches: listed, total: listed.length }),
   listCachesByIds: async () => ({ caches: [] }),
   planLoop: (input: PlanLoopInput) => planLoop(input),
@@ -405,6 +412,8 @@ beforeEach(() => {
       return tours.get("tour-new");
     },
   );
+  captureMapSnapshot.mockResolvedValue(null);
+  saveTourPreview.mockResolvedValue();
   vi.stubGlobal("fetch", () => Promise.reject(new Error("no server")));
   vi.stubGlobal("matchMedia", () => ({
     matches: false,
@@ -1260,6 +1269,57 @@ describe("an unsaved tour and the saved tours", () => {
     await planSecond(4);
     expect(screen.queryByRole("button", { name: /Save changes/ })).toBeNull();
     expect(button(/Save tour/).disabled).toBe(false);
+  });
+});
+
+describe("the small image of a saved tour (FR-W4)", () => {
+  const IMAGE = new Blob(["image"]);
+  const withoutImage = (id: string) =>
+    tours.set(id, { ...tours.get(id)!, hasPreview: false });
+  const thumbs = () => document.querySelectorAll("img.tours-list__thumb");
+
+  it("saved without a new image: My Tours has none, and every opening tries again", async () => {
+    updateTour.mockImplementation(async (id, input) => {
+      tours.set(id, tour(id, input.name, input.plan));
+      withoutImage(id);
+      return tours.get(id);
+    });
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    await replanTo(2);
+    await click(/Save changes/);
+    await waitFor(() => expect(button(/Saved/)).toBeTruthy());
+    expect(saveTourPreview).not.toHaveBeenCalled();
+    await visit("/tours");
+    await screen.findByText("Tour A");
+    expect(thumbs()).toHaveLength(1); // Tour B's
+
+    await visit("/");
+    await tapTour(A);
+    await sees("2.0 km");
+    await tapTour(B);
+    await sees("5.0 km");
+    expect(saveTourPreview).not.toHaveBeenCalled();
+    captureMapSnapshot.mockResolvedValue(IMAGE);
+    await tapTour(A);
+    await sees("2.0 km");
+    await waitFor(() =>
+      expect(saveTourPreview.mock.calls).toEqual([[A, IMAGE]]),
+    );
+  });
+
+  it("isn't made of a route that replaced the saved one on the map meanwhile", async () => {
+    withoutImage(A);
+    const image = answerLater<Blob | null>();
+    captureMapSnapshot.mockReturnValue(image.promise);
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    await waitFor(() => expect(captureMapSnapshot).toHaveBeenCalled());
+    await replanTo(2);
+    await act(async () => image.resolve(IMAGE));
+    expect(saveTourPreview).not.toHaveBeenCalled();
   });
 });
 

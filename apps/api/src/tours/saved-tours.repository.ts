@@ -215,9 +215,9 @@ export class SavedToursRepository {
 
   /**
    * Overwrite an existing tour in place (FR-P2.4) — re-planned/edited route.
-   * Replaces the typed columns + `plan`, but deliberately leaves `created_at`,
-   * `share_slug`, and the stored preview untouched: editing the route keeps the
-   * tour's share link live and its thumbnail until a fresh snapshot replaces it.
+   * Replaces the typed columns + `plan`, and leaves `created_at` and
+   * `share_slug`: the tour's share link stays live. The stored preview shows the
+   * route it was made of, so it goes with it; the client sends a new one.
    * Owner-scoped — returns null cross-tenant (→ service 404).
    */
   async update(
@@ -242,7 +242,9 @@ export class SavedToursRepository {
         total_seconds = ${row.totalSeconds},
         geom = ${geom},
         score_breakdown = ${JSON.stringify(row.scoreBreakdown)}::jsonb,
-        plan = ${JSON.stringify(row.plan)}::jsonb
+        plan = ${JSON.stringify(row.plan)}::jsonb,
+        preview_image = NULL,
+        preview_mime = NULL
       WHERE owner_id = ${ownerId} AND id = ${id}
       RETURNING ${DETAIL_COLUMNS}
     `.execute(db);

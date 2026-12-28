@@ -184,7 +184,7 @@ It exposes **no** owner id/email/display name, **no** other tours, **no** score 
 | `GET /tours` | session | — | Owner-scoped summaries (FR-P2) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |
 | `PATCH /tours/:id` | session | yes | Rename |
-| `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug, preview |
+| `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug; drops the map snapshot |
 | `DELETE /tours/:id` | session | yes | Delete (revokes any share) |
 | `PUT /tours/:id/preview` | session | yes | Store the WebP map snapshot (FR-W4); owner-scoped, ≤512 KB |
 | `GET /tours/:id/preview` | session | — | Read the snapshot; cross-tenant/none → 404 (FR-W4) |
