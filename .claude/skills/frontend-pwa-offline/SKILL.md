@@ -143,8 +143,15 @@ Each rule below is a real incident that cost UAT round-trips.
   owns the active walk, one IndexedDB record written on every action via a
   pure reducer. The server is stateless, so the record must be complete enough
   to replan from. Offline, the walk keeps working on-device: the deadline guard
-  is computed locally and Found is queued in the record. Don't move walk state
-  into `App` `useState` or router state.
+  is computed locally. Don't move walk state into `App` `useState` or router state.
+- **A find goes through the one list, `useFinds()`** (FR-W8), wherever it is
+  marked and online too: `mark` for a button that can say "Not saved.",
+  `keepFound` where the find is logged as well (the walk). Test a screen that
+  keeps its own state together with the real list, not only with a stand-in. Never call the finds API, `cachesChanged` after a find,
+  or a store of your own from a screen: the list sends, refreshes once and keeps
+  a sent find shown until the lists are back. "Not sent yet." means offline or
+  failed, so online it goes away *before* the request is sent: in a browser test,
+  poll for the request.
 - Global store still banned (CLAUDE.md): TanStack Query + URL params + these
   scoped providers. A provider for one concern ≠ a global store.
 
@@ -164,7 +171,7 @@ Each rule below is a real incident that cost UAT round-trips.
   (`SessionExpiredGate`) whose action **unregisters the SW then reloads** (a plain
   reload is re-served from cache and never reaches Access). Reconnect by escaping
   the SW, not by hitting a Cloudflare-specific URL.
-- **MapLibre ops are lifecycle-guarded.** Gate on the `ready`/`load` flag; never
+- **MapLibre ops are lifecycle-guarded.** Gate on the `ready` flag; never
   `map.getSource`/`getLayer` on a removed/not-loaded map (`… reading 'getSource'
   of null`). Unbind event/async handlers on cleanup.
 - **WebGL context loss nulls `map.style` while the map stays mounted — THIS is
@@ -184,8 +191,8 @@ Each rule below is a real incident that cost UAT round-trips.
   1. `MapContext.isMapStyleLive(map)` = `Boolean(map.style)`; `useMap()` returns
      `ready: false` when the style is gone, so a focus re-render makes every
      layer bail.
-  2. `MapView` listens for `webglcontextlost` (→ `ready:false`) /
-     `webglcontextrestored` (→ `ready:true` + resize/repaint) to drive the
+  2. `MapView` listens for `webglcontextlost` (→ `ready:false`) and the restored
+     style's `style.load` (→ `ready:true`, point 4) to drive the
      re-render deterministically and re-add layers on restore.
   `isMapStyleLive` also covers the removed-map case. (`MapView.test.tsx` locks it
   — fails with the literal `reading 'getLayer'` when the gate is removed.)
@@ -207,14 +214,13 @@ Each rule below is a real incident that cost UAT round-trips.
      the context restores normally.
   4. **Restore re-enables layers TOO EARLY → `"Style is not done loading."`**
      (the recoverable error screen). On `webglcontextrestored` MapLibre re-applies
-     the saved style via `setStyle()` — **async**, so `map.isStyleLoaded()` is
-     false for a beat. Flipping `ready:true` immediately makes a layer effect call
-     `addSource`/`addLayer` before the style is ready → `_checkLoaded` throws. Gate
-     the re-enable: `onMapContextRestored` re-enables synchronously only if
-     `map.isStyleLoaded()`, else `map.once("idle", reenable)`. Keep `contextLost`
-     true until that reenable runs, so the recreate safety net (point 3) still
-     fires if the restore never actually completes. (`MapView.test.tsx` locks it:
-     `ready` stays false through a still-loading restore, flips true on `idle`.)
+     the saved style via `setStyle()` — **async**. Flipping `ready:true` immediately
+     makes a layer effect call `addSource`/`addLayer` before the style is there →
+     `_checkLoaded` throws. So one handler sets `ready` for the first style and for
+     a restored one: `map.on("style.load")`. `contextLost` stays true until then.
+     Not `isStyleLoaded()` or `idle`: both also wait for every tile.
+     (`MapView.test.tsx` locks it: `ready` stays false through a still-loading
+     restore, flips true on `style.load`.)
   5. **Silent loss — `webglcontextlost` NEVER fires either.** Worse than point 3:
      some Android PWAs discard the GPU context on background WITHOUT firing
      `webglcontextlost` at all. So the event-driven `contextLost` flag never
@@ -227,6 +233,14 @@ Each rule below is a real incident that cost UAT round-trips.
      lost, so a no-WebGL canvas in jsdom never spuriously recreates) — so a refocus
      rebuilds the map even when no loss/restore event ever fired. (`MapView.test.tsx`
      locks it: silent loss + refocus → rebuild.)
+- **Never wait for `load`, `idle` or `isStyleLoaded()` to draw the route and the
+  stops.** They wait for every tile, and a tile can stay away without failing: an
+  empty map on a weak connection. `ready` means `style.load`. A style by URL that
+  doesn't arrive → `PLAIN_STYLE`, its own style again once online. MapLibre checks
+  `idle` only while drawing, so `MapView` asks for a frame after every error; the
+  hint that we may be offline comes from `idle`. A source with text also waits for
+  its fonts, and MapLibre has no time limit: `lib/map-fonts.ts` adds one.
+  `offline-finds.spec.ts` lets the tiles and fonts hang and fail late on purpose.
 - **Teardown order (secondary/defensive).** React runs effect cleanups
   **parent-first** on unmount, so `MapView`'s cleanup fires before each child
   layer's; a synchronous `map.remove()` there would null `map.style` before the

@@ -13,46 +13,61 @@ interface IdleOpts {
   timeoutMs?: number;
 }
 
-/** Resolve once the map has settled (tiles + layers loaded, no animation). */
+/**
+ * True once the map has settled (tiles + layers loaded, no animation); false
+ * when it doesn't in time, or a part of it fails meanwhile.
+ */
 function waitUntilIdle(
   map: maplibregl.Map,
   { awaitNextIdle = false, timeoutMs = 4000 }: IdleOpts,
-): Promise<void> {
+): Promise<boolean> {
   if (
     !awaitNextIdle &&
     map.loaded() &&
     map.areTilesLoaded() &&
     !map.isMoving()
   ) {
-    return Promise.resolve();
+    return Promise.resolve(true);
   }
-  return new Promise<void>((resolve) => {
-    const finish = (): void => {
-      map.off("idle", finish);
+  return new Promise<boolean>((resolve) => {
+    const finish = (settled: boolean): void => {
+      map.off("idle", onIdle);
+      map.off("error", onError);
       clearTimeout(timer);
-      resolve();
+      resolve(settled);
     };
-    const timer = setTimeout(finish, timeoutMs);
-    map.on("idle", finish);
+    const onIdle = (): void => finish(true);
+    const onError = (): void => finish(false);
+    const timer = setTimeout(onError, timeoutMs);
+    map.on("idle", onIdle);
+    map.on("error", onError);
   });
 }
 
 /**
  * Capture a WebP snapshot of the current map (basemap + drawn overlays) for a
- * saved tour's offline preview / list thumbnail (FR-W4). Returns null — never
+ * saved tour's list thumbnail (FR-W4). Returns null — never
  * throws — when capture isn't possible, so callers treat it as best-effort:
  *
+ *  - The background isn't complete in time: no image is better than one with
+ *    holes, which would stay.
  *  - `toBlob` throws `SecurityError` if the WebGL canvas is tainted by a tile
  *    source that didn't send CORS headers (the prod style host must, or the
  *    snapshot is simply skipped and the tour still saves).
+ *  - `onlyIf`, asked just before taking the picture, says no.
  *  - requires `preserveDrawingBuffer: true` on the map (set in MapView).
  */
 export async function captureMapSnapshot(
   map: maplibregl.Map,
-  opts: IdleOpts = {},
+  {
+    onlyIf = () => true,
+    ...idle
+  }: IdleOpts & {
+    onlyIf?: () => boolean;
+  } = {},
 ): Promise<Blob | null> {
   try {
-    await waitUntilIdle(map, opts);
+    if (!(await waitUntilIdle(map, idle)) || !onlyIf()) return null;
     return await new Promise<Blob | null>((resolve) => {
       try {
         map.getCanvas().toBlob((blob) => resolve(blob), "image/webp", 0.72);

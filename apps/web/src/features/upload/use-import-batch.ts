@@ -187,7 +187,7 @@ export function useImportBatch(): ImportBatch {
   };
 
   const refresh = () => {
-    cachesChanged(queryClient);
+    void cachesChanged(queryClient);
     void queryClient.invalidateQueries({ queryKey: ["latest-import"] });
   };
 

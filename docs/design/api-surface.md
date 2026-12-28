@@ -594,7 +594,7 @@ Pairing (RFC 8628 device-code flow) and the compact device API. Full design: [de
 | `GET /devices` | session | → `[{ id, name, createdAt, lastUsedAt }]` (active: not revoked, used within 180 days) |
 | `DELETE /devices/:id` | session + CSRF | → `204` (revoke) |
 | `GET /device/v1/tours` | device bearer | `?w=0` only tours not walked yet, `?w=1` those and then the walked ones → `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }` (`name`: the short course name; `rev`: the tour's `updated_at` in seconds; `walks`: its walk count; `lat, lon`: its start; `label`: the full name to list); `?n=1–30` fewer per part; header `X-GCTP-Near: lat,lon` (rough position, rounded to ~1 km, never stored or logged) → closest start first (FR-D2.5); `400` bad `n` or position; `429` past 30/min per device |
-| `GET /device/v1/tours/:id/course.fit` | device bearer | → `application/vnd.ant.fit`; `404` unknown tour or no course service; `429` past 60/min per device |
+| `GET /device/v1/tours/:id/course.fit` | device bearer | `?c=0` without course points, for a device that already holds all the tour's caches as geocaches (FR-D2.2) → `application/vnd.ant.fit`; `400` bad `c`; `404` unknown tour or no course service; `429` past 60/min per device |
 | `GET /device/v1/tours/:id/caches.gpx` | device bearer | `?p=` part (default 0), `?h=0` without hints → `application/gpx+xml`, ≤ 35 caches per part as geocaches (FR-D2.6); `400` bad `p` / `h`; `404` unknown tour or part past the end; `429` past 60/min per device |
 | `POST /device/v1/walks/sync` | device bearer, scope `device:walks:sync` | `{ a?: 1 }` (1 = an activity just ended) → `200` `{ s: "ok" \| "not_connected" \| "key_problem" \| "unavailable", n, l: 0 \| 1 }` — `n` walks imported, `l` more tries follow (FR-D3); one sync per user a minute reaches the source; `429` past 6/min per device |
 
@@ -660,7 +660,7 @@ The saved-tour reads carry the freshness check (ETag → `304`) described under 
 | `GET /tours` | session | — | Owner-scoped summaries (FR-P2); `origin` (`planned`/`adhoc`), `walkCount`, `walkedDays` (days with a walk), `lastWalkedAt` (ADR-0044); `unavailableCaches` `[{ id, status: archived\|missing\|disabled\|probably-archived }]` (FR-P2.5, ADR-0056, ADR-0058), `foundCount`, `stillToFind` (FR-P2.6, ADR-0057) — also on `/tours/:id` (+ `foundCacheIds`) and `/tours/footprints` (which carries `walkCount` too) |
 | `GET /tours/:id` | session | — | Full detail; cross-tenant → 404 |
 | `PATCH /tours/:id` | session | yes | Rename |
-| `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug, preview |
+| `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug; drops the map snapshot |
 | `DELETE /tours/:id` | session | yes | Delete (revokes any share; its imported walks go with it) |
 | `POST /tours/:id/share` | session | yes | Mint slug (idempotent) |
 | `DELETE /tours/:id/share` | session | yes | Revoke (old URL 404s) |

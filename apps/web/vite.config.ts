@@ -211,7 +211,7 @@ export default defineConfig({
           // NB: map tiles are deliberately NOT cached by the SW. OSM's tile
           // usage policy forbids downloading tiles for offline use, and a
           // self-hosted style would be a per-deployment choice. Offline, the
-          // app falls back to the tour's stored snapshot (FR-W4) instead.
+          // tour is drawn over what the browser still has (FR-W3).
         ],
       },
       // Keep the SW out of `pnpm dev` so a stale precache never masks hot reload.

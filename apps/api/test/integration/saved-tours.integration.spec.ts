@@ -421,15 +421,51 @@ describe("M6-γ saved-tours persistence (PostGIS via Testcontainers)", () => {
 
   // ── M6 edit-and-resave (FR-P2.4) ─────────────────────────────────────────
 
-  it("update overwrites route + snapshot, preserves created_at / share / preview; 404 cross-tenant", async () => {
+  it("the map image goes with the route it shows; a rename, a share and another user leave it (FR-W4)", async () => {
+    const owner = await makeUser(pg.db);
+    const saved = await service.save(owner, {
+      name: "Pictured",
+      plan: makePlan(cacheIds, park),
+    });
+    const bytes = Buffer.from([5, 6, 7, 8]);
+    await service.savePreview(owner, saved.id, bytes, "image/webp");
+    const keepsImage = async () => {
+      expect((await service.getById(owner, saved.id)).hasPreview).toBe(true);
+      const { image } = await service.getPreview(owner, saved.id);
+      expect(Buffer.compare(image, bytes)).toBe(0);
+    };
+
+    const renamed = await service.rename(owner, saved.id, "Renamed");
+    expect(renamed.hasPreview).toBe(true);
+    await service.share(owner, saved.id);
+    await service.unshare(owner, saved.id);
+    await keepsImage();
+
+    const route = {
+      name: "Rerouted",
+      plan: makePlan([cacheIds[0]!], park, { meters: 2222 }),
+    };
+    await expect(service.update(otherId, saved.id, route)).rejects.toThrow(
+      /not found/i,
+    );
+    await keepsImage();
+
+    const updated = await service.update(owner, saved.id, route);
+    expect(updated.hasPreview).toBe(false);
+    expect((await service.getById(owner, saved.id)).hasPreview).toBe(false);
+    expect((await service.list(owner))[0]!.hasPreview).toBe(false);
+    await expect(service.getPreview(owner, saved.id)).rejects.toThrow(
+      /not found/i,
+    );
+  });
+
+  it("update overwrites route + snapshot, preserves created_at / share; 404 cross-tenant", async () => {
     const saved = await service.save(ownerId, {
       name: "Editable",
       plan: makePlan(cacheIds, park, { meters: 1000, seconds: 500 }),
     });
     const createdAt = saved.createdAt;
     const { slug } = await service.share(ownerId, saved.id);
-    const bytes = Buffer.from([1, 2, 3, 4]);
-    await service.savePreview(ownerId, saved.id, bytes, "image/webp");
 
     // Cross-tenant update 404s and changes nothing.
     await expect(
@@ -457,10 +493,6 @@ describe("M6-γ saved-tours persistence (PostGIS via Testcontainers)", () => {
     // Share preserved — the slug still resolves and reflects the new name.
     expect(updated.isShared).toBe(true);
     expect((await service.getSharedBySlug(slug)).name).toBe("Edited");
-    // Preview preserved.
-    expect((await service.getById(ownerId, saved.id)).hasPreview).toBe(true);
-    const preview = await service.getPreview(ownerId, saved.id);
-    expect(Buffer.compare(preview.image, bytes)).toBe(0);
   });
 
   // ── Feature 2: saved-tour cache exclusion from discovery (ADR-0038) ───────

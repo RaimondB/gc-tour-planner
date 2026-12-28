@@ -5,9 +5,9 @@ import { createContext, useContext } from "react";
 import type * as maplibregl from "maplibre-gl";
 
 /**
- * Wraps the active MapLibre instance plus a "loaded" flag. Layer components
- * read this to attach sources / layers safely (waiting for first `load`),
- * without each child re-creating its own map ref.
+ * Wraps the active MapLibre instance plus a `ready` flag: the style is there, so
+ * layer components can attach sources / layers. The background's tiles may still
+ * be on their way, or never come.
  */
 export interface MapApi {
   map: maplibregl.Map;

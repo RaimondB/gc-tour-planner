@@ -215,8 +215,9 @@ CREATE TABLE tours (
   plan            JSONB NOT NULL,
   share_slug      TEXT UNIQUE,                                -- nullable until shared
   -- Client-captured WebP map snapshot (basemap + route overlay), added in the
-  -- M6.5 PWA work (1781000000000_tours-preview-image.sql, FR-W4). Shown offline
-  -- and as the My-Tours thumbnail; served owner-scoped via GET /tours/:id/preview.
+  -- M6.5 PWA work (1781000000000_tours-preview-image.sql, FR-W4). Shown
+  -- as the My-Tours thumbnail; served owner-scoped via GET /tours/:id/preview.
+  -- Of this route only: an update of the route sets both to NULL.
   preview_image   BYTEA,                                      -- nullable until captured/backfilled
   preview_mime    TEXT,                                       -- 'image/webp'
   -- 'adhoc' = made from an imported walk that matched no tour (ADR-0044,

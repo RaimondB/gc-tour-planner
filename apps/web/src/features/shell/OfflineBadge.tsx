@@ -20,7 +20,7 @@ export function OfflineBadge(): JSX.Element | null {
     <span
       className="offline-badge"
       role="status"
-      aria-label="Offline. Planning is unavailable; saved tours still open."
+      aria-label="Offline. You can open your tours and mark finds, but not plan."
     >
       <WifiOff size={16} aria-hidden="true" />
       <span className="offline-badge__label">Offline</span>
@@ -39,7 +39,7 @@ export function OfflineBanner(): JSX.Element | null {
     <div className="offline-banner" role="status">
       <WifiOff size={16} aria-hidden="true" />
       <span>
-        You’re offline. Planning is unavailable — your saved tours still open.
+        You’re offline. You can open your tours and mark finds, but not plan.
       </span>
     </div>
   );

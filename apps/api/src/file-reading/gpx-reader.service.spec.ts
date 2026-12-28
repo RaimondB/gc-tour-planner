@@ -102,13 +102,19 @@ describe("GpxReader", () => {
   });
 
   it("stops a file that takes too long, and reads the next one", async () => {
-    // Enough to start a worker, and by far not enough for 60 MB.
-    start({ timeoutMs: 2_000 });
+    // A short limit only for the slow file. The files around it get the usual
+    // one: on a busy machine, starting a worker alone can take seconds.
+    const limits = { ...READING_LIMITS };
+    reader = new GpxReader(limits);
+    // The worker runs, so the limit stops it while it reads.
+    expect((await reader.readGpx("a", caches(1))).status).toBe("read");
     const slow = caches(GPX_MAX_POINTS, "text ".repeat(600));
-    expect(await reader.readGpx("a", slow)).toEqual({
-      status: "unreadable",
-      message: IMPORT_TEXTS.tooSlow,
-    });
+    limits.timeoutMs = 200;
+    const stopped = await reader.readGpx("a", slow);
+    // First, so that a failure doesn't print the whole file.
+    expect(stopped.status).toBe("unreadable");
+    expect(stopped).toMatchObject({ message: IMPORT_TEXTS.tooSlow });
+    limits.timeoutMs = READING_LIMITS.timeoutMs;
     expect((await reader.readGpx("a", caches(1))).status).toBe("read");
   });
 
