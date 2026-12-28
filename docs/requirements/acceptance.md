@@ -2,7 +2,7 @@
 
 The full system is "shipped" when this scenario passes end-to-end on a clean machine:
 
-1. `cp .env.example .env && docker compose up --build` — wait for OSRM preprocessing.
+1. `cp .env.example .env`, choose a database password in it, `docker compose up --build` — wait for OSRM preprocessing.
 2. Open `http://localhost:5173`, register, log in.
 3. Drag-drop a sample Groundspeak PQ GPX (≥ 50 caches).
 4. Set center to a known cluster, radius 5 km. Hard filter type ∈ {Traditional, Multi} and attribute = "Dog allowed". Soft-prefer system profile "Forest hike day".

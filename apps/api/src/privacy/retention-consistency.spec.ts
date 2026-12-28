@@ -78,9 +78,18 @@ describe("privacy retention: published = enforced (ADR-0045)", () => {
     );
     // A new header in the log is new personal data in it: /privacy (the
     // "Technical data" item) and PRIVACY_VERSION change in the same PR.
-    const headers = [...format.matchAll(/\$http_([a-z0-9_]+)/g)].map(
-      (m) => m[1],
-    );
-    expect(headers.sort()).toEqual(["referer", "user_agent", "x_gctp_client"]);
+    // A `map` logs a header under another name, so its source counts too.
+    const sources = [...nginx.matchAll(/^map (\S+) (\$\w+) \{$/gm)]
+      .filter(([, , name]) => format.includes(name))
+      .map(([, source]) => source);
+    const headers = [
+      ...`${format} ${sources.join(" ")}`.matchAll(/\$http_([a-z0-9_]+)/g),
+    ].map((m) => m[1]);
+    expect(headers.sort()).toEqual([
+      "referer",
+      "user_agent",
+      "x_forwarded_for", // shortened, see above
+      "x_gctp_client",
+    ]);
   });
 });

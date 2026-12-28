@@ -97,7 +97,9 @@ The path for any change:
 4. **Merge** — on green CI, land it with `pnpm land`. The owner's Allow on that command is the acceptance ([merge policy](branching-and-prs.md#merge-policy)).
 5. **prod** — prod tracks `main` on a separate host; promote **manually** after the merge. On the prod host:
    - `git checkout main && git pull --ff-only` — prod must sit exactly on `main`; if `--ff-only` refuses, the checkout drifted (don't force — investigate).
-   - `cd infra && docker compose up --build -d`, then tail logs to confirm health + tunnel registration.
+   - The API starts only with a database password of your own, not with the one in `infra/.env.example` ([how to change it](#changing-the-database-password)).
+   - In `infra/`: `docker compose pull postgres valkey cloudflared` and `docker compose build --pull`. The first gets the current builds of the ready-made images, the second also those that our own images are built on. **Never a plain `docker compose pull`:** that also gets a newer routing image, which may not accept the map data prepared by the old one.
+   - `docker compose up -d`, then tail logs to confirm health + tunnel registration.
 
 The public hostname route and the Access policy are dashboard state in Cloudflare Zero Trust, not in the repo; `CLOUDFLARE_TUNNEL_TOKEN` is the only related env knob.
 
@@ -149,7 +151,7 @@ The command then says `UAT IS BROKEN`, why each version failed and what runs now
 
 If the database already has the new migration, it stays: the old version runs on the newer database. Restoring the backup is a separate step that needs the owner's yes.
 
-On prod, or by hand on UAT, DB migrations apply automatically on every `docker compose up --build`: the one-shot `migrate` service ([Dockerfile.migrate](../../infra/Dockerfile.migrate)) runs `node-pg-migrate up` against the live Postgres and exits 0; `api`, `jobs`, and `osm2pgsql-import` all `depends_on: migrate: service_completed_successfully`, so they wait until the schema is at the latest revision. No host-side migrate command is needed. A migration that the database already has never runs again, also not after an edit of its file.
+On prod, or by hand on UAT, DB migrations apply automatically on every `docker compose up`: the one-shot `migrate` service ([Dockerfile.migrate](../../infra/Dockerfile.migrate)) runs `node-pg-migrate up` against the live Postgres and exits 0; `api`, `jobs`, and `osm2pgsql-import` all `depends_on: migrate: service_completed_successfully`, so they wait until the schema is at the latest revision. No host-side migrate command is needed. A migration that the database already has never runs again, also not after an edit of its file.
 
 OSRM preprocessing (first boot, ~10 min for a country extract) runs in the `osrm` service via `infra/osrm/bootstrap.sh`. The one-shot `osm-prep` service also keeps the coverage outlines current on every `compose up`: it downloads each configured region's Geofabrik `.poly` (and Geofabrik's index, for the names) into the OSRM data volume and removes outlines of regions no longer configured; the api loads them at start and daily into `coverage_areas` for the public coverage map ([design/coverage.md](../design/coverage.md)). After changing `OSRM_REGION(S)` on an existing deployment, `docker compose up --build -d` is enough: osm-prep fetches (or cuts) the new regions and merges them, OSRM rebuilds the graph for the new PBF (~10 min for two regions), and the osm2pgsql import notices the new PBF and re-imports landuse, parking and places (~30–40 min) — no `LANDUSE_FORCE_REIMPORT` needed. A region without its own Geofabrik extract is cut from its parent: `<parent>/<name>=r<relation id>` ([ADR-0055](../adr/0055-osrm-mmap-and-clipped-regions.md)). The region parsing and file names live in `infra/osm/regions.sh`, shared by the three containers. `osrm-routed` memory-maps the graph (`OSRM_MMAP=1`), so its memory follows use; keep the OSRM data volume on SSD. Subsequent boots reuse `osrm-data`. Landuse polygons are populated by a parallel one-shot `osm2pgsql-import` service into the existing Postgres (see [ADR-0009](../adr/0009-osm2pgsql-replaces-overpass.md)).
 
@@ -170,12 +172,24 @@ It re-downloads the regional PBFs, re-preprocesses OSRM, and re-imports landuse 
 
 ## Production (prod tier)
 
-Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architecture/background-and-deploy.md](../architecture/background-and-deploy.md), it differs from UAT:
+Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architecture/background-and-deploy.md](../architecture/background-and-deploy.md), it differs from UAT only in what is listed here. The server mode is the same: the images set `NODE_ENV=production`, and `infra/docker-compose.yml` doesn't change it (a unit test checks that). In that mode auth cookies are `Secure`, so sign-in needs https, and the API refuses to start with `AUTH_DEV_BYPASS` or with the example database password.
 
-- `NODE_ENV=production` (UAT uses `NODE_ENV=uat`). The auth config refuses `AUTH_DEV_BYPASS` under production.
+- `VITE_APP_ENV=production` in `infra/.env`: the app's name and icons, without the UAT badge ([ADR-0031](../adr/0031-per-environment-app-identity-and-icon-split.md)).
 - TLS is terminated at the Cloudflare edge (the tunnel origin is plain HTTP on the internal network); no on-box cert. Authentication is the app's own session/OAuth, with Cloudflare Access in front per [ADR-0015](../adr/0015-isolated-network-dedicated-cloudflare-tunnel.md) / its staged removal in [ADR-0023](../adr/0023-staged-cloudflare-access-tunnel-removal.md).
 - Backups on `pgdata`, `osrm-data`, and `gctp-uploads` (not yet automated). Losing `gctp-uploads` is not catastrophic — the parsed cache data lives in Postgres — but it removes the ability to re-run `POST /admin/uploads/:id/reprocess` against historical uploads, so users would have to re-upload their PQs to back-fill any new parsed field.
 - Per-host resource limits (CPU/mem) via `mem_limit` in compose for the API and web services.
+
+## Changing the database password
+
+For UAT or prod, in `infra/` of the main folder. On UAT it needs the owner's OK. The app is away from step 2 until step 4, so read all steps first. Postgres reads `POSTGRES_PASSWORD` only when it creates an empty database, so changing `infra/.env` alone isn't enough.
+
+1. Choose a password with letters and digits only: other characters can break `DATABASE_URL`.
+2. Set it in Postgres. Open `docker compose exec postgres sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`, type `\password`, give the new password twice, and leave with `\q`. It isn't shown, and not kept in a history or log.
+3. Put it in `infra/.env` in both places: `POSTGRES_PASSWORD`, and `DATABASE_URL` between the `:` and the `@`.
+4. At once: `docker compose up -d --no-deps --no-build --pull never --force-recreate api jobs`, and then `docker compose restart web`.
+5. Check: `docker compose ps` shows `api` and `jobs` as up, `docker compose logs --tail 50 api` has no `password authentication failed`, and you can open a saved tour.
+
+A later `docker compose up` also recreates the `postgres` container, because its settings changed. The data stays. Does something outside this stack use the password, such as a backup job? Change it there too.
 
 ## When something breaks in UAT or prod
 

@@ -32,8 +32,12 @@
         "$TURBO_ROOT$/scripts/land.mjs",
         "$TURBO_ROOT$/scripts/modules.mjs",
         "$TURBO_ROOT$/scripts/lib/**",
-        "$TURBO_ROOT$/.github/workflows/ci.yml",
-        "$TURBO_ROOT$/.github/workflows/e2e.yml"
+        "$TURBO_ROOT$/.github/workflows/**",
+        "$TURBO_ROOT$/infra/docker-compose*.yml",
+        "$TURBO_ROOT$/infra/**/Dockerfile*",
+        "$TURBO_ROOT$/infra/.env.example",
+        "$TURBO_ROOT$/infra/nginx.conf",
+        "$TURBO_ROOT$/infra/web/**"
       ],
       "outputs": ["coverage/**"]
     },

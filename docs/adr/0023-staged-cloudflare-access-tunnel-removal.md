@@ -56,6 +56,8 @@ Must be green first:
    and add a throttler `keyGenerator` reading the real client IP from
    `CF-Connecting-IP` (Tunnel still present), with nginx stripping spoofable inbound
    `X-Forwarded-For`/`CF-Connecting-IP`.
+
+   *Correction (December 2026):* nginx strips neither header. It appends the peer address to `X-Forwarded-For` and passes `CF-Connecting-IP` through, because behind the Tunnel that header carries the real client address. The API may trust `CF-Connecting-IP` only while the Tunnel is the only way in; without it, set `TRUST_CF_CONNECTING_IP=0`.
 2. **bull-board behind auth.** Put the dashboard behind the session guard (or remove
    it from the public path).
 3. **Admin role-gating.** Enforce `users.is_admin` on `/admin/*` and the destructive

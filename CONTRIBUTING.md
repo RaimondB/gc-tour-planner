@@ -36,7 +36,7 @@ See [docs/LICENSING.md](docs/LICENSING.md) for full third-party license rules â€
 # from repo root
 pnpm install
 cd infra
-cp .env.example .env
+cp .env.example .env                  # then choose a database password in .env
 docker compose up --build              # first boot preprocesses OSRM, ~10 min
 ```
 

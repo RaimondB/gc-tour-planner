@@ -26,8 +26,10 @@ You lose only the identity gate; you keep edge TLS, DDoS/WAF, bot mitigation, an
 `CF-Connecting-IP`. **All five must be green:**
 
 1. **Trust-proxy + rate-limit keying.** `trust proxy` set and the throttler keys on
-   `CF-Connecting-IP` (not nginx's socket IP); nginx strips spoofable inbound
-   `X-Forwarded-For`/`CF-Connecting-IP`. *(check-rate-limit.sh)*
+   `CF-Connecting-IP` (not nginx's socket IP). nginx appends the peer address to
+   `X-Forwarded-For`, so the API can trust the last hop, and passes `CF-Connecting-IP`
+   through: behind the Tunnel it carries the real client address. Without the Tunnel,
+   set `TRUST_CF_CONNECTING_IP=0`. *(check-rate-limit.sh)*
 2. **bull-board behind auth** — not reachable unauthenticated. *(check-bull-board.sh)*
 3. **Admin role-gating** on `/admin/*` + `POST /tours/walking-graph/purge-bogus`
    (add the `users.is_admin` column from FR-P12 + an admin guard). *(check-admin-authz.sh)*
@@ -72,6 +74,8 @@ The override ([`infra/docker-compose.pentest.yml`](../../infra/docker-compose.pe
 - **drops `cloudflared`** (disabled via an unselected profile),
 - **publishes `web` → `127.0.0.1:18080`** so a scanner hits the real same-origin
   `nginx → api` path directly (the no-CF shape),
+- **sets `TRUST_CF_CONNECTING_IP=0`**, as any deployment without the Tunnel does,
+- **sets `NODE_ENV=uat`**; the images say `production` (see [two config passes](#two-config-passes)),
 - shifts postgres/valkey/osrm host ports so it can run beside a dev/UAT stack.
 
 First boot preprocesses an OSRM extract; pick the **smallest** `OSRM_REGION` in
@@ -101,8 +105,9 @@ docker compose -p gctp-pentest -f docker-compose.yml -f docker-compose.pentest.y
   `Secure`, so a scanner can drive an authenticated session over plain-HTTP loopback.
   This is the bulk of the work. `AUTH_DEV_BYPASS` stays unset so the real guard runs.
 - **(ii) Production-config pass — `NODE_ENV=production` behind a local TLS terminator.**
-  A short pass to confirm `Secure` cookies, HSTS, and that the API won't
-  start with `AUTH_DEV_BYPASS=1`. Front the `web` service with a throwaway
+  Remove the `NODE_ENV` line from the override for this one. A short pass to confirm
+  `Secure` cookies, HSTS, and that the API won't start with `AUTH_DEV_BYPASS=1` or
+  with the example database password. Front the `web` service with a throwaway
   Caddy/nginx self-signed terminator, or just inspect the raw `Set-Cookie` headers.
 
 ## Toolkit

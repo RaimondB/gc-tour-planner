@@ -37,7 +37,7 @@ jobs:
           node-version: 22
           cache: pnpm
 
-      - run: pnpm install --frozen-lockfile=false
+      - run: pnpm install --frozen-lockfile
 
       - run: pnpm format:check
 
@@ -61,7 +61,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile=false
+      - run: pnpm install --frozen-lockfile
       - run: pnpm licenses:check
 
   # Markdown is no longer Prettier-formatted (it's hand-authored prose), so the
@@ -106,7 +106,7 @@ jobs:
         with:
           node-version: 22
           cache: pnpm
-      - run: pnpm install --frozen-lockfile=false
+      - run: pnpm install --frozen-lockfile
       # The integration specs import built workspace packages (@gctp/db,
       # @gctp/shared subpaths), so those must be compiled before vitest resolves
       # them — otherwise: "Failed to resolve entry for package @gctp/db". (api

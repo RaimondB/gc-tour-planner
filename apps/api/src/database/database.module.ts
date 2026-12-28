@@ -5,17 +5,13 @@ import { Module, type Provider } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { createDb, type Database } from "@gctp/db";
 import type { Kysely } from "kysely";
+import { loadDatabaseUrl } from "./database.config.js";
 import { KYSELY } from "./database.tokens.js";
 
 const kyselyProvider: Provider = {
   provide: KYSELY,
-  useFactory: (config: ConfigService): Kysely<Database> => {
-    const url = config.get<string>("DATABASE_URL");
-    if (!url) {
-      throw new Error("DATABASE_URL is not set. See infra/.env.example.");
-    }
-    return createDb({ url });
-  },
+  useFactory: (config: ConfigService): Kysely<Database> =>
+    createDb({ url: loadDatabaseUrl(config) }),
   inject: [ConfigService],
 };
 
