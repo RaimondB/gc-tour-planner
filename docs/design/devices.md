@@ -146,7 +146,7 @@ How an app does this (when it refreshes, its settings, its storage, its list) is
 `DeviceToursService.cachePlaces(userId, tourId)`. For a device that marks a tour's caches as saved locations, beside the course points of `c=2` (§4).
 
 - **`c`:** flat `lat, lon` (5 decimals) per id in `plan.orderedCacheIds`, from the tour's saved snapshot (`plan.caches`). The n-th pair is the cache numbered n on the web map and in the `c=2` course points: `stopsOf()` makes the stops for both. A cache missing from the snapshot is `null, null`. A cache since removed from the user's data is still in the snapshot, so it keeps its position.
-- **`r`:** the tour's `rev`, as in its list row. An app uses the places only with a course of the same `rev`; otherwise the tour changed in between, and the numbers may differ.
+- **`r`:** the tour's `rev`, as in its list row. An app uses the places only with a course of the same `rev`; otherwise the tour changed in between, and the numbers may differ. `rev` is precise to the second: two changes within one second share it.
 - **Size:** under 1.2 KB for 50 caches. No codes or names: the course points have those.
 - **No course service needed:** this answers also where `course.fit` is `404`.
 

@@ -88,7 +88,10 @@ function startOf(geojson: string): [number, number] {
   );
 }
 
-/** The tour's version for a device, in seconds: changes whenever the tour does. */
+/**
+ * The tour's version for a device: changes whenever the tour does, to the
+ * second (two changes within one second share it).
+ */
 function revOf(row: { updated_at: Date }): number {
   return Math.floor(new Date(row.updated_at).getTime() / 1000);
 }
