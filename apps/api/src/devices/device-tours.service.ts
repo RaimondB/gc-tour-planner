@@ -146,8 +146,16 @@ export class DeviceToursService {
     };
   }
 
-  /** The tour as a native FIT course: path + one course point per cache (GC code). */
-  async courseFit(userId: string, tourId: string): Promise<Buffer> {
+  /**
+   * The tour as a native FIT course: path + one course point per cache (GC
+   * code). Without `coursePoints` the same path alone, for a device that
+   * already holds the caches as geocaches (ADR-0059).
+   */
+  async courseFit(
+    userId: string,
+    tourId: string,
+    coursePoints = true,
+  ): Promise<Buffer> {
     if (!this.courses.enabled)
       throw new NotFoundException("FIT courses are not available here");
     const row = await this.tours.findById(userId, tourId);
@@ -172,7 +180,12 @@ export class DeviceToursService {
       ];
     });
     const name = deviceName(row.name, Number(row.total_meters));
-    const req = buildCourse(name, sections, stops, COURSE_MAX_POINTS);
+    const req = buildCourse(
+      name,
+      sections,
+      coursePoints ? stops : [],
+      COURSE_MAX_POINTS,
+    );
     try {
       return await this.courses.fit(req);
     } catch (err) {
