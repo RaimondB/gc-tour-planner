@@ -76,7 +76,9 @@ The override ([`infra/docker-compose.pentest.yml`](../../infra/docker-compose.pe
   `nginx → api` path directly (the no-CF shape),
 - **sets `TRUST_CF_CONNECTING_IP=0`**, as any deployment without the Tunnel does,
 - **sets `NODE_ENV=uat`**; the images say `production` (see [two config passes](#two-config-passes)),
-- shifts postgres/valkey/osrm host ports so it can run beside a dev/UAT stack.
+
+`pentest.env` shifts the ports that postgres and osrm publish on this machine, so the
+stack can run beside a dev/UAT stack. Valkey and the solver publish none.
 
 First boot preprocesses an OSRM extract; pick the **smallest** `OSRM_REGION` in
 `pentest.env` (the security surface barely uses routing). The api depends on

@@ -24,14 +24,10 @@
     "15432": { "label": "dev postgres (gctp_dev)", "onAutoForward": "silent" },
     "16379": { "label": "dev valkey", "onAutoForward": "silent" },
     // ── UAT compose stack (project gctp) — NOT a dev surface ─────────────
-    // postgres + valkey are ignored entirely so VS Code never offers them.
+    // postgres is ignored entirely so VS Code never offers it.
     // OSRM is shared (read-only HTTP) so dev still reaches it via :5000.
     "5432": {
       "label": "UAT postgres (do not use from dev)",
-      "onAutoForward": "ignore"
-    },
-    "6379": {
-      "label": "UAT valkey (do not use from dev)",
       "onAutoForward": "ignore"
     },
     "5000": {
