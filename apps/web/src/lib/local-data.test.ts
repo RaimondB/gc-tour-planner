@@ -10,6 +10,7 @@ import type * as AccountStorage from "./account-storage.js";
 import { fakeCacheStorage } from "./fake-cache-storage.js";
 import { fakeIndexedDb } from "./fake-indexed-db.js";
 import type * as LocalData from "./local-data.js";
+import type * as SavedMaps from "./saved-map-store.js";
 import type * as TourCache from "./tour-cache.js";
 import type * as WaitingFinds from "./waiting-finds-store.js";
 import type { WalkSession } from "./walk-record.js";
@@ -24,6 +25,19 @@ let finds: typeof WaitingFinds;
 let walks: typeof WalkStore;
 let accounts: typeof AccountStorage;
 let tours: typeof TourCache;
+let maps: typeof SavedMaps;
+
+const saveMap = (account: string) =>
+  maps.storeMap(
+    account,
+    "tour",
+    {
+      savedAt: "2026-12-28T12:00:00.000Z",
+      bytes: 1,
+      area: { minLng: 5, minLat: 52, maxLng: 6, maxLat: 53 },
+    },
+    new Map(),
+  );
 
 beforeEach(async () => {
   localStorage.clear();
@@ -40,6 +54,7 @@ beforeEach(async () => {
   walks = await import("./walk-store.js");
   accounts = await import("./account-storage.js");
   tours = await import("./tour-cache.js");
+  maps = await import("./saved-map-store.js");
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -93,6 +108,7 @@ describe("removing the data of one account", () => {
         accounts.setCurrentAccount(account);
         await tours.cacheTourDetail({ id: "tour" } as SavedTourDetail);
         await finds.storeFind(account, cacheId, true);
+        await saveMap(account);
       }
       // As an older version stored it: with its unsent finds.
       const pendingFinds = [3];
@@ -106,6 +122,8 @@ describe("removing the data of one account", () => {
 
       expect(Object.keys(localStorage)).toEqual(["gctp:account:anna:viewport"]);
       expect(shared()).toEqual({ "of-anna": "anna" });
+      expect(await maps.toursWithMap("ben")).toEqual([]);
+      expect(await maps.toursWithMap("anna")).toEqual(["tour"]);
       expect(await tours.readCachedTourDetail("tour")).toBeNull();
       accounts.setCurrentAccount("anna");
       expect(await tours.readCachedTourDetail("tour")).toEqual({ id: "tour" });
@@ -162,6 +180,13 @@ describe("clearing the copies of an account that ends", () => {
       "account-epoch",
       "shared-files",
     ]);
+  });
+
+  it("takes the saved maps, also in a browser without Cache Storage", async () => {
+    vi.stubGlobal("caches", undefined);
+    await saveMap("anna");
+    await localData.clearAccountCopies();
+    expect(await maps.toursWithMap("anna")).toEqual([]);
   });
 
   it("leaves what the next account stored when it is late", async () => {

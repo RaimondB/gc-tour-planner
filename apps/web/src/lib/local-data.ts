@@ -12,6 +12,7 @@ import {
   removeForAllAccounts,
   removeItemsOf,
 } from "./account-storage.js";
+import { deleteAllMaps, deleteMap, deleteMapsOf } from "./saved-map-store.js";
 import { deleteSharedBatchesOf, labelSharedBatches } from "./shared-files.js";
 import type { SavedTourSummary } from "@gctp/shared/tours";
 import {
@@ -26,13 +27,14 @@ import { clearWalk, loadWalk } from "./walk-store.js";
 /**
  * Remove everything GCTP keeps in this browser for one account (FR-P15: after
  * it is deleted nothing of it should remain here either): settings, offline
- * tours, shared files, its walk and unsent finds. Its session's copies are
- * already gone (`clearAccountCopies`). What belongs to another account stays,
- * and so does a walk without an account.
+ * tours and maps, shared files, its walk and unsent finds. Its session's copies
+ * are already gone (`clearAccountCopies`). What belongs to another account
+ * stays, and so does a walk without an account.
  */
 export async function removeAccountData(account: string): Promise<void> {
   removeItemsOf(account);
   await deleteToursOf(account);
+  await deleteMapsOf(account);
   // Unsent finds after the walk: one of an older version leaves its own there.
   if ((await loadWalk())?.userId === account) await clearWalk();
   await removeWaitingFindsOf(account);
@@ -45,7 +47,7 @@ export async function removeAccountData(account: string): Promise<void> {
  * Remove the offline copies of tours made from a walk: their route is the walked
  * track, and it goes with the consent for walks (FR-A5). Other tours stay
  * available offline. The service worker's store has them too, with their image,
- * and in the list.
+ * and in the list. A saved map shows where that walk was, so it goes as well.
  */
 export async function removeAdhocTourCopies(account: string): Promise<void> {
   const adhoc = new Set(await deleteAdhocTours(account));
@@ -69,6 +71,7 @@ export async function removeAdhocTourCopies(account: string): Promise<void> {
         Response.json(body.filter((tour) => tour.origin !== "adhoc")),
       );
   }
+  for (const id of adhoc) await deleteMap(account, id);
   for (const { req, url } of answers)
     if (adhoc.has(url.pathname.split("/")[3] ?? "")) await cache.delete(req);
 }
@@ -121,10 +124,10 @@ export const ACCOUNT_CACHES = ["auth-me", "saved-tours"] as const;
 
 /**
  * Remove the account's data that doesn't outlive its session: the offline
- * tours, the opened tour, the service worker's stored answers and a download
- * that is waiting. Called when an account ends or changes, before the next one
- * becomes visible. The settings stay, under the account's id, and so do unsent
- * finds and the walk (`gctp-walk`, FR-W6).
+ * tours and maps, the opened tour, the service worker's stored answers and a
+ * download that is waiting. Called when an account ends or changes, before the
+ * next one becomes visible. The settings stay, under the account's id, and so do
+ * unsent finds and the walk (`gctp-walk`, FR-W6).
  */
 export async function clearAccountCopies(): Promise<void> {
   removeForAllAccounts("opened-tour-id");
@@ -133,6 +136,7 @@ export async function clearAccountCopies(): Promise<void> {
   // Not awaited: later writes come after this one, so nothing depends on a
   // slow IndexedDB.
   void pruneCachedTours([]);
+  void deleteAllMaps();
   if (typeof caches === "undefined") return;
   const since = accountEpoch();
   const isLatest = nextMark();

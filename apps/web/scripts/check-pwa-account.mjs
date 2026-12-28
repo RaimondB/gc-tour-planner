@@ -7,8 +7,9 @@
 // with two tabs or a restarted worker, and the same person still has the
 // session and tours offline. Also that a deleted account leaves nothing behind
 // when the page is gone before the answer, that sharing a file needs sign-in
-// (FR-I21), what the end of a session shows (FR-P7), and that a stop marked as
-// found offline survives closing the app and is sent once (FR-W8).
+// (FR-I21), what the end of a session shows (FR-P7), that a stop marked as
+// found offline survives closing the app and is sent once (FR-W8), and that a
+// tour's saved map is there offline until the account signs out (FR-W9).
 // Run after `pnpm --filter @gctp/web build`:
 // `pnpm --filter @gctp/web check:pwa-account [folder for screenshots]`.
 // Serves dist/ with a stub API to Chromium (skill frontend-pwa-offline: the
@@ -17,6 +18,7 @@ import { createServer } from "node:http";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { extname, join } from "node:path";
 import { chromium } from "@playwright/test";
+import { partWater, serveMap } from "../e2e/map-server.mjs";
 
 const dist = process.env.DIST ?? new URL("../dist", import.meta.url).pathname;
 const shots = process.argv[2];
@@ -540,6 +542,65 @@ for (const size of ["desktop", "phone"]) {
   await shoot(other, `${size}-find-sent-my-tours`);
   takesFinds = false;
   findsSent = [];
+  await context.close();
+}
+
+// A tour's saved map (FR-W9): there after the app was closed and opened again
+// without a connection, with its symbols, and gone after signing out.
+for (const size of ["desktop", "phone"]) {
+  const { context, page } = await start(size);
+  await serveMap(context);
+  const maps = (p) =>
+    p.evaluate(async () => {
+      const db = await new Promise((resolve) => {
+        const open = indexedDB.open("gctp-maps", 1);
+        open.onsuccess = () => resolve(open.result);
+      });
+      const count = db.transaction("maps").objectStore("maps").count();
+      await new Promise((resolve) => (count.onsuccess = resolve));
+      db.close();
+      return count.result;
+    });
+  await page.getByRole("button", { name: "Save map offline" }).click();
+  await page.getByText(/^Map saved ·/).waitFor();
+  await shoot(page, `${size}-map-saved`);
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.clearBrowserCache");
+  await page.close();
+
+  down = true;
+  await context.setOffline(true);
+  const again = await context.newPage();
+  again.setDefaultTimeout(20_000);
+  const missing = [];
+  again.on("requestfailed", (r) => {
+    if (r.url().startsWith(`${BASE}/map-symbols/`)) missing.push(r.url());
+  });
+  let symbols = 0;
+  again.on("requestfinished", (r) => {
+    if (r.url().startsWith(`${BASE}/map-symbols/`)) symbols += 1;
+  });
+  await again.goto(BASE);
+  await again.getByText("Saved map, less detail").waitFor();
+  let water = 0;
+  for (let i = 0; i < 100 && water < 0.7; i++) {
+    await wait(100);
+    water = await partWater(again);
+  }
+  check(`${size}, reopened offline: the saved map is drawn`, water >= 0.7);
+  check(
+    `${size}, reopened offline: with its symbols`,
+    symbols === 2 && missing.length === 0,
+  );
+  await shoot(again, `${size}-map-offline`);
+
+  down = false;
+  await context.setOffline(false);
+  await again.getByText(/^Map saved ·/).waitFor();
+  check(`${size}, online again: the usual map`, (await partWater(again)) === 0);
+  await signOut(again, size);
+  await wait(500);
+  check(`${size}, signed out: no map is left`, (await maps(again)) === 0);
   await context.close();
 }
 
