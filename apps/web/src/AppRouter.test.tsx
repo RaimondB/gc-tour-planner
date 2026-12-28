@@ -34,7 +34,7 @@ import { fakeCacheStorage } from "./lib/fake-cache-storage.js";
 vi.mock("./App.js", async () => {
   const { useAlJob } = await import("./features/data/use-al-job.js");
   return {
-    default: () => {
+    default: function App() {
       const { follow } = useAlJob("sync");
       return (
         <>
