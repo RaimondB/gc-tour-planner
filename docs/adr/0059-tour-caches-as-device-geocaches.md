@@ -50,8 +50,9 @@ A spike on a Garmin outdoor handheld (made-up caches, 2026-12-22) showed:
 
 1. **A cache file next to the course.** `GET /device/v1/tours/:id/caches.gpx?p=<part>`
    answers the tour's caches as a compact pocket-query-style GPX 1.0
-   (FR-D2.6). The course keeps its course points (watches, and alerts on a
-   handheld).
+   (FR-D2.6). The course keeps its course points. For a device that already
+   holds all the tour's caches as geocaches, a device app may ask for a course
+   without them, because such a device can draw them away from their caches.
 2. **Contents:** per cache the code, name, type, size, D/T, found state
    (the user's found-source choice), `available`/`archived` and the **hint**,
    at the location the course uses, in tour order. No descriptions or logs:
@@ -70,7 +71,7 @@ A spike on a Garmin outdoor handheld (made-up caches, 2026-12-22) showed:
    relay; a tour is one or two files. Raise it once a larger file is seen to
    pass.
 5. **Once per tour revision.** Because the first file wins and files pile up,
-   a device app fetches a tour's file once per `rev`, after its course, and
+   a device app fetches a tour's file once per `rev`, and
    only with the user's consent (the Garmin app: a setting, default on). A
    changed tour brings its new caches; changes to caches the device already
    holds (corrected coordinates, a new name) reach it only after the old file

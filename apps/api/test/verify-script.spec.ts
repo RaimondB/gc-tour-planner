@@ -107,7 +107,7 @@ describe("scripts/verify.sh", () => {
   }
 
   /** Ctrl-C (SIGINT to the whole process group) while the lint check runs. */
-  async function interrupt(command: string) {
+  async function interrupt(command: string, signal: NodeJS.Signals = "SIGINT") {
     const shell = spawn("bash", ["-c", `${command} lint && echo NEXT`], {
       cwd: checkout,
       detached: true,
@@ -123,7 +123,7 @@ describe("scripts/verify.sh", () => {
     await expect
       .poll(() => existsSync(`${calls}.blocked`), { timeout: 10_000 })
       .toBe(true);
-    process.kill(-shell.pid!, "SIGINT");
+    process.kill(-shell.pid!, signal);
     return { status: await closed, output };
   }
 
@@ -241,12 +241,24 @@ describe("scripts/verify.sh", () => {
     expect(run.status).toBe(130);
   }, 20_000);
 
-  it("exits 130 without a summary when the script itself is interrupted", async () => {
-    const run = await interrupt("scripts/verify.sh");
-    expect(run.output).toContain("interrupted: no result");
-    expect(run.output).not.toContain("pnpm verify: ");
-    expect(run.status).toBe(130);
-  }, 20_000);
+  it.each(["SIGINT", "SIGTERM"] as const)(
+    "exits 130 without a summary when the script itself gets %s",
+    async (signal) => {
+      const run = await interrupt("exec scripts/verify.sh", signal);
+      expect(run.output).toContain("interrupted: no result");
+      expect(run.output).not.toContain("pnpm verify: ");
+      expect(run.status).toBe(130);
+    },
+    20_000,
+  );
+
+  it("runs only the unit tests at low priority", () => {
+    setTool("pnpm", '#!/bin/sh\necho "$2 priority $(nice)"\n');
+    const { stdout } = verify(["lint", "unit"]);
+    const usual = execFileSync("nice", { encoding: "utf8" }).trim();
+    expect(stdout).toContain(`lint priority ${usual}\n`);
+    expect(stdout).toContain("test priority 19\n");
+  });
 
   it("names the commit and whether there were uncommitted changes", () => {
     const commit = git("rev-parse", "--short=12", "HEAD").trim();
@@ -272,11 +284,15 @@ describe("scripts/verify.sh", () => {
 
   it("runs turbo's checks fresh, and every check the same with CI=1", () => {
     const run = verify([], { CI: "1" });
-    for (const script of ["lint", "typecheck", "build", "test"]) {
+    for (const script of ["lint", "typecheck", "build"]) {
       expect(run.calls).toContain(
         `pnpm run ${script} --continue=dependencies-successful [force=true ci=]`,
       );
     }
+    // The unit tests one package at a time.
+    expect(run.calls).toContain(
+      "pnpm run test --continue=dependencies-successful --concurrency=1 [force=true ci=]",
+    );
     expect(run.calls).toContain("test:integration [force= ci=]");
     expect(run.calls).not.toContain("ci=1");
   });
