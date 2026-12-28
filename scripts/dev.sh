@@ -7,7 +7,7 @@
 # Hard requirement: dev MUST NOT collide with a UAT compose stack on the
 # same machine. We use a separate compose project name (gctp-dev), a
 # separate compose file (infra/docker-compose.dev.yml), separate volumes,
-# AND host ports shifted by +10000 from the UAT defaults. Port 3000 is
+# AND host ports 10000 above the standard ones. Port 3000 is
 # reserved by another service on the host — the api default is 3030
 # and the script refuses to bind 3000 if someone tries.
 #

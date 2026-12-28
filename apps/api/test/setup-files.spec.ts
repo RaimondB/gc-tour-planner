@@ -73,83 +73,36 @@ const modeLines = (file: string, text: string) =>
     .filter(({ command }) => /\bNODE_ENV\b/.test(command))
     .map(({ line, command }) => `${file}:${line}: ${command}`);
 
-type Port = { line: number; port: string };
-
-/** The entries of a `[...]` that starts in line `from` and can go on below it. */
-function flowPorts(lines: string[], from: number, start: string): Port[] {
-  const found: Port[] = [];
-  let entry: Port | null = null;
-  let depth = 0;
-  let quote = "";
-  for (let line = from; line < lines.length; line++) {
-    for (const char of line === from ? start : lines[line]!) {
-      if (quote) quote = char === quote ? "" : quote;
-      else if (`"'`.includes(char)) quote = char;
-      else if ("[{".includes(char) && depth++ === 0) continue;
-      else if ("]}".includes(char) && --depth === 0) return found;
-      else if (char === "," && depth === 1) {
-        entry = null;
-        continue;
-      }
-      if (entry) entry.port += char;
-      else if (char.trim()) {
-        entry = { line: line + 1, port: char };
-        found.push(entry);
-      }
-    }
-  }
-  return found;
-}
-
-/** The `- ` entries below line `key`, each with the lines that belong to it. */
-function listedPorts(lines: string[], key: number): Port[] {
-  const indent = (line: string) => line.search(/\S/);
-  const found: Port[] = [];
-  for (let line = key + 1; line < lines.length; line++) {
-    const code = lines[line]!;
-    if (!code.trim()) continue;
-    if (found.length === 0 && /^\s+\[/.test(code)) {
-      return flowPorts(lines, line, code);
-    }
-    const item = /^\s*-\s+(.*)$/.exec(code);
-    if (item && indent(code) >= indent(lines[key]!)) {
-      found.push({ line: line + 1, port: item[1]! });
-    } else if (indent(code) > indent(lines[key]!) && found.length > 0) {
-      found.at(-1)!.port += `, ${code.trim()}`;
-    } else break;
-  }
-  return found;
-}
-
-/** Every port that a compose file publishes, in the short and the long form. */
-function publishedPorts(text: string): Port[] {
+/**
+ * One way to write a port, so that plain text shows who reaches it: `ports:`
+ * alone on a line, then a line `- "127.0.0.1:..."` for each port. `refused` has
+ * `file:line: code` of everything else about ports, also when compose would
+ * accept it, and of what can bring ports in from elsewhere.
+ */
+function composePorts(file: string, text: string) {
   const lines = text
     .split("\n")
-    .map((line) => line.replace(/(^|\s)#.*$/, "").trimEnd());
-  return lines.flatMap((code, index) => {
-    const value = /(?:^|[\s{,])["']?ports["']?:(?:\s+!\w+)?(?:\s+(.*))?$/.exec(
+    .map((code, index) => ({
       code,
-    );
-    if (!value) return [];
-    const start = value[1] ?? "";
-    if (start.startsWith("[")) return flowPorts(lines, index, start);
-    return start
-      ? [{ line: index + 1, port: start }]
-      : listedPorts(lines, index);
+      at: `${file}:${index + 1}: ${code.trim()}`,
+    }))
+    .filter(({ code }) => !/^\s*(#|$)/.test(code));
+  const published: string[] = [];
+  const refused: string[] = [];
+  lines.forEach(({ code, at }, index) => {
+    if (!/\b(ports|network_mode|extends|include)\b/.test(code)) return;
+    const below = lines.slice(index + 1);
+    const end = below.findIndex((line) => !/^\s*-/.test(line.code));
+    const items = end < 0 ? below : below.slice(0, end);
+    if (!/^\s+ports:$/.test(code) || items.length === 0) refused.push(at);
+    for (const item of items) {
+      const port = /^\s+- "(127\.0\.0\.1:[^"]+)"$/.exec(item.code)?.[1];
+      if (port) published.push(port);
+      else refused.push(item.at);
+    }
   });
+  return { published, refused };
 }
-
-/** `file:line: port` of every port that other computers could reach. */
-const openPorts = (file: string, text: string) =>
-  publishedPorts(text)
-    .filter(
-      ({ port }) =>
-        !/^["']?127\.0\.0\.1:/.test(port) &&
-        !/(^|[\s{,])["']?host_ip["']?:\s*(["']?)127\.0\.0\.1\2\s*(,|\}|$)/.test(
-          port,
-        ),
-    )
-    .map(({ line, port }) => `${file}:${line}: ${port}`);
 
 describe("the setup files", () => {
   it("install exactly the versions of the lockfile", () => {
@@ -186,14 +139,14 @@ describe("the setup files", () => {
       COMPOSE,
     ]);
     expect(
-      COMPOSE_FILES.flatMap((file) => openPorts(file, read(file))),
-      "put 127.0.0.1: in front of the port",
+      COMPOSE_FILES.flatMap((file) => composePorts(file, read(file)).refused),
+      'write each port as `- "127.0.0.1:<host port>:<port>"` below `ports:`',
     ).toEqual([]);
   });
 
   it("publish only the routing service of a deployment", () => {
-    expect(publishedPorts(read(COMPOSE)).map(({ port }) => port)).toEqual([
-      '"127.0.0.1:${OSRM_PORT}:5000"',
+    expect(composePorts(COMPOSE, read(COMPOSE)).published).toEqual([
+      "127.0.0.1:${OSRM_PORT}:5000",
     ]);
   });
 });
@@ -238,44 +191,37 @@ describe("the check itself", () => {
   });
 
   it.each([
-    ["short", 'ports:\n  - "8080:80"', 2],
-    ["short, with a setting", 'ports:\n  - "${WEB_PORT:-8080}:80"', 2],
-    ["short, all addresses", "ports:\n  - 0.0.0.0:8080:80", 2],
-    ["short, not indented", "ports:\n- 8080:80", 2],
-    ["only the container's port", 'ports:\n  - "80"', 2],
-    ["in brackets", 'ports: ["8080:80"]', 1],
-    ["in brackets, on the next line", 'ports:\n  ["8080:80"]', 2],
-    ["short, with a tag", 'ports: !override\n  - "8080:80"', 2],
-    ["in brackets, the second", 'ports: ["127.0.0.1:1:1",\n  "2:2"]', 2],
-    ["with a tag", 'ports: !override ["8080:80"]', 1],
-    ["in a service on one line", 'web: { ports: ["8080:80"], tty: true }', 1],
-    ["long", "ports:\n  - target: 80\n    published: 8080", 2],
-    ["long, in braces", "ports:\n  - { target: 80, published: 8080 }", 2],
-    [
-      "long, another address",
-      'ports:\n  - target: 80\n    published: 8080\n    host_ip: "0.0.0.0"',
-      2,
-    ],
-    ["an alias", "ports: *shared", 1],
-  ])("finds an open port: %s", (_form, text, line) => {
-    expect(openPorts("x", text)).toEqual([
+    ["no address", ' ports:\n  - "8080:80"', 2],
+    ["a setting first", ' ports:\n  - "${WEB_PORT:-8080}:80"', 2],
+    ["all addresses", ' ports:\n  - "0.0.0.0:8080:80"', 2],
+    ["the second", ' ports:\n  - "127.0.0.1:1:1"\n\n  # b\n  - "2:2"', 5],
+    ["not indented", ' ports:\n- "8080:80"', 2],
+    ["the long form", " ports:\n  - target: 80\n    published: 8080", 2],
+    ["in brackets", ' ports: ["127.0.0.1:1:1"]', 1],
+    ["in brackets below", ' ports:\n  ["8080:80"]', 1],
+    ["a service on one line", ' web: { ports: ["8080:80"] }', 1],
+    ["a space before the colon", ' ports :\n  - "127.0.0.1:1:1"', 1],
+    ["a key in quotes", ' "ports":\n  - "127.0.0.1:1:1"', 1],
+    ["a tag", ' ports: !override\n  - "127.0.0.1:1:1"', 1],
+    ["a tag alone on the line", ' ports:\n  !override\n  - "8080:80"', 1],
+    ["an anchor alone on the line", ' ports:\n  &web\n  - "8080:80"', 1],
+    ["an alias", " ports: *web", 1],
+    ["the host's network", " network_mode: host", 1],
+    ["a service from elsewhere", " extends:\n  file: other.yml", 1],
+    ["another file", "include:\n  - other.yml", 1],
+  ])("refuses: %s", (_form, text, line) => {
+    expect(composePorts("x", text).refused).toContainEqual(
       expect.stringMatching(new RegExp(`^x:${line}: `)),
-    ]);
+    );
   });
 
-  it.each([
-    ["short", 'ports:\n  - "127.0.0.1:${WEB_PORT:-8080}:80" # note\ntty: true'],
-    ["in brackets", 'web: { ports: !override ["127.0.0.1::80"], tty: true }'],
-    [
-      "long",
-      "ports:\n  - target: 80\n    published: 8080\n    host_ip: 127.0.0.1\n",
-    ],
-    ["long, in braces", "ports: [{ target: 80, host_ip: '127.0.0.1' }]"],
-    ["none", "ports: !reset []\nvolumes:\n  - data:/data"],
-    ["in a comment", '# ports: ["8080:80"]\n# ports:\n#   - "8080:80"'],
-    ["another list after it", 'ports:\n  - "127.0.0.1:1:1"\ndns:\n  - 1.1.1.1'],
-  ])("accepts a port: %s", (_form, text) => {
-    expect(openPorts("x", text)).toEqual([]);
+  it("accepts ports on this machine, and no port", () => {
+    const port = '    ports:\n      # why\n      - "127.0.0.1:1:2"\n';
+    const none = "    # ports: none\n    volumes:\n      - data:/data\n";
+    expect(composePorts("x", port + none + port)).toEqual({
+      published: ["127.0.0.1:1:2", "127.0.0.1:1:2"],
+      refused: [],
+    });
   });
 
   it("finds a mode line, not one in a comment", () => {

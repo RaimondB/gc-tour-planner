@@ -13,7 +13,7 @@ pnpm dev:down       # stop dev infra (volumes preserved)
 
 1. Sources `scripts/dev.env` if present (defaults used otherwise — see [scripts/dev.env.example](../../scripts/dev.env.example)).
 2. Builds `packages/shared` and `packages/db`, which api and web import as built code. Later edits to them aren't watched. After one, restart `pnpm dev`: rebuilding the package alone doesn't reliably restart the api, which then keeps running the old code.
-3. Brings up dev infra (`postgres`, `valkey`) via [infra/docker-compose.dev.yml](../../infra/docker-compose.dev.yml) under compose project name **`gctp-dev`** with host ports shifted **+10000** from UAT defaults:
+3. Brings up dev infra (`postgres`, `valkey`) via [infra/docker-compose.dev.yml](../../infra/docker-compose.dev.yml) under compose project name **`gctp-dev`** with host ports **10000 above the standard ones**:
    - postgres `localhost:15432`
    - valkey `localhost:16379`
 4. **OSRM is shared with UAT** (`http://localhost:5000`, the port that UAT opens [on this machine only](#which-ports-are-open)). Running a second OSRM instance OOMs the host — the NL-foot extract peaks at ~5-6 GiB during preprocessing and UAT already holds 8 GiB of the 16 GiB host. Dev only makes read-only HTTP calls; no risk to UAT data. Override via `OSRM_URL_DEV` if your UAT runs OSRM elsewhere.
@@ -189,19 +189,25 @@ On UAT and prod, people reach the app only through the Cloudflare Tunnel. The st
 | `osrm`                                       | `127.0.0.1:5000` (`OSRM_PORT`)     | the dev stacks on the same host, and [the map data refresh](#osm-data-refresh)     |
 | `postgres`, `valkey`, `solver`, `api`, `web` | none                               | the containers reach each other over the stack's own network                       |
 
-The dev stack's Postgres and Valkey are on `127.0.0.1` too. A unit test checks that every port in the compose files is (`apps/api/test/setup-files.spec.ts`).
+The dev stack's Postgres and Valkey are set to `127.0.0.1` too. A unit test checks every port in the compose files (`apps/api/test/setup-files.spec.ts`). A shared dev Postgres from before December 2026 moves there at the first `pnpm dev` in the main folder with this change, or when it is created again after `pnpm dev:down` there; `pnpm dev` in a worktree never recreates it. Stop the other dev stacks first, because their APIs lose the database.
+
+The host needs Docker Engine 28 or newer: with an older one, computers on the same network can reach a port on `127.0.0.1` ([Docker's docs](https://docs.docker.com/engine/network/port-publishing/)).
 
 **Opening the database:** in `infra/` on the host, `docker compose exec postgres sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`. Backups are made in the container too, with `docker compose exec -T postgres pg_dump`.
 
 **Only a number in `OSRM_PORT`.** The compose file puts `127.0.0.1:` in front. When the value in `infra/.env` starts with it too, compose refuses the command (`invalid IP address`) and changes nothing. To check: `grep '^OSRM_PORT=' infra/.env` shows a number and nothing else. Lines with `POSTGRES_PORT`, `VALKEY_PORT` or `SOLVER_PORT` do nothing any more and can stay.
 
-**When a port in the compose file changes** (once, for the change of December 2026): prod gets it with the usual `docker compose up -d`. On UAT it is done by hand, with the owner's OK, because `pnpm uat` doesn't touch these services. First update the main folder to the `main` that has the change and check `OSRM_PORT` as above. Then run in `infra/`; the app is away for a short while:
+**When a port in the compose file changes** (once, for the change of December 2026): prod gets it with the usual `docker compose up -d`. On UAT it is done by hand, with the owner's OK, because `pnpm uat` doesn't touch these services. First update the main folder to the `main` that has the change and check `OSRM_PORT` as above. Let no browser tests run: the dev stacks can't plan while routing restarts. Then run in `infra/`; the app is away for a short while:
 
 1. `docker compose up -d --no-deps --no-build --pull never postgres valkey osrm solver`
 2. `docker compose restart api jobs`
 3. `docker compose restart web`
 
-The data stays. In `docker compose ps` only `osrm` then has a port with an address in front, `127.0.0.1:`.
+The data stays. Check afterwards:
+
+- In `docker compose ps` only `osrm` has a port with an address in front, `127.0.0.1:`.
+- `/api/health` answers through the site's own address.
+- Planning one tour in the app works, so routing and the solver are back.
 
 ## Changing the database password
 

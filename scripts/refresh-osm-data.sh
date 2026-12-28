@@ -46,6 +46,8 @@ if ! [ -f "${INFRA}/.env" ]; then
   echo "✘ ${INFRA}/.env is missing — copy from .env.example first" >&2
   exit 1
 fi
+# A setting that compose refuses stops the refresh here, before it deletes data.
+${COMPOSE} config --quiet
 
 echo "→ [1/4] wipe cached regional PBFs (forces fresh same-day downloads)"
 docker run --rm -v gctp_osrm-data:/data alpine sh -c \
