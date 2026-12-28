@@ -46,6 +46,7 @@ import type * as ApiModule from "./lib/api.js";
 import { ApiError } from "./lib/api.js";
 import { startAccountEpoch } from "./lib/account-epoch.js";
 import { setCurrentAccount } from "./lib/account-storage.js";
+import { planSignature } from "./lib/persistent-state.js";
 
 // ── Pages ──────────────────────────────────────────────────────────────
 type Page = "/" | "/tours" | "/account";
@@ -1356,6 +1357,49 @@ describe("the small image of a saved tour (FR-W4)", () => {
         expect(saveTourPreview.mock.calls).toEqual([[A, IMAGE]]),
       );
     });
+  });
+
+  it("is stored for a tour saved with a leg edited by hand", async () => {
+    const route = (lat: number) => ({
+      meters: 3000,
+      seconds: 60,
+      geometry: {
+        type: "LineString" as const,
+        coordinates: [
+          [5, 52],
+          [5.01, lat],
+        ],
+      },
+    });
+    const withLeg = {
+      ...plan(3, [1, 2]),
+      legs: [
+        {
+          index: 0,
+          fromCacheId: 1,
+          toCacheId: 2,
+          ...route(52),
+          alternatives: [route(52), route(52.01)],
+          selectedAlternativeIndex: 0,
+        },
+      ],
+    } as unknown as PlanResult;
+    tours.set(A, tour(A, "Tour A", withLeg));
+    localStorage.setItem(
+      `gctp:account:anna:plan-edits:${planSignature(withLeg)}`,
+      JSON.stringify({ 0: { kind: "alt", altIndex: 1 } }),
+    );
+    captureMapSnapshot.mockResolvedValue(IMAGE);
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    await click(/Save changes/);
+    await waitFor(() =>
+      expect(saveTourPreview.mock.calls).toEqual([[A, IMAGE]]),
+    );
+    expect(updateTour.mock.calls[0]![1].plan.polyline).toEqual(
+      route(52.01).geometry,
+    );
   });
 
   it("isn't made of a route that replaced the saved one on the map meanwhile", async () => {
