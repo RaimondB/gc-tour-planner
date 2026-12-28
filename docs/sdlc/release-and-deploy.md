@@ -189,7 +189,7 @@ For UAT or prod, in `infra/` of the main folder. On UAT it needs the owner's OK.
 4. Recreate the containers that use it: `docker compose up -d --no-deps --no-build --pull never --force-recreate api jobs`, and then `docker compose restart web`. This uses the compose file of the main folder, so if the host runs a branch that isn't merged, `api` and `jobs` get the settings of `main`.
 5. Check, in this order: first open a saved tour, then read `docker compose logs --tail 50 api`; it has no `password authentication failed`. With a wrong password the API is up and healthy, and its log is clean, until the first request that reads the database.
 
-If the API can't sign in to the database, repeat step 3 with the password that is in `infra/.env`.
+If the API can't sign in to the database, repeat step 3 with the password that is in `infra/.env`. If you correct `infra/.env`, repeat step 4 too.
 
 A later `docker compose up` also recreates the `postgres` container, because its settings changed. The data stays. Does something outside this stack use the password, such as a backup job? Change it there too.
 
