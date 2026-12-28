@@ -75,6 +75,16 @@ ${pts.join("\n")}
 </trkseg></trk></gpx>`;
 }
 
+/**
+ * Blank tiles, not refused ones: with every tile refused, a map that was moved
+ * early sometimes never sent its load event here. The cause isn't known.
+ */
+async function blankBackground(page: Page): Promise<void> {
+  await page.route("https://tile.openstreetmap.org/**", (r) =>
+    r.fulfill({ contentType: "image/png", body: BLANK_TILE }),
+  );
+}
+
 async function mapSettled(page: Page): Promise<void> {
   await expect
     .poll(
@@ -184,13 +194,16 @@ async function outcomes(
   );
 }
 
-test("import a walk on a saved tour: consent and visits", async ({ page }) => {
+test("import a walk on a saved tour: consent, visits, and the tour shows it", async ({
+  page,
+}) => {
   const saved = await saveFixtureTour(page);
 
   const dir = mkdtempSync(join(tmpdir(), "gctp-walk-"));
   const walkFile = join(dir, "walk.gpx");
   writeFileSync(walkFile, walkGpx());
 
+  await blankBackground(page);
   await page.goto("/tours");
   await page
     .getByRole("button", { name: `Import a walk of ${TOUR_NAME}` })
@@ -228,6 +241,13 @@ test("import a walk on a saved tour: consent and visits", async ({ page }) => {
     GCSMK01: "pending",
     GCSMK02: "pending",
   });
+
+  await row.getByRole("button", { name: "Open" }).click();
+  const walks = page
+    .getByRole("region", { name: "Walks" })
+    .locator(".tour-walks__item");
+  await expect(walks).toHaveCount(1, { timeout: 15_000 });
+  await expect(walks).toContainText("0 found");
 });
 
 test("the opened tour shows its walk: the Walks section and the walked track", async ({
@@ -247,16 +267,13 @@ test("the opened tour shows its walk: the Walks section and the walked track", a
         buffer: Buffer.from(walkGpx()),
       },
       tourId: saved.tourId,
+      outcomes: "[]", // as the dialog sends it
     },
     headers,
   });
   expect(walk.ok(), await walk.text()).toBe(true);
 
-  // Blank, not refused: when every tile fails, no frame follows a move of the
-  // map, and without one a map that was moved early never sends its load event.
-  await page.route("https://tile.openstreetmap.org/**", (r) =>
-    r.fulfill({ contentType: "image/png", body: BLANK_TILE }),
-  );
+  await blankBackground(page);
   await storeBeforeOpening(page, {
     "planner-settings": {
       version: 2,
@@ -266,9 +283,7 @@ test("the opened tour shows its walk: the Walks section and the walked track", a
     "ui:active-step": '"clusters"',
   });
 
-  // Opened by tapping its footprint (as saved-tour-replan does: opening from
-  // My tours, or restoring the opened id on reload, races the dev StrictMode
-  // search-change effect that closes a just-opened tour).
+  // Opened by tapping its footprint; the import test opens it from My tours.
   await page.goto("/");
   await expect(page.locator(".maplibregl-canvas")).toBeVisible({
     timeout: 15_000,

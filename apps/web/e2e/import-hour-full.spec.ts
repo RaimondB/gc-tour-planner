@@ -88,6 +88,17 @@ test("the hour gets full with the panel open: the message shows and the keyboard
   await expect(anyway.nth(1)).toBeFocused();
   await yourCaches.getByRole("button", { name: "Close" }).click();
   await expect(yourCaches).toBeHidden();
+
+  // Opened again with other files, it shows only those.
+  await openYourCaches(page);
+  await yourCaches.locator('input[type="file"]').setInputFiles({
+    name: "another.gpx",
+    mimeType: "application/gpx+xml",
+    buffer: Buffer.from(waypointFile("another")),
+  });
+  await expect(yourCaches.locator(".import-results > li")).toHaveText([
+    /another\.gpx.*Not imported yet/s,
+  ]);
 });
 
 for (const [device, viewport] of [
