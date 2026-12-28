@@ -77,20 +77,23 @@ const modeLines = (file: string, text: string) =>
  * One way to write a port, so that plain text shows who reaches it: `ports:`
  * alone on a line, then a line `- "127.0.0.1:..."` for each port. `refused` has
  * `file:line: code` of everything else about ports, also when compose would
- * accept it, and of what can bring ports in from elsewhere.
+ * accept it, and of what can open ports in another way.
  */
 function composePorts(file: string, text: string) {
   const lines = text
     .split("\n")
-    .map((code, index) => ({
-      code,
-      at: `${file}:${index + 1}: ${code.trim()}`,
+    .map((raw, index) => ({
+      code: raw.trimEnd(),
+      at: `${file}:${index + 1}: ${raw.trim()}`,
     }))
     .filter(({ code }) => !/^\s*(#|$)/.test(code));
   const published: string[] = [];
   const refused: string[] = [];
   lines.forEach(({ code, at }, index) => {
-    if (!/\b(ports|network_mode|extends|include)\b/.test(code)) return;
+    const other = /\b(network_mode|extends|include)\b/.exec(code)?.[0];
+    if (other)
+      refused.push(`${at} (don't use ${other} in a compose file here)`);
+    if (!/\bports\b/.test(code)) return;
     const below = lines.slice(index + 1);
     const end = below.findIndex((line) => !/^\s*-/.test(line.code));
     const items = end < 0 ? below : below.slice(0, end);
@@ -140,7 +143,7 @@ describe("the setup files", () => {
     ]);
     expect(
       COMPOSE_FILES.flatMap((file) => composePorts(file, read(file)).refused),
-      'write each port as `- "127.0.0.1:<host port>:<port>"` below `ports:`',
+      'write a port as `- "127.0.0.1:<host port>:<port>"` below `ports:`',
     ).toEqual([]);
   });
 
@@ -206,17 +209,24 @@ describe("the check itself", () => {
     ["a tag alone on the line", ' ports:\n  !override\n  - "8080:80"', 1],
     ["an anchor alone on the line", ' ports:\n  &web\n  - "8080:80"', 1],
     ["an alias", " ports: *web", 1],
-    ["the host's network", " network_mode: host", 1],
-    ["a service from elsewhere", " extends:\n  file: other.yml", 1],
-    ["another file", "include:\n  - other.yml", 1],
   ])("refuses: %s", (_form, text, line) => {
     expect(composePorts("x", text).refused).toContainEqual(
       expect.stringMatching(new RegExp(`^x:${line}: `)),
     );
   });
 
+  it.each([
+    ["network_mode", " network_mode: host"],
+    ["extends", " extends:\n  file: other.yml"],
+    ["include", "include:\n  - other.yml"],
+  ])("refuses, with its own advice: %s", (key, text) => {
+    expect(composePorts("x", text).refused).toEqual([
+      `x:1: ${text.split("\n")[0]!.trim()} (don't use ${key} in a compose file here)`,
+    ]);
+  });
+
   it("accepts ports on this machine, and no port", () => {
-    const port = '    ports:\n      # why\n      - "127.0.0.1:1:2"\n';
+    const port = '    ports: \n      # why\n      - "127.0.0.1:1:2"\r\n';
     const none = "    # ports: none\n    volumes:\n      - data:/data\n";
     expect(composePorts("x", port + none + port)).toEqual({
       published: ["127.0.0.1:1:2", "127.0.0.1:1:2"],

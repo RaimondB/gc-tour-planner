@@ -189,7 +189,7 @@ On UAT and prod, people reach the app only through the Cloudflare Tunnel. The st
 | `osrm`                                       | `127.0.0.1:5000` (`OSRM_PORT`)     | the dev stacks on the same host, and [the map data refresh](#osm-data-refresh)     |
 | `postgres`, `valkey`, `solver`, `api`, `web` | none                               | the containers reach each other over the stack's own network                       |
 
-The dev stack's Postgres and Valkey are set to `127.0.0.1` too. A unit test checks every port in the compose files (`apps/api/test/setup-files.spec.ts`). A shared dev Postgres from before December 2026 moves there at the first `pnpm dev` in the main folder with this change, or when it is created again after `pnpm dev:down` there; `pnpm dev` in a worktree never recreates it. Stop the other dev stacks first, because their APIs lose the database.
+The dev stack's Postgres and Valkey are set to `127.0.0.1` too. A unit test checks every port in the compose files (`apps/api/test/setup-files.spec.ts`). A shared dev Postgres from before December 2026 moves there at the first `pnpm dev` in the main folder with this change, or when, after `pnpm dev:down` there, it is created again by a checkout with this change; `pnpm dev` in a worktree never recreates it. Stop the other dev stacks first, because their APIs lose the database.
 
 The host needs Docker Engine 28 or newer: with an older one, computers on the same network can reach a port on `127.0.0.1` ([Docker's docs](https://docs.docker.com/engine/network/port-publishing/)).
 
@@ -207,7 +207,8 @@ The data stays. Check afterwards:
 
 - In `docker compose ps` only `osrm` has a port with an address in front, `127.0.0.1:`.
 - `/api/health` answers through the site's own address.
-- Planning one tour in the app works, so routing and the solver are back.
+- Planning one tour in the app works, so routing is back.
+- `docker compose ps` shows `solver` as healthy.
 
 ## Changing the database password
 
