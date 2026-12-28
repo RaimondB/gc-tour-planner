@@ -47,7 +47,7 @@ import { unavailableById } from "./features/tours/unavailable-caches.js";
 import { useFoundSource } from "./features/auth/use-profile.js";
 import { useFinds } from "./features/finds/FindsProvider.js";
 import { NotSentNote } from "./features/finds/NotSentNote.js";
-import { withFinds } from "./features/finds/with-finds.js";
+import { withFinds } from "./lib/with-finds.js";
 import type { ActivityDetail } from "@gctp/shared/activities";
 import { ImportWalkDialog } from "./features/activities/ImportWalkDialog.js";
 import { TourWalks } from "./features/activities/TourWalks.js";

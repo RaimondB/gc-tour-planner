@@ -4,9 +4,10 @@
 /**
  * What the app keeps of the user's caches, finds, walks and saved tours, and
  * what to do with it when one of those changes. This is the only place that
- * knows which screens a change touches: a change calls `cachesChanged`,
- * `toursChanged`, `tourEdited` or `tourRemoved`, and lists nothing itself. A
- * new read of this data gets its key here, and its place in those lists.
+ * knows which screens a change touches: a change calls `findsChanged`,
+ * `cachesChanged`, `toursChanged`, `tourEdited` or `tourRemoved`, and lists
+ * nothing itself. A new read of this data gets its key here, and its place in
+ * those lists.
  */
 
 import {
@@ -21,8 +22,14 @@ import type {
   SavedTourFootprint,
   SavedTourSummary,
 } from "@gctp/shared/tours";
+import type { CacheSummaryDTO } from "@gctp/shared/caches";
+import type { ListCachesParams } from "./api.js";
+import { withFinds } from "./with-finds.js";
 
-/** Every list and grid of caches; what they search for is behind this. */
+/**
+ * Every list and grid of caches. Behind it: what a list searches for
+ * (`ListCachesParams`), "by-ids" with the ids, or the name of a grid.
+ */
 export const CACHES_KEY = ["caches"] as const;
 const CACHE_DETAILS_KEY = ["cache-detail"] as const;
 export const cacheDetailKey = (cacheId: number) =>
@@ -52,8 +59,57 @@ const tourKeys = (tourId?: string): QueryKey[] => [
 ];
 
 /**
- * The user's caches changed: a find, an import, an Adventure Lab sync or
- * another position. Refreshes everything that shows them, on every page.
+ * The server has these finds (cache id → found), and they count. Only those
+ * caches change in the lists that are loaded: a list can hold thousands. Loaded
+ * again are:
+ * - lists that were loading or outdated: their answer may be from before the
+ *   find, or miss something else;
+ * - lists without found caches that lack one that is no longer found: only the
+ *   server knows whether it belongs there;
+ * - the grids, which count caches, and the walks, whose results follow the
+ *   finds, also for caches outside their tour;
+ * - the saved tours that hold one of these caches, for their counts.
+ *
+ * Resolves as `cachesChanged` does.
+ */
+export async function findsChanged(
+  qc: QueryClient,
+  finds: ReadonlyMap<number, boolean>,
+): Promise<boolean> {
+  const keys: QueryKey[] = [
+    ...[...finds.keys()].map(cacheDetailKey),
+    ALL_TOUR_WALKS_KEY,
+  ];
+  const queries = qc.getQueryCache();
+  for (const query of queries.findAll({ queryKey: CACHES_KEY })) {
+    const before = upToDate(query as Query<CacheList>);
+    const caches = before && listAfter(query.queryKey, before.caches, finds);
+    if (!caches) keys.push(query.queryKey);
+    else if (caches !== before.caches)
+      query.setState({ data: { ...before, caches } });
+  }
+
+  const holdsOne = (cacheIds: readonly number[]) =>
+    cacheIds.some((id) => finds.has(id));
+  for (const query of queries.findAll({ queryKey: TOUR_DETAILS_KEY })) {
+    const tour = upToDate(query as Query<SavedTourDetail>);
+    if (!tour || holdsOne(tour.plan.orderedCacheIds)) keys.push(query.queryKey);
+  }
+  const footprints = queries.find<SavedTourFootprint[]>({
+    queryKey: TOUR_FOOTPRINTS_KEY,
+  });
+  const tours = footprints && upToDate(footprints);
+  if (!tours || tours.some((tour) => holdsOne(tour.cacheIds)))
+    keys.push(TOURS_KEY, TOUR_FOOTPRINTS_KEY);
+
+  return refreshed(qc, keys);
+}
+
+/**
+ * The user's caches changed: an import, an Adventure Lab sync, another
+ * position, or finds that `findsChanged` can't work out, because they don't
+ * count or their cache is gone. Refreshes everything that shows them, on every
+ * page.
  * Besides the caches themselves, every saved-tour read carries which of its
  * caches are found (FR-P2.6) or archived (FR-P2.5), and a tour's detail never
  * goes stale by itself. A walk's results follow the finds and the caches' data
@@ -68,19 +124,12 @@ export async function cachesChanged(
 ): Promise<boolean> {
   // Not waited for: no find shows in it.
   if (!foundIds) void refresh(qc, [PARKING_OPTIONS_KEY]);
-  const keys = [
+  return refreshed(qc, [
     CACHES_KEY,
     ...(foundIds ? foundIds.map(cacheDetailKey) : [CACHE_DETAILS_KEY]),
     // Every tour, not just the open one: the cache can be in others too.
     ...tourKeys(),
-  ];
-  await refresh(qc, keys);
-  return keys.every((queryKey) =>
-    qc
-      .getQueryCache()
-      .findAll({ queryKey, type: "active" })
-      .every((query) => !query.state.isInvalidated),
-  );
+  ]);
 }
 
 /**
@@ -166,6 +215,49 @@ async function refresh(
       return qc.invalidateQueries({ queryKey });
     }),
   );
+}
+
+/** `refresh`, and whether all of it that is on screen has loaded again. */
+async function refreshed(
+  qc: QueryClient,
+  keys: readonly QueryKey[],
+): Promise<boolean> {
+  await refresh(qc, keys);
+  return keys.every((queryKey) =>
+    qc
+      .getQueryCache()
+      .findAll({ queryKey, type: "active" })
+      .every((query) => !query.state.isInvalidated),
+  );
+}
+
+type CacheList = { caches: readonly CacheSummaryDTO[] };
+
+/** What is loaded, when nothing newer is asked for or on its way. */
+function upToDate<T>({ state }: Query<T>): T | undefined {
+  return state.fetchStatus === "idle" && !state.isInvalidated
+    ? state.data
+    : undefined;
+}
+
+/**
+ * The caches of a list after these finds: the same array when none is in it.
+ * Undefined when only the server can tell.
+ */
+function listAfter(
+  [, search]: QueryKey,
+  caches: readonly CacheSummaryDTO[],
+  finds: ReadonlyMap<number, boolean>,
+): readonly CacheSummaryDTO[] | undefined {
+  if (search === "by-ids") return withFinds(caches, finds);
+  if (typeof search !== "object" || search === null) return undefined; // a grid
+  if (!(search as ListCachesParams).excludeFound)
+    return withFinds(caches, finds);
+  const ids = new Set(caches.map((c) => c.id));
+  for (const [id, found] of finds) if (!found && !ids.has(id)) return undefined;
+  return caches.some((c) => finds.get(c.id))
+    ? caches.filter((c) => !finds.get(c.id))
+    : caches;
 }
 
 /**

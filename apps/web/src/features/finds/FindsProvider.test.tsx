@@ -18,9 +18,16 @@ import { fakeIndexedDb } from "../../lib/fake-indexed-db.js";
 import type * as Finds from "./FindsProvider.js";
 import type * as Note from "./NotSentNote.js";
 
+const { ApiError } = vi.hoisted(() => ({
+  ApiError: class extends Error {
+    constructor(readonly status: number) {
+      super(String(status));
+    }
+  },
+}));
 const markCacheFound = vi.fn();
 vi.mock("../../lib/api.js", () => ({
-  ApiError: class extends Error {},
+  ApiError,
   fetchLiveUserId: async () => "anna",
   markCacheFound: (id: number) => markCacheFound(id),
   unmarkCacheFound: vi.fn(),
@@ -28,10 +35,17 @@ vi.mock("../../lib/api.js", () => ({
 vi.mock("../../lib/tour-cache.js", () => ({
   storeFindsInTours: async () => {},
 }));
-const cachesChanged = vi.fn(async () => true);
+/** Which of the two was called, with what. */
+const refreshes: unknown[] = [];
 vi.mock("../../lib/refresh.js", () => ({
-  cachesChanged: (_: unknown, foundIds?: number[]) =>
-    (cachesChanged as (ids?: number[]) => Promise<boolean>)(foundIds),
+  findsChanged: async (_: unknown, finds: Map<number, boolean>) => {
+    refreshes.push({ change: Object.fromEntries(finds) });
+    return true;
+  },
+  cachesChanged: async (_: unknown, ids: number[]) => {
+    refreshes.push({ loadAgain: ids });
+    return true;
+  },
 }));
 let online = true;
 let timesBack = 0;
@@ -92,7 +106,7 @@ beforeEach(async () => {
   online = true;
   foundSource = "gctp";
   markCacheFound.mockReset().mockResolvedValue(undefined);
-  cachesChanged.mockClear();
+  refreshes.length = 0;
 });
 afterEach(() => {
   cleanup();
@@ -117,14 +131,22 @@ describe("the finds of the app (FR-W8)", () => {
     expect(note()).toBe("");
     expect(shown()).toBe("");
     expect(markCacheFound).toHaveBeenCalledTimes(3);
-    // One refresh, and it says that these were found: nothing else changed.
-    expect(cachesChanged.mock.calls).toEqual([[[1, 9, 2]]]);
+    // Once, for all of them.
+    expect(refreshes).toEqual([{ change: { 1: true, 2: true, 9: true } }]);
   });
 
-  it("one find refreshes that cache's details only", async () => {
+  it("counting official finds only, a sent find changes nothing here: the server says what is found", async () => {
+    foundSource = "official";
     render(tree());
     await tap(1);
-    expect(cachesChanged.mock.calls).toEqual([[[1]]]);
+    expect(refreshes).toEqual([{ loadAgain: [1] }]);
+  });
+
+  it("a cache that is gone: the lists are loaded again, without it", async () => {
+    markCacheFound.mockRejectedValue(new ApiError(404));
+    render(tree());
+    await tap(1);
+    expect(refreshes).toEqual([{ loadAgain: [1] }]);
   });
 
   it("tries again every minute while sending fails, and then stops", async () => {
