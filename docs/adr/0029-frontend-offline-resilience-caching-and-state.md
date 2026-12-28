@@ -119,7 +119,8 @@ with a follow-up ADR.
 - **The route and the stops don't wait for the background** (*added 2026-12-28*).
   MapLibre's `load` and `idle` wait for every tile, and on a weak connection a
   tile can stay away without failing. So the map counts as `ready` as soon as its
-  style is there (`style.load`).
+  style is there (`style.load`), and its fonts get a time limit: after that the
+  device draws the letters.
 - **Edge-auth challenge ≠ offline.** Behind Cloudflare Access, a lapsed session
   makes the SW-served shell boot unauthenticated and every `/api/*` redirect
   cross-origin — which a default `fetch` follows into a CORS error that reads as

@@ -8,6 +8,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { MapContext, isMapStyleLive, type MapApi } from "./MapContext.js";
 import { exposeMapForE2E } from "../../lib/test-helpers.js";
 import { deviceKey, readStored } from "../../lib/account-storage.js";
+import { FONT_PROTOCOL, loadFont, viaFontLimit } from "../../lib/map-fonts.js";
 import {
   mapStyleSource,
   OSM_CREDIT,
@@ -19,6 +20,7 @@ import {
 // worker file and the map stays blank (dev still works, Vite serves node_modules).
 // `?worker&url` bundles the worker together with its shared chunk.
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
+maplibregl.addProtocol(FONT_PROTOCOL, loadFont);
 
 const DEFAULT_CENTER: [number, number] = [5.1214, 52.0907]; // Utrecht, NL — placeholder
 const DEFAULT_ZOOM = 11;
@@ -171,6 +173,7 @@ export function MapView({
     const map = new maplibregl.Map({
       container,
       style: styleSource,
+      transformRequest: viaFontLimit,
       center: startCamera?.center ?? initialCenter,
       zoom: startCamera?.zoom ?? initialZoom,
       // Always the full credit, never folded into a button.

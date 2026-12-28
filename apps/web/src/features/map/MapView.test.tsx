@@ -142,6 +142,7 @@ let lastMap: FakeMap | null = null;
 const setWorkerUrl = vi.hoisted(() => vi.fn());
 vi.mock("maplibre-gl", () => ({
   setWorkerUrl,
+  addProtocol: vi.fn(),
   Map: function (opts: MapOptions): FakeMap {
     const m = new FakeMap(opts);
     lastMap = m;

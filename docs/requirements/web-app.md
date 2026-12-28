@@ -52,7 +52,8 @@ See [design/frontend.md](../design/frontend.md) and
   forbids downloading tiles for offline use). Offline the live map stays: the
   route, the stops and the position are drawn from the device, over the parts of
   the background that the browser still has. They don't wait for the background,
-  so they also show on a connection too weak to load it. After a restart the background can be
+  so they also show on a connection too weak to load it. When the map's letters
+  take over 5 seconds, the device draws its own. After a restart the background can be
   plain. That also holds when a deployment's own map style can't be loaded: the
   map then starts on a plain one, and gets its own back once online. A tour never
   opened online does not render offline. The offline bar says: "You’re offline.

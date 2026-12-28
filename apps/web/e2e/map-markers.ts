@@ -29,7 +29,8 @@ export async function foundOnMap(
 
 /**
  * The tour's route, and every stop in view, are really on the canvas: read from
- * its pixels, as a layer can exist while nothing of it is drawn.
+ * its pixels, as a layer can exist while nothing of it is drawn. And MapLibre
+ * has placed the number of every stop.
  */
 export async function expectTourDrawn(
   page: Page,
@@ -38,7 +39,7 @@ export async function expectTourDrawn(
 ): Promise<void> {
   const drawn = () =>
     page.evaluate(() => {
-      const none = { route: false, stops: 0 };
+      const none = { route: false, stops: 0, numbers: 0 };
       const map = (window as any).__gctp?.map;
       if (!map?.style || !map.getLayer("gctp-tour-stops-circle")) return none;
       const canvas = map.getCanvas() as HTMLCanvasElement;
@@ -74,9 +75,18 @@ export async function expectTourDrawn(
         if (has((y * canvas.width + x) * 4, f.properties.color))
           seen.add(f.properties.code);
       }
-      return { route: route > 100, stops: seen.size };
+      const numbers = new Set(
+        map
+          .queryRenderedFeatures(undefined, {
+            layers: ["gctp-tour-stops-label"],
+          })
+          .map((f: any) => f.properties.order),
+      ).size;
+      return { route: route > 100, stops: seen.size, numbers };
     });
-  await expect.poll(drawn, { timeout }).toEqual({ route: true, stops });
+  await expect
+    .poll(drawn, { timeout })
+    .toEqual({ route: true, stops, numbers: stops });
 }
 
 export async function look(

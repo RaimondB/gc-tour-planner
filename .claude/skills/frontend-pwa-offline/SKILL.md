@@ -238,8 +238,9 @@ Each rule below is a real incident that cost UAT round-trips.
   empty map on a weak connection. `ready` means `style.load`. A style by URL that
   doesn't arrive → `PLAIN_STYLE`, its own style again once online. MapLibre checks
   `idle` only while drawing, so `MapView` asks for a frame after every error; the
-  hint that we may be offline comes from `idle`. `offline-finds.spec.ts` lets the
-  tiles hang and fail late on purpose.
+  hint that we may be offline comes from `idle`. A source with text also waits for
+  its fonts, and MapLibre has no time limit: `lib/map-fonts.ts` adds one.
+  `offline-finds.spec.ts` lets the tiles and fonts hang and fail late on purpose.
 - **Teardown order (secondary/defensive).** React runs effect cleanups
   **parent-first** on unmount, so `MapView`'s cleanup fires before each child
   layer's; a synchronous `map.remove()` there would null `map.style` before the
