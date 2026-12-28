@@ -3,7 +3,8 @@ Symbols and map design of the saved map (FR-W9)
 The files in this folder are the symbols of the "Liberty" style by OpenFreeMap,
 unchanged. The layers in apps/web/src/features/saved-map/saved-map-layers.json
 are made from that style: the layers got other names, the relief picture and the
-3D buildings were left out, and the symbols are looked up under "ofm:".
+3D buildings were left out, footpaths are brown dashes instead of white ones, and
+the symbols are looked up under "ofm:".
 
   OpenFreeMap styles   https://github.com/hyperknot/openfreemap-styles
   Liberty, forked from https://github.com/maputnik/osm-liberty

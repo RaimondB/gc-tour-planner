@@ -515,16 +515,16 @@
       ["match", ["get", "class"], ["path", "pedestrian"], true, false]
     ],
     "paint": {
-      "line-color": "hsl(0,0%,100%)",
-      "line-dasharray": [1, 0.75],
+      "line-color": "hsl(28,30%,60%)",
+      "line-dasharray": [3, 1.5],
       "line-width": [
         "interpolate",
         ["exponential", 1.2],
         ["zoom"],
         14,
-        0.5,
+        1.2,
         20,
-        10
+        4
       ]
     }
   },
@@ -1064,16 +1064,16 @@
     ],
     "layout": { "line-join": "round" },
     "paint": {
-      "line-color": "hsl(0,0%,100%)",
-      "line-dasharray": [1, 0.7],
+      "line-color": "hsl(28,50%,42%)",
+      "line-dasharray": [3, 1.5],
       "line-width": [
         "interpolate",
         ["exponential", 1.2],
         ["zoom"],
         14,
-        1,
+        1.2,
         20,
-        10
+        4
       ]
     }
   },
@@ -1656,16 +1656,16 @@
       ["match", ["get", "class"], ["path", "pedestrian"], true, false]
     ],
     "paint": {
-      "line-color": "hsl(0,0%,100%)",
-      "line-dasharray": [1, 0.3],
+      "line-color": "hsl(28,50%,42%)",
+      "line-dasharray": [3, 1.5],
       "line-width": [
         "interpolate",
         ["exponential", 1.2],
         ["zoom"],
         14,
-        0.5,
+        1.2,
         20,
-        10
+        4
       ]
     }
   },
@@ -2390,7 +2390,7 @@
     "minzoom": 8,
     "filter": [
       "all",
-      ["<=", ["get", "ref_length"], 6],
+      ["<=", ["coalesce", ["get", "ref_length"], 99], 6],
       [
         "match",
         ["geometry-type"],
@@ -2430,7 +2430,7 @@
     "minzoom": 7,
     "filter": [
       "all",
-      ["<=", ["get", "ref_length"], 6],
+      ["<=", ["coalesce", ["get", "ref_length"], 99], 6],
       [
         "match",
         ["geometry-type"],
@@ -2464,7 +2464,7 @@
     "minzoom": 9,
     "filter": [
       "all",
-      ["<=", ["get", "ref_length"], 6],
+      ["<=", ["coalesce", ["get", "ref_length"], 99], 6],
       [
         "match",
         ["geometry-type"],
