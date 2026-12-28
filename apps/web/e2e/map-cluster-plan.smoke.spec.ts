@@ -5,7 +5,8 @@ import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 import type { ConsoleMessage, Page } from "@playwright/test";
 import { expect, test } from "./account.js";
-import { importFiles } from "./import-files.js";
+import { importBeforeOpening, importFiles } from "./import-files.js";
+import { expectMapCredit } from "./map-markers.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const FIXTURE = join(__dirname, "fixtures", "smoke-pq.gpx");
@@ -65,6 +66,43 @@ test("map renders (MapLibre 5) with OSM attribution", async ({ page }) => {
 
   expect(errors, errors.join("\n")).toEqual([]);
 });
+
+for (const [size, use] of [
+  ["desktop", { viewport: { width: 1280, height: 800 } }],
+  [
+    "phone",
+    { viewport: { width: 412, height: 915 }, hasTouch: true, isMobile: true },
+  ],
+  [
+    "small phone",
+    { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true },
+  ],
+] as const)
+  test.describe(size, () => {
+    test.use(use);
+
+    test("the map's OSM credit is in full view, clear of panel and buttons", async ({
+      page,
+    }) => {
+      await page.goto("/");
+      await expectMapCredit(page);
+      // With caches in the radius the low panel has another height.
+      await importBeforeOpening(page, FIXTURE);
+      await page.reload();
+      await expect(
+        page.getByRole("button", { name: /Pick a cluster/ }),
+      ).toBeEnabled({ timeout: 15_000 });
+      await expectMapCredit(page);
+      if (size === "desktop") return;
+      // Also with the panel half open.
+      await page.getByRole("button", { name: "Expand panel" }).click();
+      await expect(page.locator(".command-panel")).toHaveAttribute(
+        "data-snap",
+        "half",
+      );
+      await expectMapCredit(page);
+    });
+  });
 
 test("upload → discover clusters → focus → plan a loop", async ({ page }) => {
   const errors = collectRuntimeErrors(page);

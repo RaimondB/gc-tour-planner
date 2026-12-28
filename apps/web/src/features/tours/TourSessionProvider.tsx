@@ -13,10 +13,15 @@ import {
 } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CacheSummaryDTO } from "@gctp/shared/caches";
-import type { PlanResult, SavedTourDetail } from "@gctp/shared/tours";
+import {
+  tourWithFinds,
+  type PlanResult,
+  type SavedTourDetail,
+} from "@gctp/shared/tours";
 import { getTour } from "../../lib/api.js";
 import { useAccountState } from "../../lib/persistent-state.js";
 import { cacheTourDetail, readCachedTourDetail } from "../../lib/tour-cache.js";
+import { useFinds } from "../finds/FindsProvider.js";
 import { tourCachesToSummaries } from "./saved-tour-view.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 
@@ -31,8 +36,8 @@ import { useOnline } from "../shell/ConnectivityProvider.js";
  * - **The data** comes from React Query (`["tour", id]`, the online/dedup cache)
  *   with a durable IndexedDB mirror underneath, so resume / switch renders
  *   instantly offline without depending on the service-worker HTTP cache.
- * - Opening = `openTour(id)`. Everything else (planResult, marker snapshots, the
- *   offline preview flag) is *derived* from the resolved detail.
+ * - Opening = `openTour(id)`. Everything else (planResult, marker snapshots) is
+ *   *derived* from the resolved detail, which includes finds not sent yet.
  */
 interface TourSessionValue {
   /** The open saved-tour id, or null when none is open. */
@@ -43,8 +48,6 @@ interface TourSessionValue {
   planResult: PlanResult | null;
   /** Map-ready cache markers from the stored snapshots. */
   tourCaches: readonly CacheSummaryDTO[] | null;
-  /** Id + offline-snapshot flag for the basemap fallback. */
-  openedTour: { id: string; hasPreview: boolean } | null;
   isLoading: boolean;
   /** Set only when the open failed and there's no copy to fall back on. */
   error: string | null;
@@ -120,9 +123,15 @@ export function TourSessionProvider({
 
   // Prefer the fresh copy; fall back to the durable copy offline. The id guard
   // prevents a previous tour's IndexedDB copy from rendering during a switch.
-  const detail =
+  const stored =
     detailQuery.data ??
     (idbDetail && idbDetail.id === openTourId ? idbDetail : null);
+  // With the finds the server doesn't have yet, or has but this copy doesn't.
+  const { shown: newFinds } = useFinds();
+  const detail = useMemo(
+    () => stored && tourWithFinds(stored, newFinds),
+    [stored, newFinds],
+  );
 
   const openTour = useCallback(
     (id: string) => setOpenTourId(id),
@@ -168,10 +177,6 @@ export function TourSessionProvider({
         : null,
     [detail],
   );
-  const openedTour = useMemo(
-    () => (detail ? { id: detail.id, hasPreview: detail.hasPreview } : null),
-    [detail],
-  );
   const error =
     !detail && detailQuery.isError && lookedUpId === openTourId
       ? online
@@ -185,7 +190,6 @@ export function TourSessionProvider({
       detail,
       planResult: detail?.plan ?? null,
       tourCaches,
-      openedTour,
       isLoading: detailQuery.isLoading,
       error,
       openTour,
@@ -198,7 +202,6 @@ export function TourSessionProvider({
       openTourId,
       detail,
       tourCaches,
-      openedTour,
       detailQuery.isLoading,
       error,
       openTour,

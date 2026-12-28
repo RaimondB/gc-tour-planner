@@ -33,14 +33,12 @@ const finds = new Map<string, number[]>();
 vi.mock("../../lib/walk-store.js", () => ({
   loadWalk: async () => walk,
   clearWalk: async () => void (walk = null),
-  loadUnsentFinds: async (id: string) => [...(finds.get(id) ?? [])],
-  removeUnsentFind: async (id: string, cacheId: number) => {
+}));
+vi.mock("../../lib/waiting-finds-store.js", () => ({
+  removeWaitingFindsOf: async (id: string) => {
     // Takes a moment, as the real store does.
     await new Promise((resolve) => setTimeout(resolve, 5));
-    finds.set(
-      id,
-      finds.get(id)!.filter((c) => c !== cacheId),
-    );
+    finds.set(id, []);
   },
 }));
 

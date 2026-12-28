@@ -53,7 +53,7 @@ export function useAlSync(): AlSync {
   const finished = phase === "done" || phase === "failed";
   useEffect(() => {
     if (!finished) return;
-    cachesChanged(queryClient);
+    void cachesChanged(queryClient);
     void queryClient.invalidateQueries({ queryKey: ["al-coverage"] });
   }, [finished, queryClient]);
 

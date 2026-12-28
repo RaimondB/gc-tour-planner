@@ -681,6 +681,11 @@ body,
   inset: 0;
 }
 
+/* The map's credit stays in full view: always left of the round buttons. */
+.app-main .maplibregl-ctrl-bottom-right {
+  right: calc(var(--tap-min) + 2 * var(--space-3));
+}
+
 .app-footer {
   padding: 0.5rem 1rem;
   border-top: 1px solid #e5e7eb;
@@ -1119,7 +1124,14 @@ body,
   cursor: pointer;
 }
 
-.cache-popup__btn:hover:not(:disabled) {
+@media (max-width: 768px) {
+  /* Tapped outdoors, while walking. */
+  .cache-popup__btn {
+    min-height: var(--tap-min);
+  }
+}
+
+.cache-popup__btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: #14532d;
 }
 
@@ -1127,13 +1139,23 @@ body,
   background: #6b7280;
 }
 
-.cache-popup__btn--unmark:hover:not(:disabled) {
+.cache-popup__btn--unmark:hover:not(:disabled, [aria-disabled="true"]) {
   background: #4b5563;
 }
 
-.cache-popup__btn:disabled {
+.cache-popup__btn:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.6;
-  cursor: progress;
+  cursor: not-allowed;
+}
+
+/* Under the found button: "Not sent yet." and the like. */
+.cache-popup__find-note {
+  color: #374151;
+  font-size: 0.8rem;
+}
+.cache-popup__find-note:empty {
+  /* No gap for a line that isn't there. */
+  margin-top: -0.35rem;
 }
 
 /* --- Planner sidebar --------------------------------------------------- */
@@ -2436,42 +2458,15 @@ p.error,
 /* PWA install moved from a bottom toast into the header/hamburger menu (see
    PwaInstallProvider + App.tsx) so it never covers the map. No toast styles. */
 
-/* Offline fallback for an opened saved tour: its stored map snapshot, shown
-   when basemap tiles can't load. Sits above the (tile-less) canvas but below
-   the on-map controls (rail/buttons carry higher z-index tokens). */
-.map-offline-snapshot {
-  position: absolute;
-  inset: 0;
-  z-index: 1;
-  background: #e5e7eb;
+/* At the top of the tour panel, under the distance and time. */
+.not-sent-note {
+  margin: 0;
+  color: #374151;
+  font-size: 0.85rem;
 }
-
-.map-offline-snapshot img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.map-offline-snapshot__badge {
-  position: absolute;
-  top: var(--space-2);
-  left: var(--space-2);
-  padding: 0.15rem 0.5rem;
-  border-radius: var(--radius-pill);
-  background: rgba(31, 41, 55, 0.85);
-  color: #fff;
-  font-size: 0.72rem;
-  font-weight: 600;
-}
-
-.map-offline-snapshot__attribution {
-  position: absolute;
-  right: 0;
-  bottom: 0;
-  padding: 0.1rem 0.4rem;
-  background: rgba(255, 255, 255, 0.8);
-  color: #333;
-  font-size: 0.65rem;
+.not-sent-note:empty {
+  /* No gap for a line that isn't there. */
+  margin-top: calc(-1 * var(--space-3));
 }
 
 /* --- On-map "frame current view" control ----------------------------- */
@@ -2950,6 +2945,13 @@ p.error,
 
   .command-panel__grip-toggle:hover {
     background: var(--color-hover);
+  }
+
+  /* The map's credit lies right on top of the sheet; only a sheet that covers
+     nearly the whole map covers it too. */
+  .app-main .maplibregl-ctrl-bottom-right {
+    position: fixed;
+    bottom: min(var(--map-covered), 60dvh);
   }
 
   /* Frame control would hide behind the sheet — pin it top-right under the

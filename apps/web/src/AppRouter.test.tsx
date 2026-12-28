@@ -59,7 +59,6 @@ vi.mock("./features/shared-tour/SharedTourPage.js", () => ({
 }));
 vi.mock("./lib/walk-store.js", () => ({
   loadWalk: async () => null,
-  loadUnsentFinds: async () => [],
 }));
 
 const MESSAGE = "Sign in, then share the file again.";

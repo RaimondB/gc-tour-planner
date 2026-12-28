@@ -18,12 +18,8 @@ import {
   deleteUnlabelledTours,
   pruneCachedTours,
 } from "./tour-cache.js";
-import {
-  clearWalk,
-  loadUnsentFinds,
-  loadWalk,
-  removeUnsentFind,
-} from "./walk-store.js";
+import { removeWaitingFindsOf } from "./waiting-finds-store.js";
+import { clearWalk, loadWalk } from "./walk-store.js";
 
 /**
  * Remove everything GCTP keeps in this browser for one account (FR-P15: after
@@ -35,10 +31,9 @@ import {
 export async function removeAccountData(account: string): Promise<void> {
   removeItemsOf(account);
   await deleteToursOf(account);
-  // Unsent finds after the walk: an ended walk leaves its own there.
+  // Unsent finds after the walk: one of an older version leaves its own there.
   if ((await loadWalk())?.userId === account) await clearWalk();
-  for (const cacheId of await loadUnsentFinds(account))
-    await removeUnsentFind(account, cacheId);
+  await removeWaitingFindsOf(account);
   await deleteSharedBatchesOf(account).catch(() => {
     /* Cache Storage unavailable: nothing was stored in it either */
   });

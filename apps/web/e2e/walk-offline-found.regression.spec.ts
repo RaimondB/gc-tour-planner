@@ -3,15 +3,13 @@
 
 import type { Page } from "@playwright/test";
 import { expect, test } from "./account.js";
+import { goOffline, goOnline, knowsConnection } from "./connection.js";
 import { importFiles } from "./import-files.js";
 
 /**
  * Regression: a Found tapped offline during an ad-hoc walk was lost when the
  * walk ended before the phone was back online (FR-W6). Uses the browser's real
  * IndexedDB, which the unit tests replace.
- *
- * Offline here means that no API call gets through; the page itself still
- * loads, because the service worker is off in a dev build (ADR-0029).
  *
  * Runs against the dev stack with `VITE_E2E=1`.
  */
@@ -39,17 +37,6 @@ test.use({
   permissions: ["geolocation"],
   geolocation: { longitude: START[0], latitude: START[1], accuracy: 5 },
 });
-
-async function setOnline(page: Page, online: boolean): Promise<void> {
-  if (online) await page.context().unroute("**/api/**");
-  else await page.context().route("**/api/**", (r) => r.abort());
-  await probe(page);
-}
-
-/** Make the app check its connection now instead of within 20 s. */
-async function probe(page: Page): Promise<void> {
-  await page.evaluate(() => window.dispatchEvent(new Event("online")));
-}
 
 async function snapTo(page: Page, snap: string): Promise<void> {
   const sheet = page.locator(".command-panel");
@@ -122,7 +109,7 @@ async function foundOfflineThenEnd(page: Page): Promise<void> {
   const next = page.locator(".walk-next");
   await expect(next).toContainText(CODE, { timeout: 30_000 });
 
-  await setOnline(page, false);
+  await goOffline(page);
   await expect(page.locator(".walk-note")).toContainText("Offline");
   await next.getByRole("button", { name: "Found" }).tap();
   await expect(page.locator(".walk-log")).toContainText(CODE);
@@ -143,14 +130,10 @@ test("a Found tapped offline reaches the server after the walk was ended and the
 
   // Reopened while still offline: nothing sent, nothing lost.
   await page.reload();
-  await expect(async () => {
-    // StrictMode drops the first probe in a dev build; ask until one counts.
-    await probe(page);
-    await expect(page.locator(".offline-banner")).toBeVisible({ timeout: 500 });
-  }).toPass({ timeout: 15_000 });
+  await knowsConnection(page, false);
   expect(await walkRecords(page)).toBe(1);
 
-  await setOnline(page, true);
+  await goOnline(page);
   await expect.poll(() => foundOnServer(page), { timeout: 15_000 }).toBe(true);
   await expect.poll(() => walkRecords(page)).toBe(0);
 });
@@ -167,7 +150,7 @@ test("deleting the account also deletes finds still to send", async ({
   await page.route("**/api/caches/*/finds", (r) =>
     r.fulfill({ status: 503, json: {} }),
   );
-  await setOnline(page, true);
+  await goOnline(page);
   await page.goto("/account");
   await page.getByRole("button", { name: "Delete my account…" }).click();
   const confirm = page.locator("form", {

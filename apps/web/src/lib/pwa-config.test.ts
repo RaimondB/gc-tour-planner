@@ -97,7 +97,7 @@ describe("saved-tour reads in the service worker", () => {
   });
 
   it("never answers the live session check (`/auth/me/`) from a cache", () => {
-    // Sending unsent finds relies on the server's own answer (FR-W6).
+    // Sending unsent finds relies on the server's own answer (FR-W8).
     expect(VITE).toContain('url.pathname === "/api/auth/me"');
     const tours = /\/\^(.+)\$\/\.test\(/.exec(VITE)![1]!;
     expect(new RegExp(`^${tours}$`).test("/api/auth/me/")).toBe(false);

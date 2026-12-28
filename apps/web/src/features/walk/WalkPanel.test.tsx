@@ -128,7 +128,6 @@ describe("the time for a walk", () => {
         plan: null,
         log: [],
         knownStops: {},
-        pendingFinds: [],
       } as unknown as WalkSession;
       show(
         <>
@@ -163,7 +162,6 @@ describe("the time home, spare and late", () => {
       plan,
       log: [],
       knownStops: {},
-      pendingFinds: [],
     }) as unknown as WalkSession;
 
   it.each([

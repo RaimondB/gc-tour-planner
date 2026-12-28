@@ -474,14 +474,18 @@ export async function uploadGpxZip(
   return GpxZipUploadResult.parse(raw);
 }
 
-export function markCacheFound(cacheId: number): Promise<{ created: boolean }> {
-  return request(`/caches/${cacheId}/finds`, { method: "POST" });
+export function markCacheFound(
+  cacheId: number,
+  signal?: AbortSignal,
+): Promise<{ created: boolean }> {
+  return request(`/caches/${cacheId}/finds`, { method: "POST", signal });
 }
 
 export function unmarkCacheFound(
   cacheId: number,
+  signal?: AbortSignal,
 ): Promise<{ removed: boolean }> {
-  return request(`/caches/${cacheId}/finds`, { method: "DELETE" });
+  return request(`/caches/${cacheId}/finds`, { method: "DELETE", signal });
 }
 
 /**
@@ -649,7 +653,8 @@ export async function renameTour(
 /**
  * Overwrite an existing tour in place with a re-planned / edited route
  * (FR-P2.4). Same body shape as {@link saveTour}; the server re-derives the
- * snapshot and preserves the tour's share link + thumbnail.
+ * snapshot, preserves the tour's share link and drops the thumbnail, which shows
+ * the old route.
  */
 export async function updateTour(
   id: string,
@@ -857,8 +862,10 @@ export function fetchLiveMe(signal?: AbortSignal): Promise<AuthUser | null> {
 }
 
 /** Whose session the server itself sees now; `null` when signed out. */
-export async function fetchLiveUserId(): Promise<string | null> {
-  return (await fetchLiveMe())?.id ?? null;
+export async function fetchLiveUserId(
+  signal?: AbortSignal,
+): Promise<string | null> {
+  return (await fetchLiveMe(signal))?.id ?? null;
 }
 
 async function askMe(

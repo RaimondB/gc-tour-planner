@@ -17,13 +17,13 @@ import {
   ApiError,
   fetchCacheDetail,
   listCaches,
-  markCacheFound,
-  unmarkCacheFound,
   type ListCachesParams,
 } from "../../lib/api.js";
-import { cachesChanged } from "../../lib/refresh.js";
+import { loadThroughRefreshes } from "../../lib/refresh.js";
 import type { TourCacheStatus } from "@gctp/shared/tours";
 import type { FoundSource } from "@gctp/shared/auth";
+import { useFinds } from "../finds/FindsProvider.js";
+import { withFinds } from "../finds/with-finds.js";
 import { mergeCachesById } from "../planning/halo-caches.js";
 import { OVERLAP_PX } from "./pixel-cluster.js";
 import { collapseByProximity } from "./marker-collapse.js";
@@ -238,10 +238,9 @@ export interface CachesLayerProps {
    */
   onParkingSelect?: (next: SelectedParking | null) => void;
   /**
-   * Connectivity, so the in-popup mark-found / clear-solved writes disable
-   * offline. Passed (not read via `useOnline`) because the popup is built
-   * imperatively inside a map event handler; a ref keeps the live value
-   * readable from that long-lived closure.
+   * Connectivity: what the popup can't do or show offline. Passed (not read
+   * via `useOnline`) because the popup is built imperatively inside a map event
+   * handler; a ref keeps the live value readable from that long-lived closure.
    */
   online?: boolean;
   /**
@@ -318,6 +317,11 @@ export function CachesLayer({
   walkVisitsRef.current = walkVisitsByCacheId;
   const onOpenSavedTourRef = useRef(onOpenSavedTour);
   onOpenSavedTourRef.current = onOpenSavedTour;
+  const finds = useFinds();
+  const findsRef = useRef(finds);
+  findsRef.current = finds;
+  /** Draws the open popup again; null when none is open. */
+  const redrawPopupRef = useRef<(() => void) | null>(null);
 
   // Latest rendered caches, for the popup's Adventure-Lab completion rollup
   // (FR-I19) — the click handler can't see `renderCaches`'s local `caches`.
@@ -342,7 +346,11 @@ export function CachesLayer({
     // client-side narrowing here anymore.
     // Union the radius query with any explicit extras (saved-tour snapshots),
     // query data winning on id collisions (it carries the full live fields).
-    const caches = mergeCachesById(query.data?.caches, extraCaches) ?? [];
+    const caches =
+      withFinds(
+        mergeCachesById(query.data?.caches, extraCaches),
+        finds.shown,
+      ) ?? [];
     cachesRef.current = caches;
 
     // Parking waypoints (static; not zoom-dependent).
@@ -855,10 +863,15 @@ export function CachesLayer({
     ready,
     query.data,
     extraCaches,
+    finds.shown,
     selectedCacheIds,
     tourOwnedIds,
     savedTourCacheIds,
   ]);
+
+  // The popup is outside React's tree: it follows a find that is made, sent or
+  // refused, and the connection. After the effect above, whose caches it reads.
+  useEffect(() => redrawPopupRef.current?.(), [finds, online, query.data]);
 
   // Click handler — bound once. Reads from current source data, not the
   // closure, so it stays correct as the query refreshes.
@@ -920,22 +933,35 @@ export function CachesLayer({
       // attributes, hints); fetch them lazily on open. Header fields come from
       // the summary props so the popup paints instantly, then detail fills in.
       let detail: CacheDTO | null = null;
+      let detailState: "loading" | "no-answer" | "done" = "loading";
       let unavailable = unavailableByIdRef.current?.get(id) ?? null;
-      // Set on a toggle here; else the detail read says (ADR-0057).
-      let toggledSource: FindSource | null | undefined;
+      /** Marked or unmarked since this opened; else the detail read says (ADR-0057). */
+      let toggled = false;
       let found = props.foundByMe === 1;
       let solved = props.solved === 1;
-      // Adventure-Lab completion rollup (FR-I19): how many of this adventure's
-      // stages the user has found, for the "not started / partly / done" badge.
       const advId = props.adventureId;
-      const advStages = advId
-        ? cachesRef.current.filter((c) => c.adventureId === advId)
-        : [];
-      const adventureStageCount = advId
-        ? props.stageTotal || advStages.length
-        : 0;
-      const adventureFoundCount = advStages.filter((c) => c.foundByMe).length;
+      const findSource = (): FindSource | null => {
+        if (!toggled) return detail?.findSource ?? null;
+        return found ? (detail?.findSource ?? "manual") : null;
+      };
       const renderPopup = () => {
+        const { shown, notSent, notSaved, mark } = findsRef.current;
+        const now =
+          shown.get(id) ??
+          // Not on the map any more (found ones are hidden): as it last was.
+          cachesRef.current.find((c) => c.id === id)?.foundByMe ??
+          found;
+        if (now !== found || shown.has(id)) toggled = true;
+        found = now;
+        // Adventure-Lab completion rollup (FR-I19): how many of this adventure's
+        // stages the user has found, for the "not started / partly / done" badge.
+        const advStages = advId
+          ? cachesRef.current.filter((c) => c.adventureId === advId)
+          : [];
+        const adventureStageCount = advId
+          ? props.stageTotal || advStages.length
+          : 0;
+        const adventureFoundCount = advStages.filter((c) => c.foundByMe).length;
         const drop = droppedByIdRef.current?.get(id) ?? null;
         root.render(
           <CachePopup
@@ -956,7 +982,13 @@ export function CachesLayer({
             adventureStageCount={adventureStageCount}
             solved={solved}
             loadingDetail={detail === null}
+            detailNeedsConnection={
+              detail === null &&
+              (!onlineRef.current || detailState === "no-answer")
+            }
             online={onlineRef.current}
+            notSent={notSent.has(id)}
+            notSaved={notSaved.has(id)}
             dropReason={drop?.reason ?? null}
             labInTour={advStages.some(
               (c) =>
@@ -968,11 +1000,7 @@ export function CachesLayer({
             savedTours={savedToursByCacheIdRef.current?.get(id) ?? []}
             walkVisits={walkVisitsRef.current?.get(id) ?? []}
             unavailable={unavailable}
-            findSource={
-              toggledSource !== undefined
-                ? toggledSource
-                : (detail?.findSource ?? null)
-            }
+            findSource={findSource()}
             foundSource={foundSourceRef.current}
             onOpenSavedTour={
               onOpenSavedTourRef.current
@@ -990,19 +1018,7 @@ export function CachesLayer({
                   }
                 : undefined
             }
-            onToggleFound={async () => {
-              if (!onlineRef.current) return;
-              try {
-                if (found) await unmarkCacheFound(id);
-                else await markCacheFound(id);
-                found = !found;
-                toggledSource = found ? (detail?.findSource ?? "manual") : null;
-                renderPopup();
-                cachesChanged(queryClient, id);
-              } catch (err) {
-                console.error("toggle found failed", err);
-              }
-            }}
+            onToggleFound={() => mark(id, !found)}
             onClearSolved={
               solved
                 ? async () => {
@@ -1029,17 +1045,17 @@ export function CachesLayer({
         );
       };
 
-      renderPopup();
-      // A cache gone from the user's data has no details to load (ADR-0056).
-      if (unavailable !== "missing")
-        void queryClient
-          .fetchQuery({
-            queryKey: ["cache-detail", id],
-            queryFn: () => fetchCacheDetail(id),
-            gcTime: 60_000,
-          })
+      const loadDetail = () => {
+        detailState = "loading";
+        void loadThroughRefreshes(queryClient, {
+          queryKey: ["cache-detail", id],
+          queryFn: () => fetchCacheDetail(id),
+          gcTime: 60_000,
+        })
           .then((d) => {
             detail = d;
+            detailState = "done";
+            if (!popup.isOpen()) return;
             renderPopup();
             // The card just grew (chips). We mutated its DOM via React without
             // telling MapLibre, so its anchor transform was rounded for the old
@@ -1051,17 +1067,33 @@ export function CachesLayer({
             });
           })
           .catch((err) => {
+            detailState = "no-answer";
             // 404: the row is gone (a saved tour's cache) — say so instead of
             // "Loading details…" for ever. Otherwise leave the header-only popup.
-            if (err instanceof ApiError && err.status === 404) {
-              unavailable = "missing";
-              renderPopup();
-              return;
+            if (err instanceof ApiError) {
+              detailState = "done";
+              if (err.status === 404) unavailable = "missing";
+              else console.error("cache detail fetch failed", err);
             }
-            console.error("cache detail fetch failed", err);
+            if (popup.isOpen()) renderPopup();
           });
+      };
+
+      let wasOnline = onlineRef.current;
+      const redraw = () => {
+        // Back online: the details that couldn't load may be there now.
+        const back = onlineRef.current && !wasOnline;
+        wasOnline = onlineRef.current;
+        if (back && detailState === "no-answer") loadDetail();
+        renderPopup();
+      };
+      redrawPopupRef.current = redraw;
+      renderPopup();
+      // A cache gone from the user's data has no details to load (ADR-0056).
+      if (unavailable !== "missing") loadDetail();
 
       popup.on("close", () => {
+        if (redrawPopupRef.current === redraw) redrawPopupRef.current = null;
         // Defer to next microtask so React doesn't unmount mid-event.
         queueMicrotask(() => root.unmount());
       });
