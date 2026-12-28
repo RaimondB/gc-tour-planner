@@ -67,11 +67,28 @@ See [design/frontend.md](../design/frontend.md) and
   owner-scoped, ≤512 KB). It is the **thumbnail** in the My Tours list, and only
   that: it no longer replaces the map offline (FR-W3). Offline is determined by an
   **authoritative connectivity probe**
-  (`GET /api/health`, a `NetworkOnly` endpoint the SW won't answer from cache),
-  re-checked on the browser online/offline events, on tab focus, periodically,
-  and immediately when basemap tiles fail — not the unreliable `navigator.onLine`
+  (`GET /api/health`, a `NetworkOnly` endpoint the SW won't answer from cache) —
+  not the unreliable `navigator.onLine`
   and not tile-render success (a cached tile is indistinguishable from being
-  online). As an OSM-derived Produced Work the snapshot carries OSM attribution
+  online). A short drop shows nothing:
+  - **Offline after three failed checks in a row.** That is about 10 seconds
+    after switching to flight mode, up to 35 seconds after the signal dies
+    without the device noticing, and about 15 seconds when the app starts with
+    such a signal. Any answer, also an error of the server, ends the count. Only
+    an app that starts while the device reports no network is offline at once.
+  - **When it checks.** Every 20 seconds; every 5 seconds after a failed check
+    and while offline; and at once when the browser reports a change or the
+    map's background fails to load. Coming back to the app starts the count again,
+    and what it said before stays until that check is done. Nothing is checked
+    while the app is hidden.
+  - **During the count** the buttons stay on. A save or delete then fails with a
+    message and is never sent later by itself; only finds wait and are sent
+    (FR-W8).
+  - **Back online** shows at the first good check, so within about 5 seconds.
+    What couldn't be loaded meanwhile is loaded again, also after a drop too
+    short to show.
+
+  As an OSM-derived Produced Work the snapshot carries OSM attribution
   when displayed. A snapshot shows one route: when a tour gets a new route the
   server drops it in the same update; a rename or a share keeps it. None is
   made while the map shows another route than the saved one, such as after a

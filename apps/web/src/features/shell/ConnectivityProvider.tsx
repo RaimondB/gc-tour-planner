@@ -8,6 +8,8 @@ import {
   type JSX,
   type ReactNode,
 } from "react";
+import { useQueryClient } from "@tanstack/react-query";
+import { reloadFailed } from "../../lib/refresh.js";
 import {
   useConnectivity,
   type Connectivity,
@@ -18,7 +20,8 @@ import {
  * near the root) and every component reads the result via `useOnline()` /
  * `useRecheckConnectivity()` — so the header indicator, the offline banner, the
  * journey rail, and every online-only control react to the same source of truth
- * instead of each spinning up its own `/api/health` poll.
+ * instead of each spinning up its own `/api/health` poll. When the connection is
+ * back, what failed to load meanwhile is loaded again.
  */
 interface ConnectivityContextValue {
   status: Connectivity;
@@ -35,7 +38,10 @@ export function ConnectivityProvider({
 }: {
   children: ReactNode;
 }): JSX.Element {
-  const { status, online, recheck } = useConnectivity();
+  const queryClient = useQueryClient();
+  const { status, online, recheck } = useConnectivity(
+    () => void reloadFailed(queryClient),
+  );
   const value = useMemo<ConnectivityContextValue>(
     () => ({ status, online, recheck }),
     [status, online, recheck],
@@ -57,7 +63,10 @@ function useConnectivityContext(): ConnectivityContextValue {
   return ctx;
 }
 
-/** `true` when the server is reachable (authoritative `/api/health` probe). */
+/**
+ * `false` once the server has been out of reach for a while (`/api/health`).
+ * Until then an action can still fail for lack of a connection.
+ */
 export function useOnline(): boolean {
   return useConnectivityContext().online;
 }

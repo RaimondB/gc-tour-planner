@@ -3,7 +3,7 @@
 
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import { AppRouter } from "./AppRouter.js";
 import { AuthProvider } from "./features/auth/AuthProvider.js";
 import { ConnectivityProvider } from "./features/shell/ConnectivityProvider.js";
@@ -17,27 +17,14 @@ import { PwaInstallProvider } from "./features/shell/PwaInstallProvider.js";
 import { GpxDownloadToast } from "./features/shell/GpxDownloadToast.js";
 import { SessionExpiredGate } from "./features/shell/SessionExpiredGate.js";
 import { initCloudflareAnalytics } from "./lib/cloudflare-analytics.js";
+import { createQueryClient } from "./lib/query-client.js";
 import "./styles.css";
 
 // Cookieless usage analytics — no-ops unless VITE_CF_WEB_ANALYTICS_TOKEN is set
 // (production only). See lib/cloudflare-analytics.ts / ADR-0030.
 initCloudflareAnalytics();
 
-// The heavy read queries are bbox/param-keyed (caches, landuse, osm-parking,
-// walking-graph), so panning the map mints a new cache entry per viewport.
-// React Query's default gcTime is 5 min, which lets many multi-thousand-feature
-// payloads pile up in the heap as the user pans — a prime suspect for the
-// browser discarding the tab under memory pressure. Evict abandoned entries
-// after 60s and treat results fresh for 30s (layers that want longer set their
-// own staleTime, which wins per-query).
-const queryClient = new QueryClient({
-  defaultOptions: {
-    queries: {
-      gcTime: 60_000,
-      staleTime: 30_000,
-    },
-  },
-});
+const queryClient = createQueryClient();
 
 const rootEl = document.getElementById("root");
 if (!rootEl) throw new Error("root element missing from index.html");

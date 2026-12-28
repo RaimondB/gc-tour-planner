@@ -3,7 +3,59 @@
 
 import { describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
-import { cachesChanged, loadThroughRefreshes } from "./refresh.js";
+import {
+  cachesChanged,
+  loadThroughRefreshes,
+  reloadFailed,
+} from "./refresh.js";
+
+describe("reloadFailed", () => {
+  it("loads again only what is on screen and ended in an error", async () => {
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    let works = false;
+    const load = (name: string, fails: boolean) =>
+      vi.fn(() =>
+        fails && !works
+          ? Promise.reject(new TypeError("no connection"))
+          : Promise.resolve(name),
+      );
+    const failed = load("caches", true);
+    const good = load("tours", false);
+    const gone = load("tour", true);
+    const off = load("walks", true);
+    const observe = (
+      name: string,
+      queryFn: () => Promise<string>,
+      enabled = true,
+    ) => new QueryObserver(qc, { queryKey: [name], queryFn, enabled });
+    const observers = [
+      observe("caches", failed),
+      observe("tours", good),
+      observe("tour", gone),
+      observe("walks", off),
+    ];
+    const stops = observers.map((o) => o.subscribe(() => {}));
+    await vi.waitFor(() =>
+      expect(off.mock.settledResults[0]?.type).toBe("rejected"),
+    );
+    stops[2]!(); // its screen was closed
+    observers[3]!.setOptions({
+      queryKey: ["walks"],
+      queryFn: off,
+      enabled: false,
+    });
+
+    works = true;
+    await reloadFailed(qc);
+    expect(observers[0]!.getCurrentResult().data).toBe("caches");
+    expect(failed).toHaveBeenCalledTimes(2);
+    for (const other of [good, gone, off])
+      expect(other).toHaveBeenCalledTimes(1);
+    for (const stop of stops) stop();
+  });
+});
 
 // The complete list, written out: each once, and nothing else.
 describe("cachesChanged", () => {

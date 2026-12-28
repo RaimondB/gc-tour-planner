@@ -4,16 +4,34 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
-import type { JSX } from "react";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
+import { cleanup, render as renderBare, screen } from "@testing-library/react";
+import type { JSX, ReactNode } from "react";
 
 // Drive connectivity from a controllable stub instead of the real `/api/health`
 // probe (timers + AbortController), so these tests stay deterministic.
 let mockOnline = true;
 const recheck = vi.fn();
+let connectionBack: () => void = () => {};
 vi.mock("../../lib/use-connectivity.js", () => ({
-  useConnectivity: () => ({ online: mockOnline, recheck }),
+  useConnectivity: (onBack: () => void) => {
+    connectionBack = onBack;
+    return { online: mockOnline, recheck };
+  },
 }));
+
+function render(ui: ReactNode) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  return renderBare(
+    <QueryClientProvider client={client}>{ui}</QueryClientProvider>,
+  );
+}
 
 const { ConnectivityProvider, useOnline, useRecheckConnectivity } =
   await import("./ConnectivityProvider.js");
@@ -53,6 +71,27 @@ describe("ConnectivityProvider", () => {
     );
     captured[0]!();
     expect(recheck).toHaveBeenCalledTimes(1);
+  });
+
+  it("loads again what failed, once the connection is back", async () => {
+    let works = false;
+    function List(): JSX.Element {
+      const { data, isError } = useQuery({
+        queryKey: ["caches"],
+        queryFn: () =>
+          works ? Promise.resolve("3 caches") : Promise.reject(new Error("no")),
+      });
+      return <p>{data ?? (isError ? "failed" : "loading")}</p>;
+    }
+    render(
+      <ConnectivityProvider>
+        <List />
+      </ConnectivityProvider>,
+    );
+    await screen.findByText("failed");
+    works = true;
+    connectionBack();
+    expect(await screen.findByText("3 caches")).toBeTruthy();
   });
 
   it("throws when useOnline is used outside the provider", () => {

@@ -18,6 +18,12 @@ fast agent checklist in the [`frontend-pwa-offline`](../../.claude/skills/fronte
   (`GET /api/health`) lifted into a `ConnectivityProvider`/`useOnline` context;
   an offline indicator + banner; online-only actions disabled with a reason;
   view/open/export of an already-loaded tour and marking finds stay available.
+  Offline means three failed probes in a row (FR-W4), so `online` can be true
+  for a while without a connection: every action needs a message for when it
+  fails. Saves and deletes fail at once then (`networkMode: "always"` in
+  `lib/query-client.ts`) instead of being sent later. At the first good probe
+  after a failed one `reloadFailed` loads again what is on screen and ended in an
+  error.
 - **Finds have one list per account, above the router** (FR-W8). `FindsProvider`
   (`features/finds`, inside `AuthProvider`, around `TourSessionProvider`) takes
   every mark, online too, keeps it in IndexedDB until it is sent, and is the only

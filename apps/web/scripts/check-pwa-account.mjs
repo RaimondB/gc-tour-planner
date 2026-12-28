@@ -498,6 +498,17 @@ for (const size of ["desktop", "phone"]) {
   again.setDefaultTimeout(20_000);
   await again.goto(BASE);
   await again.getByText("1 change not sent yet.", { exact: true }).waitFor();
+  // Sooner than the count of failed checks (FR-W4) would say it.
+  check(
+    `${size}, reopened offline: it says so straight away`,
+    await again
+      .getByText("You’re offline.")
+      .waitFor({ timeout: 3_000 })
+      .then(
+        () => true,
+        () => false,
+      ),
+  );
   await wait(2000);
   await shoot(again, `${size}-find-waits-map`);
   const kept = await tapStop(again, ANNA);
