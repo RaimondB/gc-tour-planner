@@ -233,7 +233,12 @@ export class FindList {
         // Read again each time: another tab may have sent or changed it.
         const stored = (await loadWaitingFinds(account)) ?? new Map();
         const next = [...stored, ...this.unstored]
-          .filter(([id, find]) => !tried.has(`${id}:${find.at}`))
+          .filter(
+            ([id, { at }]) =>
+              !tried.has(`${id}:${at}`) &&
+              // Sent, but only leaves the store after the last one.
+              done.get(id)?.at !== at,
+          )
           .sort(([, a], [, b]) => a.at - b.at)[0];
         if (!next || !isCurrent()) break;
         const [id, find] = next;

@@ -190,10 +190,15 @@ export function MyToursPage(): JSX.Element {
   }, [online, tours]);
 
   /** The change that failed last, shown in its tour until the next one. */
-  const [failed, setFailed] = useState<{ id: string; text: string } | null>(
-    null,
-  );
+  const [failed, setFailed] = useState<{
+    id: string;
+    text: string;
+    /** The list shows that the server did it after all. */
+    isDone?: (tour: SavedTourSummary) => boolean;
+  } | null>(null);
   const clearFailed = () => setFailed(null);
+  const hasFailed = (tour: SavedTourSummary) =>
+    failed?.id === tour.id && !failed.isDone?.(tour);
   // The server may have done it, and only its answer was lost. Without a
   // connection the list can't tell, so again when that is back.
   const timesBack = useTimesBack();
@@ -207,8 +212,12 @@ export function MyToursPage(): JSX.Element {
     mutationFn: ({ id, name }: { id: string; name: string }) =>
       withAnswerLimit((signal) => renameTour(id, name, signal)),
     onMutate: clearFailed,
-    onError: (_, { id }) =>
-      setFailed({ id, text: "Couldn’t rename this tour." }),
+    onError: (_, { id, name }) =>
+      setFailed({
+        id,
+        text: "Couldn’t rename this tour.",
+        isDone: (tour) => tour.name === name,
+      }),
     onSuccess: (renamed) => {
       tourRenamed(renamed.id, renamed.name);
       void qc.invalidateQueries({ queryKey: TOURS_KEY });
@@ -247,7 +256,11 @@ export function MyToursPage(): JSX.Element {
       withAnswerLimit((signal) => unshareTour(id, signal)),
     onMutate: clearFailed,
     onError: (_, id) =>
-      setFailed({ id, text: "Couldn’t stop sharing this tour." }),
+      setFailed({
+        id,
+        text: "Couldn’t stop sharing this tour.",
+        isDone: (tour) => !tour.isShared,
+      }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: TOURS_KEY }),
   });
 
@@ -329,7 +342,8 @@ export function MyToursPage(): JSX.Element {
       </header>
 
       {toursQuery.isPending && <p className="muted">Loading…</p>}
-      {toursQuery.isLoadingError && (
+      {/* One message at a time: a failed change loads the list again too. */}
+      {toursQuery.isError && !sortedTours.some(hasFailed) && (
         <p className="auth-error" role="alert">
           Couldn’t load your tours. Try again.
         </p>
@@ -465,9 +479,9 @@ export function MyToursPage(): JSX.Element {
                       Last walk: {outingLine(outingOf.get(tour.id)!)}
                     </span>
                   )}
-                  {failed?.id === tour.id && (
+                  {hasFailed(tour) && (
                     <p className="auth-error" role="alert">
-                      {failed.text}
+                      {failed?.text}
                       {online && " Try again."}
                     </p>
                   )}

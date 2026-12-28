@@ -322,6 +322,25 @@ describe("sending fails", () => {
     expect(view()).toEqual(NOTHING);
   });
 
+  it("the connection is back while the second of two is on its way: both are sent once", async () => {
+    const { list, view } = openTab("anna", false);
+    await list.mark(3, true);
+    await new Promise((r) => setTimeout(r, 2));
+    await list.mark(4, true);
+    let arrives = () => {};
+    server.before = (id) =>
+      id === 4 ? new Promise((r) => (arrives = r)) : Promise.resolve();
+    list.update("anna", true);
+    await settle();
+    expect(events).toEqual(["mark 3", "mark 4"]);
+    list.update("anna", true);
+    await settle();
+    arrives();
+    await settle();
+    expect(events).toEqual(["mark 3", "mark 4", "tours 3,4", "refresh"]);
+    expect(view()).toEqual(NOTHING);
+  });
+
   it("undone after a failed try: the server is told, it may have the find", async () => {
     server.before = down;
     const { list } = openTab();

@@ -420,6 +420,44 @@ describe("MyToursPage", () => {
       await waitFor(() => expect(screen.queryByText("Forest loop")).toBeNull());
     });
 
+    it.each([
+      ["Rename Forest loop", { ...TOUR, name: "Another name" }, SHARED],
+      ["Stop sharing Shared loop", TOUR, { ...SHARED, isShared: false }],
+    ])(
+      "%s was done after all: the message goes once the list shows it",
+      async (button, ...now) => {
+        change.mockRejectedValue(new TypeError("no answer"));
+        const { again } = renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: button }));
+        await screen.findByRole("alert");
+        listTours.mockResolvedValue(now);
+        timesBack = 1;
+        again();
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      },
+    );
+
+    it("a list that can't be loaded again says so, after the message in the tour", async () => {
+      change.mockImplementation(() => {
+        listTours.mockRejectedValue(new TypeError("no connection"));
+        return Promise.reject(new TypeError("no connection"));
+      });
+      renderPage();
+      const rename = await screen.findByRole("button", {
+        name: "Rename Forest loop",
+      });
+      fireEvent.click(rename);
+      await cardOf("Forest loop").findByRole("alert");
+      expect(screen.queryByText(/Couldn’t load your tours/)).toBeNull();
+      // The next try starts: its message is gone, the list is still old.
+      change.mockReturnValue(new Promise(() => {}));
+      fireEvent.click(rename);
+      expect(
+        await screen.findByText("Couldn’t load your tours. Try again."),
+      ).toBeTruthy();
+      expect(screen.getByText("Forest loop")).toBeTruthy();
+    });
+
     it("offline it doesn't say to try again: the buttons are off", async () => {
       change.mockRejectedValue(new TypeError("no connection"));
       const { again } = renderPage();
