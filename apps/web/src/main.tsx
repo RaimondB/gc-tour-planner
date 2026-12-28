@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AppRouter } from "./AppRouter.js";
 import { AuthProvider } from "./features/auth/AuthProvider.js";
 import { ConnectivityProvider } from "./features/shell/ConnectivityProvider.js";
+import { FindsProvider } from "./features/finds/FindsProvider.js";
 import { TourSessionProvider } from "./features/tours/TourSessionProvider.js";
 import { PlanningSessionProvider } from "./features/planning/PlanningSessionProvider.js";
 import { LocationProvider } from "./features/location/LocationProvider.js";
@@ -46,17 +47,19 @@ createRoot(rootEl).render(
     <QueryClientProvider client={queryClient}>
       <ConnectivityProvider>
         <AuthProvider>
-          <TourSessionProvider>
-            <PlanningSessionProvider>
-              <LocationProvider>
-                <WalkSessionProvider>
-                  <PwaInstallProvider>
-                    <AppRouter />
-                  </PwaInstallProvider>
-                </WalkSessionProvider>
-              </LocationProvider>
-            </PlanningSessionProvider>
-          </TourSessionProvider>
+          <FindsProvider>
+            <TourSessionProvider>
+              <PlanningSessionProvider>
+                <LocationProvider>
+                  <WalkSessionProvider>
+                    <PwaInstallProvider>
+                      <AppRouter />
+                    </PwaInstallProvider>
+                  </WalkSessionProvider>
+                </LocationProvider>
+              </PlanningSessionProvider>
+            </TourSessionProvider>
+          </FindsProvider>
         </AuthProvider>
         <PwaUpdatePrompt />
         <GpxDownloadToast />

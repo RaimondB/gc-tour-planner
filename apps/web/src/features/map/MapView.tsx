@@ -8,16 +8,26 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import { MapContext, isMapStyleLive, type MapApi } from "./MapContext.js";
 import { exposeMapForE2E } from "../../lib/test-helpers.js";
 import { deviceKey, readStored } from "../../lib/account-storage.js";
-import { mapStyleSource } from "../../lib/map-style.js";
+import { FONT_PROTOCOL, loadFont, viaFontLimit } from "../../lib/map-fonts.js";
+import {
+  mapStyleSource,
+  OSM_CREDIT,
+  PLAIN_STYLE,
+} from "../../lib/map-style.js";
 
 // maplibre-gl 6 is ESM-only and derives its worker URL from `import.meta.url` at
 // runtime, which the bundler can't see: without this the production build has no
 // worker file and the map stays blank (dev still works, Vite serves node_modules).
 // `?worker&url` bundles the worker together with its shared chunk.
 maplibregl.setWorkerUrl(maplibreWorkerUrl);
+maplibregl.addProtocol(FONT_PROTOCOL, loadFont);
 
 const DEFAULT_CENTER: [number, number] = [5.1214, 52.0907]; // Utrecht, NL — placeholder
 const DEFAULT_ZOOM = 11;
+/** A style that takes longer than this counts as unavailable. */
+const STYLE_LIMIT_MS = 10_000;
+/** How often a map without its own style looks whether it is there again. */
+const STYLE_RETRY_MS = 60_000;
 
 /**
  * Opt-in map diagnostics (blank-map debugging). Enable on a device with either
@@ -69,9 +79,11 @@ export interface MapViewProps {
   /**
    * Fires (at most once per render cycle) when basemap tiles fail to load — a
    * fast local hint that we may be offline. The caller confirms with an
-   * authoritative connectivity probe before swapping in the offline snapshot.
+   * authoritative connectivity probe.
    */
   onBasemapError?: () => void;
+  /** With a connection, a plain map gets the deployment's own style again. */
+  online?: boolean;
   children?: ReactNode;
 }
 
@@ -83,6 +95,7 @@ export function MapView({
   onReady,
   onViewportChange,
   onBasemapError,
+  online = true,
   children,
 }: MapViewProps): JSX.Element {
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -93,6 +106,30 @@ export function MapView({
   // OS reclaimed the GPU), MapLibre leaves `map.style` null — repaint can't help,
   // the canvas is blank. On refocus we detect the dead style and recreate.
   const [recreateKey, setRecreateKey] = useState(0);
+  /** The style couldn't be loaded: the map runs on `PLAIN_STYLE` (FR-W3). */
+  const [plain, setPlain] = useState(false);
+  useEffect(() => {
+    const source = mapStyleSource();
+    if (!plain || !online || typeof source !== "string") return;
+    let live = true;
+    // Asked first: rebuilding into another failure would blink every time.
+    const look = () =>
+      void fetch(source)
+        .then((res) => {
+          if (!live || !res.ok) return;
+          setPlain(false);
+          setRecreateKey((k) => k + 1);
+        })
+        .catch(() => {
+          /* still not there */
+        });
+    look();
+    const timer = setInterval(look, STYLE_RETRY_MS);
+    return () => {
+      live = false;
+      clearInterval(timer);
+    };
+  }, [plain, online]);
   // Last camera, so a recreate reopens where the user was (survives a dead style
   // — `getCenter/getZoom` read the transform, not the style).
   const cameraRef = useRef<{ center: [number, number]; zoom: number } | null>(
@@ -129,17 +166,23 @@ export function MapView({
     // build args into the bundle as empty strings rather than `undefined`,
     // so nullish-coalescing would let an empty URL through and MapLibre
     // would try to fetch it as a style.json (silent fail, no `load`).
-    const styleSource = mapStyleSource();
+    const styleSource = plain ? PLAIN_STYLE : mapStyleSource();
     // A recreate (recreateKey bump) reopens at the last camera, not the prop
     // defaults — so a context-loss recovery doesn't jump the user elsewhere.
     const startCamera = cameraRef.current;
     const map = new maplibregl.Map({
       container,
       style: styleSource,
+      transformRequest: viaFontLimit,
       center: startCamera?.center ?? initialCenter,
       zoom: startCamera?.zoom ?? initialZoom,
+      // Always the full credit, never folded into a button.
+      attributionControl: {
+        compact: false,
+        ...(plain ? { customAttribution: OSM_CREDIT } : {}),
+      },
       // Keep the WebGL backbuffer readable so we can snapshot the canvas
-      // (map.getCanvas().toBlob) for a saved tour's offline preview (FR-W4).
+      // (map.getCanvas().toBlob) for a saved tour's small image (FR-W4).
       // Small always-on memory cost; required because the buffer is otherwise
       // cleared after each frame and toBlob would yield a blank image.
       canvasContextAttributes: { preserveDrawingBuffer: true },
@@ -150,7 +193,7 @@ export function MapView({
       const c = map.getCanvas();
       const gl = c.getContext("webgl2") ?? c.getContext("webgl");
       logEvent(
-        `construct style=${typeof styleSource === "string" ? styleSource || "(empty!)" : "fallback"} ` +
+        `construct style=${typeof styleSource === "string" ? styleSource || "(empty!)" : plain ? "plain" : "fallback"} ` +
           `canvas=${c.width}x${c.height} webgl=${gl ? "ok" : "MISSING"} key=${recreateKey}`,
       );
     }
@@ -160,8 +203,8 @@ export function MapView({
         return;
       }
       // Skip if the click hit a feature layer (those have their own
-      // handlers). `map.getLayer` requires `map.style` to be loaded —
-      // bound only after the `"load"` event below so this is safe.
+      // handlers). `map.getLayer` requires a style — bound only after the
+      // first `style.load` below so this is safe.
       const hits = map.queryRenderedFeatures(e.point, {
         layers: [
           "gctp-caches-circle",
@@ -191,18 +234,36 @@ export function MapView({
         zoom: map.getZoom(),
       });
     };
-    // Not in "load": the zoom to a tour just opened often ends before that.
+    // From the start: the zoom to a tour just opened can end before the style is
+    // there.
     map.on("moveend", onMoveEnd);
     // Tile-failure hint: tally tile/source load errors per render cycle and, if
     // any occurred, ping the caller ONCE at `idle` to re-check connectivity.
     // This only nudges an authoritative probe — it never decides offline itself
     // (a cached tile is indistinguishable from being online), so it can't flap.
     let tileErrorCount = 0;
+    // Only a style by URL can fail to arrive; until it has, nothing is drawn.
+    let awaitingStyle = typeof styleSource === "string";
+    const goPlain = () => {
+      if (!awaitingStyle) return;
+      awaitingStyle = false;
+      logEvent("no style → plain map");
+      onBasemapErrorRef.current?.();
+      setPlain(true);
+      setRecreateKey((k) => k + 1);
+    };
+    const styleTimer = awaitingStyle
+      ? setTimeout(goPlain, STYLE_LIMIT_MS)
+      : undefined;
     const onMapError = (e: { error?: { message?: string } }) => {
       tileErrorCount += 1;
       // Surface the actual failure — style/sprite/glyph/tile fetch errors are
       // the usual cause of a blank basemap and were previously swallowed.
       logEvent(`ERROR ${e?.error?.message ?? "(no message)"}`, true);
+      goPlain();
+      // MapLibre only becomes `idle` while drawing, and a tile that fails asks
+      // for no drawing: without this the hint in `onIdle` can stay away.
+      map.triggerRepaint();
     };
     let loggedIdle = false;
     const onIdle = () => {
@@ -285,31 +346,26 @@ export function MapView({
       }, 1500);
     };
     const onMapContextRestored = () => {
-      logEvent(`webglcontextRESTORED styleLoaded=${map.isStyleLoaded()}`);
+      logEvent("webglcontextRESTORED");
       clearTimeout(recreateTimer);
-      // MapLibre re-applies the saved style via setStyle() ASYNC on restore, so
-      // the style isn't loaded yet. Flipping `ready` true now makes a layer
-      // effect call addSource → "Style is not done loading." (the error screen).
-      // Wait for the style to finish; keep `contextLost` true until then so the
-      // recreate safety net still fires if the restore never actually completes.
-      const reenable = () => {
-        contextLost = false;
-        logEvent(`reenable after restore styleLoaded=${map.isStyleLoaded()}`);
-        setApi((prev) => (prev ? { map: prev.map, ready: true } : prev));
-        map.resize();
-        map.triggerRepaint();
-      };
-      if (map.isStyleLoaded()) reenable();
-      else map.once("idle", reenable);
     };
     map.on("webglcontextlost", onMapContextLost);
     map.on("webglcontextrestored", onMapContextRestored);
 
-    map.on("load", () => {
-      logEvent(`load styleLoaded=${map.isStyleLoaded()}`);
-      map.on("click", clickHandler);
+    // The first style, and again when MapLibre re-applies it after a restored
+    // context (async: before this event a layer effect's `addSource` throws
+    // "Style is not done loading."). Not `load` or `idle`: those wait for every
+    // tile, and on a weak connection a tile can stay away without failing. The
+    // style's own layers are there already, so ours come on top.
+    const onStyleLoad = () => {
+      logEvent("style.load");
+      awaitingStyle = false;
+      clearTimeout(styleTimer);
+      contextLost = false;
       setApi({ map, ready: true });
-    });
+    };
+    map.on("style.load", onStyleLoad);
+    map.once("style.load", () => map.on("click", clickHandler));
     setApi({ map, ready: false });
     onReadyRef.current?.(map);
 
@@ -363,6 +419,8 @@ export function MapView({
     canvas.addEventListener("webglcontextrestored", onContextRestored);
 
     return () => {
+      awaitingStyle = false;
+      clearTimeout(styleTimer);
       clearTimeout(recreateTimer);
       ro.disconnect();
       document.removeEventListener("visibilitychange", onVisible);
@@ -375,6 +433,7 @@ export function MapView({
       map.off("idle", onIdle);
       map.off("webglcontextlost", onMapContextLost);
       map.off("webglcontextrestored", onMapContextRestored);
+      map.off("style.load", onStyleLoad);
       onReadyRef.current?.(null);
       setApi(null);
       // React runs effect cleanups PARENT-FIRST on unmount, so this cleanup
@@ -387,9 +446,10 @@ export function MapView({
       // immediately after this synchronous unmount flush completes.
       queueMicrotask(() => map.remove());
     };
-    // Re-runs only when `recreateKey` bumps (context-loss recovery); pan/zoom is
-    // user-driven otherwise. The keyed container below gives the rebuilt map a
-    // fresh, empty div so the old (deferred) `map.remove()` can't race it.
+    // Re-runs only when `recreateKey` bumps (context-loss recovery, or another
+    // style); pan/zoom is user-driven otherwise. The keyed container below gives
+    // the rebuilt map a fresh, empty div so the old (deferred) `map.remove()`
+    // can't race it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [recreateKey]);
 

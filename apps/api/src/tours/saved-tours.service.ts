@@ -38,8 +38,8 @@ export class SavedToursService {
   /**
    * Overwrite an existing tour in place with a re-planned / edited route
    * (FR-P2.4). Re-derives the snapshot + typed columns exactly like {@link save}
-   * (the route is wholly server-vouched); the repo preserves `created_at`, the
-   * share slug, and the stored preview. 404 cross-tenant.
+   * (the route is wholly server-vouched); the repo preserves `created_at` and
+   * the share slug, and drops the preview of the old route. 404 cross-tenant.
    */
   async update(
     ownerId: string,

@@ -4,6 +4,12 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./account.js";
 import { importFiles } from "./import-files.js";
+import {
+  closeCacheWindow,
+  foundOnMap,
+  look,
+  openCacheWindow,
+} from "./map-markers.js";
 import { store } from "./stored-settings.js";
 
 /**
@@ -98,30 +104,7 @@ async function groups(page: Page): Promise<Record<string, number>> {
 }
 
 /** Separate stops as `{ GCFSG01: found }`. */
-async function stops(page: Page): Promise<Record<string, number>> {
-  return page.evaluate(async () => {
-    const src = (window as any).__gctp?.map?.getSource("gctp-tour-stops");
-    const out: Record<string, number> = {};
-    for (const f of (await src?.getData())?.features ?? [])
-      out[f.properties.code] = f.properties.found;
-    return out;
-  });
-}
-
-async function look(
-  page: Page,
-  center: [number, number],
-  zoom: number,
-): Promise<void> {
-  await page.evaluate(
-    ({ center, zoom }) => {
-      const map = (window as any).__gctp.map;
-      map.stop();
-      map.jumpTo({ center, zoom });
-    },
-    { center, zoom },
-  );
-}
+const stops = (page: Page) => foundOnMap(page, "stops");
 
 /** Wait for the opened tour's stops and for the map to finish fitting it. */
 async function tourDrawn(page: Page): Promise<void> {
@@ -147,26 +130,7 @@ async function toggleInPopup(
 ): Promise<void> {
   await look(page, AT[code]!, ZOOMED_IN);
   await expect.poll(async () => code in (await stops(page))).toBe(true);
-  // The tap needs the marker drawn at its new place.
-  await page.waitForFunction(
-    (code) => {
-      const map = (window as any).__gctp.map;
-      return map
-        .queryRenderedFeatures(undefined, { layers: ["gctp-caches-hit"] })
-        .some((f: any) => f.properties.code === code);
-    },
-    code,
-    { timeout: 15_000 },
-  );
-  const at = await page.evaluate((lngLat) => {
-    const map = (window as any).__gctp.map;
-    const p = map.project(lngLat);
-    const box = map.getCanvas().getBoundingClientRect();
-    return { x: box.x + p.x, y: box.y + p.y };
-  }, AT[code]!);
-  await page.mouse.click(at.x, at.y);
-  const popup = page.locator(".maplibregl-popup");
-  await expect(popup).toContainText(code);
+  const popup = await openCacheWindow(page, code, AT[code]!);
   await popup.getByRole("button", { name: button, exact: true }).click();
   await expect(
     popup.getByRole("button", {
@@ -174,7 +138,7 @@ async function toggleInPopup(
       exact: true,
     }),
   ).toBeVisible();
-  await popup.locator(".maplibregl-popup-close-button").click();
+  await closeCacheWindow(popup);
   await expect
     .poll(async () => (await stops(page))[code])
     .toBe(button === "Mark as found" ? 1 : 0);

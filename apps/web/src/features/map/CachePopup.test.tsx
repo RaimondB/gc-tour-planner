@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { CachePopup } from "./CachePopup.js";
 
 afterEach(cleanup);
@@ -97,6 +97,90 @@ describe("CachePopup — left out because of walking", () => {
     expect(
       screen.getByText("Skipped: a tour holds up to 50 caches."),
     ).toBeTruthy();
+  });
+});
+
+// Marking without a connection (FR-W8).
+describe("CachePopup — finds that wait", () => {
+  const base = {
+    code: "GCTEST1",
+    name: "Test cache 1",
+    type: "Traditional" as const,
+    difficulty: 1.5,
+    terrain: 2,
+    foundByMe: false,
+    onToggleFound: vi.fn(),
+  };
+  const button = (name: string) =>
+    screen.getByRole<HTMLButtonElement>("button", { name });
+  const note = () => screen.getByRole("status").textContent;
+
+  it("offline: a cache can be marked, and that can be undone while it waits", () => {
+    const { rerender } = render(<CachePopup {...base} online={false} />);
+    expect(button("Mark as found").disabled).toBe(false);
+    expect(note()).toBe("");
+    rerender(<CachePopup {...base} online={false} foundByMe notSent />);
+    expect(button("Unmark as found").disabled).toBe(false);
+    expect(note()).toBe("Not sent yet.");
+  });
+
+  it("offline: an older find can't be unmarked, and the button says why", () => {
+    const toggle = vi.fn();
+    const props = { ...base, foundByMe: true, onToggleFound: toggle };
+    const { rerender } = render(<CachePopup {...props} online={false} />);
+    const unmark = button("Unmark as found");
+    // Not `disabled`: a browser takes the focus away from such a button.
+    expect(unmark.disabled).toBe(false);
+    expect(unmark.getAttribute("aria-disabled")).toBe("true");
+    const reason = unmark.getAttribute("aria-describedby")!;
+    expect(document.getElementById(reason)?.textContent).toBe(
+      "Unmarking needs a connection.",
+    );
+    fireEvent.click(unmark);
+    expect(toggle).not.toHaveBeenCalled();
+
+    rerender(<CachePopup {...props} />);
+    expect(unmark.hasAttribute("aria-disabled")).toBe(false);
+    fireEvent.click(unmark);
+    expect(toggle).toHaveBeenCalledTimes(1);
+  });
+
+  it("the second tap of a quick double tap doesn't take the find back", () => {
+    const toggle = vi.fn();
+    render(<CachePopup {...base} onToggleFound={toggle} />);
+    fireEvent.click(button("Mark as found"), { detail: 1 });
+    fireEvent.click(button("Mark as found"), { detail: 2 });
+    expect(toggle).toHaveBeenCalledTimes(1);
+  });
+
+  it("online: says it only when the sending failed", () => {
+    const { rerender } = render(<CachePopup {...base} foundByMe />);
+    expect(button("Unmark as found").disabled).toBe(false);
+    expect(note()).toBe("");
+    rerender(<CachePopup {...base} foundByMe notSent />);
+    expect(note()).toBe("Not sent yet.");
+  });
+
+  it("says that the device couldn't store it", () => {
+    render(<CachePopup {...base} online={false} notSaved />);
+    expect(note()).toBe("Not saved. Try again when you’re online.");
+    expect(button("Mark as found").disabled).toBe(false);
+  });
+
+  it("without its details: says they need a connection", () => {
+    render(
+      <CachePopup
+        {...base}
+        difficulty={null}
+        terrain={null}
+        online={false}
+        loadingDetail
+        detailNeedsConnection
+      />,
+    );
+    expect(screen.getByText("Details need a connection.")).toBeTruthy();
+    expect(screen.queryByText("Loading details…")).toBeNull();
+    expect(screen.getByText(/D \? \/ T \?/)).toBeTruthy();
   });
 });
 

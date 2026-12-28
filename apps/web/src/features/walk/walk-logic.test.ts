@@ -48,7 +48,6 @@ function session(over: Partial<WalkSession> = {}): WalkSession {
     plannedVisitMs: {},
     knownStops: {},
     calibration: { paceFactor: 1, dwellFactor: 1 },
-    pendingFinds: [],
     track: [],
     ...over,
   };
@@ -104,7 +103,6 @@ describe("walkReducer", () => {
     ]);
     expect(s.atCache).toBeNull();
     expect(s.lockedNextId).toBeNull();
-    expect(s.pendingFinds).toEqual([1]);
   });
 
   it("forgets the cache you were at once you've left it", () => {
@@ -113,32 +111,6 @@ describe("walkReducer", () => {
     expect(s.atCache?.cacheId).toBe(4);
     s = walkReducer(s, { type: "departed", cacheId: 4 });
     expect(s.atCache).toBeNull();
-  });
-
-  it("only queues finds, and drops them once flushed", () => {
-    let s = walkReducer(session(), {
-      type: "logged",
-      cacheId: 2,
-      outcome: "skipped",
-      at: iso(1),
-    });
-    expect(s.pendingFinds).toEqual([]);
-    s = walkReducer(s, {
-      type: "logged",
-      cacheId: 3,
-      outcome: "found",
-      at: iso(2),
-    });
-    s = walkReducer(s, { type: "findsFlushed", cacheIds: [3] });
-    expect(s.pendingFinds).toEqual([]);
-  });
-
-  it("keeps the finds that weren't sent when others were", () => {
-    const s = walkReducer(session({ pendingFinds: [3, 4, 5] }), {
-      type: "findsFlushed",
-      cacheIds: [4],
-    });
-    expect(s.pendingFinds).toEqual([3, 5]);
   });
 
   it("thins the GPS track to ~20 m steps", () => {

@@ -6,7 +6,7 @@
 - **API client.** Generated from NestJS OpenAPI via `openapi-typescript-codegen` at build time. Never hand-write fetch calls.
 - **Auth (M6).** Session cookie (httpOnly, `SameSite=Lax`) set by the API on login; an `AuthProvider`/`useAuth` reads `GET /auth/me` to know the current user. `api.ts` sends `credentials: "include"` and echoes the `csrf` cookie as `X-CSRF-Token` on mutations; a central 401 handler redirects to `/login`. No tokens in localStorage.
 - **Routing (M6).** TanStack Router (first router in the app) splits public routes (`/login`, `/register`, `/shared/:slug`) from the protected app (today's `App.tsx` becomes the `/` route). See [design/auth-and-sharing.md](../design/auth-and-sharing.md).
-- **PWA (FR-W1–W4, [ADR-0028](../adr/0028-pwa-installability-offline-and-native-share.md)).** `vite-plugin-pwa` + workbox produce a manifest + service worker at build time; the SW precaches the app shell and registers with a `prompt`-strategy update toast. Runtime caching is `NetworkOnly` for `/api/*` except the saved-tour reads, which use `StaleWhileRevalidate` so a previously-opened tour renders offline. nginx serves `sw.js` / `manifest.webmanifest` with `Cache-Control: no-cache` (the hashed asset rule would otherwise pin a stale SW). A per-tour WebP **map snapshot** is captured client-side and stored as a `bytea` column (`PUT/GET /tours/:id/preview`), used as the offline basemap and list thumbnail. Self-hosted icons, no CDN.
+- **PWA (FR-W1–W4, [ADR-0028](../adr/0028-pwa-installability-offline-and-native-share.md)).** `vite-plugin-pwa` + workbox produce a manifest + service worker at build time; the SW precaches the app shell and registers with a `prompt`-strategy update toast. Runtime caching is `NetworkOnly` for `/api/*` except the saved-tour reads, which use `NetworkFirst` so a previously-opened tour renders offline. nginx serves `sw.js` / `manifest.webmanifest` with `Cache-Control: no-cache` (the hashed asset rule would otherwise pin a stale SW). A per-tour WebP **map snapshot** is captured client-side and stored as a `bytea` column (`PUT/GET /tours/:id/preview`), used as the list thumbnail. Offline the live map stays, with a plain background where the browser has none. Self-hosted icons, no CDN.
 
 ## Offline resilience & lifecycle ([ADR-0029](../adr/0029-frontend-offline-resilience-caching-and-state.md))
 
@@ -17,8 +17,15 @@ fast agent checklist in the [`frontend-pwa-offline`](../../.claude/skills/fronte
 - **Connectivity is a first-class app state.** One authoritative probe
   (`GET /api/health`) lifted into a `ConnectivityProvider`/`useOnline` context;
   an offline indicator + banner; online-only actions disabled with a reason;
-  view/open/export of an already-loaded tour stay available.
-- **The ad-hoc walk has one owner above the router** (FR-W6, ADR-0040). `WalkSessionProvider` (inside `LocationProvider`) holds the active walk as one record in IndexedDB (`lib/walk-store.ts`), written on every action through a pure reducer (`walk-session.ts`). The server is stateless, so each replan sends the whole record. Finds not yet sent when a walk ends move to records of their own in the same database, one per account and cache (`use-unsent-finds.ts`), and are sent whenever that account is online. The account is confirmed with the server first (`walk-account.ts`) through `GET /auth/me/`, with the slash, which is network-only. Don't add that path to a runtime cache. Pure, unit-tested helpers decide when to replan (`replan-trigger.ts`), guard the deadline offline (`deadline-guard.ts`) and calibrate pace and visit time (`calibration.ts`). `App` only owns whether the start form is open and the map-picked return point; Walk mode swaps the command panel's content and hides the planner overlays.
+  view/open/export of an already-loaded tour and marking finds stay available.
+- **Finds have one list per account, above the router** (FR-W8). `FindsProvider`
+  (`features/finds`, inside `AuthProvider`, around `TourSessionProvider`) takes
+  every mark, online too, keeps it in IndexedDB until it is sent, and is the only
+  place that refreshes after a find. The map, the open tour and the ad-hoc walk
+  read from it; it knows none of them. The account is confirmed with the server
+  first, through `GET /auth/me/`, with the slash, which is network-only. Don't add
+  that path to a runtime cache.
+- **The ad-hoc walk has one owner above the router** (FR-W6, ADR-0040). `WalkSessionProvider` (inside `LocationProvider`) holds the active walk as one record in IndexedDB (`lib/walk-store.ts`), written on every action through a pure reducer (`walk-session.ts`). The server is stateless, so each replan sends the whole record. Finds go on the account's list above. Pure, unit-tested helpers decide when to replan (`replan-trigger.ts`), guard the deadline offline (`deadline-guard.ts`) and calibrate pace and visit time (`calibration.ts`). `App` only owns whether the start form is open and the map-picked return point; Walk mode swaps the command panel's content and hides the planner overlays.
 - **The opened tour has one owner above the router.** `TourSessionProvider`
   (mounted around the router) owns "which saved tour is open" + its data —
   persisted id in `localStorage` for the account, full detail mirrored to **IndexedDB**

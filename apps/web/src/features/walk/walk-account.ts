@@ -2,12 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { MAX_CACHES_BY_IDS } from "@gctp/shared/caches";
-import {
-  ApiError,
-  fetchLiveUserId,
-  listCachesByIds,
-  markCacheFound,
-} from "../../lib/api.js";
+import { fetchLiveUserId, listCachesByIds } from "../../lib/api.js";
 import type { WalkSession } from "./walk-session.js";
 
 /** Certain, from the server itself, that `userId` is the one signed in. */
@@ -16,29 +11,6 @@ async function isSignedIn(userId: string): Promise<boolean> {
     return (await fetchLiveUserId()) === userId;
   } catch {
     return false;
-  }
-}
-
-/**
- * Send a find logged by `userId`. True when it is done with: sent, or the
- * account no longer has the cache (404) so it can never succeed. False when it
- * has to wait. The server confirms the account before sending and before giving
- * up, because a 404 only counts for the account that logged the find.
- */
-export async function sendFind(
-  userId: string,
-  cacheId: number,
-): Promise<boolean> {
-  if (!(await isSignedIn(userId))) return false;
-  try {
-    await markCacheFound(cacheId);
-    return true;
-  } catch (err) {
-    return (
-      err instanceof ApiError &&
-      err.status === 404 &&
-      (await isSignedIn(userId))
-    );
   }
 }
 

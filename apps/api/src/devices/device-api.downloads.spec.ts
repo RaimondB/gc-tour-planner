@@ -12,12 +12,13 @@ import { DeviceAuthGuard } from "./device-auth.guard.js";
 import { DeviceToursService } from "./device-tours.service.js";
 
 /**
- * The cache file over HTTP (FR-D2.6): the part that reaches the service, the
- * content type a device stores as GPX, and the file name it may keep. The
- * content itself is covered in cache-gpx.spec.ts and against PostGIS in
+ * A tour's files over HTTP: what of the request reaches the service, and the
+ * content type and file name a device sees. For the cache file (FR-D2.6) and
+ * the course (FR-D2.2). The content itself is covered in cache-gpx.spec.ts,
+ * device-tours.service.spec.ts and against PostGIS in
  * devices.integration.spec.ts.
  */
-describe("device cache file: part, type and name", () => {
+describe("device downloads: options, type and name", () => {
   let app: INestApplication;
   let calls: unknown[][] = [];
   const TOUR = "00000000-0000-4000-8000-000000000001";
@@ -37,6 +38,10 @@ describe("device cache file: part, type and name", () => {
             cachesGpx: async (...args: unknown[]) => {
               calls.push(args);
               return "<gpx/>";
+            },
+            courseFit: async (...args: unknown[]) => {
+              calls.push(args);
+              return Buffer.from(args[2] ? "with points" : "line only");
             },
           },
         },
@@ -101,5 +106,37 @@ describe("device cache file: part, type and name", () => {
     await get(`/device/v1/tours/${TOUR}/caches.gpx?h=no`).expect(400);
     await get("/device/v1/tours/nope/caches.gpx").expect(400);
     expect(calls).toEqual([]);
+  });
+
+  it("answers a course with its course points unless c=0", async () => {
+    const res = await get(`/device/v1/tours/${TOUR}/course.fit`).expect(200);
+    expect(res.headers["content-type"]).toBe("application/vnd.ant.fit");
+    await get(`/device/v1/tours/${TOUR}/course.fit?c=1`).expect(200);
+    await get(`/device/v1/tours/${TOUR}/course.fit?c=0`).expect(200);
+    expect(calls).toEqual([
+      ["user-1", TOUR, true],
+      ["user-1", TOUR, true],
+      ["user-1", TOUR, false],
+    ]);
+  });
+
+  it("refuses any other value for c, so a device never gets a form it didn't ask for", async () => {
+    for (const query of ["c=2", "c=no", "c=", "c=0&c=1"])
+      await get(`/device/v1/tours/${TOUR}/course.fit?${query}`).expect(400);
+    expect(calls).toEqual([]);
+  });
+
+  it("never answers 'not modified' for the other form of a course", async () => {
+    const full = `/device/v1/tours/${TOUR}/course.fit`;
+    const lineOnly = `${full}?c=0`;
+    for (const [held, other] of [
+      [full, lineOnly],
+      [lineOnly, full],
+    ] as const) {
+      const tag = (await get(held).expect(200)).headers.etag as string;
+      expect(tag).toBeTruthy();
+      await get(held).set("If-None-Match", tag).expect(304);
+      await get(other).set("If-None-Match", tag).expect(200);
+    }
   });
 });

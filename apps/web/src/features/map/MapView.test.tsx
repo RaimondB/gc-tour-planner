@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 import { useEffect } from "react";
 
 // A fake MapLibre map mirroring the two traits that matter for these
@@ -14,8 +14,10 @@ import { useEffect } from "react";
 //     `this.style.destroy(); this.style = null`).
 interface MapOptions {
   container: HTMLElement;
+  style: string | { sources: object };
   center: [number, number];
   zoom: number;
+  attributionControl?: { compact?: boolean; customAttribution?: string };
 }
 let loadsByItself = true;
 class FakeMap {
@@ -26,11 +28,15 @@ class FakeMap {
   private canvas = document.createElement("canvas");
   center: [number, number];
   zoom: number;
+  readonly givenStyle: MapOptions["style"];
+  readonly credit: MapOptions["attributionControl"];
   constructor(opts: MapOptions) {
+    this.givenStyle = opts.style;
+    this.credit = opts.attributionControl;
     this.center = opts.center;
     this.zoom = opts.zoom;
-    // Fire `load` asynchronously like the real map so `ready` flips true.
-    if (loadsByItself) queueMicrotask(() => this.fire("load"));
+    // The style arrives asynchronously like in the real map.
+    if (loadsByItself) queueMicrotask(() => this.fire("style.load"));
   }
   /** A camera move that has ended. */
   moveTo(center: [number, number], zoom: number): void {
@@ -91,8 +97,8 @@ class FakeMap {
     this.fire("webglcontextlost");
   }
   restoreContext(): void {
-    this.style = { getLayer: () => undefined };
-    this.fire("webglcontextrestored");
+    this.restoreContextStillLoading();
+    this.finishStyleLoad();
   }
   getLayer(id: string): object | undefined {
     // Throws "Cannot read properties of null (reading 'getLayer')" when dead.
@@ -107,9 +113,8 @@ class FakeMap {
   getZoom(): number {
     return this.zoom;
   }
-  styleLoaded = true;
   isStyleLoaded(): boolean {
-    return this.style !== null && this.styleLoaded;
+    return this.style !== null;
   }
   loaded(): boolean {
     return this.isStyleLoaded();
@@ -117,13 +122,11 @@ class FakeMap {
   /** Restore where MapLibre has re-set the style but it isn't loaded yet. */
   restoreContextStillLoading(): void {
     this.style = { getLayer: () => undefined };
-    this.styleLoaded = false;
     this.fire("webglcontextrestored");
   }
-  /** The restored style finishes loading (MapLibre fires `idle`). */
+  /** The restored style is there; its tiles may still be on their way. */
   finishStyleLoad(): void {
-    this.styleLoaded = true;
-    this.fire("idle");
+    this.fire("style.load");
   }
   resize(): void {}
   triggerRepaint(): void {}
@@ -139,6 +142,7 @@ let lastMap: FakeMap | null = null;
 const setWorkerUrl = vi.hoisted(() => vi.fn());
 vi.mock("maplibre-gl", () => ({
   setWorkerUrl,
+  addProtocol: vi.fn(),
   Map: function (opts: MapOptions): FakeMap {
     const m = new FakeMap(opts);
     lastMap = m;
@@ -245,7 +249,7 @@ describe("a map that is still loading", () => {
   it("comes back at the view it had when the user left", () => {
     const view = show();
     act(() => lastMap!.moveTo(TOUR.center, TOUR.zoom));
-    act(() => lastMap!.fire("load"));
+    act(() => lastMap!.fire("style.load"));
     view.unmount();
     show();
     expect(viewOf(lastMap)).toEqual(TOUR);
@@ -270,7 +274,8 @@ describe("a map that is still loading", () => {
     expect(stored).toEqual(TOUR);
   });
 
-  it("draws no search circle and keeps the search centre until it has loaded", () => {
+  // The tiles never arrive here: MapLibre fires no `load` and no `idle`.
+  it("draws no search circle and keeps the search centre until its style is there", () => {
     const onCenterChange = vi.fn();
     render(
       <MapView initialCenter={START.center} initialZoom={START.zoom}>
@@ -287,7 +292,7 @@ describe("a map that is still loading", () => {
     expect([...lastMap!.drawn]).toEqual([]);
     expect(onCenterChange).not.toHaveBeenCalled();
 
-    act(() => lastMap!.fire("load"));
+    act(() => lastMap!.fire("style.load"));
     expect(lastMap!.drawn.size).toBeGreaterThan(0);
     act(() => lastMap!.fire("moveend"));
     expect(onCenterChange).not.toHaveBeenCalled(); // not moved by the user
@@ -295,10 +300,106 @@ describe("a map that is still loading", () => {
     expect(onCenterChange).toHaveBeenCalledExactlyOnceWith(TOUR.center);
   });
 
-  it("doesn't react to a tap yet", () => {
+  // MapLibre only becomes idle while drawing, and a tile that fails asks for no
+  // drawing.
+  it("hints that we may be offline when its last tile fails", () => {
+    const onBasemapError = vi.fn();
+    render(<MapView onBasemapError={onBasemapError} />);
+    const map = lastMap!;
+    act(() => map.fire("style.load"));
+    map.triggerRepaint = () => map.fire("idle");
+    act(() => map.fire("error", { error: { message: "a tile" } }));
+    expect(onBasemapError).toHaveBeenCalledOnce();
+  });
+
+  it("reacts to a tap once its style is there, also after a restored context", () => {
     show();
-    act(() => lastMap!.fire("click"));
+    const tap = { lngLat: { lng: 5.1, lat: 52 } };
+    act(() => lastMap!.fire("click", tap));
     expect(onPick).not.toHaveBeenCalled();
+    act(() => lastMap!.fire("style.load"));
+    act(() => lastMap!.loseContext());
+    act(() => lastMap!.restoreContext());
+    act(() => lastMap!.fire("click", tap));
+    expect(onPick).toHaveBeenCalledExactlyOnceWith([5.1, 52]);
+  });
+});
+
+// MapLibre never finishes loading when a style by URL doesn't arrive, and then
+// no route, stop or position is drawn either (FR-W3).
+describe("the deployment's own map style", () => {
+  const STYLE = "https://tiles.example.org/style.json";
+  const VIEW = { center: [5.2, 52.1] as [number, number], zoom: 15 };
+  const fetchStyle = vi.fn();
+  const pass = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+  const isPlain = () =>
+    typeof lastMap!.givenStyle === "object" &&
+    Object.keys(lastMap!.givenStyle.sources).length === 0;
+  beforeEach(() => {
+    loadsByItself = false;
+    vi.useFakeTimers();
+    vi.stubEnv("VITE_MAP_STYLE_URL", STYLE);
+    vi.stubGlobal("fetch", fetchStyle);
+    fetchStyle.mockReset().mockRejectedValue(new TypeError("Failed to fetch"));
+  });
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllEnvs();
+    vi.useRealTimers();
+  });
+
+  it("can't be loaded: a plain map in the same place, and its own once online", async () => {
+    const view = render(<MapView online={false} />);
+    expect(lastMap!.givenStyle).toBe(STYLE);
+    act(() => lastMap!.moveTo(VIEW.center, VIEW.zoom));
+    act(() => lastMap!.fire("error", { error: { message: "offline" } }));
+    expect(isPlain()).toBe(true);
+    expect(lastMap!.center).toEqual(VIEW.center);
+    await pass(120_000);
+    expect(fetchStyle).not.toHaveBeenCalled();
+
+    // Online, but the style isn't there yet: the plain map stays as it is.
+    const plain = lastMap;
+    view.rerender(<MapView online />);
+    await pass(10);
+    expect(fetchStyle).toHaveBeenCalledTimes(1);
+    expect(lastMap).toBe(plain);
+    fetchStyle.mockResolvedValue({ ok: true });
+    await pass(60_000);
+    expect(lastMap!.givenStyle).toBe(STYLE);
+    expect(lastMap!.center).toEqual(VIEW.center);
+    act(() => lastMap!.fire("style.load"));
+    await pass(120_000);
+    expect(fetchStyle).toHaveBeenCalledTimes(2);
+  });
+
+  it("credits OpenStreetMap on the plain map too, never folded away", () => {
+    render(<MapView online={false} />);
+    // This style brings its own credit.
+    expect(lastMap!.credit).toEqual({ compact: false });
+    act(() => lastMap!.fire("error", { error: { message: "offline" } }));
+    expect(isPlain()).toBe(true);
+    expect(lastMap!.credit?.compact).toBe(false);
+    const credit = document.createElement("p");
+    credit.innerHTML = lastMap!.credit?.customAttribution ?? "";
+    expect(credit.textContent).toBe("© OpenStreetMap contributors");
+  });
+
+  it("doesn't answer at all: a plain map after 10 seconds", async () => {
+    render(<MapView online={false} />);
+    await pass(9_900);
+    expect(isPlain()).toBe(false);
+    await pass(200);
+    expect(isPlain()).toBe(true);
+  });
+
+  it("has arrived: a part of the map that fails changes nothing", async () => {
+    render(<MapView />);
+    const map = lastMap!;
+    act(() => map.fire("style.load"));
+    act(() => map.fire("error", { error: { message: "a tile" } }));
+    await pass(20_000);
+    expect(lastMap).toBe(map);
   });
 });
 
@@ -429,7 +530,7 @@ describe("WebGL context loss", () => {
     act(() => map.restoreContextStillLoading());
     expect(ready).toBe(false);
 
-    // Style finishes loading (idle) → now safe to re-enable layers.
+    // The style is there → now safe to re-enable layers, without its tiles.
     act(() => map.finishStyleLoad());
     expect(ready).toBe(true);
   });

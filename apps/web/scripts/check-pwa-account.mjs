@@ -7,7 +7,8 @@
 // with two tabs or a restarted worker, and the same person still has the
 // session and tours offline. Also that a deleted account leaves nothing behind
 // when the page is gone before the answer, that sharing a file needs sign-in
-// (FR-I21), and what the end of a session shows (FR-P7).
+// (FR-I21), what the end of a session shows (FR-P7), and that a stop marked as
+// found offline survives closing the app and is sent once (FR-W8).
 // Run after `pnpm --filter @gctp/web build`:
 // `pnpm --filter @gctp/web check:pwa-account [folder for screenshots]`.
 // Serves dist/ with a stub API to Chromium (skill frontend-pwa-offline: the
@@ -107,6 +108,19 @@ let down = false;
 /** How the server ends a deletion. The session is over at once, except with a
  * 404: then the account was gone before, and its session was left. */
 let deletion = 204;
+/** Whether the server takes finds, the ones it was sent, and by whom. */
+let takesFinds = false;
+let findsSent = [];
+/** A saved tour as the server counts it after those finds. */
+const counted = (tour, a) => {
+  const found = findsSent.includes(`POST ${a.caches[0].id} ${a.name}`);
+  return {
+    ...tour,
+    foundCount: found ? 1 : 0,
+    foundCacheIds: found ? [a.caches[0].id] : [],
+    stillToFind: found ? 0 : 1,
+  };
+};
 
 const types = {
   ".js": "text/javascript",
@@ -151,7 +165,12 @@ const server = createServer(async (req, res) => {
     await new Promise((resolve) => setTimeout(resolve, 2500));
     return res.writeHead(deletion).end();
   }
-  if (/^\/caches\/\d+\/finds$/.test(path)) return res.writeHead(503).end();
+  const findOf = /^\/caches\/(\d+)\/finds$/.exec(path)?.[1];
+  if (findOf && !takesFinds) return res.writeHead(503).end();
+  if (findOf) {
+    findsSent.push(`${req.method} ${findOf} ${session?.name}`);
+    return res.writeHead(204).end();
+  }
   if (path === endsAt) session = endsAt = null;
   // The answer is for whoever is signed in when the request arrives.
   const a =
@@ -181,8 +200,8 @@ const server = createServer(async (req, res) => {
   if (!a) return send({ message: "no session" }, 401);
   if (path.startsWith("/auth/")) return send(a.user);
   if (path === "/caches") return send({ caches: a.caches, clustersHint: [] });
-  if (path === "/tours") return send([a.summary]);
-  if (path === `/tours/${a.summary.id}`) return send(a.detail);
+  if (path === "/tours") return send([counted(a.summary, a)]);
+  if (path === `/tours/${a.summary.id}`) return send(counted(a.detail, a));
   return send({ message: "not in this check" }, 404);
 });
 await new Promise((resolve) => server.listen(0, resolve));
@@ -418,6 +437,98 @@ async function signOut(page, size) {
     "offline: without an account nothing is served",
     (await askTours(page)) === "no answer",
   );
+  await context.close();
+}
+
+// A stop marked as found without a connection (FR-W8): it survives closing the
+// app, and is sent once, also with two tabs open. So is a find that an older
+// version of the app left behind (cache 5); another account's stays.
+/** Tap the tour's only stop, where the stored view of the map puts it. The map
+ * may still be zooming to the tour, so a tap that finds nothing is repeated. */
+async function tapStop(page, a) {
+  const popup = page.locator(".maplibregl-popup");
+  for (let i = 0; i < 10 && (await popup.count()) === 0; i++) {
+    await wait(1000);
+    const { center, zoom } = await page.evaluate(
+      (id) => JSON.parse(localStorage.getItem(`gctp:account:${id}:viewport`)),
+      a.user.id,
+    );
+    const box = await page.locator(".maplibregl-canvas").boundingBox();
+    const world = 512 * 2 ** zoom;
+    const north = (lat) =>
+      Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI);
+    const [lng, lat] = a.caches[0].location.coordinates;
+    await page.mouse.click(
+      box.x + box.width / 2 + ((lng - center[0]) / 360) * world,
+      box.y + box.height / 2 - (north(lat) - north(center[1])) * world,
+    );
+    await wait(300);
+  }
+  await popup.getByText(a.caches[0].code).first().waitFor();
+  return popup;
+}
+for (const size of ["desktop", "phone"]) {
+  const { context, page } = await start(size);
+  await storeForAccounts(page);
+  // A shared file would open its review over the map.
+  await page.evaluate(() => caches.delete("shared-files"));
+  const find = `POST ${ANNA.caches[0].id} ${ANNA.name}`;
+  const note = page.getByText("1 change not sent yet.", { exact: true });
+  const offline = async (isOffline) => {
+    down = isOffline;
+    await context.setOffline(isOffline);
+  };
+  findsSent = [];
+  await offline(true);
+  await page.getByText("You’re offline.").waitFor();
+  const popup = await tapStop(page, ANNA);
+  await popup.getByRole("button", { name: "Mark as found" }).click();
+  await popup.getByText("Not sent yet.", { exact: true }).waitFor();
+  check(
+    `${size}, marked offline: the tour says so`,
+    (await note.count()) === 1,
+  );
+  await shoot(page, `${size}-find-waits`);
+
+  // Without the parts of the map that the browser still had: a plain one.
+  const cdp = await context.newCDPSession(page);
+  await cdp.send("Network.clearBrowserCache");
+  await page.close();
+  const again = await context.newPage();
+  again.setDefaultTimeout(20_000);
+  await again.goto(BASE);
+  await again.getByText("1 change not sent yet.", { exact: true }).waitFor();
+  await wait(2000);
+  await shoot(again, `${size}-find-waits-map`);
+  const kept = await tapStop(again, ANNA);
+  check(
+    `${size}, reopened offline: the map has the stop, and it is still found`,
+    (await kept.getByRole("button", { name: "Unmark as found" }).count()) === 1,
+  );
+  await shoot(again, `${size}-find-waits-reopened`);
+
+  const other = await context.newPage();
+  other.setDefaultTimeout(20_000);
+  await other.goto(`${BASE}/tours`);
+  await other.getByText("ANNAMARK tour").waitFor();
+  takesFinds = true;
+  await offline(false);
+  await again
+    .getByText("1 change not sent yet.", { exact: true })
+    .waitFor({ state: "hidden" });
+  await wait(2000);
+  check(
+    `${size}, online again: both finds are sent once, the other account's isn't`,
+    [...findsSent].sort().join() === ["POST 5 ANNAMARK", find].sort().join(),
+  );
+  check(
+    `${size}, online again: nothing is left to send`,
+    (await keptFor(again, ANNA)) === "settings" &&
+      (await keptFor(again, BEN)) === "settings find",
+  );
+  await shoot(other, `${size}-find-sent-my-tours`);
+  takesFinds = false;
+  findsSent = [];
   await context.close();
 }
 

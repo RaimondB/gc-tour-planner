@@ -19,7 +19,7 @@ const STORES: Record<string, Record<string, string>> = {
   indexedDB: {
     "lib/local-data.ts": "only removes",
     "lib/tour-cache.ts": "tours are stored under `<account>/<tour>`",
-    "lib/walk-store.ts": "the walk and unsent finds carry a user id",
+    "lib/walk-db.ts": "the walk and the waiting finds carry a user id",
   },
   "(?<![.\\w])caches\\.(open|match|has|delete|keys)\\(": {
     "lib/account-epoch.ts":

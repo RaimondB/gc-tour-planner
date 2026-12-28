@@ -59,8 +59,6 @@ export interface WalkSession {
   /** Stop details seen in any plan — names and places for the log and saving. */
   knownStops: Record<number, KnownStop>;
   calibration: WalkCalibration;
-  /** Found marks made offline, sent when back online. */
-  pendingFinds: number[];
   /** Thinned GPS track [lng, lat, epoch ms] — pace calibration + saved route. */
   track: [number, number, number][];
 }

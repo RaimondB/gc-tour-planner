@@ -101,7 +101,10 @@ function storedPlan(legs: Leg[]): Tours.StoredPlan {
 }
 
 /** What courseFit() asks of the course service for this plan. */
-async function courseOf(plan: Tours.StoredPlan): Promise<CourseRequest> {
+async function courseOf(
+  plan: Tours.StoredPlan,
+  coursePoints?: boolean,
+): Promise<CourseRequest> {
   let sent: CourseRequest | undefined;
   const tours = {
     findById: async () => ({
@@ -122,7 +125,7 @@ async function courseOf(plan: Tours.StoredPlan): Promise<CourseRequest> {
     courses,
     {} as CachesRepository,
   );
-  await service.courseFit("user", "tour");
+  await service.courseFit("user", "tour", coursePoints);
   return sent!;
 }
 
@@ -223,6 +226,13 @@ describe("course points of a downloaded course (FR-D2.2)", () => {
       },
       3240,
     );
+  });
+
+  it("leaves only the course points out when asked: same name, same line", async () => {
+    const plan = storedPlan(groupTour());
+    const full = await courseOf(plan);
+    expect(full.coursePoints).toHaveLength(8);
+    expect(await courseOf(plan, false)).toEqual({ ...full, coursePoints: [] });
   });
 
   it("does not place a cache where the route only passes it on the way to an earlier one", async () => {

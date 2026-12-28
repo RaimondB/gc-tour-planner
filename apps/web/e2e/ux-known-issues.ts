@@ -84,12 +84,6 @@ export const KNOWN_ISSUES: KnownIssue[] = [
     detail: /\(13px by 13px/,
     reason: "Small on desktop, but the whole label row is clickable",
   },
-  {
-    rule: "target-size",
-    element: /> summary\.maplibregl-ctrl-attrib-button$/,
-    detail: /partially obscured/,
-    reason: "Desktop: the map's round button covers the attribution toggle",
-  },
 
   // Header, map and step rail
   touch(/> button\.app-header__hamburger$/, [44, 35]),
@@ -98,7 +92,6 @@ export const KNOWN_ISSUES: KnownIssue[] = [
   touch(/> button\.command-panel__grip-toggle$/, [36, 36]),
   touch(/> button\.map-(overlay|draw-area|locate|walk)-btn$/, [42, 42]),
   touch(/> button\.map-saved-tours-btn[^ ]*$/, [42, 42]),
-  touch(/> summary\.maplibregl-ctrl-attrib-button$/, [24, 24]),
   touch(/> button\.cluster-card__info$/, [40, 40]),
 
   // Profile bar and panel

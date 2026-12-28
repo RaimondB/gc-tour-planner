@@ -85,7 +85,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Saved tours on the map",
-    body: "Your saved loops show on the planner map, and their caches carry a badge, so you can see at a glance which areas you've already covered. Show all of them, only the ones still to do, or only the done ones — walked, or with every cache found. Each tour says how many caches it still has to find, counted from your finds on geocaching.com and in Adventure Lab, and optionally the ones you mark found here. Click one to open it. A tour whose caches have since been archived is flagged, so you can replan it without them or delete it, and replanning a tour skips the caches you have already found.",
+    body: "Your saved loops show on the planner map, and their caches carry a badge, so you can see at a glance which areas you've already covered. Show all of them, only the ones still to do, or only the done ones — walked, or with every cache found. Each tour says how many caches it still has to find, counted from your finds on geocaching.com and in Adventure Lab, and optionally the ones you mark found here. Click one to open it. No signal on the way? Mark caches as found all the same: they are sent once you're back online. A tour whose caches have since been archived is flagged, so you can replan it without them or delete it, and replanning a tour skips the caches you have already found.",
   },
   {
     title: "Import your walks",
@@ -105,7 +105,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Tours on your Garmin",
-    body: "Pair the GCTP app on a Garmin watch or handheld once: the tours you haven't walked yet wait on it as native courses, with an alert at every cache, and start even without a phone connection. On a GPS handheld the tour's caches also appear as real geocaches, with their type, size, difficulty and hint. Finish the walk and it's back in GCTP within minutes, finds and all.",
+    body: "Pair the GCTP app on a Garmin watch or handheld once: the tours you haven't walked yet wait on it as native courses and start even without a phone connection. A watch alerts you at every cache. On a GPS handheld the tour's caches also appear as real geocaches, with their type, size, difficulty and hint. Finish the walk and it's back in GCTP within minutes, finds and all.",
   },
 ];
 

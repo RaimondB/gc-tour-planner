@@ -11,6 +11,7 @@ import { fakeCacheStorage } from "./fake-cache-storage.js";
 import { fakeIndexedDb } from "./fake-indexed-db.js";
 import type * as LocalData from "./local-data.js";
 import type * as TourCache from "./tour-cache.js";
+import type * as WaitingFinds from "./waiting-finds-store.js";
 import type { WalkSession } from "./walk-record.js";
 import type * as WalkStore from "./walk-store.js";
 
@@ -19,6 +20,7 @@ import type * as WalkStore from "./walk-store.js";
 let fake: ReturnType<typeof fakeCacheStorage>;
 let localData: typeof LocalData;
 let epoch: typeof AccountEpoch;
+let finds: typeof WaitingFinds;
 let walks: typeof WalkStore;
 let accounts: typeof AccountStorage;
 let tours: typeof TourCache;
@@ -34,6 +36,7 @@ beforeEach(async () => {
   vi.resetModules();
   localData = await import("./local-data.js");
   epoch = await import("./account-epoch.js");
+  finds = await import("./waiting-finds-store.js");
   walks = await import("./walk-store.js");
   accounts = await import("./account-storage.js");
   tours = await import("./tour-cache.js");
@@ -89,9 +92,15 @@ describe("removing the data of one account", () => {
         await share(`of-${account}`, account);
         accounts.setCurrentAccount(account);
         await tours.cacheTourDetail({ id: "tour" } as SavedTourDetail);
-        await walks.clearWalk({ userId: account, cacheIds: [cacheId] });
+        await finds.storeFind(account, cacheId, true);
       }
-      if (walker) await walks.saveWalk({ userId: walker } as WalkSession);
+      // As an older version stored it: with its unsent finds.
+      const pendingFinds = [3];
+      if (walker)
+        await walks.saveWalk({
+          userId: walker,
+          pendingFinds,
+        } as unknown as WalkSession);
 
       await localData.removeAccountData("ben");
 
@@ -100,11 +109,40 @@ describe("removing the data of one account", () => {
       expect(await tours.readCachedTourDetail("tour")).toBeNull();
       accounts.setCurrentAccount("anna");
       expect(await tours.readCachedTourDetail("tour")).toEqual({ id: "tour" });
-      expect(await walks.loadUnsentFinds("ben")).toEqual([]);
-      expect(await walks.loadUnsentFinds("anna")).toEqual([1]);
+      const waiting = async (account: string) => [
+        ...(await finds.loadWaitingFinds(account))!.keys(),
+      ];
+      expect(await waiting("ben")).toEqual([]);
+      expect(await waiting("anna")).toEqual(walker === "anna" ? [1, 3] : [1]);
       expect((await walks.loadWalk())?.userId ?? null).toBe(left);
     },
   );
+});
+
+it("a sent find is counted in all stored tours of its account, and only there (FR-W8)", async () => {
+  const tour = (id: string, orderedCacheIds: number[]) =>
+    ({
+      id,
+      foundCacheIds: [],
+      foundCount: 0,
+      stillToFind: orderedCacheIds.length,
+      unavailableCaches: [],
+      plan: { orderedCacheIds },
+    }) as unknown as SavedTourDetail;
+  for (const account of ["anna", "ben"]) {
+    accounts.setCurrentAccount(account);
+    await tours.cacheTourDetail(tour("a", [1, 2]));
+    await tours.cacheTourDetail(tour("b", [2, 3]));
+    await tours.cacheTourDetail(tour("c", [3]));
+  }
+  await tours.storeFindsInTours("ben", new Map([[2, true]]));
+  const toFind = async () => {
+    const stored = ["a", "b", "c"].map((id) => tours.readCachedTourDetail(id));
+    return (await Promise.all(stored)).map((t) => t!.stillToFind);
+  };
+  expect(await toFind()).toEqual([1, 1, 1]);
+  accounts.setCurrentAccount("anna");
+  expect(await toFind()).toEqual([2, 2, 1]);
 });
 
 describe("clearing the copies of an account that ends", () => {

@@ -25,7 +25,6 @@ export type WalkAction =
   | { type: "planned"; plan: WalkReplanResult; at: string }
   | { type: "calibrated"; calibration: WalkCalibration }
   | { type: "tracked"; point: [number, number, number] }
-  | { type: "findsFlushed"; cacheIds: readonly number[] }
   | { type: "started"; at: string }
   | { type: "departed"; cacheId: number };
 
@@ -50,10 +49,6 @@ export function walkReducer(s: WalkSession, a: WalkAction): WalkSession {
         ],
         atCache: s.atCache?.cacheId === a.cacheId ? null : s.atCache,
         lockedNextId: s.lockedNextId === a.cacheId ? null : s.lockedNextId,
-        pendingFinds:
-          a.outcome === "found"
-            ? [...s.pendingFinds, a.cacheId]
-            : s.pendingFinds,
       };
     }
     case "locked":
@@ -104,13 +99,6 @@ export function walkReducer(s: WalkSession, a: WalkAction): WalkSession {
             ).toISOString()
           : s.deadline;
       return { ...s, pendingStart: false, deadline };
-    }
-    case "findsFlushed": {
-      const sent = new Set(a.cacheIds);
-      return {
-        ...s,
-        pendingFinds: s.pendingFinds.filter((id) => !sent.has(id)),
-      };
     }
   }
 }
