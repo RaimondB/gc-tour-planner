@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { writeFileSync } from "node:fs";
-import type { Locator, Page, TestInfo } from "@playwright/test";
+import type { Locator, Page, Request, TestInfo } from "@playwright/test";
 import { expect, test } from "./account.js";
 import { importBeforeOpening } from "./import-files.js";
 import {
@@ -49,6 +49,12 @@ const gpx = () => `<?xml version="1.0" encoding="utf-8"?>
   ).join("")}
 </gpx>`;
 
+/**
+ * What a page asked the API and hasn't got yet. Not `networkidle`: that also
+ * waits for map tiles, which can take half a minute.
+ */
+const onTheirWay = new WeakMap<Page, Set<Request>>();
+
 /** The caches, on the map; returns what the page asks from the API. */
 async function openMap(
   page: Page,
@@ -74,13 +80,18 @@ async function openMap(
     localStorage.setItem("gctp:ui:sheet-snap", JSON.stringify("peek")),
   );
   const asked: string[] = [];
+  const open = new Set<Request>();
+  onTheirWay.set(page, open);
   page.on("request", (r) => {
     const { pathname } = new URL(r.url());
-    if (pathname.startsWith("/api/"))
-      asked.push(
-        `${r.method()} ${pathname.slice(4).replace(/[\da-f-]{36}|\d+/g, "#")}`,
-      );
+    if (!pathname.startsWith("/api/")) return;
+    open.add(r);
+    asked.push(
+      `${r.method()} ${pathname.slice(4).replace(/[\da-f-]{36}|\d+/g, "#")}`,
+    );
   });
+  page.on("requestfinished", (r) => open.delete(r));
+  page.on("requestfailed", (r) => open.delete(r));
   await page.goto("/");
   await expect
     .poll(async () => Object.keys(await foundOnMap(page, "caches")).sort(), {
@@ -99,9 +110,9 @@ const lists = (asked: string[]) =>
 async function openWindowOf(page: Page, code: string): Promise<Locator> {
   await look(page, AT[code]!, 16);
   const popup = await openCacheWindow(page, code, AT[code]!);
-  // Nothing is on its way any more.
   await expect(popup).toContainText("D 1.5 / T 2");
-  await page.waitForLoadState("networkidle");
+  // A list that is still on its way would rightly be loaded again.
+  await expect.poll(() => onTheirWay.get(page)!.size).toBe(0);
   return popup;
 }
 
