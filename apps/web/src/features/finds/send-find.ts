@@ -1,15 +1,13 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import { withAnswerLimit } from "../../lib/answer-limit.js";
 import {
   ApiError,
   fetchLiveUserId,
   markCacheFound,
   unmarkCacheFound,
 } from "../../lib/api.js";
-
-/** Longer than a slow phone connection needs; then it counts as no answer. */
-export const SEND_LIMIT_MS = 15_000;
 
 /**
  * - `sent`: the server has it.
@@ -31,15 +29,12 @@ export async function sendFind(
   found: boolean,
   beforeSending: () => Promise<boolean>,
 ): Promise<SendResult> {
-  const limit = new AbortController();
-  const timer = setTimeout(() => limit.abort(), SEND_LIMIT_MS);
-  const isSignedIn = async () =>
-    (await fetchLiveUserId(limit.signal)) === account;
-  try {
+  return withAnswerLimit(async (signal): Promise<SendResult> => {
+    const isSignedIn = async () => (await fetchLiveUserId(signal)) === account;
     if (!(await isSignedIn())) return "no-answer";
     if (!(await beforeSending())) return "changed";
     try {
-      await (found ? markCacheFound : unmarkCacheFound)(cacheId, limit.signal);
+      await (found ? markCacheFound : unmarkCacheFound)(cacheId, signal);
       return "sent";
     } catch (err) {
       if (!(err instanceof ApiError)) return "no-answer";
@@ -48,9 +43,5 @@ export async function sendFind(
       // Signed out meanwhile, or too many requests: the next one fares no better.
       return err.status === 401 || err.status === 429 ? "no-answer" : "refused";
     }
-  } catch {
-    return "no-answer";
-  } finally {
-    clearTimeout(timer);
-  }
+  }).catch(() => "no-answer");
 }

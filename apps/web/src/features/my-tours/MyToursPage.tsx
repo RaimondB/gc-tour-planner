@@ -33,11 +33,12 @@ import {
   tourPreviewUrl,
   unshareTour,
 } from "../../lib/api.js";
+import { withAnswerLimit } from "../../lib/answer-limit.js";
 import { parkingNavTarget } from "../../lib/maps.js";
 import { formatMinutes } from "../../lib/duration.js";
 import { cacheTourDetail, pruneCachedTours } from "../../lib/tour-cache.js";
 import { OfflineBadge } from "../shell/OfflineBadge.js";
-import { useOnline } from "../shell/ConnectivityProvider.js";
+import { useOnline, useTimesBack } from "../shell/ConnectivityProvider.js";
 import { useLocation } from "../location/LocationProvider.js";
 import { usePlanningSession } from "../planning/PlanningSessionProvider.js";
 import { ImportWalkDialog } from "../activities/ImportWalkDialog.js";
@@ -188,9 +189,35 @@ export function MyToursPage(): JSX.Element {
     }
   }, [online, tours]);
 
+  /** The change that failed last, shown in its tour until the next one. */
+  const [failed, setFailed] = useState<{
+    id: string;
+    text: string;
+    /** The list shows that the server did it after all. */
+    isDone?: (tour: SavedTourSummary) => boolean;
+  } | null>(null);
+  const clearFailed = () => setFailed(null);
+  const hasFailed = (tour: SavedTourSummary) =>
+    failed?.id === tour.id && !failed.isDone?.(tour);
+  // The server may have done it, and only its answer was lost. Without a
+  // connection the list can't tell, so again when that is back.
+  const timesBack = useTimesBack();
+  useEffect(() => {
+    if (!failed) return;
+    void qc.invalidateQueries({ queryKey: TOURS_KEY });
+    void qc.invalidateQueries({ queryKey: ["tour-footprints"] });
+  }, [qc, failed, timesBack]);
+
   const renameMutation = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) =>
-      renameTour(id, name),
+      withAnswerLimit((signal) => renameTour(id, name, signal)),
+    onMutate: clearFailed,
+    onError: (_, { id, name }) =>
+      setFailed({
+        id,
+        text: "Couldn’t rename this tour.",
+        isDone: (tour) => tour.name === name,
+      }),
     onSuccess: (renamed) => {
       tourRenamed(renamed.id, renamed.name);
       void qc.invalidateQueries({ queryKey: TOURS_KEY });
@@ -198,7 +225,10 @@ export function MyToursPage(): JSX.Element {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteTour(id),
+    mutationFn: (id: string) =>
+      withAnswerLimit((signal) => deleteTour(id, signal)),
+    onMutate: clearFailed,
+    onError: (_, id) => setFailed({ id, text: "Couldn’t delete this tour." }),
     onSuccess: (_, id) => {
       tourDeleted(id);
       void qc.invalidateQueries({ queryKey: TOURS_KEY });
@@ -211,7 +241,10 @@ export function MyToursPage(): JSX.Element {
   // appears. The API returns a client-relative path; we build the URL from the
   // current origin so the server never needs to know its public hostname.
   const shareMutation = useMutation({
-    mutationFn: (id: string) => shareTour(id),
+    mutationFn: (id: string) =>
+      withAnswerLimit((signal) => shareTour(id, signal)),
+    onMutate: clearFailed,
+    onError: (_, id) => setFailed({ id, text: "Couldn’t share this tour." }),
     onSuccess: async (res) => {
       await copyShareLink(`${window.location.origin}${res.path}`);
       void qc.invalidateQueries({ queryKey: TOURS_KEY });
@@ -219,11 +252,26 @@ export function MyToursPage(): JSX.Element {
   });
 
   const unshareMutation = useMutation({
-    mutationFn: (id: string) => unshareTour(id),
+    mutationFn: (id: string) =>
+      withAnswerLimit((signal) => unshareTour(id, signal)),
+    onMutate: clearFailed,
+    onError: (_, id) =>
+      setFailed({
+        id,
+        text: "Couldn’t stop sharing this tour.",
+        isDone: (tour) => !tour.isShared,
+      }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: TOURS_KEY }),
   });
 
+  // While one is sent its buttons are only `aria-disabled`: a button that is
+  // really off loses the keyboard focus, just when "Try again" may follow.
+  const onShare = (tour: SavedTourSummary) => {
+    if (!shareMutation.isPending) shareMutation.mutate(tour.id);
+  };
+
   const onUnshare = (tour: SavedTourSummary) => {
+    if (unshareMutation.isPending) return;
     if (
       window.confirm(
         `Revoke the share link for "${tour.name}"? The old link will stop working.`,
@@ -248,6 +296,7 @@ export function MyToursPage(): JSX.Element {
   };
 
   const onDelete = (tour: SavedTourSummary) => {
+    if (deleteMutation.isPending) return;
     const walks =
       tour.walkCount === 0
         ? ""
@@ -293,7 +342,8 @@ export function MyToursPage(): JSX.Element {
       </header>
 
       {toursQuery.isPending && <p className="muted">Loading…</p>}
-      {toursQuery.isError && (
+      {/* One message at a time: a failed change loads the list again too. */}
+      {toursQuery.isError && !sortedTours.some(hasFailed) && (
         <p className="auth-error" role="alert">
           Couldn’t load your tours. Try again.
         </p>
@@ -429,6 +479,12 @@ export function MyToursPage(): JSX.Element {
                       Last walk: {outingLine(outingOf.get(tour.id)!)}
                     </span>
                   )}
+                  {hasFailed(tour) && (
+                    <p className="auth-error" role="alert">
+                      {failed?.text}
+                      {online && " Try again."}
+                    </p>
+                  )}
                 </div>
                 <div className="tours-list__actions">
                   <button
@@ -454,8 +510,9 @@ export function MyToursPage(): JSX.Element {
                       <button
                         type="button"
                         className="icon-btn"
-                        onClick={() => shareMutation.mutate(tour.id)}
-                        disabled={shareMutation.isPending || !online}
+                        onClick={() => onShare(tour)}
+                        disabled={!online}
+                        aria-disabled={shareMutation.isPending}
                         aria-label={`Copy share link for ${tour.name}`}
                         title={
                           online ? "Copy share link" : "Needs a connection."
@@ -467,7 +524,8 @@ export function MyToursPage(): JSX.Element {
                         type="button"
                         className="icon-btn"
                         onClick={() => onUnshare(tour)}
-                        disabled={unshareMutation.isPending || !online}
+                        disabled={!online}
+                        aria-disabled={unshareMutation.isPending}
                         aria-label={`Stop sharing ${tour.name}`}
                         title={online ? "Stop sharing" : "Needs a connection."}
                       >
@@ -478,8 +536,9 @@ export function MyToursPage(): JSX.Element {
                     <button
                       type="button"
                       className="icon-btn"
-                      onClick={() => shareMutation.mutate(tour.id)}
-                      disabled={shareMutation.isPending || !online}
+                      onClick={() => onShare(tour)}
+                      disabled={!online}
+                      aria-disabled={shareMutation.isPending}
                       aria-label={`Share ${tour.name}`}
                       title={
                         online
@@ -520,7 +579,8 @@ export function MyToursPage(): JSX.Element {
                     type="button"
                     className="icon-btn icon-btn--danger"
                     onClick={() => onDelete(tour)}
-                    disabled={deleteMutation.isPending || !online}
+                    disabled={!online}
+                    aria-disabled={deleteMutation.isPending}
                     aria-label={`Delete ${tour.name}`}
                     title={online ? "Delete" : "Deleting needs a connection."}
                   >

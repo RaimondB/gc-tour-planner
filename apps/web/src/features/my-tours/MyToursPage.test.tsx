@@ -5,11 +5,13 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  act,
   cleanup,
   fireEvent,
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { JSX, ReactNode } from "react";
@@ -30,8 +32,10 @@ vi.mock("@tanstack/react-router", () => ({
 
 // Controllable connectivity.
 let mockOnline = true;
+let timesBack = 0;
 vi.mock("../shell/ConnectivityProvider.js", () => ({
   useOnline: () => mockOnline,
+  useTimesBack: () => timesBack,
 }));
 
 // The planning session — assert the page tells it what happens to a tour.
@@ -87,12 +91,17 @@ const TOUR = {
 const listTours = vi.fn();
 const fetchWalkOutings = vi.fn();
 const getTour = vi.fn();
+/** Everything the page asks the server to change about a tour. */
+const change = vi.fn();
 vi.mock("../../lib/api.js", () => ({
   listTours: () => listTours(),
   fetchWalkOutings: () => fetchWalkOutings(),
   getTour: (id: string) => getTour(id),
-  deleteTour: vi.fn(),
-  renameTour: vi.fn(),
+  deleteTour: (id: string, s?: AbortSignal) => change("delete", s),
+  renameTour: (id: string, name: string, s?: AbortSignal) =>
+    change("rename", s),
+  shareTour: (id: string, s?: AbortSignal) => change("share", s),
+  unshareTour: (id: string, s?: AbortSignal) => change("unshare", s),
   tourPreviewUrl: (id: string) => `/api/tours/${id}/preview`,
 }));
 
@@ -102,11 +111,13 @@ function renderPage() {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
-  return render(
+  const page = () => (
     <QueryClientProvider client={qc}>
       <MyToursPage />
-    </QueryClientProvider>,
+    </QueryClientProvider>
   );
+  const view = render(page());
+  return { ...view, again: () => view.rerender(page()) };
 }
 
 beforeEach(() => {
@@ -119,6 +130,7 @@ afterEach(() => {
   cleanup();
   vi.clearAllMocks();
   mockOnline = true;
+  timesBack = 0;
   mockLocation.position = null;
   mockLocation.status = "off";
   mockSearch = {};
@@ -282,6 +294,208 @@ describe("MyToursPage", () => {
     ).toBe(true);
     // Offline → no cache-warming prefetch.
     expect(getTour).not.toHaveBeenCalled();
+  });
+
+  describe("a change that fails says so in that tour", () => {
+    const SHARED = {
+      ...TOUR,
+      id: "55555555-5555-5555-5555-555555555555",
+      name: "Shared loop",
+      isShared: true,
+    };
+    const cardOf = (name: string) =>
+      within(screen.getByText(name).closest("li")!);
+
+    beforeEach(() => {
+      listTours.mockResolvedValue([TOUR, SHARED]);
+      vi.spyOn(window, "confirm").mockReturnValue(true);
+      vi.spyOn(window, "prompt").mockReturnValue("Another name");
+    });
+    afterEach(() => vi.restoreAllMocks());
+
+    it.each([
+      ["Delete Forest loop", "Couldn’t delete this tour. Try again."],
+      ["Rename Forest loop", "Couldn’t rename this tour. Try again."],
+      ["Share Forest loop", "Couldn’t share this tour. Try again."],
+      [
+        "Copy share link for Shared loop",
+        "Couldn’t share this tour. Try again.",
+      ],
+      [
+        "Stop sharing Shared loop",
+        "Couldn’t stop sharing this tour. Try again.",
+      ],
+    ])("%s", async (button, message) => {
+      change.mockRejectedValue(new TypeError("no connection"));
+      renderPage();
+      fireEvent.click(await screen.findByRole("button", { name: button }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe(message);
+      const name = button.includes("Forest") ? "Forest loop" : "Shared loop";
+      expect(cardOf(name).getByRole("alert")).toBe(alert);
+      expect(tourDeleted).not.toHaveBeenCalled();
+      expect(tourRenamed).not.toHaveBeenCalled();
+    });
+
+    it("goes away at the next try, and shows one failure at a time", async () => {
+      change.mockRejectedValue(new TypeError("no connection"));
+      renderPage();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Delete Forest loop" }),
+      );
+      await screen.findByRole("alert");
+      fireEvent.click(
+        screen.getByRole("button", { name: "Stop sharing Shared loop" }),
+      );
+      await cardOf("Shared loop").findByRole("alert");
+      expect(cardOf("Forest loop").queryByRole("alert")).toBeNull();
+
+      change.mockResolvedValue(undefined);
+      fireEvent.click(
+        screen.getByRole("button", { name: "Stop sharing Shared loop" }),
+      );
+      await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+    });
+
+    it.each([
+      "Delete Forest loop",
+      "Rename Forest loop",
+      "Share Forest loop",
+      "Stop sharing Shared loop",
+    ])("no answer to %s: given up after 15 seconds", async (button) => {
+      let limit: AbortSignal | undefined;
+      change.mockImplementation((_, signal?: AbortSignal) => {
+        limit = signal;
+        return new Promise((_, reject) =>
+          signal?.addEventListener("abort", () => reject(signal.reason)),
+        );
+      });
+      renderPage();
+      const pressed = await screen.findByRole("button", { name: button });
+      vi.useFakeTimers();
+      try {
+        fireEvent.click(pressed);
+        await act(() => vi.advanceTimersByTimeAsync(14_000));
+        expect(limit!.aborted).toBe(false);
+        expect(screen.queryByRole("alert")).toBeNull();
+        await act(() => vi.advanceTimersByTimeAsync(2_000));
+        expect(limit!.aborted).toBe(true);
+        expect(screen.getByRole("alert").textContent).toMatch(/^Couldn’t/);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it("loads the list again: the server may have done it, only its answer was lost", async () => {
+      change.mockImplementation(() => {
+        listTours.mockResolvedValue([SHARED]);
+        return Promise.reject(new TypeError("no answer"));
+      });
+      renderPage();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Delete Forest loop" }),
+      );
+      await waitFor(() => expect(screen.queryByText("Forest loop")).toBeNull());
+    });
+
+    it("the list can't be loaded either: it stays, and is loaded once the connection is back", async () => {
+      change.mockImplementation(() => {
+        listTours.mockRejectedValue(new TypeError("no connection"));
+        return Promise.reject(new TypeError("no connection"));
+      });
+      const { again } = renderPage();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Delete Forest loop" }),
+      );
+      await screen.findByRole("alert");
+      await waitFor(() => expect(listTours).toHaveBeenCalledTimes(2));
+      await act(async () => {});
+      // Only the message in the tour.
+      expect(screen.getAllByRole("alert")).toHaveLength(1);
+      expect(screen.getByText("Forest loop")).toBeTruthy();
+
+      listTours.mockResolvedValue([SHARED]);
+      timesBack = 1;
+      again();
+      await waitFor(() => expect(screen.queryByText("Forest loop")).toBeNull());
+    });
+
+    it.each([
+      ["Rename Forest loop", { ...TOUR, name: "Another name" }, SHARED],
+      ["Stop sharing Shared loop", TOUR, { ...SHARED, isShared: false }],
+    ])(
+      "%s was done after all: the message goes once the list shows it",
+      async (button, ...now) => {
+        change.mockRejectedValue(new TypeError("no answer"));
+        const { again } = renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: button }));
+        await screen.findByRole("alert");
+        listTours.mockResolvedValue(now);
+        timesBack = 1;
+        again();
+        await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+      },
+    );
+
+    it("a list that can't be loaded again says so, after the message in the tour", async () => {
+      change.mockImplementation(() => {
+        listTours.mockRejectedValue(new TypeError("no connection"));
+        return Promise.reject(new TypeError("no connection"));
+      });
+      renderPage();
+      const rename = await screen.findByRole("button", {
+        name: "Rename Forest loop",
+      });
+      fireEvent.click(rename);
+      await cardOf("Forest loop").findByRole("alert");
+      expect(screen.queryByText(/Couldn’t load your tours/)).toBeNull();
+      // The next try starts: its message is gone, the list is still old.
+      change.mockReturnValue(new Promise(() => {}));
+      fireEvent.click(rename);
+      expect(
+        await screen.findByText("Couldn’t load your tours. Try again."),
+      ).toBeTruthy();
+      expect(screen.getByText("Forest loop")).toBeTruthy();
+    });
+
+    it("offline it doesn't say to try again: the buttons are off", async () => {
+      change.mockRejectedValue(new TypeError("no connection"));
+      const { again } = renderPage();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Share Forest loop" }),
+      );
+      await screen.findByRole("alert");
+      mockOnline = false;
+      again();
+      expect(screen.getByRole("alert").textContent).toBe(
+        "Couldn’t share this tour.",
+      );
+    });
+
+    it.each(["Delete Forest loop", "Share Forest loop"])(
+      "%s keeps the keyboard focus, and one press sends once",
+      async (name) => {
+        let fail = (_: Error) => {};
+        change.mockImplementation(
+          () => new Promise((_, reject) => (fail = reject)),
+        );
+        renderPage();
+        const button = await screen.findByRole("button", { name });
+        button.focus();
+        fireEvent.click(button);
+        await waitFor(() =>
+          expect(button.getAttribute("aria-disabled")).toBe("true"),
+        );
+        // A button that is really off loses the focus.
+        expect((button as HTMLButtonElement).disabled).toBe(false);
+        fireEvent.click(button);
+        expect(change).toHaveBeenCalledTimes(1);
+        fail(new TypeError("no connection"));
+        await screen.findByRole("alert");
+        expect(document.activeElement).toBe(button);
+        expect(button.getAttribute("aria-disabled")).toBe("false");
+      },
+    );
   });
 
   it("opens a tour via the session, then navigates to the planner (no router state)", async () => {
