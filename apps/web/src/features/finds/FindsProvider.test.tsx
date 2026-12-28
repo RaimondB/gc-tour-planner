@@ -34,8 +34,10 @@ vi.mock("../../lib/refresh.js", () => ({
     (cachesChanged as (id?: number) => Promise<boolean>)(cacheId),
 }));
 let online = true;
+let timesBack = 0;
 vi.mock("../shell/ConnectivityProvider.js", () => ({
   useOnline: () => online,
+  useTimesBack: () => timesBack,
 }));
 vi.mock("../auth/AuthProvider.js", () => ({
   useAuth: () => ({ user: { id: "anna" } }),
@@ -139,6 +141,19 @@ describe("the finds of the app (FR-W8)", () => {
     expect(note()).toBe("");
     await pass(300_000);
     expect(markCacheFound).toHaveBeenCalledTimes(3);
+  });
+
+  it("a find that failed in a drop too short to show is sent when the connection is back", async () => {
+    markCacheFound.mockRejectedValue(new TypeError("Failed to fetch"));
+    const view = render(tree());
+    await tap(1);
+    expect(note()).toBe("1 change not sent yet.");
+    markCacheFound.mockResolvedValue(undefined);
+    timesBack += 1;
+    view.rerender(tree());
+    await pass(100);
+    expect(note()).toBe("");
+    expect(markCacheFound).toHaveBeenCalledTimes(2);
   });
 
   it("counting official finds only, a waiting find counts nowhere", async () => {

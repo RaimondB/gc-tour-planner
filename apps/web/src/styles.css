@@ -3159,15 +3159,15 @@ p.error,
   width: 18px;
   height: 18px;
 }
-.icon-btn:hover:not(:disabled) {
+.icon-btn:hover:not(:disabled, [aria-disabled="true"]) {
   background: var(--color-hover);
   color: var(--color-text);
 }
-.icon-btn:disabled {
+.icon-btn:is(:disabled, [aria-disabled="true"]) {
   opacity: 0.5;
   cursor: default;
 }
-.icon-btn--danger:hover:not(:disabled) {
+.icon-btn--danger:hover:not(:disabled, [aria-disabled="true"]) {
   background: #fef2f2;
   border-color: #fca5a5;
   color: var(--color-danger);

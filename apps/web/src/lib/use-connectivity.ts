@@ -1,20 +1,24 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 // `/api/health` is @Public() + NetworkOnly in the service worker, so a resolved
-// fetch means the server was genuinely reached and a reject/timeout means we're
-// offline. This is authoritative — unlike `navigator.onLine` (which reports
+// fetch means the server was genuinely reached and a reject/timeout means it
+// wasn't. This is authoritative — unlike `navigator.onLine` (which reports
 // "online" with a network interface but no connectivity) and unlike inferring
 // from map tile loads (a cached tile looks identical to being online).
 const PROBE_URL = "/api/health";
 const PROBE_INTERVAL_MS = 20_000;
 const PROBE_TIMEOUT_MS = 5_000;
+/** After a failed check the next one starts this long after its start. */
+const RETRY_MS = 5_000;
+const FAILURES_FOR_OFFLINE = 3;
 
 /**
+ * What one check says, and the status of the app:
  * - `online`  — reached the origin (a real 2xx/non-auth HTTP response).
- * - `offline` — no network: the fetch threw or `navigator.onLine` is false.
+ * - `offline` — no answer: the fetch threw or `navigator.onLine` is false.
  * - `auth`    — an edge auth gate (Cloudflare Access) intercepted the probe with
  *   a cross-origin login redirect. We're NOT offline; the session just lapsed.
  */
@@ -36,77 +40,112 @@ export function classifyProbe(
   return res.status > 0 ? "online" : "offline";
 }
 
-async function probe(): Promise<Connectivity> {
-  if (typeof navigator !== "undefined" && !navigator.onLine) return "offline";
+async function probe(ctrl: AbortController): Promise<Connectivity> {
+  if (!navigator.onLine) return "offline";
+  const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
   try {
-    const ctrl = new AbortController();
-    const timer = setTimeout(() => ctrl.abort(), PROBE_TIMEOUT_MS);
     const res = await fetch(PROBE_URL, {
       method: "GET",
       cache: "no-store",
       redirect: "manual",
       signal: ctrl.signal,
     });
-    clearTimeout(timer);
     return classifyProbe(res);
   } catch {
     return "offline";
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 /**
- * Authoritative connectivity, decoupled from map-tile rendering. Probes
- * `/api/health` on mount, on the browser online/offline events, on tab
- * re-focus, periodically, and on demand via the returned `recheck` (the map
- * calls it the moment basemap tiles fail, so a flaky/cellular drop — where no
- * `offline` event fires — is caught immediately instead of after the interval).
+ * Authoritative connectivity, decoupled from map-tile rendering (FR-W4,
+ * ADR-0028). Checks `/api/health` every 20 s. Only `FAILURES_FOR_OFFLINE`
+ * failed checks in a row mean offline, so a short drop shows nothing; any
+ * answer ends the count and shows at once.
+ *
+ * The browser's `offline` event and `recheck` (the map calls it when tiles
+ * fail) only bring the next check forward. Opening the app, coming back to it
+ * and the browser's `online` event start the count again; the status stays
+ * until that check is done. While the app is hidden nothing is checked.
+ *
+ * `onBack` runs at the first good check after a failed one, also when the
+ * status was never "offline".
  */
-export function useConnectivity(): {
+export function useConnectivity(onBack: () => void): {
   status: Connectivity;
   online: boolean;
   recheck: () => void;
 } {
   const [status, setStatus] = useState<Connectivity>(() =>
-    typeof navigator === "undefined" || navigator.onLine ? "online" : "offline",
+    navigator.onLine ? "online" : "offline",
   );
-  const inFlight = useRef(false);
+  const onBackRef = useRef(onBack);
+  onBackRef.current = onBack;
   const recheckRef = useRef<() => void>(() => {});
+  const recheck = useCallback(() => recheckRef.current(), []);
 
   useEffect(() => {
-    let cancelled = false;
-    const check = async (): Promise<void> => {
-      if (inFlight.current) return;
-      inFlight.current = true;
-      const next = await probe();
-      inFlight.current = false;
-      if (!cancelled) setStatus(next);
-    };
-    recheckRef.current = () => void check();
+    let running: AbortController | null = null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    /** Failed checks in a row. */
+    let failures = 0;
+    /** Something failed since the last good check; a new count keeps this. */
+    let missed = !navigator.onLine;
 
-    void check();
-    const onOnline = (): void => void check();
-    const onOffline = (): void => {
-      if (!cancelled) setStatus("offline");
+    const check = async (): Promise<void> => {
+      clearTimeout(timer);
+      const mine = new AbortController();
+      running = mine;
+      const startedAt = performance.now();
+      const next = await probe(mine);
+      if (running !== mine) return; // stopped meanwhile
+      running = null;
+      if (next === "offline") {
+        failures += 1;
+        missed = true;
+        if (failures >= FAILURES_FOR_OFFLINE) setStatus("offline");
+        const took = performance.now() - startedAt;
+        timer = setTimeout(check, Math.max(0, RETRY_MS - took));
+        return;
+      }
+      failures = 0;
+      setStatus(next);
+      timer = setTimeout(check, PROBE_INTERVAL_MS);
+      if (next === "online" && missed) {
+        missed = false;
+        onBackRef.current();
+      }
     };
-    const onVisible = (): void => {
+    const stop = (): void => {
+      running?.abort();
+      running = null;
+      clearTimeout(timer);
+    };
+    const startAgain = (): void => {
+      stop();
+      failures = 0;
       if (document.visibilityState === "visible") void check();
     };
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
-    document.addEventListener("visibilitychange", onVisible);
-    const id = window.setInterval(() => void check(), PROBE_INTERVAL_MS);
+    /** Offline there is always a check running or a failure counted. */
+    const hint = (): void => {
+      if (running || failures > 0 || document.visibilityState !== "visible")
+        return;
+      void check();
+    };
+    recheckRef.current = hint;
+
+    startAgain();
+    window.addEventListener("online", startAgain);
+    window.addEventListener("offline", hint);
+    document.addEventListener("visibilitychange", startAgain);
     return () => {
-      cancelled = true;
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
-      document.removeEventListener("visibilitychange", onVisible);
-      window.clearInterval(id);
+      stop();
+      window.removeEventListener("online", startAgain);
+      window.removeEventListener("offline", hint);
+      document.removeEventListener("visibilitychange", startAgain);
     };
   }, []);
 
-  return {
-    status,
-    online: status === "online",
-    recheck: () => recheckRef.current(),
-  };
+  return { status, online: status === "online", recheck };
 }

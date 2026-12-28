@@ -11,22 +11,20 @@ import { expect } from "./account.js";
  */
 const API = "**/api/**";
 
-/** The app checks its connection now instead of within 20 s. */
-function probe(page: Page): Promise<void> {
-  return page.evaluate(() => void window.dispatchEvent(new Event("online")));
-}
-
-/** The app knows whether it is online. */
+/**
+ * The app knows whether it is online. Offline takes three failed checks, so
+ * about 10 seconds.
+ */
 export async function knowsConnection(
   page: Page,
   online: boolean,
 ): Promise<void> {
-  const banner = page.locator(".offline-banner");
-  await expect(async () => {
-    // StrictMode drops the first probe in a dev build; ask until one counts.
-    await probe(page);
-    await expect(banner).toHaveCount(online ? 0 : 1, { timeout: 500 });
-  }).toPass({ timeout: 15_000 });
+  // It starts checking now instead of within 20 s. Once: each time the count
+  // starts again.
+  await page.evaluate(() => void window.dispatchEvent(new Event("online")));
+  await expect(page.locator(".offline-banner")).toHaveCount(online ? 0 : 1, {
+    timeout: 20_000,
+  });
 }
 
 export async function goOffline(page: Page): Promise<void> {

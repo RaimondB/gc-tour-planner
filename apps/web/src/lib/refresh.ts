@@ -49,6 +49,18 @@ export async function cachesChanged(
 }
 
 /**
+ * The connection is back after a check of it failed: what is on screen and
+ * couldn't be loaded meanwhile is loaded again. Otherwise "No caches here yet"
+ * stays after a short drop that never showed as offline (FR-W4).
+ */
+export async function reloadFailed(qc: QueryClient): Promise<void> {
+  await qc.refetchQueries(
+    { type: "active", predicate: ({ state }) => state.status === "error" },
+    { cancelRefetch: false },
+  );
+}
+
+/**
  * `fetchQuery` for who waits for the answer itself. A refresh on the way cuts
  * the load short (silently) and starts it again; this then waits for the new
  * load. Any other cut ends it, such as another account signing in.

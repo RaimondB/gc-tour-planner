@@ -257,10 +257,8 @@ for (const device of DEVICES)
       await page.unroute("**/api/tours");
       await page.route("**/api/health", (r) => r.abort());
       await openPlanner(page, "clusters");
-      // StrictMode drops the first probe in a dev build; ask for another.
-      await page.evaluate(() => window.dispatchEvent(new Event("online")));
       await expect(page.locator(".offline-banner")).toBeVisible({
-        timeout: 15_000,
+        timeout: 20_000,
       });
       await snapTo(page, "peek"); // the full sheet covers the banner
       await expect(page.locator(".offline-banner")).toBeInViewport();

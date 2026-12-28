@@ -160,6 +160,12 @@ Each rule below is a real incident that cost UAT round-trips.
 - **Never derive auth status from `online`.** An errored `/auth/me` keeps the
   last-known user; only a clean `401 → null` logs out. A connectivity probe must
   never flip identity (it caused a startup route-bounce → map teardown → crash).
+- **`online` can be true without a connection.** Offline takes three failed
+  probes in a row (FR-W4), 10 to 35 s. So a control that is only switched off
+  while offline still needs a message for when its action fails; a mutation then
+  fails at once and is never sent later (`lib/query-client.ts`). In a browser
+  test use `goOffline`/`knowsConnection` (`e2e/connection.ts`): an `online` event
+  starts the count again, so sending it repeatedly keeps the app online.
 - **Edge auth (Cloudflare Access) vs the SW — "shows offline instead of the
   login".** The SW serves the precached shell for navigations (`navigateFallback`),
   so when the Access session lapses the Access *challenge* on `/` never reaches the

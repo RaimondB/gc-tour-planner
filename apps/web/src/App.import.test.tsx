@@ -68,6 +68,7 @@ vi.mock("./features/map/MapView.js", () => ({
 }));
 vi.mock("./features/shell/ConnectivityProvider.js", () => ({
   useOnline: () => true,
+  useTimesBack: () => 0,
   useRecheckConnectivity: () => () => {},
 }));
 vi.mock("./features/auth/AuthProvider.js", () => ({
