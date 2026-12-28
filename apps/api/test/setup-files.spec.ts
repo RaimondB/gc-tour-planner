@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 // What the images and the CI jobs run on: the package versions of the lockfile,
-// and the server mode that the images set. Reads the files as text, and names
-// the file and line of what is different.
+// the server mode that the images set, and ports that only this machine reaches.
+// Reads the files as text, and names the file and line of what is different.
 
 import { readdirSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
@@ -19,8 +19,9 @@ const filesIn = (folder: string, name: RegExp) =>
     .sort();
 
 const COMPOSE = "infra/docker-compose.yml";
+const COMPOSE_FILES = filesIn("infra", /^(docker-)?compose.*\.ya?ml$/);
 const SETUP_FILES = [
-  ...filesIn("infra", /^docker-compose.*\.ya?ml$/),
+  ...COMPOSE_FILES,
   ...filesIn("infra", /^Dockerfile/),
   ...filesIn(".github/workflows", /\.ya?ml$/),
 ];
@@ -72,6 +73,40 @@ const modeLines = (file: string, text: string) =>
     .filter(({ command }) => /\bNODE_ENV\b/.test(command))
     .map(({ line, command }) => `${file}:${line}: ${command}`);
 
+/**
+ * One way to write a port, so that plain text shows who reaches it: `ports:`
+ * alone on a line, then a line `- "127.0.0.1:..."` for each port. `refused` has
+ * `file:line: code` of everything else about ports, also when compose would
+ * accept it, and of what can open ports in another way.
+ */
+function composePorts(file: string, text: string) {
+  const lines = text
+    .split("\n")
+    .map((raw, index) => ({
+      code: raw.trimEnd(),
+      at: `${file}:${index + 1}: ${raw.trim()}`,
+    }))
+    .filter(({ code }) => !/^\s*(#|$)/.test(code));
+  const published: string[] = [];
+  const refused: string[] = [];
+  lines.forEach(({ code, at }, index) => {
+    const other = /\b(network_mode|extends|include)\b/.exec(code)?.[0];
+    if (other)
+      refused.push(`${at} (don't use ${other} in a compose file here)`);
+    if (!/\bports\b/.test(code)) return;
+    const below = lines.slice(index + 1);
+    const end = below.findIndex((line) => !/^\s*-/.test(line.code));
+    const items = end < 0 ? below : below.slice(0, end);
+    if (!/^\s+ports:$/.test(code) || items.length === 0) refused.push(at);
+    for (const item of items) {
+      const port = /^\s+- "(127\.0\.0\.1:[^"]+)"$/.exec(item.code)?.[1];
+      if (port) published.push(port);
+      else refused.push(item.at);
+    }
+  });
+  return { published, refused };
+}
+
 describe("the setup files", () => {
   it("install exactly the versions of the lockfile", () => {
     expect(SETUP_FILES).toEqual(
@@ -98,6 +133,24 @@ describe("the setup files", () => {
     for (const file of ["infra/Dockerfile.api", "infra/Dockerfile.jobs"]) {
       expect(read(file), file).toMatch(/^ENV NODE_ENV=production$/m);
     }
+  });
+
+  it("publish ports on this machine only", () => {
+    expect(COMPOSE_FILES).toEqual([
+      "infra/docker-compose.dev.yml",
+      "infra/docker-compose.pentest.yml",
+      COMPOSE,
+    ]);
+    expect(
+      COMPOSE_FILES.flatMap((file) => composePorts(file, read(file)).refused),
+      'write a port as `- "127.0.0.1:<host port>:<port>"` below `ports:`',
+    ).toEqual([]);
+  });
+
+  it("publish only the routing service of a deployment", () => {
+    expect(composePorts(COMPOSE, read(COMPOSE)).published).toEqual([
+      "127.0.0.1:${OSRM_PORT}:5000",
+    ]);
   });
 });
 
@@ -138,6 +191,47 @@ describe("the check itself", () => {
     expect(inexactInstalls(file, `${run}7.6.1 pg@8.13.1`)).toEqual([]);
     expect(inexactInstalls(file, `${run}7.6.1 pg`)).toHaveLength(1);
     expect(inexactInstalls(file, `${run}^7.6.1`)).toHaveLength(1);
+  });
+
+  it.each([
+    ["no address", ' ports:\n  - "8080:80"', 2],
+    ["a setting first", ' ports:\n  - "${WEB_PORT:-8080}:80"', 2],
+    ["all addresses", ' ports:\n  - "0.0.0.0:8080:80"', 2],
+    ["the second", ' ports:\n  - "127.0.0.1:1:1"\n\n  # b\n  - "2:2"', 5],
+    ["not indented", ' ports:\n- "8080:80"', 2],
+    ["the long form", " ports:\n  - target: 80\n    published: 8080", 2],
+    ["in brackets", ' ports: ["127.0.0.1:1:1"]', 1],
+    ["in brackets below", ' ports:\n  ["8080:80"]', 1],
+    ["a service on one line", ' web: { ports: ["8080:80"] }', 1],
+    ["a space before the colon", ' ports :\n  - "127.0.0.1:1:1"', 1],
+    ["a key in quotes", ' "ports":\n  - "127.0.0.1:1:1"', 1],
+    ["a tag", ' ports: !override\n  - "127.0.0.1:1:1"', 1],
+    ["a tag alone on the line", ' ports:\n  !override\n  - "8080:80"', 1],
+    ["an anchor alone on the line", ' ports:\n  &web\n  - "8080:80"', 1],
+    ["an alias", " ports: *web", 1],
+  ])("refuses: %s", (_form, text, line) => {
+    expect(composePorts("x", text).refused).toContainEqual(
+      expect.stringMatching(new RegExp(`^x:${line}: `)),
+    );
+  });
+
+  it.each([
+    ["network_mode", " network_mode: host"],
+    ["extends", " extends:\n  file: other.yml"],
+    ["include", "include:\n  - other.yml"],
+  ])("refuses, with its own advice: %s", (key, text) => {
+    expect(composePorts("x", text).refused).toEqual([
+      `x:1: ${text.split("\n")[0]!.trim()} (don't use ${key} in a compose file here)`,
+    ]);
+  });
+
+  it("accepts ports on this machine, and no port", () => {
+    const port = '    ports: \n      # why\n      - "127.0.0.1:1:2"\r\n';
+    const none = "    # ports: none\n    volumes:\n      - data:/data\n";
+    expect(composePorts("x", port + none + port)).toEqual({
+      published: ["127.0.0.1:1:2", "127.0.0.1:1:2"],
+      refused: [],
+    });
   });
 
   it("finds a mode line, not one in a comment", () => {

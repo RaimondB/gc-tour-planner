@@ -20,6 +20,8 @@ name: gctp
 #     (pre-auth) API. The only ingress is the
 #     cloudflared tunnel below; this bridge still has egress (NAT) so
 #     cloudflared can dial out to the Cloudflare edge.
+#   - Published ports: only osrm, on 127.0.0.1, so for programs on the host
+#     itself. A unit test checks this (apps/api/test/setup-files.spec.ts).
 networks:
   default:
 
@@ -47,8 +49,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - pgdata:/var/lib/postgresql/data
-    ports:
-      - "${POSTGRES_PORT}:5432"
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
       interval: 5s
@@ -87,8 +87,6 @@ services:
     command: ["valkey-server", "--appendonly", "yes"]
     volumes:
       - valkey-data:/data
-    ports:
-      - "${VALKEY_PORT}:6379"
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
@@ -167,7 +165,8 @@ services:
       - ./osrm/foot-gctp.lua:/opt/foot-gctp.lua:ro
       - osrm-data:/data
     ports:
-      - "${OSRM_PORT}:5000"
+      # For the dev stacks and scripts/refresh-osm-data.sh on the same host.
+      - "127.0.0.1:${OSRM_PORT}:5000"
     depends_on:
       # Block startup until osm-prep has the (merged) PBF on the volume.
       # `service_completed_successfully` is exactly what we want: the prep
@@ -249,8 +248,6 @@ services:
     memswap_limit: 2g
     environment:
       SOLVER_SPENT_LIMIT: ${SOLVER_SPENT_LIMIT:-5s}
-    ports:
-      - "${SOLVER_PORT:-8088}:8080"
     healthcheck:
       test:
         - "CMD-SHELL"

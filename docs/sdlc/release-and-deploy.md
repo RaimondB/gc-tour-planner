@@ -13,10 +13,10 @@ pnpm dev:down       # stop dev infra (volumes preserved)
 
 1. Sources `scripts/dev.env` if present (defaults used otherwise — see [scripts/dev.env.example](../../scripts/dev.env.example)).
 2. Builds `packages/shared` and `packages/db`, which api and web import as built code. Later edits to them aren't watched. After one, restart `pnpm dev`: rebuilding the package alone doesn't reliably restart the api, which then keeps running the old code.
-3. Brings up dev infra (`postgres`, `valkey`) via [infra/docker-compose.dev.yml](../../infra/docker-compose.dev.yml) under compose project name **`gctp-dev`** with host ports shifted **+10000** from UAT defaults:
+3. Brings up dev infra (`postgres`, `valkey`) via [infra/docker-compose.dev.yml](../../infra/docker-compose.dev.yml) under compose project name **`gctp-dev`** with host ports **10000 above the standard ones**:
    - postgres `localhost:15432`
    - valkey `localhost:16379`
-4. **OSRM is shared with UAT** (`http://localhost:5000`, UAT's host-published port). Running a second OSRM instance OOMs the host — the NL-foot extract peaks at ~5-6 GiB during preprocessing and UAT already holds 8 GiB of the 16 GiB host. Dev only makes read-only HTTP calls; no risk to UAT data. Override via `OSRM_URL_DEV` if your UAT runs OSRM elsewhere.
+4. **OSRM is shared with UAT** (`http://localhost:5000`, the port that UAT opens [on this machine only](#which-ports-are-open)). Running a second OSRM instance OOMs the host — the NL-foot extract peaks at ~5-6 GiB during preprocessing and UAT already holds 8 GiB of the 16 GiB host. Dev only makes read-only HTTP calls; no risk to UAT data. Override via `OSRM_URL_DEV` if your UAT runs OSRM elsewhere.
 5. Refuses to start if `API_PORT_DEV=3000` (another service on the host owns 3000).
 6. Probes the OSRM URL (non-fatal): warns if unreachable. Planner endpoints 500 until UAT's OSRM is up; everything else (uploads, filtering, map markers, admin) works regardless.
 7. Waits for postgres health (~5 s).
@@ -60,8 +60,8 @@ The dev stack runs in its own compose project with its own state. The one delibe
 | ------------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------- |
 | Compose project    | `gctp`                                                                                                         | `gctp-dev`                                                           | no                  |
 | Compose file       | `infra/docker-compose.yml`                                                                                     | `infra/docker-compose.dev.yml`                                       | no                  |
-| Postgres host port | 5432                                                                                                           | 15432                                                                | no                  |
-| Valkey host port   | 6379                                                                                                           | 16379                                                                | no                  |
+| Postgres host port | none (only the containers of the stack reach it)                                                               | `127.0.0.1:15432`                                                    | no                  |
+| Valkey host port   | none (only the containers of the stack reach it)                                                               | `127.0.0.1:16379`                                                    | no                  |
 | OSRM               | container, port 5000                                                                                           | **same container** via host:5000                                     | **YES (read-only)** |
 | API host port      | none (only `web` nginx reaches it)                                                                             | 3030                                                                 | no                  |
 | Web host port      | none (only the gctp cloudflared reaches it)                                                                    | 5173                                                                 | no                  |
@@ -81,7 +81,7 @@ For the full container-shape stack (api + web also in compose), use the producti
 
 Three tiers, each with a clear owner and a clear source. A deployed stack is
 isolated on its own Docker network behind a **dedicated Cloudflare Tunnel** with
-**Cloudflare Access** in front ([ADR-0015](../adr/0015-isolated-network-dedicated-cloudflare-tunnel.md)); no host ports are published, and `web` (nginx) is the single same-origin edge that serves the SPA and reverse-proxies `/api/*` → `api:3000`.
+**Cloudflare Access** in front ([ADR-0015](../adr/0015-isolated-network-dedicated-cloudflare-tunnel.md)); the only published port is for [programs on the host itself](#which-ports-are-open), and `web` (nginx) is the single same-origin edge that serves the SPA and reverse-proxies `/api/*` → `api:3000`.
 
 | Tier     | Where                                          | Source                                              | Validated by                                      |
 | -------- | ---------------------------------------------- | --------------------------------------------------- | ------------------------------------------------- |
@@ -98,6 +98,7 @@ The path for any change:
 5. **prod** — prod tracks `main` on a separate host; promote **manually** after the merge. On the prod host:
    - `git checkout main && git pull --ff-only` — prod must sit exactly on `main`; if `--ff-only` refuses, the checkout drifted (don't force — investigate).
    - The API starts only with a database password of your own, not with the one in `infra/.env.example` ([how to change it](#changing-the-database-password)).
+   - `OSRM_PORT` in `infra/.env` holds only a number ([how to check](#which-ports-are-open)).
    - In `infra/`: `docker compose pull postgres valkey cloudflared` and `docker compose build --pull`. The first gets the current builds of the ready-made images, the second also those that our own images are built on. **Never a plain `docker compose pull`:** that also gets a newer routing image, which may not accept the map data prepared by the old one.
    - `docker compose up -d`, then tail logs to confirm health + tunnel registration.
 
@@ -179,6 +180,36 @@ Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architect
 - Backups on `pgdata`, `osrm-data`, and `gctp-uploads` (not yet automated). Losing `gctp-uploads` is not catastrophic — the parsed cache data lives in Postgres — but it removes the ability to re-run `POST /admin/uploads/:id/reprocess` against historical uploads, so users would have to re-upload their PQs to back-fill any new parsed field.
 - Per-host resource limits (CPU/mem) via `mem_limit` in compose for the API and web services.
 
+## Which ports are open
+
+On UAT and prod, people reach the app only through the Cloudflare Tunnel. The stack publishes one port, on `127.0.0.1`: programs on the host reach it, other computers don't.
+
+| Service                                      | On the host                        | For                                                                                |
+| -------------------------------------------- | ---------------------------------- | ---------------------------------------------------------------------------------- |
+| `osrm`                                       | `127.0.0.1:5000` (`OSRM_PORT`)     | the dev stacks on the same host, and [the map data refresh](#osm-data-refresh)     |
+| `postgres`, `valkey`, `solver`, `api`, `web` | none                               | the containers reach each other over the stack's own network                       |
+
+The dev stack's Postgres and Valkey are set to `127.0.0.1` too. A unit test checks every port in the compose files (`apps/api/test/setup-files.spec.ts`). A shared dev Postgres from before December 2026 moves there at the first `pnpm dev` in the main folder with this change, or when, after `pnpm dev:down` there, it is created again by a checkout with this change; `pnpm dev` in a worktree never recreates it. Stop the other dev stacks first, because their APIs lose the database.
+
+The host needs Docker Engine 28 or newer: with an older one, computers on the same network can reach a port on `127.0.0.1` ([Docker's docs](https://docs.docker.com/engine/network/port-publishing/)).
+
+**Opening the database:** in `infra/` on the host, `docker compose exec postgres sh -c 'exec psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'`. Backups are made in the container too, with `docker compose exec -T postgres pg_dump`.
+
+**Only a number in `OSRM_PORT`.** The compose file puts `127.0.0.1:` in front. When the value in `infra/.env` starts with it too, compose refuses the command (`invalid IP address`) and changes nothing. To check: `grep '^OSRM_PORT=' infra/.env` shows a number and nothing else. Lines with `POSTGRES_PORT`, `VALKEY_PORT` or `SOLVER_PORT` do nothing any more and can stay.
+
+**When a port in the compose file changes** (once, for the change of December 2026): prod gets it with the usual `docker compose up -d`. On UAT it is done by hand, with the owner's OK, because `pnpm uat` doesn't touch these services. First update the main folder to the `main` that has the change and check `OSRM_PORT` as above. Let no browser tests run: the dev stacks can't plan while routing restarts. Then run in `infra/`; the app is away for a short while:
+
+1. `docker compose up -d --no-deps --no-build --pull never postgres valkey osrm solver`
+2. `docker compose restart api jobs`
+3. `docker compose restart web`
+
+The data stays. Check afterwards:
+
+- In `docker compose ps` only `osrm` has a port with an address in front, `127.0.0.1:`.
+- `/api/health` answers through the site's own address.
+- Planning one tour in the app works, so routing is back.
+- `docker compose ps` shows `solver` as healthy.
+
 ## Changing the database password
 
 For UAT or prod, in `infra/` of the main folder. On UAT it needs the owner's OK. The app is away from step 3 until step 4 is done, so read all steps first. Postgres reads `POSTGRES_PASSWORD` only when it creates an empty database, so changing `infra/.env` alone isn't enough.
@@ -196,7 +227,7 @@ A later `docker compose up` also recreates the `postgres` container, because its
 ## When something breaks in UAT or prod
 
 1. `docker compose logs --tail 200 <service>` first.
-2. Check `valkey-cli MONITOR` if BullMQ jobs look stuck.
+2. Check `docker compose exec valkey valkey-cli MONITOR` if BullMQ jobs look stuck.
 3. `docker compose exec postgres psql ...` to read state directly.
 4. Every `/api/*` request gets a 502 right after `api` (or `solver`) was recreated without `web`: nginx still holds the old container's address. `docker compose restart web`.
 5. If it's a planner regression: bisect with `git log -- apps/api/src/tours/`, redeploy the last-known-good commit.

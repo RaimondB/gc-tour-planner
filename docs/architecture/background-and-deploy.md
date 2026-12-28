@@ -22,6 +22,8 @@ Single `docker compose up` brings everything up locally and in production. Servi
 | `web`      | `infra/Dockerfile.web`                                          | Nginx serving the Vite build; in dev, Vite dev server with HMR (override compose file).                                                                                                                                                                                                  |
 | `jobs`     | `infra/Dockerfile.jobs`                                         | BullMQ workers; shares image layer cache with `api`.                                                                                                                                                                                                                                     |
 
+Only `osrm` publishes a port, on `127.0.0.1`: programs on the host reach it, other computers don't ([which ports are open](../sdlc/release-and-deploy.md#which-ports-are-open)). The other services talk over the stack's own network, and people reach the app through the tunnel.
+
 The images set `NODE_ENV=production`, so UAT and production run in the same server mode. Production differs only in:
 
 - `VITE_APP_ENV=production`: the app's name and icons, without the UAT badge.
