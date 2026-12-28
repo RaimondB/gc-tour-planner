@@ -16,7 +16,8 @@
 #                    HTTP calls, no data risk) — running a second OSRM
 #                    OOMs the host (NL-foot extract peaks at ~5-6 GiB).
 #   * Host ports   : shifted via the *_PORT_DEV env vars (defaults
-#                    15432 / 16379). Container-internal ports unchanged.
+#                    15432 / 16379), open on this machine only
+#                    (127.0.0.1). Container-internal ports unchanged.
 #   * Volumes      : pgdata-dev, valkey-data-dev — fully separate from
 #                    the UAT pgdata / valkey-data so wiping dev state
 #                    can never touch UAT.
@@ -41,7 +42,7 @@ services:
     volumes:
       - pgdata-dev:/var/lib/postgresql/data
     ports:
-      - "${POSTGRES_PORT_DEV:-15432}:5432"
+      - "127.0.0.1:${POSTGRES_PORT_DEV:-15432}:5432"
     healthcheck:
       test:
         [
@@ -61,7 +62,7 @@ services:
     volumes:
       - valkey-data-dev:/data
     ports:
-      - "${VALKEY_PORT_DEV:-16379}:6379"
+      - "127.0.0.1:${VALKEY_PORT_DEV:-16379}:6379"
     healthcheck:
       test: ["CMD", "valkey-cli", "ping"]
       interval: 3s
