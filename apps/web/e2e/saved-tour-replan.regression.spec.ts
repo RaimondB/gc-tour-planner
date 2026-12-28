@@ -157,9 +157,7 @@ test("tapping a skipped cache after replanning an opened saved tour keeps the re
     timeout: 15_000,
   });
 
-  // Open the tour by tapping its footprint where no marker sits. (Opening from
-  // My tours remounts the planner, and under dev StrictMode the search-change
-  // effect closes a just-opened tour — a dev-only quirk, not this bug.)
+  // Open the tour by tapping its footprint where no marker sits.
   await expect
     .poll(
       () =>

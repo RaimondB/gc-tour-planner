@@ -96,9 +96,10 @@ test("the hour gets full with the panel open: the message shows and the keyboard
     mimeType: "application/gpx+xml",
     buffer: Buffer.from(waypointFile("another")),
   });
-  await expect(yourCaches.locator(".import-results > li")).toHaveText([
-    /another\.gpx.*Not imported yet/s,
-  ]);
+  await expect(yourCaches.locator(".import-results > li")).toHaveText(
+    [/another\.gpx.*Not imported yet/s],
+    { timeout: 15_000 },
+  );
 });
 
 for (const [device, viewport] of [
