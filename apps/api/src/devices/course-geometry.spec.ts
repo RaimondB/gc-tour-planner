@@ -70,8 +70,8 @@ describe("course geometry (FR-D2)", () => {
       "T",
       [dense],
       [
-        { code: "GC1", at: [5.9, 51.9001] },
-        { code: "GC2", at: [5.903, 51.901] },
+        { name: "GC1", at: [5.9, 51.9001] },
+        { name: "GC2", at: [5.903, 51.901] },
       ],
       10_000,
     );

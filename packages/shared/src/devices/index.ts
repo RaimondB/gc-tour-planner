@@ -193,6 +193,20 @@ export const DeviceTourList = z.object({
 export type DeviceTourList = z.infer<typeof DeviceTourList>;
 
 /**
+ * `GET /device/v1/tours/:id/places` (FR-D2.7): where the tour's caches are.
+ * `r` is the tour's `rev`, as in its list row. `c` is flat, `lat, lon` per
+ * cache in tour order (5 decimals), so the n-th pair is the cache numbered n
+ * on the web map. A cache missing from the saved tour keeps its place as
+ * `null, null`: the numbers after it must not shift.
+ */
+export const DeviceCachePlaces = z.object({
+  v: z.literal(1),
+  r: z.number().int(),
+  c: z.array(z.number().nullable()),
+});
+export type DeviceCachePlaces = z.infer<typeof DeviceCachePlaces>;
+
+/**
  * `POST /device/v1/walks/sync` (FR-D3): fetch the user's new walks from Garmin
  * now. `a: 1` when the device sends it because an activity just ended — the
  * walk reaches Garmin Connect only once the phone uploaded it, so the server

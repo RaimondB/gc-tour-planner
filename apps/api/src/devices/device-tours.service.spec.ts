@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { Tours } from "@gctp/shared";
+import { Devices, type Tours } from "@gctp/shared";
 import { describe, expect, it } from "vitest";
 import type { CachesRepository } from "../caches/caches.repository.js";
 import type { SavedToursRepository } from "../tours/saved-tours.repository.js";
@@ -14,6 +14,7 @@ import type { CourseService } from "./course-service.client.js";
 import {
   COURSE_MAX_POINTS,
   DeviceToursService,
+  type CoursePointForm,
 } from "./device-tours.service.js";
 
 /** Metres east and north of a made-up origin on the equator. */
@@ -41,6 +42,8 @@ interface Leg {
   path: Xy[];
   /** Where the cache is, when not at the leg's end. */
   cacheAt?: Xy;
+  /** Vertex ranges without a path (ADR-0051). */
+  offPath?: [number, number][];
 }
 
 /** A saved plan with these legs; the polyline joins them, repeated points left out. */
@@ -61,7 +64,12 @@ function storedPlan(legs: Leg[]): Tours.StoredPlan {
       (sum, p, i) => (i === 0 ? 0 : sum + haversine(coords[i - 1]!, p)),
       0,
     );
-    const route = { meters, seconds: meters / 1.4, geometry: line(coords) };
+    const route = {
+      meters,
+      seconds: meters / 1.4,
+      geometry: line(coords),
+      ...(leg.offPath ? { offPath: leg.offPath } : {}),
+    };
     return {
       index,
       fromCacheId: index === 0 ? 0 : legs[index - 1]!.to,
@@ -103,7 +111,7 @@ function storedPlan(legs: Leg[]): Tours.StoredPlan {
 /** What courseFit() asks of the course service for this plan. */
 async function courseOf(
   plan: Tours.StoredPlan,
-  coursePoints?: boolean,
+  form?: CoursePointForm,
 ): Promise<CourseRequest> {
   let sent: CourseRequest | undefined;
   const tours = {
@@ -125,7 +133,7 @@ async function courseOf(
     courses,
     {} as CachesRepository,
   );
-  await service.courseFit("user", "tour", coursePoints);
+  await service.courseFit("user", "tour", form);
   return sent!;
 }
 
@@ -232,7 +240,10 @@ describe("course points of a downloaded course (FR-D2.2)", () => {
     const plan = storedPlan(groupTour());
     const full = await courseOf(plan);
     expect(full.coursePoints).toHaveLength(8);
-    expect(await courseOf(plan, false)).toEqual({ ...full, coursePoints: [] });
+    expect(await courseOf(plan, "none")).toEqual({
+      ...full,
+      coursePoints: [],
+    });
   });
 
   it("does not place a cache where the route only passes it on the way to an earlier one", async () => {
@@ -295,5 +306,324 @@ describe("course points of a downloaded course (FR-D2.2)", () => {
       expect(at, `${p.name}: a path point where its leg ends`).toBeDefined();
       expect(p.distanceM).toBe(at![2]);
     }
+  });
+
+  it("doesn't change with what the tour knows about stretches without a path", async () => {
+    const legs = offPathTour();
+    const known = await courseOf(storedPlan(legs));
+    expect(known).toEqual(
+      await courseOf(
+        storedPlan(legs.map((l) => ({ ...l, offPath: undefined }))),
+      ),
+    );
+    // Exactly these fields: a course service may refuse one it doesn't know.
+    expect(known.coursePoints[0]).toEqual({
+      name: "GC1",
+      lng: ll([450, 0])[0],
+      lat: 0,
+      distanceM: 450,
+    });
+  });
+});
+
+/** A leg that starts and ends beside the path: `from` → along the path → `to`. */
+function legBesidePath(to: number, from: Xy, path: Xy[], cache: Xy): Leg {
+  const line = [from, ...path, cache];
+  const n = line.length;
+  return {
+    to,
+    path: line,
+    offPath: [
+      [0, 1],
+      [n - 2, n - 1],
+    ],
+  };
+}
+
+/**
+ * GC1 lies 150 m past the point where the path ends, in the same direction;
+ * GC2 and GC3 are 20 m further in the field, no path between the three; GC4 is
+ * at the path again.
+ */
+function offPathTour(): Leg[] {
+  const toGc4 = along([300, 0], [600, 0], [600, 300]);
+  return [
+    legBesidePath(1, [0, 0], along([0, 0], [300, 0]), [450, 0]),
+    {
+      to: 2,
+      path: [
+        [450, 0],
+        [450, 20],
+      ],
+      offPath: [[0, 1]],
+    },
+    {
+      to: 3,
+      path: [
+        [450, 20],
+        [450, 40],
+      ],
+      offPath: [[0, 1]],
+    },
+    { to: 4, path: [[450, 40], ...toGc4], offPath: [[0, 1]] },
+    { to: 0, path: along([600, 300], [0, 300], [0, 0]) },
+  ];
+}
+
+describe("course points where you leave the path (FR-D2.2, c=2)", () => {
+  const spot = (req: CourseRequest, name: string): LngLat => {
+    const p = req.coursePoints.find((c) => c.name === name)!;
+    return [p.lng, p.lat];
+  };
+
+  /** Each label within a metre of its spot, and at the distance of that spot. */
+  function expectSpots(req: CourseRequest, expected: Record<string, Xy>): void {
+    expect(req.coursePoints.map((p) => p.name)).toEqual(Object.keys(expected));
+    for (const [name, at] of Object.entries(expected)) {
+      expect(metresApart(spot(req, name), ll(at)), name).toBeLessThan(1);
+      const d = distances(req)[name]!;
+      expect(
+        metresApart(spotAt(req, d), ll(at)),
+        `${name} on the line`,
+      ).toBeLessThan(1);
+    }
+  }
+
+  it("moves a label to the path and leaves those of a group without paths at their caches", async () => {
+    const req = await courseOf(storedPlan(offPathTour()), "on-path");
+    expectSpots(req, {
+      "#1 GC1": [300, 0], // where the path ends, not at the cache
+      "#2 GC2": [450, 20],
+      "#3 GC3": [450, 40],
+      "#4 GC4": [600, 300],
+    });
+    expect(distances(req)["#1 GC1"]).toBe(300);
+    expect(req.coursePoints.map((p) => p.type)).toEqual(
+      Array.from({ length: 4 }, () => "navaid"),
+    );
+  });
+
+  it("keeps the label at the cache when its leg has no path at all, also when the saved place differs a little from the leg's end", async () => {
+    const req = await courseOf(
+      storedPlan([
+        {
+          to: 1,
+          path: [
+            [0, 0],
+            [30, 0],
+          ],
+          cacheAt: [30, 5],
+          offPath: [[0, 1]],
+        },
+        {
+          to: 0,
+          path: [
+            [30, 0],
+            [0, 0],
+          ],
+          offPath: [[0, 1]],
+        },
+      ]),
+      "on-path",
+    );
+    expect(spot(req, "#1 GC1")).toEqual(ll([30, 5]));
+  });
+
+  it("takes the cache's own leg when the route passes the same spot twice", async () => {
+    // Both caches are reached from the junction at (300, 0), 50 m to each side.
+    const req = await courseOf(
+      storedPlan([
+        legBesidePath(1, [0, 0], along([0, 0], [300, 0]), [300, 50]),
+        legBesidePath(
+          2,
+          [300, 50],
+          along([300, 0], [600, 0], [600, -300], [300, -300], [300, 0]),
+          [250, 40],
+        ),
+        {
+          to: 0,
+          path: [[250, 40], ...along([300, 0], [0, 0])],
+          offPath: [[0, 1]],
+        },
+      ]),
+      "on-path",
+    );
+    expectSpots(req, { "#1 GC1": [300, 0], "#2 GC2": [300, 0] });
+    const d = distances(req);
+    expect(d["#1 GC1"]).toBeCloseTo(300, 0);
+    expect(d["#2 GC2"]).toBeCloseTo(300 + 50 + 50 + 1200, 0);
+  });
+
+  it("uses the last stretch of an edited leg that also leaves the path halfway", async () => {
+    const path: Xy[] = [
+      [0, 0],
+      [200, 0],
+      [250, 60], // via point beside the path
+      [300, 0],
+      [500, 0],
+      [500, 80],
+    ];
+    const req = await courseOf(
+      storedPlan([
+        {
+          to: 1,
+          path,
+          offPath: [
+            [1, 2],
+            [2, 3],
+            [4, 5],
+          ],
+        },
+        {
+          to: 0,
+          path: [
+            [500, 80],
+            [0, 0],
+          ],
+        },
+      ]),
+      "on-path",
+    );
+    expectSpots(req, { "#1 GC1": [500, 0] });
+  });
+
+  it("puts the label where the leg ends in a tour saved before stretches without a path were known", async () => {
+    const req = await courseOf(
+      storedPlan([
+        { to: 1, path: along([0, 0], [300, 0]), cacheAt: [300, 80] },
+        { to: 0, path: along([300, 0], [0, 0]) },
+      ]),
+      "on-path",
+    );
+    expectSpots(req, { "#1 GC1": [300, 0] });
+  });
+
+  it("puts the label at the first close pass in a tour without legs", async () => {
+    const plan = storedPlan([
+      { to: 1, path: along([0, 0], [307, 0]), cacheAt: [307, 25] },
+      { to: 2, path: along([307, 0], [600, 0], [600, 300]) },
+      { to: 0, path: along([600, 300], [0, 300], [0, 0]) },
+    ]);
+    plan.legs = [];
+    const req = await courseOf(plan, "on-path");
+    expectSpots(req, { "#1 GC1": [307, 0], "#2 GC2": [600, 300] });
+  });
+
+  it("numbers the caches as the web map does when one is missing from the saved tour", async () => {
+    const plan = storedPlan(groupTour());
+    plan.caches = plan.caches.filter((c) => c.id !== 2);
+    const req = await courseOf(plan, "on-path");
+    expect(req.coursePoints.map((p) => p.name)).toEqual([
+      "#1 GC1",
+      "#3 GC3",
+      "#4 GC4",
+      "#5 GC5",
+      "#6 GC6",
+      "#7 GC7",
+      "#8 GC8",
+    ]);
+  });
+
+  it("keeps every spot where the path is left in a full tour of 50 caches, within the point limit", async () => {
+    // A winding ring; every cache lies 40 m outside it.
+    const N = 50;
+    const PER = 80;
+    const at = (i: number, out = 0): Xy => {
+      const a = (i / (N * PER)) * 2 * Math.PI;
+      const r = 2000 + 15 * Math.sin(400 * a) + out;
+      return [r * Math.cos(a), r * Math.sin(a)];
+    };
+    const legs = Array.from({ length: N }, (_, k): Leg => {
+      const path = Array.from({ length: PER - 1 }, (_, i) =>
+        at(k * PER + i + 1),
+      );
+      const from = k === 0 ? at(0) : at(k * PER - 1, 40);
+      return legBesidePath(k + 1, from, path, at((k + 1) * PER - 1, 40));
+    });
+    const req = await courseOf(storedPlan(legs), "on-path");
+    expect(req.points.length).toBeLessThanOrEqual(COURSE_MAX_POINTS);
+    expect(req.coursePoints).toHaveLength(N);
+    for (const [k, p] of req.coursePoints.entries()) {
+      const left = ll(at((k + 1) * PER - 1));
+      expect([p.lng, p.lat], p.name).toEqual(left);
+      const hit = req.points.find((q) => q[0] === left[0] && q[1] === left[1]);
+      expect(p.distanceM).toBe(hit![2]);
+    }
+  });
+});
+
+describe("the places of a tour's caches (FR-D2.7)", () => {
+  const placesOf = (plan: Tours.StoredPlan) =>
+    new DeviceToursService(
+      {
+        findById: async () => ({
+          name: "Test tour",
+          total_meters: "1",
+          updated_at: new Date("2026-01-02T03:04:05.678Z"),
+          plan,
+        }),
+      } as unknown as SavedToursRepository,
+      { enabled: false } as CourseService,
+      {} as CachesRepository,
+    ).cachePlaces("user", "tour");
+
+  const plan = () =>
+    storedPlan([
+      {
+        to: 5,
+        path: [
+          [0, 0],
+          [1000, 0],
+        ],
+      },
+      {
+        to: 3,
+        path: [
+          [1000, 0],
+          [1000, 500],
+        ],
+      },
+      {
+        to: 9,
+        path: [
+          [1000, 500],
+          [0, 500],
+        ],
+      },
+      {
+        to: 0,
+        path: [
+          [0, 500],
+          [0, 0],
+        ],
+      },
+    ]);
+
+  it("lists lat, lon per cache in tour order, with the tour's rev, without a course service", async () => {
+    const places = await placesOf(plan());
+    expect(places).toEqual({
+      v: 1,
+      r: Date.UTC(2026, 0, 2, 3, 4, 5) / 1000,
+      c: [0, 0.00899, 0.0045, 0.00899, 0.0045, 0],
+    });
+    expect(Devices.DeviceCachePlaces.parse(places)).toEqual(places);
+  });
+
+  it("keeps an empty place for a cache missing from the saved tour", async () => {
+    const p = plan();
+    p.caches = p.caches.filter((c) => c.id !== 3);
+    const { c } = await placesOf(p);
+    expect(c).toEqual([0, 0.00899, null, null, 0.0045, 0]);
+  });
+
+  it("stays far below the phone relay's limit for a full tour", async () => {
+    const full = plan();
+    full.orderedCacheIds = Array.from({ length: 50 }, (_, i) => i + 1);
+    full.caches = full.orderedCacheIds.map((id) => ({
+      ...full.caches[0]!,
+      id,
+      location: { type: "Point", coordinates: [-123.456789, -45.678912] },
+    }));
+    expect(JSON.stringify(await placesOf(full)).length).toBeLessThan(1200);
   });
 });

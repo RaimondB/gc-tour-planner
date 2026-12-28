@@ -168,14 +168,28 @@ export function PrivacyPolicy({
           code, name, type, size, difficulty, terrain, hint and whether you
           found them. The device keeps these in its own geocache files, which
           the app can&rsquo;t remove, also not when you unpair it: switch them
-          off or delete them on the device (over USB). To show how far each tour
-          starts from you and list the nearest first, the app reads the device's
-          position. When it fetches your tour list it sends that position
-          rounded to about 1 km, so this site can send the tours that start
-          closest to you; the site uses it only to sort that list and
-          doesn&rsquo;t store or log it. <em>Why:</em> so the device can show
-          and navigate your tours, also without a connection, and devices with
-          little memory get the tours nearest to you.
+          off or delete them on the device (over USB).
+          <p>
+            On a watch, with <em>Caches as locations</em> on (off by default),
+            the app also keeps the cache positions of the tours on the watch.
+            The caches of the tour you start appear as numbered places among the
+            watch&rsquo;s own saved locations. If you use Garmin Explore, it may
+            copy them. The app removes them from the watch when you start
+            another tour, turn the setting off or unpair the watch, and after
+            the walk, the next time it opens with a connection. Turn the setting
+            off before you delete the app, or they stay until you delete them on
+            the watch.
+          </p>
+          <p>
+            To show how far each tour starts from you and list the nearest
+            first, the app reads the device's position. When it fetches your
+            tour list it sends that position rounded to about 1 km, so this site
+            can send the tours that start closest to you; the site uses it only
+            to sort that list and doesn&rsquo;t store or log it. <em>Why:</em>{" "}
+            so the device can show and navigate your tours, also without a
+            connection, and devices with little memory get the tours nearest to
+            you.
+          </p>
         </li>
         <li>
           <strong>Walks you import</strong> (only with your consent): the walk's

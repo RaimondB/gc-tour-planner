@@ -6,7 +6,14 @@ import { Devices, Tours } from "@gctp/shared";
 import { CachesRepository } from "../caches/caches.repository.js";
 import { SavedToursRepository } from "../tours/saved-tours.repository.js";
 import { cacheGpx, type DeviceGpxCache } from "./cache-gpx.js";
-import { buildCourse, haversine } from "./course-geometry.js";
+import {
+  buildCourse,
+  cutWherePathEnds,
+  haversine,
+  type CourseRequest,
+  type CourseStop,
+  type LngLat,
+} from "./course-geometry.js";
 import {
   COURSE_SERVICE,
   CourseServiceError,
@@ -68,12 +75,102 @@ export function deviceLabel(name: string): string {
   return middleCut(placePart(name) || name.trim(), Devices.DEVICE_LABEL_MAX);
 }
 
-/** `[lat, lon]` of the tour's start anchor, 5 decimals (~1 m). */
-function startOf(geojson: string): [number, number] {
-  const [lon, lat] = (JSON.parse(geojson) as { coordinates: [number, number] })
-    .coordinates;
+/** A position as a device gets it: `[lat, lon]`, 5 decimals (~1 m). */
+function latLon([lon, lat]: LngLat): [number, number] {
   const r = (v: number) => Math.round(v * 1e5) / 1e5;
   return [r(lat), r(lon)];
+}
+
+/** `[lat, lon]` of the tour's start anchor. */
+function startOf(geojson: string): [number, number] {
+  return latLon(
+    (JSON.parse(geojson) as { coordinates: [number, number] }).coordinates,
+  );
+}
+
+/**
+ * The tour's version for a device: changes whenever the tour does, to the
+ * second (two changes within one second share it).
+ */
+function revOf(row: { updated_at: Date }): number {
+  return Math.floor(new Date(row.updated_at).getTime() / 1000);
+}
+
+interface TourStop {
+  id: number;
+  /** Its number on the web map: the place in the tour, from 1. */
+  number: number;
+  code: string;
+  at: LngLat;
+}
+
+/**
+ * The tour's caches in tour order, at the location saved with the tour. A
+ * cache missing from the saved tour is null, so that the others keep the
+ * number they have on the web map.
+ */
+function stopsOf(plan: Tours.StoredPlan): (TourStop | null)[] {
+  const byId = new Map(plan.caches.map((c) => [c.id, c]));
+  return plan.orderedCacheIds.map((id, i) => {
+    const c = byId.get(id);
+    return c
+      ? { id, number: i + 1, code: c.code, at: c.location.coordinates }
+      : null;
+  });
+}
+
+/**
+ * The course points a device can ask for (FR-D2.2):
+ * - `none`: the path alone, for a device that already holds the caches as
+ *   geocaches (ADR-0059);
+ * - `at-cache`: each at its cache, named with the GC code;
+ * - `on-path`: each where you leave the path for the cache, with its number
+ *   in the name and an icon of its own, for a device that marks the caches
+ *   themselves (FR-D2.7).
+ */
+export type CoursePointForm = "none" | "at-cache" | "on-path";
+
+/** FIT course point type of the `on-path` form: a crosshair on a watch. */
+const ON_PATH_TYPE = "navaid";
+
+/** What to ask of the course service for this tour. */
+function courseOf(
+  name: string,
+  plan: Tours.StoredPlan,
+  form: CoursePointForm,
+): CourseRequest {
+  const onPath = form === "on-path";
+  const sections: LngLat[][] = [];
+  const legInto = new Map<number, { section: number; hasPath: boolean }>();
+  for (const leg of plan.legs) {
+    const line = leg.geometry.coordinates;
+    const { path, last } = onPath
+      ? cutWherePathEnds(line, leg.offPath)
+      : { path: line, last: null };
+    legInto.set(leg.toCacheId, {
+      section: sections.length,
+      hasPath: path !== null,
+    });
+    if (path) sections.push(path);
+    if (last) sections.push(last);
+  }
+  if (sections.length === 0) sections.push(plan.polyline.coordinates);
+
+  const stops = stopsOf(plan).flatMap((s): CourseStop[] => {
+    if (!s || form === "none") return [];
+    const leg = legInto.get(s.id);
+    const stop = { name: s.code, at: s.at, section: leg?.section };
+    if (!onPath) return [stop];
+    return [
+      {
+        ...stop,
+        name: `#${s.number} ${s.code}`,
+        onPath: leg?.hasPath ?? true,
+        type: ON_PATH_TYPE,
+      },
+    ];
+  });
+  return buildCourse(name, sections, stops, COURSE_MAX_POINTS);
 }
 
 export type DeviceTourListMode = "all" | "open" | "both";
@@ -138,7 +235,7 @@ export class DeviceToursService {
         deviceName(r.name, Number(r.total_meters)),
         Math.round(Number(r.total_meters)),
         r.cache_count,
-        Math.floor(new Date(r.updated_at).getTime() / 1000),
+        revOf(r),
         r.walk_count,
         ...startOf(r.start_geojson),
         deviceLabel(r.name),
@@ -147,44 +244,22 @@ export class DeviceToursService {
   }
 
   /**
-   * The tour as a native FIT course: path + one course point per cache (GC
-   * code). Without `coursePoints` the same path alone, for a device that
-   * already holds the caches as geocaches (ADR-0059).
+   * The tour as a native FIT course: path + one course point per cache, in the
+   * form the device asked for (FR-D2.2).
    */
   async courseFit(
     userId: string,
     tourId: string,
-    coursePoints = true,
+    form: CoursePointForm = "at-cache",
   ): Promise<Buffer> {
     if (!this.courses.enabled)
       throw new NotFoundException("FIT courses are not available here");
     const row = await this.tours.findById(userId, tourId);
     if (!row) throw new NotFoundException("Tour not found");
-    const plan = Tours.StoredPlan.parse(row.plan);
-
-    const byId = new Map(plan.caches.map((c) => [c.id, c]));
-    const sections =
-      plan.legs.length > 0
-        ? plan.legs.map((l) => l.geometry.coordinates)
-        : [plan.polyline.coordinates];
-    const legInto = new Map(plan.legs.map((l, i) => [l.toCacheId, i]));
-    const stops = plan.orderedCacheIds.flatMap((id) => {
-      const c = byId.get(id);
-      if (!c) return [];
-      return [
-        {
-          code: c.code,
-          at: c.location.coordinates,
-          section: legInto.get(id),
-        },
-      ];
-    });
-    const name = deviceName(row.name, Number(row.total_meters));
-    const req = buildCourse(
-      name,
-      sections,
-      coursePoints ? stops : [],
-      COURSE_MAX_POINTS,
+    const req = courseOf(
+      deviceName(row.name, Number(row.total_meters)),
+      Tours.StoredPlan.parse(row.plan),
+      form,
     );
     try {
       return await this.courses.fit(req);
@@ -197,6 +272,25 @@ export class DeviceToursService {
       }
       throw err;
     }
+  }
+
+  /**
+   * Where the tour's caches are, in tour order (FR-D2.7): the same places as
+   * the course points of the default course. Owner-scoped.
+   */
+  async cachePlaces(
+    userId: string,
+    tourId: string,
+  ): Promise<Devices.DeviceCachePlaces> {
+    const row = await this.tours.findById(userId, tourId);
+    if (!row) throw new NotFoundException("Tour not found");
+    return {
+      v: 1,
+      r: revOf(row),
+      c: stopsOf(Tours.StoredPlan.parse(row.plan)).flatMap((s) =>
+        s ? latLon(s.at) : [null, null],
+      ),
+    };
   }
 
   /**
