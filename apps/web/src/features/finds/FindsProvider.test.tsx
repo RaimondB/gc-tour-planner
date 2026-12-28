@@ -30,8 +30,8 @@ vi.mock("../../lib/tour-cache.js", () => ({
 }));
 const cachesChanged = vi.fn(async () => true);
 vi.mock("../../lib/refresh.js", () => ({
-  cachesChanged: (_: unknown, cacheId?: number) =>
-    (cachesChanged as (id?: number) => Promise<boolean>)(cacheId),
+  cachesChanged: (_: unknown, foundIds?: number[]) =>
+    (cachesChanged as (ids?: number[]) => Promise<boolean>)(foundIds),
 }));
 let online = true;
 let timesBack = 0;
@@ -117,14 +117,14 @@ describe("the finds of the app (FR-W8)", () => {
     expect(note()).toBe("");
     expect(shown()).toBe("");
     expect(markCacheFound).toHaveBeenCalledTimes(3);
-    // One refresh, for more than one cache.
-    expect(cachesChanged.mock.calls).toEqual([[undefined]]);
+    // One refresh, and it says that these were found: nothing else changed.
+    expect(cachesChanged.mock.calls).toEqual([[[1, 9, 2]]]);
   });
 
   it("one find refreshes that cache's details only", async () => {
     render(tree());
     await tap(1);
-    expect(cachesChanged.mock.calls).toEqual([[1]]);
+    expect(cachesChanged.mock.calls).toEqual([[[1]]]);
   });
 
   it("tries again every minute while sending fails, and then stops", async () => {

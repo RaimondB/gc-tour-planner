@@ -176,6 +176,7 @@ vi.mock("./lib/api.js", async (orig) => ({
     change(id, { isShared: true });
     return { slug: "s", path: "/shared/s" };
   },
+  unshareTour: async (id: string) => change(id, { isShared: false }),
 }));
 
 const at: [number, number] = [5, 52];
@@ -280,6 +281,7 @@ const imported = {
 // ── The app ────────────────────────────────────────────────────────────
 let App: () => JSX.Element;
 let MyToursPage: () => JSX.Element;
+let AlJobFollower: () => null;
 let FindsProvider: (p: { children: ReactNode }) => JSX.Element;
 let TourSessionProvider: (p: { children: ReactNode }) => JSX.Element;
 let PlanningSessionProvider: (p: { children: ReactNode }) => JSX.Element;
@@ -305,6 +307,7 @@ function renderApp(): void {
       <FindsProvider>
         <TourSessionProvider>
           <PlanningSessionProvider>
+            <AlJobFollower />
             <Pages />
           </PlanningSessionProvider>
         </TourSessionProvider>
@@ -352,6 +355,7 @@ beforeAll(async () => {
   // The first load reads all of the map page from disk: not on a test's time.
   ({ default: App } = await import("./App.js"));
   ({ MyToursPage } = await import("./features/my-tours/MyToursPage.js"));
+  ({ AlJobFollower } = await import("./features/data/use-al-job.js"));
   ({ FindsProvider } = await import("./features/finds/FindsProvider.js"));
   ({ TourSessionProvider } = await import(
     "./features/tours/TourSessionProvider.js"
@@ -570,6 +574,18 @@ describe("after a change in My Tours, without a reload", () => {
     await waitFor(() => button(/^Stop sharing Tour A/));
     expect(listTours).not.toHaveBeenCalled();
   });
+
+  it("no longer shared: the list shows it, and isn't loaded again", async () => {
+    change("a", { isShared: true });
+    renderApp();
+    await visit("/tours");
+    await screen.findByText("Tour A");
+    listTours.mockClear();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await click(/^Stop sharing Tour A/);
+    await waitFor(() => button(/^Share Tour A/));
+    expect(listTours).not.toHaveBeenCalled();
+  });
 });
 
 describe("after an Adventure Lab update, without a reload", () => {
@@ -585,6 +601,32 @@ describe("after an Adventure Lab update, without a reload", () => {
     await click(/^Your caches/);
     await click(/^Update Adventure Labs for/);
 
+    await waitFor(() => expect(findStatus()).toContain("1 already found"));
+  });
+
+  it("also when it ends while the user is in My Tours", async () => {
+    renderApp();
+    await openTour("a");
+    syncStatus.mockResolvedValue({ phase: "fetching" });
+    await click(/^Your caches/);
+    await click(/^Update Adventure Labs for/);
+    await waitFor(() => expect(syncStatus).toHaveBeenCalled());
+    await visit("/tours");
+    expect(await row("Tour A")).toContain("2 of 2 still to find");
+
+    findOneOf("a");
+    syncStatus.mockResolvedValue({
+      phase: "done",
+      importedCaches: 0,
+      crossedOff: 1,
+    });
+
+    // It is asked for every 1.5 s.
+    await waitFor(
+      async () => expect(await row("Tour A")).toContain("1 of 2 still to find"),
+      { timeout: 4_000 },
+    );
+    await visit("/");
     await waitFor(() => expect(findStatus()).toContain("1 already found"));
   });
 });

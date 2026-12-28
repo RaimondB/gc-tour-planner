@@ -71,10 +71,11 @@ describe("reloadFailed", () => {
 
 // The complete list, written out: each once, and nothing else.
 describe("cachesChanged", () => {
-  it("after a find: refreshes every read that shows that cache", () => {
-    expect(refreshedBy((qc) => cachesChanged(qc, 7))).toEqual([
+  it("after finds: refreshes every read that shows those caches, not the parkings", () => {
+    expect(refreshedBy((qc) => cachesChanged(qc, [7, 8]))).toEqual([
       [{ queryKey: ["caches"] }],
       [{ queryKey: ["cache-detail", 7] }],
+      [{ queryKey: ["cache-detail", 8] }],
       [{ queryKey: ["tour"] }],
       [{ queryKey: ["tours"] }],
       [{ queryKey: ["tour-footprints"] }],
@@ -155,7 +156,7 @@ describe("cachesChanged", () => {
     });
     for (let times = 2; times <= 4; times++) {
       await soon();
-      void cachesChanged(qc, 7);
+      void cachesChanged(qc, [7]);
       await soon();
       expect(answers).toHaveLength(times);
     }

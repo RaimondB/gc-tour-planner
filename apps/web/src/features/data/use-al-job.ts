@@ -1,34 +1,79 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useEffect } from "react";
+import { skipToken, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AdventureLabSyncStatus } from "@gctp/shared/adventure-labs";
-import { getAdventureLabSyncStatus } from "../../lib/api.js";
+import { ApiError, getAdventureLabSyncStatus } from "../../lib/api.js";
 import { cachesChanged } from "../../lib/refresh.js";
 
+/** The jobs that change the user's Adventure Labs; at most one of each. */
+type AlJobKind = "sync" | "backfill";
+
 /**
- * Follow an Adventure Lab job that changes the user's caches on the server.
- * When it ends, everything that shows caches is refreshed once.
+ * The last Adventure Lab job of this kind. Which one that is stays known when
+ * its page closes, until the account changes; `AlJobFollower` watches it.
  */
-export function useAlJob(jobId: string | null): {
-  status: AdventureLabSyncStatus | null;
+export function useAlJob(kind: AlJobKind): {
+  running: boolean;
   finished: boolean;
+  status: AdventureLabSyncStatus | null;
+  /** Null: another one is about to start. */
+  follow: (jobId: string | null) => void;
 } {
   const queryClient = useQueryClient();
-  const status = useQuery({
-    queryKey: ["al-sync", jobId],
-    queryFn: () => getAdventureLabSyncStatus(jobId as string),
-    enabled: jobId !== null,
-    refetchInterval: (q) => (hasEnded(q.state.data) ? false : 1500),
+  const { data: jobId } = useQuery<string | null>({
+    queryKey: ["al-job", kind],
+    queryFn: skipToken,
+    initialData: null,
+    gcTime: Infinity,
   });
-  const finished = hasEnded(status.data);
-  useEffect(() => {
-    if (finished) void cachesChanged(queryClient);
-  }, [finished, queryClient]);
-  return { status: jobId === null ? null : (status.data ?? null), finished };
+  const job = useQuery({
+    queryKey: ["al-sync", jobId],
+    queryFn: () => getAdventureLabSyncStatus(jobId!),
+    enabled: jobId !== null,
+    refetchInterval: ({ state }) =>
+      hasEnded(state.data, state.error) ? false : 1500,
+  });
+  const finished = jobId !== null && hasEnded(job.data, job.error);
+  const follow = useCallback(
+    (next: string | null) =>
+      void queryClient.setQueryData(["al-job", kind], next),
+    [queryClient, kind],
+  );
+  return {
+    running: jobId !== null && !finished,
+    finished,
+    status: jobId === null ? null : (job.data ?? null),
+    follow,
+  };
 }
 
-/** Failed counts too: part of the work may be done. */
-const hasEnded = (status: AdventureLabSyncStatus | undefined): boolean =>
-  status?.phase === "done" || status?.phase === "failed";
+/** Failed counts too: part of the work may be done. The server forgets old jobs. */
+const hasEnded = (
+  status: AdventureLabSyncStatus | undefined,
+  error: Error | null,
+): boolean =>
+  status?.phase === "done" ||
+  status?.phase === "failed" ||
+  (error instanceof ApiError && error.status === 404);
+
+/**
+ * Above the pages: when an Adventure Lab job ends, whatever page is open by
+ * then, everything that shows caches is refreshed once.
+ */
+export function AlJobFollower(): null {
+  useRefreshAfter("sync");
+  useRefreshAfter("backfill");
+  return null;
+}
+
+function useRefreshAfter(kind: AlJobKind): void {
+  const queryClient = useQueryClient();
+  const { finished } = useAlJob(kind);
+  useEffect(() => {
+    if (!finished) return;
+    void cachesChanged(queryClient);
+    void queryClient.invalidateQueries({ queryKey: ["al-coverage"] });
+  }, [finished, queryClient]);
+}

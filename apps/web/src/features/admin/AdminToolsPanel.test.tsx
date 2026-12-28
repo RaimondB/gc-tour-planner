@@ -42,6 +42,7 @@ vi.mock("../location/LocationProvider.js", () => ({
 }));
 
 const { AdminToolsPanel } = await import("./AdminToolsPanel.js");
+const { AlJobFollower } = await import("../data/use-al-job.js");
 
 beforeEach(() => {
   phase = "fetching";
@@ -71,6 +72,7 @@ it("the map shows the filled in adventure ids once the job is done, also with th
         >)}
       />
       <Caches />
+      <AlJobFollower />
     </QueryClientProvider>
   );
   const { rerender } = render(page(true));

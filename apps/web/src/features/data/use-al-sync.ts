@@ -1,8 +1,8 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useCallback, useEffect, useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { useMutation } from "@tanstack/react-query";
 import type { AdventureLabSyncStatus } from "@gctp/shared/adventure-labs";
 import { syncAdventureLabs } from "../../lib/api.js";
 import { useAlJob } from "./use-al-job.js";
@@ -23,40 +23,31 @@ export interface AlSync {
 /**
  * One Adventure Lab area sync at a time (FR-I19, FR-I22), held above the
  * panel so the "Your caches" panel and the stale-data notice share its
- * progress, and closing the panel doesn't lose it. When the sync ends, the
- * caches, the saved tours and the coverage of every area are refetched.
+ * progress, and closing the panel or leaving the map doesn't lose it.
  */
 export function useAlSync(): AlSync {
-  const queryClient = useQueryClient();
-  const [jobId, setJobId] = useState<string | null>(null);
-
+  const { running, status, follow } = useAlJob("sync");
   const startMutation = useMutation({
     mutationFn: (area: AreaCircle) =>
       syncAdventureLabs({
         center: area.center,
         radiusM: Math.min(50_000, Math.max(1, Math.round(area.radiusM))),
       }),
-    onSuccess: (res) => setJobId(res.jobId),
+    onSuccess: (res) => follow(res.jobId),
   });
-
-  const { status, finished } = useAlJob(jobId);
-  useEffect(() => {
-    if (finished)
-      void queryClient.invalidateQueries({ queryKey: ["al-coverage"] });
-  }, [finished, queryClient]);
 
   const { mutate } = startMutation;
   const start = useCallback(
     (area: AreaCircle) => {
-      setJobId(null);
+      follow(null);
       mutate(area);
     },
-    [mutate],
+    [follow, mutate],
   );
 
   return {
     start,
-    running: startMutation.isPending || (jobId !== null && !finished),
+    running: startMutation.isPending || running,
     status,
     startError: startMutation.isError
       ? startMutation.error instanceof Error

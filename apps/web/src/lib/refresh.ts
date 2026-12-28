@@ -57,20 +57,20 @@ const tourKeys = (tourId?: string): QueryKey[] => [
  * Besides the caches themselves, every saved-tour read carries which of its
  * caches are found (FR-P2.6) or archived (FR-P2.5), and a tour's detail never
  * goes stale by itself. A walk's results follow the finds and the caches' data
- * dates (ADR-0044). With `foundId`, only whether that cache is found changed.
+ * dates (ADR-0044). With `foundIds`, only whether those are found changed.
  *
  * Resolves when the caches and tours on screen have loaded again: true when all
  * of them did.
  */
 export async function cachesChanged(
   qc: QueryClient,
-  foundId?: number,
+  foundIds?: readonly number[],
 ): Promise<boolean> {
   // Not waited for: no find shows in it.
-  if (foundId === undefined) void refresh(qc, [PARKING_OPTIONS_KEY]);
+  if (!foundIds) void refresh(qc, [PARKING_OPTIONS_KEY]);
   const keys = [
     CACHES_KEY,
-    foundId === undefined ? CACHE_DETAILS_KEY : cacheDetailKey(foundId),
+    ...(foundIds ? foundIds.map(cacheDetailKey) : [CACHE_DETAILS_KEY]),
     // Every tour, not just the open one: the cache can be in others too.
     ...tourKeys(),
   ];
