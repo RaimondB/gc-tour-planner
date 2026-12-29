@@ -33,6 +33,7 @@
         "$TURBO_ROOT$/scripts/uat.mjs",
         "$TURBO_ROOT$/scripts/modules.mjs",
         "$TURBO_ROOT$/scripts/lib/**",
+        "$TURBO_ROOT$/scripts/pentest/**",
         "$TURBO_ROOT$/.github/workflows/**",
         "$TURBO_ROOT$/infra/**/*.yml",
         "$TURBO_ROOT$/infra/**/*.yaml",

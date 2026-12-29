@@ -1,0 +1,61 @@
+# Copyright (C) 2026 Raimond Brookman and contributors
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+# Once a month one PR with all updates within a major version, at 6:00 on the
+# 1st. What to do with it, and with the majors: docs/sdlc/dependency-upgrades.md.
+#
+# Security updates don't wait for this: GitHub opens them as soon as it knows of
+# a weakness, also for a major. Of the settings below only `labels` holds for them.
+
+version: 2
+
+multi-ecosystem-groups:
+  monthly:
+    schedule:
+      interval: monthly
+      time: "06:00"
+      timezone: Europe/Amsterdam
+
+updates:
+  # The whole workspace: it has one lockfile.
+  - package-ecosystem: npm
+    directory: /
+    multi-ecosystem-group: monthly
+    patterns: ["*"]
+    labels: []
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    multi-ecosystem-group: monthly
+    patterns: ["*"]
+    labels: []
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  # Every Dockerfile* in these folders.
+  - package-ecosystem: docker
+    directories: [/infra, /infra/osm2pgsql, /infra/solver]
+    multi-ecosystem-group: monthly
+    patterns: ["*"]
+    labels: []
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # 24.10 would count as a small step from 24.04, but it isn't an LTS version.
+      - dependency-name: ubuntu
+
+  # Images without a version number (`latest`, `bookworm-slim`) are skipped.
+  - package-ecosystem: docker-compose
+    directory: /infra
+    multi-ecosystem-group: monthly
+    patterns: ["*"]
+    labels: []
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # A new version needs steps on the existing database: always by hand.
+      - dependency-name: postgis/postgis

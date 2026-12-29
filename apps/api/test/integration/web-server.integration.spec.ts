@@ -1,11 +1,12 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// What the web container writes in its access log, with a real nginx on
-// infra/nginx.conf. Nothing listens behind it, so /api/ answers 502: the log
-// line is the same.
+// What the web container passes on to the API and writes in its access log, with
+// a real nginx on infra/nginx.conf. Nothing listens behind it, so what it passes
+// on answers 502; the log line is the same.
 
 import { readFileSync } from "node:fs";
+import { get } from "node:http";
 import { fileURLToPath } from "node:url";
 import { GenericContainer, type StartedTestContainer } from "testcontainers";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -54,6 +55,42 @@ async function logged(
   const { output } = await log();
   return output.split("\n").find((line) => line.includes(`"${agent}"`))!;
 }
+
+/** The status for an address exactly as written: `fetch` would tidy it up. */
+const status = (path: string) =>
+  new Promise<number>((resolve, reject) => {
+    get(
+      { host: nginx.getHost(), port: nginx.getMappedPort(80), path },
+      (res) => {
+        res.resume();
+        resolve(res.statusCode!);
+      },
+    ).on("error", reject);
+  });
+
+it.each([
+  "/api/internal",
+  "/api/internal/garmin/walks",
+  "/api/Internal/garmin/walks",
+  "/api/INTERNAL/garmin/walks",
+  "/api/%69nternal/garmin/walks",
+  "/api/%49nternal/garmin/walks",
+  "/api/internal%2Fgarmin/walks",
+  "/api//Internal/garmin/walks",
+  "/api/./Internal/garmin/walks",
+  "/api/health/../Internal/garmin/walks",
+])("answers an internal address itself: %s", async (path) => {
+  expect(await status(path)).toBe(404);
+});
+
+it.each([
+  "/api/health",
+  "/api/internals",
+  "/api/caches/internal/",
+  "/api/a.png",
+])("passes on to the API: %s", async (path) => {
+  expect(await status(path)).toBe(502);
+});
 
 it("leaves out what follows the ? of Google's sign-in return address", async () => {
   const query = "?state=some-state&code=4%2Fsome-code&scope=email";
