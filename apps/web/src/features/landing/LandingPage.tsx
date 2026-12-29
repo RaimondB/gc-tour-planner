@@ -99,7 +99,7 @@ const FEATURES: readonly {
   },
   {
     title: "Share a read-only link",
-    body: "Send anyone a private link to a tour — they see the map, the stops, and the totals, no account needed. Revoke it anytime.",
+    body: "Send anyone a private link to a tour — they see the map, the stops, and the totals, no account needed. Revoke it anytime. Tours with a mystery, multi, letterbox or Wherigo cache can’t be shared.",
   },
   {
     title: "Plan as you go — always back in time",

@@ -1,9 +1,10 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Controller, Get, Param } from "@nestjs/common";
+import { Controller, Get, Param, Res } from "@nestjs/common";
 import { ApiOperation, ApiResponse, ApiTags } from "@nestjs/swagger";
 import type { Tours } from "@gctp/shared";
+import type { Response } from "express";
 import { Public } from "../auth/public.decorator.js";
 import { SavedToursService } from "./saved-tours.service.js";
 
@@ -25,8 +26,18 @@ export class SharedTourController {
   @Get(":slug")
   @ApiOperation({ summary: "Open a shared tour by its slug (public, FR-P3.2)" })
   @ApiResponse({ status: 200, description: "Read-only shared-tour snapshot." })
-  @ApiResponse({ status: 404, description: "Unknown or revoked slug." })
-  async getShared(@Param("slug") slug: string): Promise<Tours.SharedTour> {
+  @ApiResponse({
+    status: 404,
+    description:
+      "Unknown or revoked slug, or a tour that can't be shared (ADR-0022 point 8).",
+  })
+  async getShared(
+    @Param("slug") slug: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<Tours.SharedTour> {
+    // Before the read, so that a 404 has it too: a link can stop working and
+    // work again. `@Header` is only set on a success.
+    res.setHeader("Cache-Control", "private, no-store");
     return this.service.getSharedBySlug(slug);
   }
 }

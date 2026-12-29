@@ -19,6 +19,14 @@ export const ShareResponse = z.object({
 export type ShareResponse = z.infer<typeof ShareResponse>;
 
 /**
+ * The `code` of a 409 answer to `POST /tours/:id/share` (ADR-0022 point 8): the
+ * tour has a cache whose location is part of the game, or a cache is missing
+ * from its snapshot, so its type isn't known.
+ */
+export const ShareRefusal = z.enum(["hidden_cache_type", "missing_cache"]);
+export type ShareRefusal = z.infer<typeof ShareRefusal>;
+
+/**
  * The **public**, anonymous payload served by `GET /shared/:slug` (FR-P3.2,
  * ADR-0022). Assembled solely from the tour's denormalised snapshot — geometry,
  * totals, parking point, and the cache list. It deliberately carries **none** of:
