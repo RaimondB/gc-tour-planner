@@ -3266,10 +3266,20 @@ button.danger:hover:not(:disabled) {
 /* ── Landing page (public /welcome) ───────────────────────────────────── */
 
 .landing {
+  /* The room beside the text: a coloured section runs to the screen's edges. */
+  --landing-side: max(var(--space-5), calc(50% - 540px));
+  /* Darker than --color-muted, for the tinted sections. */
+  --landing-muted: #5b6472;
+
   min-height: 100%;
-  overflow-y: auto;
   background: var(--color-surface);
   color: var(--color-text);
+  line-height: 1.55;
+}
+
+.landing :focus-visible {
+  outline: 3px solid #2563eb;
+  outline-offset: 2px;
 }
 
 .landing__topbar {
@@ -3277,12 +3287,13 @@ button.danger:hover:not(:disabled) {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-5);
+  padding: var(--space-3) var(--landing-side);
   border-bottom: 1px solid var(--color-border);
   position: sticky;
   top: 0;
   background: rgba(255, 255, 255, 0.96);
-  z-index: var(--z-map-control);
+  /* Above the coverage map and its controls. */
+  z-index: var(--z-rail);
 }
 
 .landing__brand {
@@ -3299,12 +3310,6 @@ button.danger:hover:not(:disabled) {
   flex-shrink: 0;
 }
 
-/* The hero mark sits above the headline as a focal point. */
-.landing__hero .brand-logo {
-  margin: 0 auto var(--space-4);
-  filter: drop-shadow(0 4px 10px rgba(191, 54, 12, 0.25));
-}
-
 .landing__nav {
   display: flex;
   align-items: center;
@@ -3313,6 +3318,11 @@ button.danger:hover:not(:disabled) {
 
 /* Secondary action — plain text link. */
 .landing__signin {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
   color: var(--color-text);
   text-decoration: none;
   font-weight: 500;
@@ -3337,6 +3347,7 @@ button.danger:hover:not(:disabled) {
   text-decoration: none;
   font-weight: 600;
   font-size: 0.95rem;
+  white-space: nowrap;
 }
 
 .landing__cta:hover {
@@ -3358,202 +3369,296 @@ button.danger:hover:not(:disabled) {
   font-size: 1.05rem;
 }
 
-.landing__signin--lg {
-  font-size: 1.05rem;
+.landing__cta--white,
+.landing__cta--white:hover {
+  background: #fff;
+  color: var(--color-accent-strong);
 }
 
+.landing__cta--white:hover {
+  text-decoration: underline;
+}
+
+.landing__section {
+  padding: 3rem var(--landing-side);
+  /* Below the top bar, when a link leads here. */
+  scroll-margin-top: 4rem;
+}
+
+.landing__section--tint,
 .landing__hero {
-  max-width: 780px;
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-5);
-  text-align: center;
+  background: var(--color-accent-tint);
+}
+
+.landing__section-title {
+  margin: 0 0 var(--space-5);
+  font-size: clamp(1.55rem, 3.2vw, 2.1rem);
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+
+.landing__section h3,
+.landing__section p {
+  margin: 0;
+}
+
+.landing__section .landing__fine {
+  margin-top: var(--space-2);
+  font-size: 0.95rem;
+  color: var(--landing-muted);
+}
+
+.landing__fine a {
+  color: var(--color-accent-strong);
+}
+
+/* A picture with its map's credit. The box has its size before the picture. */
+.landing__shot {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-3);
+  background: var(--color-surface-alt);
+}
+
+.landing__shot--hero {
+  aspect-ratio: 1280 / 708;
+}
+
+.landing__shot--step {
+  aspect-ratio: 720 / 628;
+}
+
+.landing__shot--highlight {
+  aspect-ratio: 4 / 3;
+}
+
+.landing__shot img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.landing__credit {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  padding: 3px 6px;
+  border-top-left-radius: var(--radius-2);
+  background: rgba(255, 255, 255, 0.94);
+  color: #333;
+  font-size: 0.8rem;
+  line-height: 1.2;
+}
+
+/* Text beside the planner on a computer, with a phone in front of it. */
+.landing__hero {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 2.5rem;
+  align-items: center;
 }
 
 .landing__hero-title {
-  margin: 0 0 var(--space-4);
-  font-size: clamp(1.8rem, 5vw, 2.75rem);
-  line-height: 1.15;
+  margin: 0;
+  font-size: clamp(1.875rem, 5vw, 3rem);
+  line-height: 1.1;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
-.landing__hero-lede {
-  margin: 0 auto var(--space-5);
-  max-width: 620px;
-  font-size: 1.15rem;
-  line-height: 1.55;
-  color: var(--color-muted);
+.landing__hero .landing__hero-lede {
+  margin: var(--space-4) 0 1.4rem;
+  font-size: 1.125rem;
 }
 
 .landing__hero-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-4);
-  justify-content: center;
+  gap: 1.25rem;
   align-items: center;
 }
 
-.landing__section {
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-5);
-  border-top: 1px solid var(--color-border);
+.landing__hero .landing__fine {
+  margin-top: 1.1rem;
 }
 
-.landing__section-title {
-  margin: 0 0 var(--space-5);
-  font-size: clamp(1.4rem, 3vw, 2rem);
-  text-align: center;
+.landing__hero-pictures {
+  position: relative;
+  padding-bottom: 1.75rem;
 }
 
-/* How-it-works: three steps, each a framed screenshot + text. */
-.landing__steps {
+.landing__shot--hero {
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.13);
+}
+
+/* The phone covers the usual corner. */
+.landing__shot--hero .landing__credit {
+  right: auto;
+  left: 0;
+  border-radius: 0 var(--radius-2) 0 0;
+}
+
+.landing__hero-phone {
+  position: absolute;
+  right: -8px;
+  bottom: 0;
+  width: 27%;
+  height: auto;
+  border: 5px solid var(--color-text);
+  border-radius: 20px;
+  background: var(--color-surface-alt);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.27);
+}
+
+.landing__steps,
+.landing__highlights,
+.landing__also {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-}
-
-.landing__step {
   display: grid;
-  grid-template-columns: 1.2fr 1fr;
-  gap: var(--space-5);
+}
+
+.landing__steps {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.75rem;
+}
+
+.landing__section .landing__step-title {
+  display: flex;
+  gap: 0.6rem;
   align-items: center;
-}
-
-/* Alternate the image side for visual rhythm on wide screens. */
-.landing__step:nth-child(even) .landing__step-shot {
-  order: 2;
-}
-
-.landing__step-shot {
-  width: 100%;
-  height: auto;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-3);
-  box-shadow: var(--shadow-2);
-  background: var(--color-surface-alt);
+  margin: var(--space-4) 0 0.4rem;
+  font-size: 1.2rem;
+  line-height: 1.25;
 }
 
 .landing__step-num {
   display: inline-flex;
+  flex: none;
   align-items: center;
   justify-content: center;
-  width: 2rem;
-  height: 2rem;
+  width: 30px;
+  height: 30px;
   border-radius: var(--radius-pill);
   background: var(--color-accent);
   color: #fff;
-  font-weight: 700;
+  font-size: 1.2rem;
 }
 
-.landing__step-title {
-  margin: var(--space-2) 0 var(--space-2);
-  font-size: 1.25rem;
+/* On a phone, where the pictures are too small for a credit in each. */
+.landing__steps-credit {
+  display: none;
+  font-size: 0.8rem;
+  color: var(--landing-muted);
 }
 
-.landing__step-text p {
-  margin: 0;
-  color: var(--color-muted);
-  line-height: 1.55;
+.landing__highlights {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.25rem;
 }
 
-/* "Works everywhere" callout: text + a desktop/mobile composite image. */
-.landing__everywhere {
-  display: grid;
+.landing__highlight {
+  overflow: hidden;
+  border: 1px solid var(--color-border);
+  border-radius: 14px;
+  background: var(--color-surface);
+}
+
+.landing__highlight .landing__shot {
+  border-width: 0 0 1px;
+  border-radius: 0;
+}
+
+.landing__highlight-text {
+  padding: var(--space-4) 1.1rem 1.1rem;
+}
+
+.landing__highlight-text h3 {
+  font-size: 1.3rem;
+  line-height: 1.25;
+}
+
+.landing__section .landing__highlight-text p {
+  margin-top: var(--space-1);
+  color: var(--landing-muted);
+}
+
+.landing__also-title {
+  margin: 2.5rem 0 0.9rem;
+  font-size: 1.375rem;
+}
+
+.landing__also {
   grid-template-columns: 1fr 1fr;
-  gap: var(--space-5);
+  gap: 0 2.25rem;
+}
+
+.landing__also li {
+  position: relative;
+  padding: 0.6rem 0 0.6rem 1.75rem;
+  border-top: 1px solid var(--color-accent-border);
+}
+
+/* A green tick. */
+.landing__also li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: 0.9rem;
+  width: 7px;
+  height: 12px;
+  border: solid var(--color-success);
+  border-width: 0 2.5px 2.5px 0;
+  transform: rotate(42deg);
+}
+
+.landing__garmin {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 2rem;
   align-items: center;
 }
 
-.landing__everywhere .landing__section-title {
-  text-align: left;
+.landing__garmin .landing__section-title {
   margin-bottom: var(--space-3);
 }
 
-.landing__everywhere-text p {
-  margin: 0;
-  font-size: 1.05rem;
-  line-height: 1.55;
-  color: var(--color-muted);
-}
-
-.landing__everywhere-shot {
+.landing__watch {
+  display: block;
   width: 100%;
   height: auto;
-  border-radius: var(--radius-3);
-}
-
-/* Feature grid. */
-.landing__features {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: var(--space-4);
-}
-
-.landing__feature {
-  padding: var(--space-4);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-3);
-  background: var(--color-surface-alt);
-}
-
-.landing__feature-title {
-  margin: 0 0 var(--space-2);
-  font-size: 1.05rem;
-  color: var(--color-accent-strong);
-}
-
-.landing__feature p {
-  margin: 0;
-  color: var(--color-muted);
-  line-height: 1.5;
-  font-size: 0.95rem;
 }
 
 /* On a line of its own, so it needs the full touch height. */
-.landing__feature-link {
+.landing__store-link {
   display: inline-flex;
   align-items: center;
   min-height: var(--tap-min);
-  color: var(--color-accent-strong);
-  font-size: 0.95rem;
-  font-weight: 600;
-}
-
-/* Coverage note under the hero CTAs. */
-.landing__coverage-note {
-  margin: var(--space-4) 0 0;
-  font-size: 0.9rem;
-  color: var(--color-muted);
-}
-
-.landing__coverage-note a {
+  margin-top: var(--space-2);
   color: var(--color-accent-strong);
   font-weight: 600;
 }
 
-/* "Where it works today" section. */
-.landing__coverage {
-  text-align: center;
-}
-
-.landing__coverage-text {
-  max-width: 620px;
-  margin: 0 auto var(--space-4);
-  font-size: 1.05rem;
-  line-height: 1.55;
-  color: var(--color-muted);
+/* Both are white: one distance between them. */
+.landing__garmin + .landing__section {
+  padding-top: 0;
 }
 
 /* Coverage map + region request (FR-R1–R3). */
+.landing__section .landing__coverage-text {
+  margin-bottom: 1.25rem;
+}
+
+/* About as high as the map with its form, which load later: what is below stays
+   in its place, also when someone comes back to it. */
 .landing__coverage-map {
-  max-width: 1040px;
-  margin: 0 auto;
-  text-align: left;
+  min-height: 900px;
 }
 
 .coverage-map {
@@ -3675,38 +3780,40 @@ button.danger:hover:not(:disabled) {
   background: var(--color-hover);
 }
 
-.landing__finalcta {
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: var(--space-6) var(--space-5);
-  border-top: 1px solid var(--color-border);
+.landing__end {
+  background: var(--color-accent);
+  color: #fff;
   text-align: center;
+}
+
+.landing__end :focus-visible {
+  outline-color: #fff;
+  outline-offset: 3px;
 }
 
 .landing__footer {
-  padding: var(--space-5);
-  border-top: 1px solid var(--color-border);
+  padding: 1.75rem var(--space-4);
   text-align: center;
-  font-size: 0.85rem;
-  color: var(--color-muted);
+  font-size: 0.95rem;
+  color: var(--landing-muted);
 }
 
 .landing__footer p {
-  margin: 0 0 var(--space-2);
+  max-width: 680px;
+  margin: 0 auto var(--space-2);
 }
 
 .landing__footer a {
-  color: inherit;
-}
-
-.landing__footer-note {
-  font-size: 0.8rem;
+  color: var(--color-accent-strong);
 }
 
 @media (max-width: 768px) {
+  .landing {
+    --landing-side: var(--space-4);
+  }
+
   /* Tighten the top bar so the brand + nav fit one line without wrapping. */
   .landing__topbar {
-    padding: var(--space-3) var(--space-4);
     gap: var(--space-2);
   }
 
@@ -3723,52 +3830,107 @@ button.danger:hover:not(:disabled) {
     font-size: 0.9rem;
   }
 
-  /* Hero CTAs go full-width and stack so the buttons read as a clear column. */
+  .landing__section {
+    padding-block: 2.1rem;
+  }
+
+  .landing__hero,
+  .landing__highlights,
+  .landing__garmin,
+  .landing__also {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* One picture, and "Sign in" only in the top bar. */
   .landing__hero {
-    padding: var(--space-5) var(--space-4);
-  }
-
-  .landing__hero-lede {
-    font-size: 1.05rem;
-  }
-
-  .landing__hero-actions {
-    flex-direction: column;
-    gap: var(--space-3);
+    gap: var(--space-5);
+    padding-top: 1.75rem;
   }
 
   .landing__hero-actions .landing__cta--lg {
     width: 100%;
+    font-size: 1.05rem;
   }
 
-  .landing__section,
-  .landing__finalcta {
-    padding: var(--space-5) var(--space-4);
+  .landing__hero-actions .landing__signin,
+  .landing__hero-phone {
+    display: none;
   }
 
-  /* Stack each step's screenshot above its text; keep image first. */
-  .landing__step,
-  .landing__everywhere {
-    grid-template-columns: 1fr;
+  .landing__hero-pictures {
+    padding: 0;
   }
 
-  .landing__step:nth-child(even) .landing__step-shot {
-    order: 0;
+  .landing__shot--hero {
+    aspect-ratio: 720 / 628;
   }
 
-  .landing__everywhere .landing__section-title {
-    text-align: center;
+  /* A small square picture beside each step's text. */
+  .landing__steps {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.4rem;
+  }
+
+  .landing__step {
+    display: grid;
+    grid-template-columns: 120px minmax(0, 1fr);
+    gap: var(--space-4);
+    align-items: start;
+  }
+
+  .landing__shot--step {
+    aspect-ratio: 1;
+  }
+
+  .landing__step .landing__credit {
+    display: none;
+  }
+
+  .landing__steps-credit {
+    display: block;
+  }
+
+  .landing__section .landing__steps-credit {
+    margin-top: var(--space-3);
+  }
+
+  .landing__section .landing__step-title {
+    margin-top: 0;
+  }
+
+  .landing__highlights,
+  .landing__garmin {
+    gap: var(--space-4);
   }
 }
 
-/* Very narrow phones: drop the brand wordmark to keep the nav on one line. */
-@media (max-width: 380px) {
+/* Phones: a smaller top bar, so that it stays on one line. With a wide font the
+   name is cut off, not the buttons. */
+@media (max-width: 430px) {
   .landing__brand {
+    min-width: 0;
     font-size: 0.9rem;
+  }
+
+  .landing__brand-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .landing__nav {
     gap: var(--space-1);
+  }
+
+  .landing__topbar .landing__signin,
+  .landing__topbar .landing__cta {
+    font-size: 0.85rem;
+  }
+}
+
+/* Very narrow phones: only the mark, without the name. */
+@media (max-width: 350px) {
+  .landing__brand-name {
+    display: none;
   }
 }
 
