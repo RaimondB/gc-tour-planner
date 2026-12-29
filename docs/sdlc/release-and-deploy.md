@@ -179,6 +179,7 @@ Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architect
 - TLS is terminated at the Cloudflare edge (the tunnel origin is plain HTTP on the internal network); no on-box cert. Authentication is the app's own session/OAuth, with Cloudflare Access in front per [ADR-0015](../adr/0015-isolated-network-dedicated-cloudflare-tunnel.md) / its staged removal in [ADR-0023](../adr/0023-staged-cloudflare-access-tunnel-removal.md).
 - Backups on `pgdata`, `osrm-data`, and `gctp-uploads` (not yet automated). Losing `gctp-uploads` is not catastrophic — the parsed cache data lives in Postgres — but it removes the ability to re-run `POST /admin/uploads/:id/reprocess` against historical uploads, so users would have to re-upload their PQs to back-fill any new parsed field.
 - `VITE_GARMIN_APP_URL` in `infra/.env`: its own [link to the Garmin app](#the-link-to-the-garmin-app).
+- `VITE_SITE_URL` in `infra/.env`: its own address, for [the picture with a shared link](#the-picture-with-a-shared-link).
 - Per-host resource limits (CPU/mem) via `mem_limit` in compose for the API and web services.
 
 ### The link to the Garmin app
@@ -196,6 +197,15 @@ Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architect
 - **On UAT,** set it before `pnpm uat deploy`, which builds the web app. A value changed later comes with the next commit that is deployed: `pnpm uat deploy` does nothing for the commit that UAT already runs. Don't build `web` by hand there: that builds the code of the main folder, and `pnpm uat` then no longer knows which version runs.
 - **On prod,** also to change it later (such as `soon` to the link), the web app has to be built again, from the same code. In `infra/`, run `docker compose build web`, then `docker compose up -d --no-deps web`. The site is away for a few seconds.
 - **Check:** look at the Garmin section on the welcome page, and open the link once if there is one. A mistyped `soon` would show up there as a link. Who visited the site before, in a browser or the installed app, sees the change after accepting the update message.
+
+### The picture with a shared link
+
+`VITE_SITE_URL` in `infra/.env` is the site's own address, as people type it: `https://<app-host>`. Chat apps and other sites need it to show the picture with a link to the site ([FR-W10](../requirements/web-app.md)). It is optional: without it they show only the title and description. Never commit a real one.
+
+- **A wrong value** without `https://` or `http://` stops the build, so the running site stays as it is. A path after the address is left out.
+- **When it takes effect:** like the link to the Garmin app, it is built into the web app. So set it before the upgrade, or build the web app again as described there.
+- **Who can see the picture:** other sites fetch it without signing in. Where a login stands in front of the whole site, as Cloudflare Access can, they see nothing of the page, so the setting does nothing there.
+- **Check:** `curl -s https://<app-host>/welcome | grep og:image` shows the picture's address, and that address opens the picture. Then send yourself a link in a chat app. Chat apps keep what they saw before, some for days: a new `?` with any text behind the address makes them look again.
 
 ## Which ports are open
 

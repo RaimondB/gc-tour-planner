@@ -3,11 +3,12 @@
 
 // @vitest-environment node
 
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ACCOUNT_CACHES } from "./local-data.js";
 import {
   NAVIGATE_FALLBACK_DENYLIST,
+  PRECACHE_FILES,
   SHARE_TARGET,
   SHARE_TARGET_SW,
 } from "./pwa-config.js";
@@ -76,9 +77,39 @@ const VITE = readFileSync(
   "utf8",
 );
 
-it("the app is stored with the symbols of the saved map, a picture and a json (FR-W9)", () => {
-  const types = /globPatterns: \["\*\*\/\*\.\{(.*)\}"\]/.exec(VITE)?.[1];
-  expect(types?.split(",")).toEqual(expect.arrayContaining(["png", "json"]));
+describe("the files that every browser and installed app downloads up front", () => {
+  const types = /^\*\*\/\*\.\{(.*)\}$/.exec(PRECACHE_FILES)![1]!.split(",");
+  const pictures = ["src", "public"].flatMap((folder) =>
+    (
+      readdirSync(new URL(`../../${folder}`, import.meta.url), {
+        recursive: true,
+      }) as string[]
+    )
+      .map((file) => `${folder}/${file.replaceAll("\\", "/")}`)
+      .filter((file) => /\.(png|webp|jpe?g|gif|avif|ico)$/.test(file)),
+  );
+  const isStored = (file: string) => types.includes(file.split(".").pop()!);
+  const ofWelcomePage = (file: string) =>
+    file.startsWith("src/features/landing/pictures/");
+
+  it("are the ones of this list", () => {
+    expect(VITE).toContain("globPatterns: [PRECACHE_FILES]");
+  });
+
+  it("have the symbols of the saved map, a picture and a json (FR-W9)", () => {
+    expect(types).toEqual(expect.arrayContaining(["png", "json"]));
+  });
+
+  it("don't have the pictures of the welcome page", () => {
+    expect(pictures.filter(ofWelcomePage)).not.toEqual([]);
+    expect(pictures.filter(ofWelcomePage).filter(isStored)).toEqual([]);
+  });
+
+  it("have every other picture: another type would be missing offline", () => {
+    expect(
+      pictures.filter((file) => !ofWelcomePage(file) && !isStored(file)),
+    ).toEqual([]);
+  });
 });
 
 describe("saved-tour reads in the service worker", () => {

@@ -24,6 +24,11 @@ interface ImportMetaEnv {
    */
   readonly VITE_GARMIN_APP_URL?: string;
   /**
+   * The site's own address, for the picture with a shared link. Unset: no
+   * picture. Read by vite.config.ts; see lib/link-preview.ts.
+   */
+  readonly VITE_SITE_URL?: string;
+  /**
    * When set (e2e/dev only), injects test helpers under `window.__gctp` — e.g.
    * the live MapLibre map for Playwright assertions. Unset in normal builds, so
    * the helper code tree-shakes away. See src/lib/test-helpers.ts.

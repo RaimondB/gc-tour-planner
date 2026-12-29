@@ -18,6 +18,14 @@ export const HERO = {
   note: "Free and open source, on your phone and computer.",
 };
 
+/** Shown with a shared link and by search engines; the title is in `lib/app-identity.ts`. */
+export const LINK_PREVIEW = {
+  description:
+    "Import your caches from geocaching.com and get a round trip from a parking spot. For your phone and computer.",
+  pictureAlt:
+    "A planned walk on a map, past 11 numbered caches and back to the parking spot.",
+};
+
 export interface Step {
   readonly title: string;
   readonly text: string;

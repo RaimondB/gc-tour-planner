@@ -1,7 +1,8 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// Makes the eight pictures of the welcome page again, from the real planner:
+// Makes the pictures of the welcome page again, eight for the page and one for
+// a shared link, from the real planner:
 //
 //   pnpm --filter @gctp/web shoot:welcome [folder]
 //
@@ -239,10 +240,10 @@ async function frame(page, area, points = WALK) {
 }
 
 /**
- * Keep a part of the screen as webp, `width` pixels wide, as sharp as fits in
- * `maxKb`. Chromium converts it, so no image library is needed.
+ * Keep a part of the screen, `width` pixels wide, as sharp as fits in `maxKb`.
+ * Chromium converts it, so no image library is needed.
  */
-async function shoot(page, name, clip, width = 720, maxKb = 70) {
+async function shoot(page, name, clip, width = 720, maxKb = 70, type = "webp") {
   await page.waitForFunction(() => {
     const map = window.__gctp?.map;
     return map?.loaded() && map.areTilesLoaded() && !map.isMoving();
@@ -255,7 +256,7 @@ async function shoot(page, name, clip, width = 720, maxKb = 70) {
 
   const converter = await page.context().newPage();
   const { data, height } = await converter.evaluate(
-    async ([png, width, maxBytes]) => {
+    async ([png, width, maxBytes, type]) => {
       const img = new Image();
       img.src = `data:image/png;base64,${png}`;
       await img.decode();
@@ -266,17 +267,17 @@ async function shoot(page, name, clip, width = 720, maxKb = 70) {
       draw.imageSmoothingQuality = "high";
       draw.drawImage(img, 0, 0, canvas.width, canvas.height);
       for (let quality = 0.86; quality > 0.3; quality -= 0.04) {
-        const data = canvas.toDataURL("image/webp", quality).split(",")[1];
+        const data = canvas.toDataURL(`image/${type}`, quality).split(",")[1];
         if ((data.length * 3) / 4 < maxBytes)
           return { data, height: canvas.height };
       }
       throw new Error("Too large, also at the lowest quality");
     },
-    [png.toString("base64"), width, maxKb * 1024],
+    [png.toString("base64"), width, maxKb * 1024, type],
   );
   await converter.close();
   const file = Buffer.from(data, "base64");
-  pictures.set(name, file);
+  pictures.set(`${name}.${type === "jpeg" ? "jpg" : type}`, file);
   console.log(
     `${name}: ${width} × ${height}, ${Math.round(file.length / 1024)} KB`,
   );
@@ -344,7 +345,32 @@ async function onComputer(browser, user) {
     1280,
     110,
   );
+  await forSharedLink(page);
   await page.context().close();
+}
+
+/**
+ * The walk on the map alone, with the map's credit: other sites show it small.
+ * jpeg, because not all of them read webp; under 300 KB, because some skip more.
+ */
+async function forSharedLink(page) {
+  await page.addStyleTag({
+    content: `
+      .app-main * { visibility: hidden !important; }
+      .maplibregl-canvas, .maplibregl-ctrl-attrib, .maplibregl-ctrl-attrib * {
+        visibility: visible !important;
+      }`,
+  });
+  const map = await page.locator(".maplibregl-canvas").boundingBox();
+  const height = (map.width * 630) / 1200;
+  const clip = { ...map, y: map.y + map.height - height, height };
+  await frame(page, {
+    x: clip.x + 60,
+    y: clip.y + 70,
+    width: clip.width - 120,
+    height: height - 115,
+  });
+  await shoot(page, "share", clip, 1200, 290, "jpeg");
 }
 
 async function onPhone(browser, user) {
@@ -459,8 +485,7 @@ try {
     await browser.close();
   }
   await mkdir(OUT, { recursive: true });
-  for (const [name, file] of pictures)
-    await writeFile(`${OUT}/${name}.webp`, file);
+  for (const [name, file] of pictures) await writeFile(`${OUT}/${name}`, file);
   console.log(`Now look at every picture in ${OUT}`);
 } finally {
   await call("POST", "/privacy/delete-account", login);

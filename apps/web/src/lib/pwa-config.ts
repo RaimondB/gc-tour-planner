@@ -18,6 +18,15 @@ export const NAVIGATE_FALLBACK_DENYLIST: RegExp[] = [
   /^\/share-target(\/|$)/,
 ];
 
+/**
+ * The built files that every browser and installed app downloads up front, to
+ * work offline. png and json: also the saved map's symbols
+ * (`public/map-symbols`). Not webp and jpg: those are the welcome page's
+ * pictures, 500 KB that someone who has the app doesn't need. Offline that page
+ * shows their descriptions.
+ */
+export const PRECACHE_FILES = "**/*.{js,css,html,svg,png,ico,woff2,json}";
+
 /** Loaded into the generated SW via `workbox.importScripts`. */
 export const SHARE_TARGET_SW = "/share-target-sw.js";
 
