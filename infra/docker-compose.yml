@@ -464,6 +464,9 @@ services:
         # name suffix + badged icons so an installed UAT PWA is distinguishable
         # from prod. Prod's untracked .env sets this to "production".
         VITE_APP_ENV: ${VITE_APP_ENV:-uat}
+        # The Garmin app's page in the Connect IQ Store (FR-D1). Unset = the
+        # site shows no store link.
+        VITE_GARMIN_APP_URL: ${VITE_GARMIN_APP_URL:-}
     environment:
       # Request/error logs are deleted after this many days (ADR-0045) — the
       # SAME variable and default the api publishes on the /privacy page.

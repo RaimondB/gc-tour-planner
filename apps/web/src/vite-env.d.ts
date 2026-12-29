@@ -18,6 +18,11 @@ interface ImportMetaEnv {
    */
   readonly VITE_APP_ENV?: string;
   /**
+   * The Garmin app's page in the Connect IQ Store. Unset: the site shows no
+   * store link. See lib/garmin-app.ts.
+   */
+  readonly VITE_GARMIN_APP_URL?: string;
+  /**
    * When set (e2e/dev only), injects test helpers under `window.__gctp` — e.g.
    * the live MapLibre map for Playwright assertions. Unset in normal builds, so
    * the helper code tree-shakes away. See src/lib/test-helpers.ts.

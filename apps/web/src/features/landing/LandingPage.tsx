@@ -5,6 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type JSX } from "react";
 import { Link } from "@tanstack/react-router";
 import { Logo } from "../shell/Logo.js";
 import { analyticsEnabled } from "../../lib/cloudflare-analytics.js";
+import { GARMIN_APP_URL } from "../../lib/garmin-app.js";
 
 const REPO_URL = "https://github.com/RaimondB/gc-tour-planner";
 
@@ -46,7 +47,11 @@ const STEPS: readonly Step[] = [
  * actually does: when a PR changes what users can do, update this list in the
  * same PR (docs-policy.md / PR checklist / CLAUDE.md "marketing page parity").
  */
-const FEATURES: readonly { title: string; body: string }[] = [
+const FEATURES: readonly {
+  title: string;
+  body: string;
+  link?: { text: string; href: string } | null;
+}[] = [
   {
     title: "GPX import, kept private",
     body: "Bring your own Groundspeak Pocket Queries: drop the PQ zip as it downloads, or on Android share it straight to the app. Uploaded caches are isolated per user — visible only to you. When the caches or Adventure Labs in the area you're planning are getting old, the planner says so and lets you update them in a tap or two, and a data-age map shows where your caches need a fresh Pocket Query. Caches your newer Pocket Queries of an area no longer include — most likely archived — are cleaned up, or kept and flagged when one of your tours holds them.",
@@ -106,6 +111,9 @@ const FEATURES: readonly { title: string; body: string }[] = [
   {
     title: "Tours on your Garmin",
     body: "Pair the GCTP app on a Garmin watch or handheld once: the tours you haven't walked yet wait on it as native courses and start even without a phone connection. A watch alerts you at every cache. On a GPS handheld the tour's caches also appear as real geocaches, with their type, size, difficulty and hint. Finish the walk and it's back in GCTP within minutes, finds and all.",
+    link: GARMIN_APP_URL
+      ? { text: "Get the app in the Connect IQ Store ↗", href: GARMIN_APP_URL }
+      : null,
   },
 ];
 
@@ -217,6 +225,16 @@ export function LandingPage(): JSX.Element {
               <li key={f.title} className="landing__feature">
                 <h3 className="landing__feature-title">{f.title}</h3>
                 <p>{f.body}</p>
+                {f.link && (
+                  <a
+                    className="landing__feature-link"
+                    href={f.link.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {f.link.text}
+                  </a>
+                )}
               </li>
             ))}
           </ul>

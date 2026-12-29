@@ -9,6 +9,7 @@ import {
   listDevices,
   revokeDevice,
 } from "../../lib/api.js";
+import { GARMIN_APP_URL } from "../../lib/garmin-app.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 
 export const DEVICES_KEY = ["devices"] as const;
@@ -77,6 +78,15 @@ export function DevicesSection(): JSX.Element {
         after an activity, asks GCTP to fetch the walk from Garmin Connect —
         both can be switched off in the app's Settings.
       </p>
+      {GARMIN_APP_URL && (
+        <p className="auth-card__subtitle">
+          No app on your device yet?{" "}
+          <a href={GARMIN_APP_URL} target="_blank" rel="noopener noreferrer">
+            <strong>Get it in the Connect IQ Store ↗</strong>
+          </a>{" "}
+          on your phone.
+        </p>
+      )}
 
       <form onSubmit={onSubmit} noValidate>
         {paired && (

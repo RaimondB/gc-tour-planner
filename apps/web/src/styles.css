@@ -3514,6 +3514,16 @@ button.danger:hover:not(:disabled) {
   font-size: 0.95rem;
 }
 
+/* On a line of its own, so it needs the full touch height. */
+.landing__feature-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--tap-min);
+  color: var(--color-accent-strong);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
 /* Coverage note under the hero CTAs. */
 .landing__coverage-note {
   margin: var(--space-4) 0 0;
