@@ -86,9 +86,9 @@ refused connections from GitHub runners on most attempts, even with retries.
   one component (e.g. a map layer). No OSM downloads, no data cache,
   deterministic routes. A run is install + build + Chromium + suite, in parallel
   with `build`.
-- **What it costs:** a wait of about 7 minutes per push (estimate of
-  2026-12-29), on two machines, also for a PR that can't affect the app, such as
-  one to a separate tool. A failure outside the affected specs is found only
+- **What it costs:** a wait of about 7 minutes per push (two runs on 2026-12-29:
+  7m35s and 6m51s), on two machines, also for a PR that can't affect the app,
+  such as one to a separate tool. A failure outside the affected specs is found only
   after the push, and then costs a second run. The merge now depends on GitHub's
   runners.
 - **No full run on real routes is required any more.** What only real roads show

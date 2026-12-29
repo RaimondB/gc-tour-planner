@@ -126,7 +126,7 @@ For the actual user flow: GPX upload → filter → plan → save.
 
 The [`e2e` workflow](../../.github/workflows/e2e.yml) runs all browser tests on every push to a PR that changes at least one file that isn't Markdown. It uses a fresh PostGIS and Valkey and a **fake OSRM** (`infra/ci/fake-osrm.mjs`: straight lines, OSRM's wire format, [ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)). A newer push cancels the running jobs.
 
-- **Two parts, two browsers each.** The jobs `browser-tests (1)` and `browser-tests (2)` each run about half of the tests on a machine of their own. Playwright divides the spec files, so every test runs in exactly one part and a new spec needs no change in the workflow. The tests of one file stay together, in order.
+- **Two parts, two browsers each.** The jobs `browser-tests (1)` and `browser-tests (2)` each run about half of the tests on a machine of their own. Playwright divides the spec files, so every test runs in exactly one part and a new spec needs no change in the workflow. The tests of one file stay together, in order. A run takes about 7 minutes (measured in two runs, December 2026).
 - **`e2e` is the result of both parts:** a last job, green only when every part passed. A part that failed, was cancelled or didn't run makes it red.
 - **What a failed part leaves behind:** traces, report and logs, as `e2e-results-part-<part>-attempt-<n>` on the run's page.
 - **`pnpm land` refuses without a green run,** unless the PR changes only Markdown.
