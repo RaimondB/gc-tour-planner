@@ -178,7 +178,18 @@ Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architect
 - `VITE_APP_ENV=production` in `infra/.env`: the app's name and icons, without the UAT badge ([ADR-0031](../adr/0031-per-environment-app-identity-and-icon-split.md)).
 - TLS is terminated at the Cloudflare edge (the tunnel origin is plain HTTP on the internal network); no on-box cert. Authentication is the app's own session/OAuth, with Cloudflare Access in front per [ADR-0015](../adr/0015-isolated-network-dedicated-cloudflare-tunnel.md) / its staged removal in [ADR-0023](../adr/0023-staged-cloudflare-access-tunnel-removal.md).
 - Backups on `pgdata`, `osrm-data`, and `gctp-uploads` (not yet automated). Losing `gctp-uploads` is not catastrophic — the parsed cache data lives in Postgres — but it removes the ability to re-run `POST /admin/uploads/:id/reprocess` against historical uploads, so users would have to re-upload their PQs to back-fill any new parsed field.
+- `VITE_GARMIN_APP_URL` in `infra/.env`: its own [link to the Garmin app](#the-link-to-the-garmin-app).
 - Per-host resource limits (CPU/mem) via `mem_limit` in compose for the API and web services.
+
+### The link to the Garmin app
+
+`VITE_GARMIN_APP_URL` in `infra/.env` is the app's page in the Connect IQ Store ([FR-D1.7](../requirements/devices.md)). It is optional: without it the site shows no store link. Never commit a real one.
+
+- **The form** is `https://apps.garmin.com/en-US/apps/<id>`. Garmin's developer site shows its own address for an app, which the phone app doesn't open: use the `<id>` from it in this form.
+- **When:** only once the app can be opened in the store. A new app isn't there until Garmin has approved it. A beta app is a separate app with its own `<id>`, and Garmin shows its page only to the developer's own account.
+- **On UAT,** set it before `pnpm uat deploy`, which builds the web app.
+- **On prod, or to change it later:** the web app has to be built again, from the same code. In `infra/`, run `docker compose build web`, then `docker compose up -d --no-deps web`. The site is away for a few seconds.
+- **Check:** open the link once on the welcome page. An installed app shows the new link after the user accepts the update message.
 
 ## Which ports are open
 
