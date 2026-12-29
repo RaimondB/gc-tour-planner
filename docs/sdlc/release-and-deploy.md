@@ -187,9 +187,9 @@ Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architect
 
 - **The form** is `https://apps.garmin.com/en-US/apps/<id>`. Garmin's developer site shows its own address for an app, which the phone app doesn't open: use the `<id>` from it in this form.
 - **When:** only once the app can be opened in the store. A new app isn't there until Garmin has approved it. A beta app is a separate app with its own `<id>`, and Garmin shows its page only to the developer's own account.
-- **On UAT,** set it before `pnpm uat deploy`, which builds the web app.
-- **On prod, or to change it later:** the web app has to be built again, from the same code. In `infra/`, run `docker compose build web`, then `docker compose up -d --no-deps web`. The site is away for a few seconds.
-- **Check:** open the link once on the welcome page. An installed app shows the new link after the user accepts the update message.
+- **On UAT,** set it before `pnpm uat deploy`, which builds the web app. A link changed later comes with the next commit that is deployed: `pnpm uat deploy` does nothing for the commit that UAT already runs. Don't build `web` by hand there: that builds the code of the main folder, and `pnpm uat` then no longer knows which version runs.
+- **On prod,** also to change it later, the web app has to be built again, from the same code. In `infra/`, run `docker compose build web`, then `docker compose up -d --no-deps web`. The site is away for a few seconds.
+- **Check:** open the link once on the welcome page. Who visited the site before, in a browser or the installed app, sees the new link after accepting the update message.
 
 ## Which ports are open
 
