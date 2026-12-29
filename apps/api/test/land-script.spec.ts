@@ -7,7 +7,7 @@
 // scripts/land.mjs with a stand-in for gh that keeps GitHub's state in a file
 // and refuses calls it doesn't know.
 
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import {
   cpSync,
   existsSync,
@@ -471,9 +471,53 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
       '    paths-ignore: ["**/*.md"]',
       "  workflow_dispatch:",
     ]);
-    // The name land.mjs asks for: the job has no other name, and no condition.
-    expect(workflow).toMatch(/^jobs:\n  e2e:\n/m);
-    expect(workflow).not.toMatch(/^    (name|if|strategy):/m);
+  });
+
+  // The check land.mjs asks for is a job of its own, after the parts that run the
+  // tests. It must be there whatever happened to them, and green only when all of
+  // them passed.
+  it("gives e2e its result from every part of the browser tests", () => {
+    const workflow = readFileSync(
+      join(repo, ".github/workflows/e2e.yml"),
+      "utf8",
+    );
+    const [parts = "", last = "", ...more] = workflow
+      .slice(workflow.search(/^jobs:$/m))
+      .split(/^(?=  [\w-]+:$)/m)
+      .slice(1);
+    expect(more).toEqual([]);
+    expect(parts).toMatch(/^  browser-tests:\n/);
+    // Either would let a part that didn't run or failed count as passed.
+    expect(parts).not.toMatch(/^    (name|if):/m);
+    expect(parts).not.toContain("continue-on-error");
+    // Together they run every test: parts 1 to n, each its own share of n.
+    const numbers =
+      /^      matrix:\n {8}part: \[(.*)\]\n(?! {8})/m.exec(parts)?.[1] ?? "";
+    const n = numbers.split(",").length;
+    expect(numbers).toBe(Array.from({ length: n }, (_, i) => i + 1).join(", "));
+    // A step of only this line, so without a condition.
+    expect(parts.match(/^.*test:e2e.*\n.*\n/gm)).toEqual([
+      "      - run: pnpm --filter @gctp/web test:e2e --shard=${{ matrix.part }}/${{ strategy.job-total }}\n\n",
+    ]);
+
+    expect(last.match(/\bif:/g)).toHaveLength(1);
+    expect(last.split("\n").slice(0, 3)).toEqual([
+      "  e2e:",
+      "    needs: browser-tests",
+      "    if: always()",
+    ]);
+    expect(last).not.toMatch(/^    (name|strategy):/m);
+    expect(last).not.toContain("continue-on-error");
+    expect(last).toContain("RESULT: ${{ needs.browser-tests.result }}\n");
+    const script = /^        run: \|\n((?: {10}.*\n)+)/m.exec(last)?.[1] ?? "";
+    // As GitHub runs it, with every result a job can have.
+    const passes = (RESULT: string) =>
+      spawnSync("bash", ["-e", "-c", script], {
+        env: { ...process.env, RESULT },
+      }).status === 0;
+    expect(
+      ["success", "failure", "cancelled", "skipped", ""].filter(passes),
+    ).toEqual(["success"]);
   });
 
   it.each([
