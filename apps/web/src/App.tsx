@@ -43,11 +43,13 @@ import {
   TourFindStatus,
 } from "./features/tours/TourCacheNotice.js";
 import { storeTourImage } from "./features/tours/tour-image.js";
+import { SavedMapControl } from "./features/saved-map/SavedMapControl.js";
+import { SavedMapLayer } from "./features/saved-map/SavedMapLayer.js";
 import { unavailableById } from "./features/tours/unavailable-caches.js";
 import { useFoundSource } from "./features/auth/use-profile.js";
 import { useFinds } from "./features/finds/FindsProvider.js";
 import { NotSentNote } from "./features/finds/NotSentNote.js";
-import { withFinds } from "./features/finds/with-finds.js";
+import { withFinds } from "./lib/with-finds.js";
 import type { ActivityDetail } from "@gctp/shared/activities";
 import { ImportWalkDialog } from "./features/activities/ImportWalkDialog.js";
 import { TourWalks } from "./features/activities/TourWalks.js";
@@ -61,6 +63,7 @@ import {
   type Ring,
 } from "./features/planning/drawn-area.js";
 import { downloadGpx } from "./lib/gpx-download.js";
+import { CACHES_KEY, cachesChanged } from "./lib/refresh.js";
 import { suggestTourName, tourFilename } from "./lib/tour-filename.js";
 import { formatMinutes, walkingMinutes } from "./lib/duration.js";
 import {
@@ -520,8 +523,8 @@ export default function App(): JSX.Element {
 
   // FR-I15: pull nearby Adventure Lab stages into the chosen cluster. The server
   // does a small Lab2Gpx fetch around the cluster + returns the expanded id set;
-  // we splice it back into that candidate and refresh the caches query so the
-  // new stages render on the map before the user plans.
+  // we splice it back into that candidate and refresh the caches so the new
+  // stages render on the map before the user plans.
   const augmentMutation = useMutation({
     mutationFn: async (cluster: ClusterCandidate) =>
       augmentClusterLabs({
@@ -532,7 +535,7 @@ export default function App(): JSX.Element {
       // The grown cluster is covered again, so the search circle expands to
       // include the pulled-in stages once their coords load.
       growCluster(cluster.clusterId, res.cacheIds);
-      void queryClient.invalidateQueries({ queryKey: ["caches"] });
+      void cachesChanged(queryClient);
     },
   });
 
@@ -687,14 +690,12 @@ export default function App(): JSX.Element {
       () => (current ? shownRouteRef.current : null),
       { awaitNextIdle: true },
     ).then((stored) => {
-      if (!stored) return;
-      markPreviewCaptured(withoutPreviewId);
-      void queryClient.invalidateQueries({ queryKey: ["tours"] });
+      if (stored) markPreviewCaptured(withoutPreviewId);
     });
     return () => {
       current = false;
     };
-  }, [withoutPreviewId, withoutPreviewPlan, markPreviewCaptured, queryClient]);
+  }, [withoutPreviewId, withoutPreviewPlan, markPreviewCaptured]);
 
   // A fresh search (center/radius change) is a new exploration → leave the
   // opened tour. Compared by VALUE against the last search seen, starting from
@@ -787,7 +788,7 @@ export default function App(): JSX.Element {
   const debouncedCacheInput = useDebouncedValue(cacheQueryInput, 350);
 
   const cachesQuery = useQuery({
-    queryKey: ["caches", debouncedCacheInput],
+    queryKey: [...CACHES_KEY, debouncedCacheInput],
     queryFn: ({ signal }) => listCaches(debouncedCacheInput, signal),
     // Don't poll a dead network offline; keep the last-fetched caches on screen.
     enabled: online,
@@ -815,7 +816,7 @@ export default function App(): JSX.Element {
     [debouncedCacheInput, planSettings.distanceBudgetMeters],
   );
   const haloCachesQuery = useQuery({
-    queryKey: ["caches", haloCacheInput],
+    queryKey: [...CACHES_KEY, haloCacheInput],
     queryFn: ({ signal }) => listCaches(haloCacheInput, signal),
     enabled: clusters !== null && online,
     placeholderData: (prev) => prev,
@@ -830,7 +831,7 @@ export default function App(): JSX.Element {
     return { ...debouncedCacheInput, center, radiusM, excludeFound: true };
   }, [drawnArea, debouncedCacheInput]);
   const areaCachesQuery = useQuery({
-    queryKey: ["caches", areaCacheInput],
+    queryKey: [...CACHES_KEY, areaCacheInput],
     queryFn: ({ signal }) => listCaches(areaCacheInput!, signal),
     enabled: areaCacheInput !== null && online,
     placeholderData: (prev) => prev,
@@ -1210,7 +1211,7 @@ export default function App(): JSX.Element {
     [planResult, searchedCaches],
   );
   const planCachesQuery = useQuery({
-    queryKey: ["caches", "by-ids", missingPlanIds],
+    queryKey: [...CACHES_KEY, "by-ids", missingPlanIds],
     queryFn: ({ signal }) => listCachesByIds(missingPlanIds, signal),
     enabled: missingPlanIds.length > 0 && online,
   });
@@ -2122,6 +2123,12 @@ export default function App(): JSX.Element {
               </div>
             )}
           </div>
+          {viewingOpenedTour && openedDetail && (
+            <SavedMapControl
+              tourId={openedDetail.id}
+              plan={openedDetail.plan}
+            />
+          )}
 
           {saveFailed && (
             <p className="error" role="alert">
@@ -2650,6 +2657,9 @@ export default function App(): JSX.Element {
             onBasemapError={recheckConnectivity}
             online={online}
           >
+            {viewingOpenedTour && openedDetail && (
+              <SavedMapLayer tourId={openedDetail.id} />
+            )}
             <LanduseLayer params={params} />
             <DataAgeLayer enabled={showDataAge && !walkMode} />
             <DensityLayer

@@ -5,7 +5,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ActivityDetail, ResolvedOutcome } from "@gctp/shared/activities";
 import { listTourWalks } from "../../lib/api.js";
-import { tourWalksKey } from "./walk-format.js";
+import { tourWalksKey } from "../../lib/refresh.js";
 
 /** One visit of a cache on one of the opened tour's walks. */
 export interface CacheWalkVisit {

@@ -10,6 +10,7 @@ import {
   type DensityGridInput,
 } from "@gctp/shared/tours";
 import { fetchDensityGrid } from "../../lib/api.js";
+import { CACHES_KEY } from "../../lib/refresh.js";
 import {
   hexViewKey,
   useHexOverlay,
@@ -54,7 +55,7 @@ export function DensityLayer({
 }): null {
   const view = useHexView(DENSITY_MIN_ZOOM, densityResolutionForZoom);
   const query = useQuery({
-    queryKey: ["caches", "density-grid", hexViewKey(view), pool],
+    queryKey: [...CACHES_KEY, "density-grid", hexViewKey(view), pool],
     queryFn: ({ signal }) =>
       fetchDensityGrid(
         {

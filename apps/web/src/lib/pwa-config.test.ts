@@ -71,12 +71,17 @@ describe("Web Share Target (FR-I21)", () => {
   });
 });
 
-describe("saved-tour reads in the service worker", () => {
-  const VITE = readFileSync(
-    new URL("../../vite.config.ts", import.meta.url),
-    "utf8",
-  );
+const VITE = readFileSync(
+  new URL("../../vite.config.ts", import.meta.url),
+  "utf8",
+);
 
+it("the app is stored with the symbols of the saved map, a picture and a json (FR-W9)", () => {
+  const types = /globPatterns: \["\*\*\/\*\.\{(.*)\}"\]/.exec(VITE)?.[1];
+  expect(types?.split(",")).toEqual(expect.arrayContaining(["png", "json"]));
+});
+
+describe("saved-tour reads in the service worker", () => {
   it("are network-first: fresh online, the cached answer only offline", () => {
     // Stale-while-revalidate answered every list with the previous response:
     // after a deploy "walked 0×" (a field the old answer lacked), after a

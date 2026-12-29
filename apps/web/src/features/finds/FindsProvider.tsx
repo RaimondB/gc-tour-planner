@@ -6,13 +6,14 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type JSX,
   type ReactNode,
 } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { cachesChanged } from "../../lib/refresh.js";
+import { cachesChanged, findsChanged } from "../../lib/refresh.js";
 import { useAuth } from "../auth/AuthProvider.js";
 import { useFoundSource } from "../auth/use-profile.js";
 import { useOnline, useTimesBack } from "../shell/ConnectivityProvider.js";
@@ -49,8 +50,17 @@ export function FindsProvider({
   const { user } = useAuth();
   const userId = user?.id ?? null;
   const foundSource = useFoundSource();
+  // Counting official finds only (ADR-0057), a mark made here counts nowhere.
+  const marksCount = foundSource !== "official";
+  const marksCountRef = useRef(marksCount);
+  marksCountRef.current = marksCount;
   const [list] = useState(
-    () => new FindList((cacheId) => cachesChanged(queryClient, cacheId)),
+    () =>
+      new FindList((finds, someGone) =>
+        marksCountRef.current && !someGone
+          ? findsChanged(queryClient, finds)
+          : cachesChanged(queryClient, [...finds.keys()]),
+      ),
   );
   const { shown, notSent, notSaved, busy } = useSyncExternalStore(
     list.subscribe,
@@ -76,13 +86,12 @@ export function FindsProvider({
   }));
   const value = useMemo<Finds>(
     () => ({
-      // Counting official finds only (ADR-0057), a mark made here counts nowhere.
-      shown: foundSource === "official" ? EMPTY_FINDS.shown : shown,
+      shown: marksCount ? shown : EMPTY_FINDS.shown,
       notSent,
       notSaved,
       ...actions,
     }),
-    [actions, foundSource, shown, notSent, notSaved],
+    [actions, marksCount, shown, notSent, notSaved],
   );
   return (
     <FindsContext.Provider value={value}>{children}</FindsContext.Provider>

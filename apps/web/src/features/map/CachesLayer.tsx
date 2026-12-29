@@ -19,14 +19,20 @@ import {
   listCaches,
   type ListCachesParams,
 } from "../../lib/api.js";
-import { loadThroughRefreshes } from "../../lib/refresh.js";
+import {
+  cacheDetailKey,
+  CACHES_KEY,
+  cachesChanged,
+  loadThroughRefreshes,
+} from "../../lib/refresh.js";
 import type { TourCacheStatus } from "@gctp/shared/tours";
 import type { FoundSource } from "@gctp/shared/auth";
 import { useFinds } from "../finds/FindsProvider.js";
-import { withFinds } from "../finds/with-finds.js";
+import { withFinds } from "../../lib/with-finds.js";
 import { mergeCachesById } from "../planning/halo-caches.js";
 import { OVERLAP_PX } from "./pixel-cluster.js";
 import { collapseByProximity } from "./marker-collapse.js";
+import { drawChanges } from "./draw-changes.js";
 import { applyLayerOrder } from "./map-layers.js";
 import {
   TYPE_COLORS,
@@ -331,7 +337,7 @@ export function CachesLayer({
   // handlers below and ./pointer-drag.
   const downPointRef = useRef<{ x: number; y: number } | null>(null);
   const query = useQuery({
-    queryKey: ["caches", queryInput],
+    queryKey: [...CACHES_KEY, queryInput],
     queryFn: ({ signal }) => listCaches(queryInput, signal),
     placeholderData: (prev) => prev,
   });
@@ -354,27 +360,23 @@ export function CachesLayer({
     cachesRef.current = caches;
 
     // Parking waypoints (static; not zoom-dependent).
-    const parkingFeatures: GeoJSON.Feature<
-      GeoJSON.Point,
-      { cacheCode: string; cacheId: number }
-    >[] = [];
-    for (const c of caches) {
-      for (const [lng, lat] of c.parkingPoints) {
-        parkingFeatures.push({
+    drawChanges(
+      map,
+      PARKING_SOURCE,
+      caches.flatMap((c) =>
+        c.parkingPoints.map(([lng, lat], i) => ({
           type: "Feature",
+          id: `${c.id}/${i}`,
           geometry: { type: "Point", coordinates: [lng, lat] },
           properties: { cacheCode: c.code, cacheId: c.id },
-        });
-      }
-    }
-    upsertGeoJsonSource(map, PARKING_SOURCE, parkingFeatures);
+        })),
+      ),
+    );
     // The cache + collapsed-AL sources are (re)populated by renderCaches() below
     // — it recomputes the AL pixel-collapse for the current zoom. Seed them empty
     // so the layers can attach before the first render.
-    if (!map.getSource(CACHES_SOURCE))
-      upsertGeoJsonSource(map, CACHES_SOURCE, []);
-    if (!map.getSource(AL_ADVENTURES_SOURCE))
-      upsertGeoJsonSource(map, AL_ADVENTURES_SOURCE, []);
+    for (const source of [CACHES_SOURCE, AL_ADVENTURES_SOURCE])
+      if (!map.getSource(source)) drawChanges(map, source, []);
 
     if (!map.getLayer(CACHES_CIRCLE_LAYER)) {
       map.addLayer({
@@ -797,20 +799,22 @@ export function CachesLayer({
         { thresholdPx: OVERLAP_PX },
       );
       const hidden = new Set<number>();
-      const adventureFeatures: GeoJSON.Feature<
+      const adventureFeatures: (GeoJSON.Feature<
         GeoJSON.Point,
         AlAdventureProps
-      >[] = [];
+      > & { id: string })[] = [];
       for (const { members, center, count } of alGroups) {
         for (const m of members) hidden.add(m.id);
+        const memberIds = members.map((m) => m.id).join(",");
         adventureFeatures.push({
           type: "Feature",
+          id: memberIds,
           geometry: { type: "Point", coordinates: center },
           properties: {
             adventureId: members[0]!.adventureId ?? "",
             count,
             selected: members.some((m) => selectedCacheIds?.has(m.id)) ? 1 : 0,
-            memberIds: members.map((m) => m.id).join(","),
+            memberIds,
             color: TYPE_COLORS["Adventure Lab"],
             // Dim the whole collapsed adventure once every stage is found.
             foundByMe: members.every((m) => m.foundByMe) ? 1 : 0,
@@ -818,7 +822,7 @@ export function CachesLayer({
         });
       }
       const cachesFeatures = caches.map<
-        GeoJSON.Feature<GeoJSON.Point, CacheProps>
+        GeoJSON.Feature<GeoJSON.Point, CacheProps> & { id: number }
       >((c) => ({
         type: "Feature",
         id: c.id,
@@ -845,15 +849,16 @@ export function CachesLayer({
           inSavedTour: savedTourCacheIds?.has(c.id) ? 1 : 0,
         },
       }));
-      upsertGeoJsonSource(map, CACHES_SOURCE, cachesFeatures);
-      upsertGeoJsonSource(map, AL_ADVENTURES_SOURCE, adventureFeatures);
-      // Some MapLibre builds don't schedule a redraw after setData on an
+      drawChanges(map, CACHES_SOURCE, cachesFeatures);
+      drawChanges(map, AL_ADVENTURES_SOURCE, adventureFeatures);
+      // Some MapLibre builds don't schedule a redraw after new data on an
       // otherwise-idle map (the "caches only appear after I click" symptom).
       map.triggerRepaint();
     };
 
     renderCaches();
-    // Recompute the AL collapse after a zoom settles (cheap; AL subset only).
+    // Recompute the AL collapse after a zoom settles; only stages that joined or
+    // left a pin are drawn again.
     map.on("zoomend", renderCaches);
     return () => {
       map.off("zoomend", renderCaches);
@@ -1027,14 +1032,8 @@ export function CachesLayer({
                       const { cleared } = await clearSolvedCoordinates(id);
                       if (cleared) solved = false;
                       renderPopup();
-                      // The cache's location reverted — refetch so the marker
-                      // jumps back to the posted coord.
-                      void queryClient.invalidateQueries({
-                        queryKey: ["caches"],
-                      });
-                      void queryClient.invalidateQueries({
-                        queryKey: ["cache-detail", id],
-                      });
+                      // The marker jumps back to the posted coord.
+                      void cachesChanged(queryClient);
                     } catch (err) {
                       console.error("clear solved failed", err);
                     }
@@ -1048,7 +1047,7 @@ export function CachesLayer({
       const loadDetail = () => {
         detailState = "loading";
         void loadThroughRefreshes(queryClient, {
-          queryKey: ["cache-detail", id],
+          queryKey: cacheDetailKey(id),
           queryFn: () => fetchCacheDetail(id),
           gcTime: 60_000,
         })
@@ -1214,21 +1213,4 @@ export function CachesLayer({
   ]);
 
   return null;
-}
-
-function upsertGeoJsonSource(
-  map: maplibregl.Map,
-  id: string,
-  features: GeoJSON.Feature[],
-): void {
-  const collection: GeoJSON.FeatureCollection = {
-    type: "FeatureCollection",
-    features,
-  };
-  const existing = map.getSource(id);
-  if (existing && "setData" in existing) {
-    (existing as maplibregl.GeoJSONSource).setData(collection);
-    return;
-  }
-  map.addSource(id, { type: "geojson", data: collection });
 }

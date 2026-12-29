@@ -37,6 +37,7 @@ import {
   resolvePick,
 } from "../../lib/persistent-state.js";
 import { useQueryClient } from "@tanstack/react-query";
+import { PARKING_OPTIONS_KEY } from "../../lib/refresh.js";
 import { narrowRange, type SearchParams } from "../../lib/search-params.js";
 import { AdvancedSection } from "../shell/AdvancedSection.js";
 import { leftOutOverLimit } from "./loop-limit.js";
@@ -529,7 +530,7 @@ export function PlanResultPanel({
   // of weird-looking preview routes.
   const parkingQuery = useQuery({
     queryKey: [
-      "parking-options",
+      ...PARKING_OPTIONS_KEY,
       [...result.orderedCacheIds].sort((a, b) => a - b),
     ],
     queryFn: () =>

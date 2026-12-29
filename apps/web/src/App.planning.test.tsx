@@ -158,6 +158,7 @@ vi.mock("./lib/tour-cache.js", () => ({
 // ── The server ─────────────────────────────────────────────────────────
 const planLoop = vi.fn<(input: PlanLoopInput) => Promise<PlanResult>>();
 const discoverClusters = vi.fn();
+const augmentClusterLabs = vi.fn();
 const getTour = vi.fn<(id: string) => Promise<SavedTourDetail>>();
 const updateTour = vi.fn();
 const saveTour = vi.fn();
@@ -185,6 +186,7 @@ vi.mock("./lib/api.js", async (orig) => ({
     return tours.get(id);
   },
   deleteTour: async (id: string) => void tours.delete(id),
+  augmentClusterLabs: (input: unknown) => augmentClusterLabs(input),
 }));
 
 const testCache = (id: number, lng: number) => ({
@@ -268,6 +270,7 @@ let MyToursPage: () => JSX.Element;
 let FindsProvider: (p: { children: ReactNode }) => JSX.Element;
 let TourSessionProvider: (p: { children: ReactNode }) => JSX.Element;
 let PlanningSessionProvider: (p: { children: ReactNode }) => JSX.Element;
+let SavedMapProvider: (p: { children: ReactNode }) => JSX.Element;
 
 function Pages(): JSX.Element {
   const at = useSyncExternalStore(
@@ -291,7 +294,9 @@ function renderApp(): void {
       <FindsProvider>
         <TourSessionProvider>
           <PlanningSessionProvider>
-            <Pages />
+            <SavedMapProvider>
+              <Pages />
+            </SavedMapProvider>
           </PlanningSessionProvider>
         </TourSessionProvider>
       </FindsProvider>
@@ -382,6 +387,9 @@ beforeAll(async () => {
   ));
   ({ PlanningSessionProvider } = await import(
     "./features/planning/PlanningSessionProvider.js"
+  ));
+  ({ SavedMapProvider } = await import(
+    "./features/saved-map/SavedMapProvider.js"
   ));
 }, 60_000);
 
@@ -613,6 +621,28 @@ describe("an unsaved tour and the saved tours", () => {
     await waitFor(() => expect(tours.get(A)!.totalMeters).toBe(1000));
     expect(saveTour).not.toHaveBeenCalled();
     expect(tours.size).toBe(2);
+  });
+
+  it("shows in a tour that was open what adding labs to a cluster found out", async () => {
+    const stillToFind = () =>
+      document.querySelector(".tour-find-status")?.textContent ?? "";
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    expect(stillToFind()).toContain("2 of 2");
+    await toClusters();
+    await findClusters();
+    await click(/#1/);
+
+    augmentClusterLabs.mockImplementation(async () => {
+      tours.set(A, { ...tours.get(A)!, foundCount: 1, stillToFind: 1 });
+      return { cacheIds: [1, 2, 3, 6], added: 1, skipped: 0 };
+    });
+    await click("Add Adventure Labs");
+    await screen.findByText("Added 1 stage.");
+
+    await tapTour(A);
+    await waitFor(() => expect(stillToFind()).toContain("1 already found"));
   });
 
   it("follows a new name while the tour is being replanned", async () => {

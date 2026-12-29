@@ -72,6 +72,13 @@ describe("privacy policy page (FR-P13)", () => {
     );
   });
 
+  it("names OpenFreeMap, which the browser asks for a map to save", () => {
+    render(<PrivacyPolicy facts={facts} browser={browser} />);
+    expect(screen.getByText("Saved maps:").parentElement?.textContent).toMatch(
+      /tiles\.openfreemap\.org.*IP address and the area.*until you remove it, delete the tour or sign out/,
+    );
+  });
+
   it("says what the browser keeps after signing out, and until when", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     expect(

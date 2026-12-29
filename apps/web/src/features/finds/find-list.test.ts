@@ -62,8 +62,8 @@ const closers: (() => void)[] = [];
 
 /** One browser tab with the app. */
 function openTab(account: string | null = "anna", online = true) {
-  const list = new FindList(() => {
-    events.push("refresh");
+  const list = new FindList((_, someGone) => {
+    events.push(someGone ? "refresh, one gone" : "refresh");
     return refresh();
   });
   closers.push(list.open());
@@ -92,7 +92,7 @@ async function waiting(account = "anna") {
 function fakeLocks() {
   let last = Promise.resolve();
   return {
-    request: (_: string, work: () => Promise<void>) =>
+    request: (_: string, _options: object, work: () => Promise<void>) =>
       (last = last.then(work, work)),
   };
 }
@@ -377,9 +377,14 @@ describe("sending fails", () => {
       throw new ApiError(404);
     };
     const { list, view } = openTab();
+    openTab(); // hears it too
     await list.mark(3, true);
     await settle();
-    expect(events).toEqual(["mark 3", "refresh"]);
+    expect(events).toEqual([
+      "mark 3",
+      "refresh, one gone",
+      "refresh, one gone",
+    ]);
     expect(view()).toEqual(NOTHING);
     expect(await waiting()).toEqual([]);
   });

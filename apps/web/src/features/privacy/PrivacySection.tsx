@@ -13,6 +13,8 @@ import {
   isAccountMissing,
   withdrawConsent,
 } from "../../lib/api.js";
+import { removeAdhocTourCopies, timeLimit } from "../../lib/local-data.js";
+import { toursChanged } from "../../lib/refresh.js";
 import { useAuth } from "../auth/AuthProvider.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 
@@ -63,7 +65,14 @@ export function PrivacySection(): JSX.Element {
 
   const withdraw = useMutation({
     mutationFn: withdrawConsent,
-    onSuccess: () => qc.invalidateQueries({ queryKey: PRIVACY_STATUS_KEY }),
+    onSuccess: async (_, purpose) => {
+      // Their walks are deleted, and the tours made from them: here too.
+      if (purpose === "walks") {
+        void toursChanged(qc);
+        if (user) await timeLimit()(removeAdhocTourCopies(user.id));
+      }
+      return qc.invalidateQueries({ queryKey: PRIVACY_STATUS_KEY });
+    },
   });
   const remove = useMutation({
     mutationFn: (input: DeleteAccountInput) => deleteAccount(input, user),

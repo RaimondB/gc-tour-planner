@@ -16,11 +16,13 @@ function devStackUrl(): string {
 export default defineConfig({
   testDir: "./e2e",
   globalSetup: "./e2e/global-setup.ts",
-  // One at a time. Not for the data any more: each test has an account of its own
-  // (e2e/account.ts). But every browser draws the map in software, which is heavy,
-  // and whether tests keep their time limits side by side hasn't been measured.
+  // Two browsers at a time on GitHub, one on a machine that does other work too:
+  // every browser draws the map in software, and beside other heavy work tests ran
+  // out of their time limits. The data allows more: each test has an account of its
+  // own (e2e/account.ts). The tests of one file stay together and in order, which
+  // ux-checks.spec.ts and account.spec.ts rely on.
   fullyParallel: false,
-  workers: 1,
+  workers: process.env.CI ? 2 : 1,
   // CI: one retry (the trace captures it, and it tells flaky from broken) and an
   // HTML report for the artifact. A test that passes only on the retry still
   // fails the run: a flaky test is a suspected bug (docs/sdlc/testing.md).

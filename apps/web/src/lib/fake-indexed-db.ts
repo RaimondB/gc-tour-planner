@@ -25,6 +25,7 @@ interface FakeRequest {
 }
 interface FakeTransaction {
   objectStore: () => unknown;
+  error?: DOMException;
   oncomplete?: () => void;
   onabort?: () => void;
 }
@@ -87,6 +88,7 @@ function transaction(
   const askPut = (run: () => unknown): FakeRequest => {
     if (!isFull()) return ask(run);
     aborted = true;
+    tx.error = new DOMException("No room", "QuotaExceededError");
     queueMicrotask(() => tx.onabort?.());
     return {};
   };
@@ -187,9 +189,9 @@ export function fakeIndexedDb() {
         upper: valid(upper),
       }),
     } as unknown as typeof IDBKeyRange,
-    /** From now on the device has no room for anything more. */
-    fillUp: () => {
-      full = true;
+    /** From now on the device has no room for anything more, or has it again. */
+    fillUp: (isFull = true) => {
+      full = isFull;
     },
     /** The keys of everything that is stored. */
     keys: () =>

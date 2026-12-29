@@ -1,8 +1,12 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Injectable, NotFoundException } from "@nestjs/common";
-import { Geo, Tours } from "@gctp/shared";
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from "@nestjs/common";
+import { Caches, Geo, Tours } from "@gctp/shared";
 import { CachesRepository } from "../caches/caches.repository.js";
 import {
   type SaveTourRow,
@@ -96,9 +100,16 @@ export class SavedToursService {
 
   /**
    * Mint (idempotent) a public share link for a tour (FR-P3.1). Returns the
-   * opaque slug + the client-relative path. 404 cross-tenant.
+   * opaque slug + the client-relative path. 404 cross-tenant; 409 with a
+   * `ShareRefusal` code for a tour that can't be shared, also when it already
+   * has a link: that link answers 404.
    */
   async share(ownerId: string, id: string): Promise<Tours.ShareResponse> {
+    const tour = await this.repo.findById(ownerId, id);
+    if (!tour) throw new NotFoundException("Tour not found");
+    const code = shareRefusal(Tours.StoredPlan.parse(tour.plan));
+    if (code)
+      throw new ConflictException({ code, message: "Tour can't be shared" });
     const slug = await this.repo.share(ownerId, id);
     if (!slug) throw new NotFoundException("Tour not found");
     return { slug, path: `/shared/${slug}` };
@@ -115,12 +126,15 @@ export class SavedToursService {
    * safe public subset from the stored snapshot only — name, totals, geometry,
    * parking point, cache list — and drops everything else (score breakdown,
    * owner identity, dropped caches, per-leg detail). 404 when the slug is
-   * unknown or has been revoked.
+   * unknown or has been revoked, and for as long as the tour can't be shared:
+   * checked here because a tour can change after it was shared.
    */
   async getSharedBySlug(slug: string): Promise<Tours.SharedTour> {
     const row = await this.repo.findBySlug(slug);
     if (!row) throw new NotFoundException("Shared tour not found");
     const plan = Tours.StoredPlan.parse(row.plan);
+    if (shareRefusal(plan))
+      throw new NotFoundException("Shared tour not found");
     const offPath = Tours.polylineOffPath(plan.legs, plan.polyline);
     return {
       name: row.name,
@@ -240,6 +254,16 @@ export class SavedToursService {
       ),
     };
   }
+}
+
+/** Why this tour can't be shared (ADR-0022 point 8); null when it can. */
+function shareRefusal(plan: Tours.StoredPlan): Tours.ShareRefusal | null {
+  if (plan.caches.some((c) => Caches.locationIsPartOfGame(c.type)))
+    return "hidden_cache_type";
+  const stored = new Set(plan.caches.map((c) => c.id));
+  return plan.orderedCacheIds.every((id) => stored.has(id))
+    ? null
+    : "missing_cache";
 }
 
 /**

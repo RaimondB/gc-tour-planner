@@ -117,7 +117,6 @@ export const KNOWN_ISSUES: KnownIssue[] = [
   touch(/> button\.link-button$/, [165, 16], /^Show where on the map$/),
   touch(/> button\.link-button$/, [380, 32], /^Use the planner's current /),
   touch(/> button\.link-button\.your-caches__data-age$/, [285, 16]),
-  touch(/> a\.landing__signin(\.landing__signin--lg)?$/, [52, 18], /^Sign in$/),
   touch(/> a\.tours-page__back$/, [145, 19]),
   touch(/> a\.shared-tour__cta$/, [147, 19]),
   touch(/^p > a$/, [146, 19], /^← GC Tour Planner$/),

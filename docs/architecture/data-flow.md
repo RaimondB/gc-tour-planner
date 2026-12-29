@@ -6,7 +6,7 @@ How requests traverse the stack from the user action down to storage and back.
 
 1. User drags a GPX file → `POST /gpx/upload` (multipart).
 2. API: the upload waits for the account's turn, a worker thread reads the file with the shared parser ([FR-I25](../requirements/ingest.md)), and the `gpx` service upserts `caches` + `additional_waypoints`, scoped to `req.user.id`.
-3. Web refreshes everything that shows the user's caches (`cachesChanged`) → markers, the open tour and My Tours re-render.
+3. Web refreshes everything that shows the user's caches (`cachesChanged`) → markers, the open tour and My Tours re-render. Changes to walks and tours work the same way ([which call for which change](../design/frontend.md)).
 
 ### Machine ingestion (programmatic GPX upload, FR-I14 / ADR-0033)
 
@@ -53,4 +53,4 @@ The client and its credentials live outside this repo; GCTP exposes only the bea
 1. User clicks "Save" → `POST /tours` with the previously-returned `PlanResult`. API: `tours` service inserts into `tours` (full `PlanResult` in `plan` JSONB + a denormalised cache snapshot), scoped to `req.user.id`.
 2. Web shows the saved tour in "My tours"; `GET /tours` lists owner-scoped summaries; reopening restores from `plan` JSONB without re-planning.
 3. User clicks "Share" → `POST /tours/:id/share` mints an opaque slug (idempotent). `DELETE /tours/:id/share` revokes it.
-4. Anonymous viewer hits the **public** `GET /shared/:slug` → read-only snapshot payload (no owner identity, no other tours, no owner-scoped cache reads — see [ADR-0022](../adr/0022-tour-sharing-link-security.md)).
+4. Anonymous viewer hits the **public** `GET /shared/:slug` → read-only snapshot payload (no owner identity, no other tours, no owner-scoped cache reads — see [ADR-0022](../adr/0022-tour-sharing-link-security.md)). For a tour that can't be shared, such as one with a mystery or multi, step 3 answers 409 and an existing link 404 ([ADR-0022](../adr/0022-tour-sharing-link-security.md) point 8).

@@ -20,6 +20,8 @@ import {
 } from "@gctp/shared/tours";
 import { getTour } from "../../lib/api.js";
 import { useAccountState } from "../../lib/persistent-state.js";
+import { tourEdited, tourKey, tourRemoved } from "../../lib/refresh.js";
+import { deleteMapOfDeletedTour } from "../../lib/saved-map-store.js";
 import { cacheTourDetail, readCachedTourDetail } from "../../lib/tour-cache.js";
 import { useFinds } from "../finds/FindsProvider.js";
 import { tourCachesToSummaries } from "./saved-tour-view.js";
@@ -33,7 +35,7 @@ import { useOnline } from "../shell/ConnectivityProvider.js";
  * - **Which tour** is a single persisted pointer (`opened-tour-id` in
  *   localStorage, for the account), written on the *intent* to open — so a slow/failed fetch can
  *   never leave it pointing at the previous tour (the "wrong tour resumes" bug).
- * - **The data** comes from React Query (`["tour", id]`, the online/dedup cache)
+ * - **The data** comes from React Query (`tourKey(id)`, the online/dedup cache)
  *   with a durable IndexedDB mirror underneath, so resume / switch renders
  *   instantly offline without depending on the service-worker HTTP cache.
  * - Opening = `openTour(id)`. Everything else (planResult, marker snapshots) is
@@ -54,11 +56,11 @@ interface TourSessionValue {
   /** Pages use `openTour` of `usePlanningSession`: opening ends an unsaved tour. */
   openTour: (id: string) => void;
   closeTour: () => void;
-  /** A tour got another name: the open copy follows. */
+  /** A tour got another name: the open copy and every list follow. */
   tourRenamed: (id: string, name: string) => void;
-  /** A tour is gone: it doesn't stay open. */
+  /** A tour is gone: it doesn't stay open, nor in any list, nor does its map. */
   tourDeleted: (id: string) => void;
-  /** Flip `hasPreview` after a background snapshot upload (FR-W4 backfill). */
+  /** Its image was uploaded in the background (FR-W4 backfill). */
   markPreviewCaptured: (id: string) => void;
 }
 
@@ -97,7 +99,7 @@ export function TourSessionProvider({
   }, [openTourId]);
 
   const detailQuery = useQuery({
-    queryKey: ["tour", openTourId],
+    queryKey: tourKey(openTourId),
     queryFn: () => getTour(openTourId as string),
     enabled: openTourId != null,
     // The detail is heavy (~hundreds of KB) and must stay put while open; the
@@ -112,7 +114,7 @@ export function TourSessionProvider({
     // already on screen, e.g. after marking a find, retries: nothing else
     // would tell the user that the map is behind.
     retry: (failures) =>
-      failures < 3 && qc.getQueryData(["tour", openTourId]) !== undefined,
+      failures < 3 && qc.getQueryData(tourKey(openTourId)) !== undefined,
   });
 
   // Mirror the fresh server copy into IndexedDB so it's there offline next time.
@@ -141,30 +143,23 @@ export function TourSessionProvider({
 
   const tourRenamed = useCallback(
     (id: string, name: string) => {
-      const queryKey = ["tour", id];
       setIdbDetail((d) => (d && d.id === id ? { ...d, name } : d));
-      // A load that started under the old name must not win. Only cancelling
-      // ends a first load: refreshing would wait for its answer.
-      void qc.cancelQueries({ queryKey }).then(() => {
-        qc.setQueryData<SavedTourDetail>(queryKey, (d) => d && { ...d, name });
-        return qc.invalidateQueries({ queryKey });
-      });
+      tourEdited(qc, id, { name });
     },
     [qc],
   );
   const tourDeleted = useCallback(
     (id: string) => {
       setOpenTourId((open) => (open === id ? null : open));
-      qc.removeQueries({ queryKey: ["tour", id] });
+      tourRemoved(qc, id);
+      void deleteMapOfDeletedTour(id);
     },
     [qc, setOpenTourId],
   );
 
   const markPreviewCaptured = useCallback(
     (id: string) => {
-      qc.setQueryData<SavedTourDetail>(["tour", id], (d) =>
-        d && d.id === id ? { ...d, hasPreview: true } : d,
-      );
+      tourEdited(qc, id, { hasPreview: true });
       setIdbDetail((d) => (d && d.id === id ? { ...d, hasPreview: true } : d));
     },
     [qc],

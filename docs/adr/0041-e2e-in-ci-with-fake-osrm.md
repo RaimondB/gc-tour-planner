@@ -1,7 +1,7 @@
 # ADR-0041 — The full e2e run is in CI, on every PR with more than Markdown, against a fake OSRM
 
 - **Status:** Accepted
-- **Date:** 2026-11-30; decisions 1, 4 and 5 amended 2026-12-26
+- **Date:** 2026-11-30; decisions 1, 4 and 5 amended 2026-12-26, decision 1 again 2026-12-29
 - **Deciders:** Raimond Brookman (owner)
 - **Related:** [ADR-0009](0009-osm2pgsql-replaces-overpass.md) (OSRM/OSM data pipeline), [ADR-0013](0013-walkable-cycleways-in-foot-profile.md) (foot profile); [testing.md](../sdlc/testing.md), [branching-and-prs.md](../sdlc/branching-and-prs.md).
 
@@ -37,11 +37,18 @@ refused connections from GitHub runners on most attempts, even with retries.
    - It doesn't run again on `main`: a PR lands only when it is up to date with
      `main`, so the PR's run tested the same files.
    - `concurrency: cancel-in-progress` cancels a stale run when a newer push
-     lands. The job is pinned to `ubuntu-24.04` (Playwright 1.60 can't install
-     Chromium on 26.04).
+     lands. The jobs with a browser are pinned to `ubuntu-24.04` (Playwright 1.60
+     can't install Chromium on 26.04).
+   - The tests are divided over two jobs, each with its own machine and database
+     and two browsers at a time. Playwright divides them by spec file, so each
+     test runs exactly once. A last job, `e2e`, passes only when both did, so
+     `pnpm land` still waits for one check with that name.
 
    **Amended 2026-12-26.** Before, it ran only when an interface between
    components or the deployment changed, by a list of paths, and also on `main`.
+
+   **Amended 2026-12-29.** Before, one job ran all tests one at a time. With 144
+   tests that took 17 to 22 minutes.
 2. **A fake OSRM over HTTP** (`infra/ci/fake-osrm.mjs`, zero dependencies)
    answers `/route`, `/table` and `/nearest` in OSRM's wire format with the
    same model as the integration tests' in-process `FakeOsrmClient`: straight
@@ -79,10 +86,11 @@ refused connections from GitHub runners on most attempts, even with retries.
   one component (e.g. a map layer). No OSM downloads, no data cache,
   deterministic routes. A run is install + build + Chromium + suite, in parallel
   with `build`.
-- **What it costs:** 8 to 11 minutes per push (December 2026), also for a PR
-  that can't affect the app, such as one to a separate tool. A failure outside
-  the affected specs is found only after the push, and then costs a second run.
-  The merge now depends on GitHub's runners.
+- **What it costs:** a wait of about 7 minutes per push (two runs on 2026-12-29:
+  7m35s and 6m51s), on two machines, also for a PR that can't affect the app,
+  such as one to a separate tool. A failure outside the affected specs is found only
+  after the push, and then costs a second run. The merge now depends on GitHub's
+  runners.
 - **No full run on real routes is required any more.** What only real roads show
   can slip through to UAT, unless a locally run spec finds it.
 - A bug that only reproduces with real road geometry can't be an e2e test in

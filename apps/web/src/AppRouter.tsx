@@ -4,6 +4,7 @@
 import { useEffect, useState, type JSX } from "react";
 import { RouterProvider } from "@tanstack/react-router";
 import { useAuth } from "./features/auth/AuthProvider.js";
+import { AlJobFollower } from "./features/data/use-al-job.js";
 import { setUnauthorizedHandler } from "./lib/api.js";
 import { router } from "./router.js";
 
@@ -58,5 +59,10 @@ export function AppRouter(): JSX.Element {
     );
   }
 
-  return <RouterProvider router={router} context={{ auth }} />;
+  return (
+    <>
+      <AlJobFollower />
+      <RouterProvider router={router} context={{ auth }} />
+    </>
+  );
 }

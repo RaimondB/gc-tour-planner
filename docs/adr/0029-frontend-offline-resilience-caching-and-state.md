@@ -96,8 +96,8 @@ with a follow-up ADR.
     A find of an ad-hoc walk is kept in memory instead, because the walk itself
     has it logged as found.
   - The screens lay the list over what they loaded. After sending, the order is
-    fixed: the stored tours, then the list, then one refresh with `cachesChanged`.
-    A sent find stays shown until that refresh is back, or it would look unfound
+    fixed: the stored tours, then the list, then one update of what is loaded
+    (`lib/refresh.ts`). A sent find stays shown until that refresh is back, or it would look unfound
     for a moment.
 - **Never derive auth/session status from connectivity.** An errored `/auth/me`
   (network/5xx) keeps the last-known user; only a clean `401 → null` logs out.
@@ -121,6 +121,11 @@ with a follow-up ADR.
   tile can stay away without failing. So the map counts as `ready` as soon as its
   style is there (`style.load`), and its fonts get a time limit: after that the
   device draws the letters.
+- **A saved map is laid over the usual one** (*added 2026-12-28*,
+  [ADR-0061](0061-saved-map-for-offline-use.md)). Going offline or online never
+  replaces the map's style, because that takes the route, the stops and the position
+  off the map. Saved maps are in IndexedDB, per account, and are written in one
+  transaction.
 - **Edge-auth challenge ≠ offline.** Behind Cloudflare Access, a lapsed session
   makes the SW-served shell boot unauthenticated and every `/api/*` redirect
   cross-origin — which a default `fetch` follows into a CORS error that reads as

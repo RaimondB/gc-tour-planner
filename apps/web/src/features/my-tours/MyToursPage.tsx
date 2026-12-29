@@ -17,6 +17,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import {
+  ShareRefusal,
   tourAllFound,
   tourDone,
   tourNeedsUpdate,
@@ -24,7 +25,9 @@ import {
 } from "@gctp/shared/tours";
 import { haversineMeters } from "@gctp/shared/geo";
 import {
+  ApiError,
   deleteTour,
+  errorDetails,
   getTour,
   listTours,
   fetchWalkOutings,
@@ -36,6 +39,12 @@ import {
 import { withAnswerLimit } from "../../lib/answer-limit.js";
 import { parkingNavTarget } from "../../lib/maps.js";
 import { formatMinutes } from "../../lib/duration.js";
+import {
+  tourEdited,
+  TOURS_KEY,
+  toursChanged,
+  WALK_OUTINGS_KEY,
+} from "../../lib/refresh.js";
 import { cacheTourDetail, pruneCachedTours } from "../../lib/tour-cache.js";
 import { OfflineBadge } from "../shell/OfflineBadge.js";
 import { useOnline, useTimesBack } from "../shell/ConnectivityProvider.js";
@@ -47,8 +56,6 @@ import {
   deadCachesLabel,
   disabledCachesLabel,
 } from "../tours/unavailable-caches.js";
-
-const TOURS_KEY = ["tours"] as const;
 
 function km(meters: number): string {
   return `${(meters / 1000).toFixed(1)} km`;
@@ -74,6 +81,24 @@ async function copyShareLink(url: string): Promise<void> {
     window.alert("Share link copied to clipboard.");
   } catch {
     window.prompt("Copy this share link:", url);
+  }
+}
+
+/**
+ * What to say when the server refuses to share a tour for what it holds
+ * (ADR-0022 point 8); null for every other error.
+ */
+function shareRefusalText(err: unknown, isShared: boolean): string | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  switch (ShareRefusal.safeParse(errorDetails(err).code).data) {
+    case "hidden_cache_type":
+      return isShared
+        ? "The link to this tour no longer works, because it has a mystery, multi or similar cache."
+        : "Tours with a mystery, multi or similar cache can’t be shared, because finding the location is part of the game.";
+    case "missing_cache":
+      return "This tour can’t be shared, because one of its caches is missing.";
+    default:
+      return null;
   }
 }
 
@@ -155,7 +180,7 @@ export function MyToursPage(): JSX.Element {
   ).length;
   // How each walked tour's latest outing went (found / not found / skipped).
   const outingsQuery = useQuery({
-    queryKey: [...TOURS_KEY, "outings"],
+    queryKey: WALK_OUTINGS_KEY,
     queryFn: () => fetchWalkOutings(),
     enabled: online && walkedCount > 0,
   });
@@ -193,6 +218,8 @@ export function MyToursPage(): JSX.Element {
   const [failed, setFailed] = useState<{
     id: string;
     text: string;
+    /** Refused for what the tour holds: trying again gives the same. */
+    final?: boolean;
     /** The list shows that the server did it after all. */
     isDone?: (tour: SavedTourSummary) => boolean;
   } | null>(null);
@@ -204,8 +231,7 @@ export function MyToursPage(): JSX.Element {
   const timesBack = useTimesBack();
   useEffect(() => {
     if (!failed) return;
-    void qc.invalidateQueries({ queryKey: TOURS_KEY });
-    void qc.invalidateQueries({ queryKey: ["tour-footprints"] });
+    void toursChanged(qc, failed.id);
   }, [qc, failed, timesBack]);
 
   const renameMutation = useMutation({
@@ -218,10 +244,7 @@ export function MyToursPage(): JSX.Element {
         text: "Couldn’t rename this tour.",
         isDone: (tour) => tour.name === name,
       }),
-    onSuccess: (renamed) => {
-      tourRenamed(renamed.id, renamed.name);
-      void qc.invalidateQueries({ queryKey: TOURS_KEY });
-    },
+    onSuccess: (renamed) => tourRenamed(renamed.id, renamed.name),
   });
 
   const deleteMutation = useMutation({
@@ -229,25 +252,27 @@ export function MyToursPage(): JSX.Element {
       withAnswerLimit((signal) => deleteTour(id, signal)),
     onMutate: clearFailed,
     onError: (_, id) => setFailed({ id, text: "Couldn’t delete this tour." }),
-    onSuccess: (_, id) => {
-      tourDeleted(id);
-      void qc.invalidateQueries({ queryKey: TOURS_KEY });
-      // Drop the deleted loop from the planner-map footprints layer.
-      void qc.invalidateQueries({ queryKey: ["tour-footprints"] });
-    },
+    onSuccess: (_, id) => tourDeleted(id),
   });
 
-  // Share: mint (idempotent) → copy the absolute link → refresh so the badge
-  // appears. The API returns a client-relative path; we build the URL from the
-  // current origin so the server never needs to know its public hostname.
+  // Share: mint (idempotent) → show the badge → copy the absolute link. The API
+  // returns a client-relative path; we build the URL from the current origin so
+  // the server never needs to know its public hostname.
   const shareMutation = useMutation({
-    mutationFn: (id: string) =>
+    mutationFn: ({ id }: SavedTourSummary) =>
       withAnswerLimit((signal) => shareTour(id, signal)),
     onMutate: clearFailed,
-    onError: (_, id) => setFailed({ id, text: "Couldn’t share this tour." }),
-    onSuccess: async (res) => {
+    onError: (err, { id, isShared }) => {
+      const refusal = shareRefusalText(err, isShared);
+      setFailed(
+        refusal
+          ? { id, text: refusal, final: true }
+          : { id, text: "Couldn’t share this tour." },
+      );
+    },
+    onSuccess: async (res, { id }) => {
+      tourEdited(qc, id, { isShared: true });
       await copyShareLink(`${window.location.origin}${res.path}`);
-      void qc.invalidateQueries({ queryKey: TOURS_KEY });
     },
   });
 
@@ -261,13 +286,13 @@ export function MyToursPage(): JSX.Element {
         text: "Couldn’t stop sharing this tour.",
         isDone: (tour) => !tour.isShared,
       }),
-    onSuccess: () => void qc.invalidateQueries({ queryKey: TOURS_KEY }),
+    onSuccess: (_, id) => tourEdited(qc, id, { isShared: false }),
   });
 
   // While one is sent its buttons are only `aria-disabled`: a button that is
   // really off loses the keyboard focus, just when "Try again" may follow.
   const onShare = (tour: SavedTourSummary) => {
-    if (!shareMutation.isPending) shareMutation.mutate(tour.id);
+    if (!shareMutation.isPending) shareMutation.mutate(tour);
   };
 
   const onUnshare = (tour: SavedTourSummary) => {
@@ -482,7 +507,7 @@ export function MyToursPage(): JSX.Element {
                   {hasFailed(tour) && (
                     <p className="auth-error" role="alert">
                       {failed?.text}
-                      {online && " Try again."}
+                      {online && !failed?.final && " Try again."}
                     </p>
                   )}
                 </div>

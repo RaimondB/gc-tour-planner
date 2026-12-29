@@ -168,7 +168,9 @@ type SharedTour = {
 };
 ```
 
-It exposes **no** owner id/email/display name, **no** other tours, **no** score breakdown, and performs **no** owner-scoped cache reads — the cache list is denormalised into the tour's `plan` JSONB at save time, so the public view neither leaks the live caches table nor breaks when a cache is later deleted (ADR-0022). The endpoint is not rate-limited: the ~80-bit slug is unguessable.
+It exposes **no** owner id/email/display name, **no** other tours, **no** score breakdown, and performs **no** owner-scoped cache reads — the cache list is denormalised into the tour's `plan` JSONB at save time, so the public view neither leaks the live caches table nor breaks when a cache is later deleted (ADR-0022). The endpoint is not rate-limited: the ~80-bit slug is unguessable. Its answers carry `Cache-Control: private, no-store`.
+
+A tour with a cache whose location is part of the game (`locationIsPartOfGame` in [`@gctp/shared/caches`](../../packages/shared/src/caches/index.ts)), or with a cache missing from its snapshot, can't be shared: `POST /tours/:id/share` answers 409, also for a tour that already has a link, and `GET /shared/:slug` answers 404 for as long as the tour has such a cache (ADR-0022 point 8). Both check the snapshot.
 
 ## 11. API surface additions
 
@@ -188,7 +190,7 @@ It exposes **no** owner id/email/display name, **no** other tours, **no** score 
 | `DELETE /tours/:id` | session | yes | Delete (revokes any share) |
 | `PUT /tours/:id/preview` | session | yes | Store the WebP map snapshot (FR-W4); owner-scoped, ≤512 KB |
 | `GET /tours/:id/preview` | session | — | Read the snapshot; cross-tenant/none → 404 (FR-W4) |
-| `POST /tours/:id/share` | session | yes | Mint slug (idempotent) |
+| `POST /tours/:id/share` | session | yes | Mint slug (idempotent); `409` for a tour that can't be shared (§10) |
 | `DELETE /tours/:id/share` | session | yes | Revoke (old URL 404s) |
 | `GET /shared/:slug` | public | — | Read-only snapshot (FR-P3, §10) |
 | `POST /ingest/gpx` | machine (bearer) | n/a | Headless source-adapter GPX push (FR-I14, §7d); owner is the token actor; CSRF-exempt |

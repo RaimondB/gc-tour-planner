@@ -48,8 +48,10 @@ See [design/frontend.md](../design/frontend.md) and
   exports GPX offline. The service worker caches the saved-tour reads
   (`GET /tours`, `GET /tours/:id`, `GET /tours/:id/preview`) network-first;
   tour data and GPX are built client-side from the stored plan, and the GPX
-  download itself is SW-mediated (FR-W2), so neither needs the network. Map **tiles are deliberately not cached** (OSM's tile policy
-  forbids downloading tiles for offline use). Offline the live map stays: the
+  download itself is SW-mediated (FR-W2), so neither needs the network.
+  The **tiles of the usual map are deliberately not cached** (OSM's tile policy
+  forbids downloading tiles for offline use); the user can save a separate map of
+  a tour (FR-W9). Offline the live map stays: the
   route, the stops and the position are drawn from the device, over the parts of
   the background that the browser still has. They don't wait for the background,
   so they also show on a connection too weak to load it. When the map's letters
@@ -170,4 +172,18 @@ See [design/frontend.md](../design/frontend.md) and
   - **The device can't store it,** because its storage is full or switched off. Online the change is sent all the same. Offline it doesn't count, and the window says "Not saved. Try again when you’re online." *Found* in an ad-hoc walk isn't refused: it counts and is sent later, as long as the app stays open. Closing the app, signing out or an ended session before that loses it.
   - **Counting official finds only** ([FR-I23](ingest.md)): the button is off. The choice is remembered on the device for the account, so that also holds after an offline restart.
   - **Details of a cache** aren't kept on the device: "Details need a connection."
+
+- **FR-W9 (saving a tour's map) ([ADR-0061](../adr/0061-saved-map-for-offline-use.md)).** In the panel of an opened saved tour, *Save map offline* keeps a real map of that tour on the device.
+  - **Only on request.** Nothing is saved by itself, and no message asks for it. The button stays in the panel, also after *Follow on foot*, as long as the map isn't saved.
+  - **The area** is the tour with its parking, and 1 km around them.
+  - **While saving:** "Saving map… 40%" with *Cancel*. Saving goes on when the user visits another page. A reload ends it and leaves nothing.
+  - **Saved:** "Map saved · 6 MB · 24 Dec" with *Refresh* and *Remove*. Refreshing keeps the old map until the new one is complete. Saving never gives a tour two maps.
+  - **When it doesn't work:**
+    - "Map not saved." or "Map not refreshed. The old one is still saved.", with *Try again*. Also when nothing arrives for 20 seconds.
+    - "Not enough space on this device."
+    - "This tour is too large to save its map." OpenFreeMap allows 3,000 tiles and 50 MB for one map. The button comes back when the tour gets smaller.
+    - "The map doesn’t cover the whole tour." with *Refresh*, when the tour changed after saving.
+  - **Offline** the saved map takes over by itself. Position, zoom, route and stops stay as they are. The panel says "Saved map, less detail", or "This tour’s map isn’t saved." Saving and refreshing are hidden. Removing asks first: "Remove this map? You need a connection to save it again." Back online the usual map returns.
+  - **The map leaves the device** when the user removes it, deletes the tour, or signs out, when the session has ended, and when the account is deleted. The map of a tour made from a walk also goes when the user withdraws the consent for walks. A map that is still being saved in the same tab then stops, and nothing of it stays; one being saved in another tab goes the next time the app opens online. A tour deleted on another device loses its map the next time the app is online.
+  - **Per account.** A saved map belongs to the account that saved it (FR-P6).
 

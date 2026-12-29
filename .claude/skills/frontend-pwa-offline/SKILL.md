@@ -64,6 +64,10 @@ Each rule below is a real incident that cost UAT round-trips.
   `pnpm --filter @gctp/web check:pwa [waitMs] [single|twice|waiting-on-load|hard-refresh|first-visit]`
   (real SW in Chromium, stub API: saved-tours fresh online + cached offline,
   update → Reload reloads), or preview + DevTools → Network → Offline.
+- **A saved map (FR-W9, [ADR-0061](../../../docs/adr/0061-saved-map-for-offline-use.md))
+  is laid over the usual map; never `setStyle`.** Its files in `public/map-symbols/`
+  have a version in the folder name: change one, make a new folder. OpenFreeMap's
+  limits (3,000 tiles, 50 MB, 4 requests, started by the user) are part of its terms.
 - **Stored data belongs to an account (FR-P6).** Store through
   `lib/account-storage.ts` (`useAccountState`), never `localStorage` directly;
   a guard test fails otherwise. A runtime cache with account data needs the
@@ -165,7 +169,8 @@ Each rule below is a real incident that cost UAT round-trips.
   while offline still needs a message for when its action fails; a mutation then
   fails at once and is never sent later (`lib/query-client.ts`). In a browser
   test use `goOffline`/`knowsConnection` (`e2e/connection.ts`): an `online` event
-  starts the count again, so sending it repeatedly keeps the app online.
+  starts the count again, so sending it repeatedly keeps the app online. They let
+  the page's clock jump over the waits.
 - **Edge auth (Cloudflare Access) vs the SW — "shows offline instead of the
   login".** The SW serves the precached shell for navigations (`navigateFallback`),
   so when the Access session lapses the Access *challenge* on `/` never reaches the
@@ -259,9 +264,10 @@ Each rule below is a real incident that cost UAT round-trips.
 
 ## Marketing page parity
 
-- Shipped a user-visible feature change? Update the landing page
-  (`apps/web/src/features/landing/LandingPage.tsx`, route `/welcome`) in the same
-  PR. It's on the PR docs checklist and in [docs-policy](../../../docs/sdlc/docs-policy.md).
+- Shipped a user-visible feature change? Look at the
+  [welcome page](../../../docs/design/frontend.md#the-welcome-page) (`/welcome`) in
+  the same PR: change a line, replace a picture, or leave it alone. It's on the PR
+  docs checklist and in [docs-policy](../../../docs/sdlc/docs-policy.md).
 
 ## Every fix ships a regression test
 
