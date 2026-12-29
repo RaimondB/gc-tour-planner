@@ -169,7 +169,8 @@ Each rule below is a real incident that cost UAT round-trips.
   while offline still needs a message for when its action fails; a mutation then
   fails at once and is never sent later (`lib/query-client.ts`). In a browser
   test use `goOffline`/`knowsConnection` (`e2e/connection.ts`): an `online` event
-  starts the count again, so sending it repeatedly keeps the app online.
+  starts the count again, so sending it repeatedly keeps the app online. They let
+  the page's clock jump over the waits.
 - **Edge auth (Cloudflare Access) vs the SW — "shows offline instead of the
   login".** The SW serves the precached shell for navigations (`navigateFallback`),
   so when the Access session lapses the Access *challenge* on `/` never reaches the
