@@ -12,23 +12,38 @@ import { expect } from "./account.js";
 const API = "**/api/**";
 
 /**
- * The app knows whether it is online. Offline takes three failed checks, so
- * about 10 seconds.
+ * The app knows whether it is online. Offline takes three failed checks, 5 s
+ * apart; the page's clock jumps over those waits. That it takes about 10 s on a
+ * real clock is in `short-drop.spec.ts`.
  */
 export async function knowsConnection(
   page: Page,
   online: boolean,
 ): Promise<void> {
+  const banner = page.locator(".offline-banner");
   // It starts checking now instead of within 20 s. Once: each time the count
   // starts again.
   await page.evaluate(() => void window.dispatchEvent(new Event("online")));
-  await expect(page.locator(".offline-banner")).toHaveCount(online ? 0 : 1, {
-    timeout: 20_000,
-  });
+  if (online) {
+    await expect(banner).toHaveCount(0, { timeout: 20_000 });
+    return;
+  }
+  await expect
+    .poll(
+      async () => {
+        await page.clock.fastForward(5_000);
+        return banner.count();
+      },
+      { timeout: 20_000 },
+    )
+    .toBe(1);
 }
 
+/** From here on the page and its other tabs have a clock that can jump. */
 export async function goOffline(page: Page): Promise<void> {
   await page.context().route(API, (r) => r.abort());
+  // Before the checks start, or their waits are still on the real clock.
+  await page.clock.install();
   await knowsConnection(page, false);
 }
 
