@@ -504,6 +504,71 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     expect(await ids({ max: 1 })).toEqual([mid.id]);
   });
 
+  it("keeps the list's tag until a tour is added, renamed, edited, walked or deleted (FR-D2.8)", async () => {
+    const user = await makeUser(pg.db);
+    const repository = new SavedToursRepository(pg.db);
+    const saver = new SavedToursService(
+      repository,
+      new CachesRepository(pg.db),
+    );
+    const tours = new DeviceToursService(
+      repository,
+      new FakeCourseService(true),
+      new CachesRepository(pg.db),
+    );
+    const tag = async (near?: [number, number]) =>
+      (await tours.list(user, "both", { near })).tag;
+
+    const first = await saver.save(user, { name: "First loop", plan });
+    const second = await saver.save(user, { name: "Second loop", plan });
+    const seen = [await tag()];
+    expect(await tag()).toBe(seen[0]);
+    expect(await tag([52.5, 6.5])).toBe(seen[0]);
+
+    await saver.save(user, { name: "Third loop", plan });
+    seen.push(await tag());
+    await repository.rename(user, first.id, "Other loop");
+    seen.push(await tag());
+
+    // Another route of the same length from the same start: only `rev`, in
+    // whole seconds, tells it apart, so the edit has to fall in a later one.
+    const rowOf = async (id: string) =>
+      (await tours.list(user)).t.find((r) => r[0] === id)!;
+    const before = await rowOf(second.id);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await saver.update(user, second.id, {
+      name: "Second loop",
+      plan: {
+        ...plan,
+        polyline: {
+          ...plan.polyline,
+          coordinates: [...plan.polyline.coordinates].reverse(),
+        },
+      },
+    });
+    const after = await rowOf(second.id);
+    expect(after[4]).toBeGreaterThan(before[4]);
+    expect(after.with(4, before[4])).toEqual(before);
+    seen.push(await tag());
+    await pg.db
+      .insertInto("activities")
+      .values({
+        owner_id: user,
+        tour_id: first.id,
+        started_at: new Date("2026-12-01T10:00:00Z"),
+        ended_at: new Date("2026-12-01T12:00:00Z"),
+        source: "gpx",
+        points: JSON.stringify([]),
+        geom: sql<string>`ST_GeogFromText('LINESTRING(5.9 51.9, 5.902 51.901)')`,
+        stats: JSON.stringify({}),
+      })
+      .execute();
+    seen.push(await tag());
+    await repository.delete(user, second.id);
+    seen.push(await tag());
+    expect(new Set(seen).size).toBe(6);
+  });
+
   it("builds a FIT course with one course point per cache, in tour order", async () => {
     const fake = new FakeCourseService(true);
     const tours = new DeviceToursService(

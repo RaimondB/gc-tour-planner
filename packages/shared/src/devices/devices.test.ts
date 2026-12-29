@@ -81,31 +81,29 @@ describe("device tour list wire shape (FR-D2, FR-D4)", () => {
           "Bospark noordoost",
         ],
       ],
+      tag: "0123456789abcdef",
     };
     expect(DeviceTourList.parse(ok)).toEqual(ok);
     // The pre-FR-D4 five-element row, a negative walk count, a start off the
     // globe and an over-long label are refused.
-    expect(
-      DeviceTourList.safeParse({ v: 1, t: [["id-1", "x", 1, 1, 1]] }).success,
-    ).toBe(false);
-    expect(
-      DeviceTourList.safeParse({
-        v: 1,
-        t: [["id-1", "x", 1, 1, 1, -1, 0, 0, "x"]],
-      }).success,
-    ).toBe(false);
-    expect(
-      DeviceTourList.safeParse({
-        v: 1,
-        t: [["id-1", "x", 1, 1, 1, 0, 91, 0, "x"]],
-      }).success,
-    ).toBe(false);
-    expect(
-      DeviceTourList.safeParse({
-        v: 1,
-        t: [["id-1", "x", 1, 1, 1, 0, 0, 0, "x".repeat(41)]],
-      }).success,
-    ).toBe(false);
+    for (const row of [
+      ["id-1", "x", 1, 1, 1],
+      ["id-1", "x", 1, 1, 1, -1, 0, 0, "x"],
+      ["id-1", "x", 1, 1, 1, 0, 91, 0, "x"],
+      ["id-1", "x", 1, 1, 1, 0, 0, 0, "x".repeat(41)],
+    ])
+      expect(DeviceTourList.safeParse({ ...ok, t: [row] }).success).toBe(false);
+  });
+
+  it("carries a tag of 16 characters or more, and the mark 'all' only when true (FR-D2.8)", () => {
+    const list = { v: 1, t: [], tag: "0123456789abcdef" };
+    expect(DeviceTourList.safeParse({ ...list, all: true }).success).toBe(true);
+    expect(DeviceTourList.safeParse({ ...list, all: false }).success).toBe(
+      false,
+    );
+    expect(DeviceTourList.safeParse({ ...list, tag: "short" }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -131,9 +129,10 @@ describe("nearest tours on small devices (FR-D2.5)", () => {
     }
   });
 
-  it("accepts 1 to 30 tours", () => {
+  it("accepts 1 to 100 tours", () => {
     expect(DeviceTourCount.parse("20")).toBe(20);
-    for (const bad of ["0", "31", "2.5", "x"]) {
+    expect(DeviceTourCount.parse("100")).toBe(100);
+    for (const bad of ["0", "101", "2.5", "x"]) {
       expect(DeviceTourCount.safeParse(bad).success).toBe(false);
     }
   });

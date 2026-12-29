@@ -114,7 +114,18 @@ export class DeviceApiController {
   @ApiQuery({
     name: "n",
     required: false,
-    description: `At most this many tours per part, 1–${Devices.DEVICE_TOUR_LIMIT} (default ${Devices.DEVICE_TOUR_LIMIT}).`,
+    description: `At most this many tours per part, 1–${Devices.DEVICE_TOUR_MAX} (default ${Devices.DEVICE_TOUR_DEFAULT}). The whole answer holds at most ${Devices.DEVICE_TOUR_MAX} tours and ${Devices.DEVICE_TOUR_LIST_BYTES} bytes.`,
+  })
+  @ApiQuery({
+    name: "tag",
+    required: false,
+    description:
+      "The `tag` of the list the device holds. If this list would have the same one, the answer is only `{ v: 1, same: true }`; any other value gives the whole list.",
+  })
+  @ApiResponse({
+    status: 200,
+    description:
+      "t the rows, all: true when every tour without a walk is in it (else absent), tag a code for the content; or only v and same: true.",
   })
   @ApiHeader({
     name: "X-GCTP-Near",
@@ -131,7 +142,8 @@ export class DeviceApiController {
     @Query("w") walked?: string,
     @Query("n") count?: string,
     @Headers("x-gctp-near") nearHeader?: string,
-  ): Promise<Devices.DeviceTourList> {
+    @Query("tag") tag?: string,
+  ): Promise<Devices.DeviceTourList | Devices.DeviceTourListSame> {
     const mode = walked === "0" ? "open" : walked === "1" ? "both" : "all";
     let max: number | undefined;
     if (count !== undefined) {
@@ -141,7 +153,8 @@ export class DeviceApiController {
     }
     const near = Devices.parseDeviceNear(nearHeader);
     if (near === "invalid") throw new BadRequestException("Invalid position");
-    return this.tours.list(device.userId, mode, { max, near });
+    const list = await this.tours.list(device.userId, mode, { max, near });
+    return tag === list.tag ? { v: 1, same: true } : list;
   }
 
   @Post("walks/sync")
