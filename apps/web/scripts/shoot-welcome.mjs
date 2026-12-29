@@ -88,9 +88,8 @@ async function call(method, path, data) {
   return res.status() === 204 ? null : res.json();
 }
 
-/** An account with a "Forest walk" profile of 2 h 30 min. */
-async function signUp() {
-  await call("POST", "/auth/register", { ...login, displayName: "Demo" });
+/** Give the new account a "Forest walk" profile of 2 h 30 min. */
+async function prepareAccount() {
   const { id, email } = await call("GET", "/auth/me");
   // Without a session the dev stack answers as its dev user.
   if (email !== login.email)
@@ -183,14 +182,37 @@ async function open(browser, user, viewport, step, tweaks = {}) {
   }, items);
   await page.goto("/");
   await expect(page.locator(".maplibregl-canvas")).toBeVisible();
+  // Before anything is measured: another font changes the size of the map.
+  await page.addStyleTag({ url: FONT });
+  await page.evaluate(() =>
+    Promise.all(
+      [400, 500, 600, 700].map((w) => document.fonts.load(`${w} 16px Inter`)),
+    ),
+  );
   return page;
 }
 
-/** Bring the walk's caches, or other points, into a part of the screen. */
+/**
+ * Bring the walk's caches, or other points, into a part of the screen. First it
+ * waits until the map stands still for a second: the app zooms to a new tour
+ * itself, a moment after the tour is there.
+ */
 async function frame(page, area, points = WALK) {
   await page.evaluate(
-    ([points, area]) => {
+    async ([points, area]) => {
       const { map } = window.__gctp;
+      await new Promise((done) => {
+        let timer;
+        const wait = () => {
+          clearTimeout(timer);
+          timer = setTimeout(() => {
+            map.off("move", wait);
+            done();
+          }, 1_000);
+        };
+        map.on("move", wait);
+        wait();
+      });
       const box = map.getContainer().getBoundingClientRect();
       const [lng, lat] = [0, 1].map((i) => points.map((p) => p[i]));
       map.stop();
@@ -209,6 +231,8 @@ async function frame(page, area, points = WALK) {
           },
         },
       );
+      window.movedSinceFrame = false;
+      map.on("move", () => (window.movedSinceFrame = true));
     },
     [points, area],
   );
@@ -219,12 +243,6 @@ async function frame(page, area, points = WALK) {
  * `maxKb`. Chromium converts it, so no image library is needed.
  */
 async function shoot(page, name, clip, width = 720, maxKb = 70) {
-  await page.addStyleTag({ url: FONT });
-  await page.evaluate(() =>
-    Promise.all(
-      [400, 500, 600, 700].map((w) => document.fonts.load(`${w} 16px Inter`)),
-    ),
-  );
   await page.waitForFunction(() => {
     const map = window.__gctp?.map;
     return map?.loaded() && map.areTilesLoaded() && !map.isMoving();
@@ -232,6 +250,8 @@ async function shoot(page, name, clip, width = 720, maxKb = 70) {
   await page.waitForTimeout(700); // the names on the map fade in
   await checkScreen(page);
   const png = await page.screenshot({ clip });
+  if (await page.evaluate(() => window.movedSinceFrame))
+    throw new Error(`${name}: the map moved after it was framed`);
 
   const converter = await page.context().newPage();
   const { data, height } = await converter.evaluate(
@@ -309,7 +329,7 @@ async function onComputer(browser, user) {
   const settings = await page.locator(".profile-bar").boundingBox();
   await shoot(page, "plan", {
     x: settings.x - 6,
-    y: settings.y - 14,
+    y: settings.y - 16,
     width: 340,
     height: 255,
   });
@@ -412,32 +432,37 @@ async function onTheWay(browser, user) {
     await more.tap();
     await page.waitForTimeout(300);
   }
+  await page.waitForTimeout(1_000); // the panel takes its new height
   const { y } = await panel(page).boundingBox();
   // The visitor and the next cache, in the strip of map above the panel.
   const next = await page.locator(".walk-next").innerText();
-  await frame(page, { x: 60, y: y - 82, width: 270, height: 40 }, [
+  await frame(page, { x: 60, y: y - 112, width: 270, height: 40 }, [
     [START.longitude, START.latitude],
     INVENTED.get(next.match(/GCDEMO\d+/)[0]),
   ]);
-  await shoot(page, "go-now", { x: 0, y: y - 105, width: 390, height: 293 });
+  await shoot(page, "go-now", { x: 0, y: y - 135, width: 390, height: 293 });
   await page.context().close();
 }
 
 // ── All of it ───────────────────────────────────────────────────────────────
 
-const user = await signUp();
-const browser = await chromium.launch();
+await call("POST", "/auth/register", { ...login, displayName: "Demo" });
 try {
-  await findCaches(browser, user);
-  await Promise.all([onComputer(browser, user), onTheWay(browser, user)]);
-  // Last: a saved tour's caches are left out of the next plan.
-  await onPhone(browser, user);
+  const user = await prepareAccount();
+  const browser = await chromium.launch();
+  try {
+    await findCaches(browser, user);
+    await Promise.all([onComputer(browser, user), onTheWay(browser, user)]);
+    // Last: a saved tour's caches are left out of the next plan.
+    await onPhone(browser, user);
+  } finally {
+    await browser.close();
+  }
   await mkdir(OUT, { recursive: true });
   for (const [name, file] of pictures)
     await writeFile(`${OUT}/${name}.webp`, file);
   console.log(`Now look at every picture in ${OUT}`);
 } finally {
-  await browser.close();
   await call("POST", "/privacy/delete-account", login);
   await api.dispose();
 }
