@@ -504,7 +504,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     expect(await ids({ max: 1 })).toEqual([mid.id]);
   });
 
-  it("keeps the list's tag until a tour is added, renamed, walked or deleted (FR-D2.8)", async () => {
+  it("keeps the list's tag until a tour is added, renamed, edited, walked or deleted (FR-D2.8)", async () => {
     const user = await makeUser(pg.db);
     const repository = new SavedToursRepository(pg.db);
     const saver = new SavedToursService(
@@ -529,6 +529,27 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     seen.push(await tag());
     await repository.rename(user, first.id, "Other loop");
     seen.push(await tag());
+
+    // Another route of the same length from the same start: only `rev`, in
+    // whole seconds, tells it apart, so the edit has to fall in a later one.
+    const rowOf = async (id: string) =>
+      (await tours.list(user)).t.find((r) => r[0] === id)!;
+    const before = await rowOf(second.id);
+    await new Promise((resolve) => setTimeout(resolve, 1100));
+    await saver.update(user, second.id, {
+      name: "Second loop",
+      plan: {
+        ...plan,
+        polyline: {
+          ...plan.polyline,
+          coordinates: [...plan.polyline.coordinates].reverse(),
+        },
+      },
+    });
+    const after = await rowOf(second.id);
+    expect(after[4]).toBeGreaterThan(before[4]);
+    expect(after.with(4, before[4])).toEqual(before);
+    seen.push(await tag());
     await pg.db
       .insertInto("activities")
       .values({
@@ -545,7 +566,7 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     seen.push(await tag());
     await repository.delete(user, second.id);
     seen.push(await tag());
-    expect(new Set(seen).size).toBe(5);
+    expect(new Set(seen).size).toBe(6);
   });
 
   it("builds a FIT course with one course point per cache, in tour order", async () => {

@@ -224,6 +224,17 @@ describe("device tour list: how much fits, and what changed", () => {
     expect((await getList("")).t).toHaveLength(30);
   });
 
+  it("without w: no mark when newer walked tours push out a tour to walk", async () => {
+    // 28 walked, then 5 to walk: the newest 30 hold only 2 of those.
+    saved = [...tours(28, { walks: 1, from: 101 }), ...tours(5)];
+    const cut = await getList("");
+    expect(cut.t).toHaveLength(30);
+    expect(cut.t.filter((r) => r[5] === 0)).toHaveLength(2);
+    expect(cut.all).toBeUndefined();
+    // With room for them all, the mark is there.
+    expect((await getList("n=100")).all).toBe(true);
+  });
+
   it("says that nothing is left out to someone without tours to walk", async () => {
     saved = [];
     expect(await getList("w=0")).toMatchObject({ t: [], all: true });
