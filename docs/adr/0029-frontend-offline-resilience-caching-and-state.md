@@ -121,6 +121,11 @@ with a follow-up ADR.
   tile can stay away without failing. So the map counts as `ready` as soon as its
   style is there (`style.load`), and its fonts get a time limit: after that the
   device draws the letters.
+- **A saved map is laid over the usual one** (*added 2026-12-28*,
+  [ADR-0061](0061-saved-map-for-offline-use.md)). Going offline or online never
+  replaces the map's style, because that takes the route, the stops and the position
+  off the map. Saved maps are in IndexedDB, per account, and are written in one
+  transaction.
 - **Edge-auth challenge ≠ offline.** Behind Cloudflare Access, a lapsed session
   makes the SW-served shell boot unauthenticated and every `/api/*` redirect
   cross-origin — which a default `fetch` follows into a CORS error that reads as

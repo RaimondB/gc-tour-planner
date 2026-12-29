@@ -328,6 +328,12 @@ export function PrivacyPolicy({
           . Those servers receive your IP address (with the part of the map you
           are looking at), under their own privacy terms.
         </li>
+        <li>
+          <strong>Saved maps:</strong> when you save a tour&rsquo;s map, your
+          browser downloads it from OpenFreeMap (tiles.openfreemap.org). It
+          receives your IP address and the area you save. The map stays in this
+          browser until you remove it, delete the tour or sign out.
+        </li>
         {labs && (
           <li>
             <strong>Adventure Labs ({labs}, Lab2Gpx):</strong> if you entered

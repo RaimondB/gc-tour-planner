@@ -92,7 +92,7 @@ async function waiting(account = "anna") {
 function fakeLocks() {
   let last = Promise.resolve();
   return {
-    request: (_: string, work: () => Promise<void>) =>
+    request: (_: string, _options: object, work: () => Promise<void>) =>
       (last = last.then(work, work)),
   };
 }

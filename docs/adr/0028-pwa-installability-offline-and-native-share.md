@@ -60,6 +60,8 @@ map; see Map snapshot.)
   and exports offline with no API change. Map **tiles are not cached by the SW** —
   OSM's tile policy forbids downloading tiles for offline use — so offline the map
   draws the tour over whatever background the browser still has (see below).
+  *Amended 2026-12-28*: or over a separate map that the user saved with the tour
+  ([ADR-0061](0061-saved-map-for-offline-use.md)).
 - **Native share (FR-W2).** `lib/share-file.ts#shareOrDownloadGpx` builds a
   `File`, calls `navigator.share` when `navigator.canShare({ files })` accepts
   it, and falls back to `downloadText` on any unsupported/failed case. A
@@ -110,7 +112,8 @@ map; see Map snapshot.)
     **production tile/style host must send CORS headers**; capture is wrapped and
     degrades to a tour without a thumbnail rather than breaking saves.
   - After a restart without a connection the background can be plain: the route
-    and stops are there, the streets are not.
+    and stops are there, the streets are not, unless the user saved the tour's map
+    ([ADR-0061](0061-saved-map-for-offline-use.md)).
   - Private tour data (and snapshots) now sit in the on-device SW cache —
     acceptable for a personal app; noted for awareness.
   - Edits made elsewhere appear only after the SWR revalidation when back online.
@@ -128,5 +131,6 @@ map; see Map snapshot.)
   proved incompatible with Vite 8 (it didn't — 1.3.0 lists `vite ^8`).
 - **Offline basemap by tile prefetch.** Bulk-prefetching OSM tiles violates their
   usage policy and costs heavy raster storage; only viable against a tile host we
-  control.
+  control. (*2026-12-28*: or one that allows it, see
+  [ADR-0061](0061-saved-map-for-offline-use.md).)
 - **Full offline-first.** Pointless — planning needs the live API + OSRM.

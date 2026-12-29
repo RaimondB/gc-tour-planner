@@ -2278,6 +2278,38 @@ button.secondary:disabled {
   border-color: #14532d;
 }
 
+/* The opened tour's map for offline use: one line of text with its actions, or
+   one full-width button while there is nothing to say. */
+.saved-map {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  font-size: 0.85rem;
+  color: var(--color-text);
+}
+
+.saved-map > .secondary {
+  flex: 1 1 auto;
+}
+
+.saved-map > [role="status"]:empty {
+  display: none;
+}
+
+.saved-map__action {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0 0.2rem;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* Quick GPX downloads, surfaced directly in the Tour peek. */
 .gpx-quick {
   display: flex;

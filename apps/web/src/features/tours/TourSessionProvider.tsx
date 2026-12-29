@@ -21,6 +21,7 @@ import {
 import { getTour } from "../../lib/api.js";
 import { useAccountState } from "../../lib/persistent-state.js";
 import { tourEdited, tourKey, tourRemoved } from "../../lib/refresh.js";
+import { deleteMapOfDeletedTour } from "../../lib/saved-map-store.js";
 import { cacheTourDetail, readCachedTourDetail } from "../../lib/tour-cache.js";
 import { useFinds } from "../finds/FindsProvider.js";
 import { tourCachesToSummaries } from "./saved-tour-view.js";
@@ -57,7 +58,7 @@ interface TourSessionValue {
   closeTour: () => void;
   /** A tour got another name: the open copy and every list follow. */
   tourRenamed: (id: string, name: string) => void;
-  /** A tour is gone: it doesn't stay open, nor in any list. */
+  /** A tour is gone: it doesn't stay open, nor in any list, nor does its map. */
   tourDeleted: (id: string) => void;
   /** Its image was uploaded in the background (FR-W4 backfill). */
   markPreviewCaptured: (id: string) => void;
@@ -151,6 +152,7 @@ export function TourSessionProvider({
     (id: string) => {
       setOpenTourId((open) => (open === id ? null : open));
       tourRemoved(qc, id);
+      void deleteMapOfDeletedTour(id);
     },
     [qc, setOpenTourId],
   );

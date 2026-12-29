@@ -115,6 +115,8 @@ The default tile source is **TBD** and will be documented here once chosen. Cons
 
 Candidates considered: MapTiler (free tier with attribution), Stadia Maps, Stamen, self-hosted via openmaptiles. Self-hosted is the long-term answer; a free tier with attribution is the MVP path.
 
+**The map a user saves for offline use** comes from [OpenFreeMap](https://openfreemap.org) ([ADR-0061](adr/0061-saved-map-for-offline-use.md)). Its [terms](https://openfreemap.org/tos/) allow that within limits, which the app keeps to: at most 3,000 tiles and 50 MB per map, 4 requests at a time, each download started by the user. The map shows "OpenFreeMap © OpenMapTiles Data from OpenStreetMap". Its style (`features/saved-map/saved-map-layers.json`) and symbols (`public/map-symbols/`) are changed copies of OpenFreeMap's Liberty style; the licence and the changes are in the `LICENSE.txt` beside the symbols.
+
 ### 3.8 Fonts and icons
 
 - **Material Symbols** (Apache-2.0) — primary icon set.

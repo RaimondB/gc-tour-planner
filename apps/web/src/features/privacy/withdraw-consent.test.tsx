@@ -17,6 +17,11 @@ import { setCurrentAccount } from "../../lib/account-storage.js";
 import { fakeCacheStorage } from "../../lib/fake-cache-storage.js";
 import { fakeIndexedDb } from "../../lib/fake-indexed-db.js";
 import { tourWalksKey, TOURS_KEY } from "../../lib/refresh.js";
+import {
+  stopWhenRemoved,
+  storeMap,
+  toursWithMap,
+} from "../../lib/saved-map-store.js";
 import { cacheTourDetail, readCachedTourDetail } from "../../lib/tour-cache.js";
 
 /** What the server has. */
@@ -25,7 +30,9 @@ beforeEach(() => {
   walks = ["Sunday walk"];
   setCurrentAccount("anna");
   // In every test: the store of tours keeps the first database it opened.
-  vi.stubGlobal("indexedDB", fakeIndexedDb().factory);
+  const { factory, keyRange } = fakeIndexedDb();
+  vi.stubGlobal("indexedDB", factory);
+  vi.stubGlobal("IDBKeyRange", keyRange);
 });
 vi.mock("../../lib/api.js", async (orig) => ({
   ...(await orig<typeof ApiModule>()),
@@ -89,6 +96,14 @@ it("and the tours made from them out of this browser's offline copies, but no ot
   const walked = { id: "w", origin: "adhoc" } as SavedTourDetail;
   await cacheTourDetail(planned);
   await cacheTourDetail(walked);
+  const area = { minLng: 5, minLat: 52, maxLng: 6, maxLat: 53 };
+  const refreshing = { p: new AbortController(), w: new AbortController() };
+  for (const id of ["p", "w"] as const) {
+    const info = { savedAt: "", bytes: 1, area };
+    const { signal } = refreshing[id];
+    await storeMap("anna", id, info, new Map(), signal);
+    stopWhenRemoved("anna", id, refreshing[id]);
+  }
   // As the service worker stores them.
   const answers = await storage.open("saved-tours");
   const put = (path: string, body: unknown) =>
@@ -113,6 +128,9 @@ it("and the tours made from them out of this browser's offline copies, but no ot
   await screen.findByText(/^Not given/);
   expect(await readCachedTourDetail("w")).toBeNull();
   expect(await readCachedTourDetail("p")).toEqual(planned);
+  expect(await toursWithMap("anna")).toEqual(["p"]);
+  expect(refreshing.w.signal.aborted).toBe(true);
+  expect(refreshing.p.signal.aborted).toBe(false);
   const left = (await answers.keys()).map((r) => new URL(r.url).pathname);
   expect(left.sort()).toEqual([
     "/api/tours",

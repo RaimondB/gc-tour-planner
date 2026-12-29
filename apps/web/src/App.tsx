@@ -43,6 +43,8 @@ import {
   TourFindStatus,
 } from "./features/tours/TourCacheNotice.js";
 import { storeTourImage } from "./features/tours/tour-image.js";
+import { SavedMapControl } from "./features/saved-map/SavedMapControl.js";
+import { SavedMapLayer } from "./features/saved-map/SavedMapLayer.js";
 import { unavailableById } from "./features/tours/unavailable-caches.js";
 import { useFoundSource } from "./features/auth/use-profile.js";
 import { useFinds } from "./features/finds/FindsProvider.js";
@@ -2121,6 +2123,12 @@ export default function App(): JSX.Element {
               </div>
             )}
           </div>
+          {viewingOpenedTour && openedDetail && (
+            <SavedMapControl
+              tourId={openedDetail.id}
+              plan={openedDetail.plan}
+            />
+          )}
 
           {saveFailed && (
             <p className="error" role="alert">
@@ -2649,6 +2657,9 @@ export default function App(): JSX.Element {
             onBasemapError={recheckConnectivity}
             online={online}
           >
+            {viewingOpenedTour && openedDetail && (
+              <SavedMapLayer tourId={openedDetail.id} />
+            )}
             <LanduseLayer params={params} />
             <DataAgeLayer enabled={showDataAge && !walkMode} />
             <DensityLayer
