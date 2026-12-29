@@ -75,6 +75,8 @@ New controller under **`/device/v1/*`**, separate from the browser API:
 
 Responses target **≤ 8 KB**; stage 0 found a hard relay limit between 16 KB (fine) and 24 KB (`-402`) on both devices, independent of free memory. The MVP ships `tours` and `course.fit` (mode B); the rest come with mode A. The path is versioned because installed watch apps update slowly; `v1` stays backward-compatible until the store build moves on.
 
+The tour list may be up to 15,000 bytes, because devices can take a longer list (amended 2026-12-29).
+
 **Wire format: compact JSON, not gRPC or protobuf.** A Connect IQ app can only ask the phone's Garmin Connect app to make an HTTPS request (`makeWebRequest`); there is no socket, HTTP/2 or gRPC on the device, raw-byte responses need API 6.0.3 (not on the GPSMAP 67i), and Monkey C has no protobuf library. For JSON, the phone parses the response and sends the device Garmin's compact binary object form, so what crosses Bluetooth scales with the number of objects, keys and strings, not with JSON syntax. The device API therefore shapes payloads for that:
 
 - flat arrays instead of lists of objects (`[[id, latE6, lngE6, etaMin], …]`), short keys, integers (micro-degrees, minutes);

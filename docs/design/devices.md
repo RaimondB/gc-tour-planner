@@ -40,7 +40,7 @@ device                         API                              user (signed in)
 | `POST /devices/approve` | session | yes | `{ userCode, name }` → 204; 404 unknown/expired/used code |
 | `GET /devices` | session | — | `DeviceSummary[]` (active only) |
 | `DELETE /devices/:id` | session | yes | Revoke; 404 if not the user's |
-| `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …] }`, newest first, ≤ 30; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones (≤ 30 each); `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals), `label` = the name to list (§3); `?n=1–30` fewer per part; header `X-GCTP-Near: lat,lon` (rounded to 2 decimals server-side, used for this sort only, not stored or logged) → closest `tours.start_point` first, ties newest first (FR-D2.5); 400 bad `n`/position; 429 over the device limit |
+| `GET /device/v1/tours` | device bearer | — | `{ v: 1, t: [[id, name, meters, caches, rev, walks, lat, lon, label], …], all?: true, tag }`, or `{ v: 1, same: true }` for a known `?tag=` (§2a), newest first; `?w=0` only tours without a walk (FR-D4), `?w=1` those and then the walked ones; `rev` = `tours.updated_at` in seconds, `walks` = the tour's walk count, `lat, lon` = `tours.start_point` (5 decimals), `label` = the name to list (§3); `?n=1–100` tours per part (default 30), at most 100 tours and 15,000 bytes in all (§2a); header `X-GCTP-Near: lat,lon` (rounded to 2 decimals server-side, used for this sort only, not stored or logged) → closest `tours.start_point` first, ties newest first (FR-D2.5); 400 bad `n`/position; 429 over the device limit |
 | `GET /device/v1/tours/:id/course.fit` | device bearer | — | `?c=0` without course points, `?c=2` with them where you leave the path (§4) → `application/vnd.ant.fit`; 400 bad `c`; 404 unknown tour / no course service; 429 over the device limit |
 | `GET /device/v1/tours/:id/caches.gpx` | device bearer | — | `?p=` part from 0 (default 0), `?h=0` without hints → `application/gpx+xml`, `Content-Disposition: attachment; filename="gctp-tour-<id>-<p>.gpx"`; ≤ 35 caches per part (§4c); 400 bad `p` / `h`; 404 unknown tour / part past the end; 429 over the device limit |
 | `GET /device/v1/tours/:id/places` | device bearer | — | `DeviceCachePlaces` `{ v: 1, r, c: [lat, lon, …] }` (§4d); 404 unknown tour; 429 over the device limit |
@@ -48,7 +48,18 @@ device                         API                              user (signed in)
 
 Scopes: `DeviceAuthGuard` checks the scope a route names with `@DeviceScope()` (default `device:tours:read`). An active token without it gets **403** — never 401, because the device app forgets its pairing on a 401. New pairings get both scopes; migration `1790100000005` granted `device:walks:sync` to the tokens paired before FR-D3.
 
-The device API is versioned (`/device/v1`) because installed device apps update slowly; v1 stays backward-compatible. Payloads are flat arrays with short keys: the relay turns JSON into a binary object form whose size scales with objects and keys (ADR-0043 §5). Stage 0 measured a hard relay limit between 16 and 24 KB on both target devices; the tour list for 30 tours is ~1–2 KB.
+The device API is versioned (`/device/v1`) because installed device apps update slowly; v1 stays backward-compatible. Payloads are flat arrays with short keys: the relay turns JSON into a binary object form whose size scales with objects and keys (ADR-0043 §5). Stage 0 measured a hard relay limit between 16 and 24 KB on both target devices; the tour list for 30 tours is about 4 KB, and never more than 15,000 bytes.
+
+### 2a. Tour list: how much fits, `all` and `tag` (FR-D2.8)
+
+`DeviceToursService.list()` sorts and picks the tours; `deviceTourList()` (`device-tour-list.ts`, pure) makes the answer of them.
+
+- **Number.** `n` counts for each part (tours to walk, walked ones); `DEVICE_TOUR_MAX` (100) counts for the whole answer. With `?w=1` the tours to walk come first, so the walked ones get the places that are left. Without `w` (clients before FR-D4) the list stays the newest of all tours, walked or not.
+- **Size.** `DEVICE_TOUR_LIST_BYTES` (15,000) counts the whole answer in UTF-8, so a letter with an accent counts fully; `v`, `all` and `tag` are included. The list stops at the first tour that doesn't fit: no shorter one after it, and no walked one, takes its place. With usual names, 100 tours fit.
+- **`all: true`** when every tour of the user without a walk is in `t`, also when there are none. Otherwise the field is **absent**, not `false`. It says nothing about walked tours.
+- **`tag`** is the first 22 characters of the SHA-256 (base64url) of the rows in the answer, sorted, plus whether `all` is there. So it changes when a tour in the list is added, renamed, edited, walked or deleted, and stays the same when only the order does, such as from another position. When not all tours fit, another position can bring other tours, and then the tag differs too.
+- **`?tag=`** the controller builds the list as always and compares: equal → `{ v: 1, same: true }`, anything else → the whole list, never a `400`. It saves the transfer to the device, not the work on the server.
+- **Why not the ETag of [ADR-0053](../adr/0053-freshness-check-for-tour-and-walk-reads.md):** a device app can't read response headers, and that ETag is the version of all the user's data, so it also changes after an import or a find that leaves the list as it was.
 
 ## 3. Device names
 
@@ -110,10 +121,10 @@ A device app sends `a: 1` when an activity has just ended on the device (the Gar
 
 What the list gives a device app that keeps the not-yet-walked tours as native courses, so they start offline:
 
-- **Which:** `?w=0` → the tours not walked yet (≤ 30, newest first) — keep these; `?w=1` → those, then the walked ones (≤ 30 each), for an app that lists walked tours too (it can mark them from `walks` and download their course only when started).
-- **When to download:** a course whose `rev` or `name` differs from the one the app stored is out of date; a stored course whose tour is no longer in the `?w=0` list (walked, deleted, past the 30) can be removed. One course download at a time, as for every device request.
+- **Which:** `?w=0` → the tours not walked yet (newest first; how many: §2a) — keep these; `?w=1` → those, then the walked ones, for an app that lists walked tours too (it can mark them from `walks` and download their course only when started).
+- **When to download:** a course whose `rev` or `name` differs from the one the app stored is out of date; a stored course whose tour is no longer in the `?w=0` list (walked, deleted, or no longer among the tours that fit; with `all: true` only the first two) can be removed. One course download at a time, as for every device request.
 - **Telling courses apart:** by the app's own handle for the stored course, not by name (§3).
-- **Distance and nearest first:** from the row's start (`lat, lon`) and the device's own position, computed on the device; the API takes no position.
+- **Distance and nearest first:** from the row's start (`lat, lon`) and the device's own position, computed on the device, also without a connection. An app that wants the closest tours to be the ones in the list sends its rough position with the request (`X-GCTP-Near`, §2): rounded to about 1 km, used only for that sort, not stored or logged.
 
 How an app does this (when it refreshes, its settings, its storage, its list) is the app's own design, outside this repository.
 
@@ -158,6 +169,7 @@ How an app does this (when it refreshes, its settings, its storage, its list) is
 ## 6. Tests
 
 - Unit: course geometry (thinning per leg, fallback placement), the course a saved tour gives (`device-tours.service.spec.ts`: each cache where its leg ends, also after a group of close caches, with a cache missing from the snapshot and on a thinned path; the same line without course points; with `c=2` each place in the table of §4, the same spot passed twice, an edited leg and a full tour of 50 caches), the places of the caches, device names, user-code normalisation, the cache GPX (`cache-gpx.spec.ts`: form, read back by our own parser, found, Adventure Lab as Virtual, escaping), the HTTP answers of the course and the cache file (`device-api.downloads.spec.ts`: options, content type, file name), the type map round trip.
+- Unit: the tour list over HTTP (`device-api.list.spec.ts`: `n` and the position, the limits in number and bytes, `all`, `tag` and `?tag=`). That a real change to a tour changes the tag is in the integration tests.
 - Unit: per-device rate limits (`device-api.throttle.spec.ts`: one device over the limit gets 429, another doesn't), the walk-sync cooldown store.
 - Integration (PostGIS): the pairing lifecycle (pending → approve → token once → spent), refusals (unknown/expired/approved codes), the pairing cap (429), the guard with active/revoked/idle tokens and per-route scopes (403 without the scope), owner scoping of the tour list, course, places of the caches and cache file (current details, saved location, found state, a removed cache from the snapshot, parts), 404 without a course service. DI wiring spec for the module slice (incl. `GarminModule` exporting `GarminService`, `CachesModule` exporting `CachesRepository`). The walk sync from a device (statuses, follow-up chain, cooldown) is in `garmin.integration.spec.ts`.
 - E2E (`device-pairing.smoke.spec.ts`): pair through the API as the device does, approve on the Account page, use the device API, revoke.
@@ -168,7 +180,7 @@ How an app does this (when it refreshes, its settings, its storage, its list) is
 The integration is not Garmin-specific. A device app for another brand would reuse, unchanged:
 
 - pairing (RFC 8628 user code on a small screen, per-device token, revocation on the Account page — §1);
-- the tour list and its semantics (§2, §3, §4b), the places of the caches (§4d) and the walk-sync trigger (§4a);
+- the tour list and its semantics (§2, §2a, §3, §4b), the places of the caches (§4d) and the walk-sync trigger (§4a);
 - the response rules shaped by the weakest link (small, flat payloads; errors as `200` + status where a relay may drop bodies).
 
 Brand-specific are only: the **course format** (FIT for Garmin, via the optional course service of §4 — another brand would add its format as another `course.<ext>` route, e.g. GPX, behind its own adapter; the cache file of §4c is already plain GPX) and the **activity source** the walk sync imports from (Garmin Connect today, ADR-0052; another brand needs its own source connection). The Account page section is named for Garmin today ("Garmin devices"); it lists every paired device.

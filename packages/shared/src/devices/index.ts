@@ -110,18 +110,24 @@ export const DEVICE_NAME_MAX = 16;
  */
 export const DEVICE_LABEL_MAX = 40;
 
-/** At most this many tours in the device list (newest first) — keeps it small. */
-export const DEVICE_TOUR_LIMIT = 30;
+/** Tours per part of the device list when the device doesn't say (`?n=`). */
+export const DEVICE_TOUR_DEFAULT = 30;
+
+/** At most this many tours in one list, all parts together. */
+export const DEVICE_TOUR_MAX = 100;
+
+/** At most this many bytes (UTF-8) in one list, everything included. */
+export const DEVICE_TOUR_LIST_BYTES = 15_000;
 
 /**
- * `?n=`: a device app with little memory asks for fewer tours (1 to
- * DEVICE_TOUR_LIMIT, per part like the limit). Anything else is refused.
+ * `?n=`: at most this many tours per part, 1 to DEVICE_TOUR_MAX; a device app
+ * with little memory asks for fewer. Anything else is refused.
  */
 export const DeviceTourCount = z.coerce
   .number()
   .int()
   .min(1)
-  .max(DEVICE_TOUR_LIMIT);
+  .max(DEVICE_TOUR_MAX);
 
 /**
  * `GET /device/v1/tours/:id/caches.gpx?p=`: at most this many caches per part
@@ -168,7 +174,8 @@ export function parseDeviceNear(
  * lat, lon, label]`,
  * newest first, or closest first with `X-GCTP-Near` (parseDeviceNear). `?w=0` lists only tours not walked yet (the ones a device app keeps
  * as courses, FR-D4); `?w=1` those and then the walked ones, each part at most
- * DEVICE_TOUR_LIMIT. `rev` (seconds) changes whenever the tour does, so a device app
+ * `?n=` (DeviceTourCount), and the whole answer at most DEVICE_TOUR_MAX tours
+ * and DEVICE_TOUR_LIST_BYTES. `rev` (seconds) changes whenever the tour does, so a device app
  * knows a course it stored is out of date; `walks` counts the tour's walks;
  * `lat, lon` is the tour's start (5 decimals), for "distance to the start" and
  * nearest-first on the device; `label` is the full name to list (`name`
@@ -186,11 +193,23 @@ export const DeviceTourRow = z.tuple([
   z.number().min(-180).max(180),
   z.string().max(DEVICE_LABEL_MAX),
 ]);
+export type DeviceTourRow = z.infer<typeof DeviceTourRow>;
 export const DeviceTourList = z.object({
   v: z.literal(1),
-  t: z.array(DeviceTourRow),
+  t: z.array(DeviceTourRow).max(DEVICE_TOUR_MAX),
+  /** Every tour without a walk is in `t`. Absent, never false, when one isn't. */
+  all: z.literal(true).optional(),
+  /** Code for the content, whatever the order of the tours; for `?tag=`. */
+  tag: z.string().min(16),
 });
 export type DeviceTourList = z.infer<typeof DeviceTourList>;
+
+/** The answer to `?tag=` with the tag this list would have: nothing changed. */
+export const DeviceTourListSame = z.object({
+  v: z.literal(1),
+  same: z.literal(true),
+});
+export type DeviceTourListSame = z.infer<typeof DeviceTourListSame>;
 
 /**
  * `GET /device/v1/tours/:id/places` (FR-D2.7): where the tour's caches are.
