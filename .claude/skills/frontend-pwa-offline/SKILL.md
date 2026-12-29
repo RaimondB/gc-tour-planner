@@ -264,9 +264,10 @@ Each rule below is a real incident that cost UAT round-trips.
 
 ## Marketing page parity
 
-- Shipped a user-visible feature change? Update the landing page
-  (`apps/web/src/features/landing/LandingPage.tsx`, route `/welcome`) in the same
-  PR. It's on the PR docs checklist and in [docs-policy](../../../docs/sdlc/docs-policy.md).
+- Shipped a user-visible feature change? Look at the
+  [welcome page](../../../docs/design/frontend.md#the-welcome-page) (`/welcome`) in
+  the same PR: change a line, replace a picture, or leave it alone. It's on the PR
+  docs checklist and in [docs-policy](../../../docs/sdlc/docs-policy.md).
 
 ## Every fix ships a regression test
 

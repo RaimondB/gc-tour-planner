@@ -6,6 +6,7 @@ import { dirname, join } from "node:path";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./account.js";
 import { importBeforeOpening } from "./import-files.js";
+import { closeCacheWindow, openCacheWindow } from "./map-markers.js";
 import { apiOutsidePage } from "./saved-tours.js";
 import { storeBeforeOpening } from "./stored-settings.js";
 
@@ -96,17 +97,12 @@ test("saved tours: badge, popup line, skipped note and the map control", async (
     null,
     { timeout: 10_000 },
   );
-  const at = await page.evaluate(() => {
-    const map = (window as any).__gctp.map;
-    const p = map.project([5.125, 52.093]); // GCSMK02
-    const box = map.getCanvas().getBoundingClientRect();
-    return { x: box.x + p.x, y: box.y + p.y };
-  });
-  await page.mouse.click(at.x, at.y);
-  const popup = page.locator(".maplibregl-popup");
+  // The cache lies on the tour's route: tapped before its marker is drawn, the
+  // tour opens instead.
+  const popup = await openCacheWindow(page, "GCSMK02", [5.125, 52.093]);
   await expect(popup).toContainText(`In saved tour: “${TOUR_NAME}”`);
   await expect(popup.getByRole("button", { name: "Open" })).toBeVisible();
-  await popup.locator(".maplibregl-popup-close-button").click();
+  await closeCacheWindow(popup);
 
   // Pick a cluster says which caches discovery skips, and why.
   await page.getByRole("button", { name: /Pick a cluster/ }).click();

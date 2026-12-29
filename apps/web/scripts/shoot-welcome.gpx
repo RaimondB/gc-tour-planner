@@ -1,0 +1,806 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Copyright (C) 2026 Raimond Brookman and contributors -->
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<gpx xmlns="http://www.topografix.com/GPX/1/0"
+     xmlns:groundspeak="http://www.groundspeak.com/cache/1/0/1">
+  <name>Welcome page pictures</name>
+  <time>2026-05-15T18:00:00Z</time>
+  <!-- Invented: no cache here exists. A walk's worth of them in a large public
+       park and more around it, for scripts/shoot-welcome.mjs. -->
+  <wpt lat="52.31367" lon="4.82061">
+    <name>GCDEMO01</name>
+    <groundspeak:cache id="9900001" available="True" archived="False">
+      <groundspeak:name>Hidden Pebble</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31497" lon="4.81942">
+    <name>GCDEMO02</name>
+    <groundspeak:cache id="9900002" available="True" archived="False">
+      <groundspeak:name>Tall Acorn</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31663" lon="4.82215">
+    <name>GCDEMO03</name>
+    <groundspeak:cache id="9900003" available="True" archived="False">
+      <groundspeak:name>Quiet Pond</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31754" lon="4.82587">
+    <name>GCDEMO04</name>
+    <groundspeak:cache id="9900004" available="True" archived="False">
+      <groundspeak:name>Silver Pebble</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31690" lon="4.82927">
+    <name>GCDEMO05</name>
+    <groundspeak:cache id="9900005" available="True" archived="False">
+      <groundspeak:name>Golden Mushroom</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31476" lon="4.82862">
+    <name>GCDEMO06</name>
+    <groundspeak:cache id="9900006" available="True" archived="False">
+      <groundspeak:name>Little Bridge</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31572" lon="4.83188">
+    <name>GCDEMO07</name>
+    <groundspeak:cache id="9900007" available="True" archived="False">
+      <groundspeak:name>Sleepy Pebble</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31381" lon="4.83677">
+    <name>GCDEMO08</name>
+    <groundspeak:cache id="9900008" available="True" archived="False">
+      <groundspeak:name>Mossy Heron</groundspeak:name>
+      <groundspeak:type>Letterbox Hybrid</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31146" lon="4.83677">
+    <name>GCDEMO09</name>
+    <groundspeak:cache id="9900009" available="True" archived="False">
+      <groundspeak:name>Sleepy Pond</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31097" lon="4.83368">
+    <name>GCDEMO10</name>
+    <groundspeak:cache id="9900010" available="True" archived="False">
+      <groundspeak:name>Mossy Feather</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.30883" lon="4.83152">
+    <name>GCDEMO11</name>
+    <groundspeak:cache id="9900011" available="True" archived="False">
+      <groundspeak:name>Golden Pebble</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.30880" lon="4.82843">
+    <name>GCDEMO12</name>
+    <groundspeak:cache id="9900012" available="True" archived="False">
+      <groundspeak:name>Silver Acorn</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31030" lon="4.82659">
+    <name>GCDEMO13</name>
+    <groundspeak:cache id="9900013" available="True" archived="False">
+      <groundspeak:name>Tall Lantern</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31239" lon="4.82393">
+    <name>GCDEMO14</name>
+    <groundspeak:cache id="9900014" available="True" archived="False">
+      <groundspeak:name>Hidden Lantern</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.34081" lon="4.82925">
+    <name>GCDEMO15</name>
+    <groundspeak:cache id="9900015" available="True" archived="False">
+      <groundspeak:name>Tall Bridge</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28468" lon="4.82257">
+    <name>GCDEMO16</name>
+    <groundspeak:cache id="9900016" available="True" archived="False">
+      <groundspeak:name>Mossy Pond</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31800" lon="4.87485">
+    <name>GCDEMO17</name>
+    <groundspeak:cache id="9900017" available="True" archived="False">
+      <groundspeak:name>Mossy Pebble</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32570" lon="4.81073">
+    <name>GCDEMO18</name>
+    <groundspeak:cache id="9900018" available="True" archived="False">
+      <groundspeak:name>Hidden Acorn</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32629" lon="4.87358">
+    <name>GCDEMO19</name>
+    <groundspeak:cache id="9900019" available="True" archived="False">
+      <groundspeak:name>Crooked Pebble</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.33960" lon="4.85564">
+    <name>GCDEMO20</name>
+    <groundspeak:cache id="9900020" available="True" archived="False">
+      <groundspeak:name>Hidden Bridge</groundspeak:name>
+      <groundspeak:type>Letterbox Hybrid</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.27523" lon="4.83113">
+    <name>GCDEMO21</name>
+    <groundspeak:cache id="9900021" available="True" archived="False">
+      <groundspeak:name>Little Mushroom</groundspeak:name>
+      <groundspeak:type>Earthcache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28844" lon="4.85921">
+    <name>GCDEMO22</name>
+    <groundspeak:cache id="9900022" available="True" archived="False">
+      <groundspeak:name>Tall Feather</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.33170" lon="4.88093">
+    <name>GCDEMO23</name>
+    <groundspeak:cache id="9900023" available="True" archived="False">
+      <groundspeak:name>Crooked Mushroom</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29300" lon="4.82087">
+    <name>GCDEMO24</name>
+    <groundspeak:cache id="9900024" available="True" archived="False">
+      <groundspeak:name>Tall Heron</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29937" lon="4.84826">
+    <name>GCDEMO25</name>
+    <groundspeak:cache id="9900025" available="True" archived="False">
+      <groundspeak:name>Hidden Ladder</groundspeak:name>
+      <groundspeak:type>Letterbox Hybrid</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.27793" lon="4.81312">
+    <name>GCDEMO26</name>
+    <groundspeak:cache id="9900026" available="True" archived="False">
+      <groundspeak:name>Tall Pebble</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29827" lon="4.89016">
+    <name>GCDEMO27</name>
+    <groundspeak:cache id="9900027" available="True" archived="False">
+      <groundspeak:name>Little Heron</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28431" lon="4.80860">
+    <name>GCDEMO28</name>
+    <groundspeak:cache id="9900028" available="True" archived="False">
+      <groundspeak:name>Crooked Pond</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28932" lon="4.82757">
+    <name>GCDEMO29</name>
+    <groundspeak:cache id="9900029" available="True" archived="False">
+      <groundspeak:name>Quiet Heron</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29192" lon="4.83218">
+    <name>GCDEMO30</name>
+    <groundspeak:cache id="9900030" available="True" archived="False">
+      <groundspeak:name>Windy Pond</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32001" lon="4.85932">
+    <name>GCDEMO31</name>
+    <groundspeak:cache id="9900031" available="True" archived="False">
+      <groundspeak:name>Crooked Acorn</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.34296" lon="4.85271">
+    <name>GCDEMO32</name>
+    <groundspeak:cache id="9900032" available="True" archived="False">
+      <groundspeak:name>Silver Feather</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.34752" lon="4.84224">
+    <name>GCDEMO33</name>
+    <groundspeak:cache id="9900033" available="True" archived="False">
+      <groundspeak:name>Quiet Mushroom</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.34212" lon="4.82278">
+    <name>GCDEMO34</name>
+    <groundspeak:cache id="9900034" available="True" archived="False">
+      <groundspeak:name>Windy Pebble</groundspeak:name>
+      <groundspeak:type>Letterbox Hybrid</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29275" lon="4.88098">
+    <name>GCDEMO35</name>
+    <groundspeak:cache id="9900035" available="True" archived="False">
+      <groundspeak:name>Quiet Pebble</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.30784" lon="4.87578">
+    <name>GCDEMO36</name>
+    <groundspeak:cache id="9900036" available="True" archived="False">
+      <groundspeak:name>Little Ladder</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.33542" lon="4.82316">
+    <name>GCDEMO37</name>
+    <groundspeak:cache id="9900037" available="True" archived="False">
+      <groundspeak:name>Windy Heron</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28418" lon="4.87608">
+    <name>GCDEMO38</name>
+    <groundspeak:cache id="9900038" available="True" archived="False">
+      <groundspeak:name>Golden Heron</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32566" lon="4.81787">
+    <name>GCDEMO39</name>
+    <groundspeak:cache id="9900039" available="True" archived="False">
+      <groundspeak:name>Quiet Feather</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28797" lon="4.81058">
+    <name>GCDEMO40</name>
+    <groundspeak:cache id="9900040" available="True" archived="False">
+      <groundspeak:name>Tall Ladder</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32147" lon="4.80999">
+    <name>GCDEMO41</name>
+    <groundspeak:cache id="9900041" available="True" archived="False">
+      <groundspeak:name>Sleepy Heron</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29093" lon="4.86887">
+    <name>GCDEMO42</name>
+    <groundspeak:cache id="9900042" available="True" archived="False">
+      <groundspeak:name>Hidden Pond</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28872" lon="4.85300">
+    <name>GCDEMO43</name>
+    <groundspeak:cache id="9900043" available="True" archived="False">
+      <groundspeak:name>Sleepy Lantern</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.34650" lon="4.83181">
+    <name>GCDEMO44</name>
+    <groundspeak:cache id="9900044" available="True" archived="False">
+      <groundspeak:name>Little Pebble</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.27513" lon="4.80636">
+    <name>GCDEMO45</name>
+    <groundspeak:cache id="9900045" available="True" archived="False">
+      <groundspeak:name>Mossy Lantern</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.34045" lon="4.87544">
+    <name>GCDEMO46</name>
+    <groundspeak:cache id="9900046" available="True" archived="False">
+      <groundspeak:name>Golden Acorn</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.34286" lon="4.80989">
+    <name>GCDEMO47</name>
+    <groundspeak:cache id="9900047" available="True" archived="False">
+      <groundspeak:name>Crooked Ladder</groundspeak:name>
+      <groundspeak:type>Unknown Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32077" lon="4.84631">
+    <name>GCDEMO48</name>
+    <groundspeak:cache id="9900048" available="True" archived="False">
+      <groundspeak:name>Sleepy Feather</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28626" lon="4.86677">
+    <name>GCDEMO49</name>
+    <groundspeak:cache id="9900049" available="True" archived="False">
+      <groundspeak:name>Tall Pond</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31214" lon="4.89041">
+    <name>GCDEMO50</name>
+    <groundspeak:cache id="9900050" available="True" archived="False">
+      <groundspeak:name>Sleepy Ladder</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.27401" lon="4.83819">
+    <name>GCDEMO51</name>
+    <groundspeak:cache id="9900051" available="True" archived="False">
+      <groundspeak:name>Tall Mushroom</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28079" lon="4.81740">
+    <name>GCDEMO52</name>
+    <groundspeak:cache id="9900052" available="True" archived="False">
+      <groundspeak:name>Silver Heron</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31765" lon="4.85159">
+    <name>GCDEMO53</name>
+    <groundspeak:cache id="9900053" available="True" archived="False">
+      <groundspeak:name>Windy Acorn</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32035" lon="4.88595">
+    <name>GCDEMO54</name>
+    <groundspeak:cache id="9900054" available="True" archived="False">
+      <groundspeak:name>Quiet Bridge</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.30188" lon="4.88677">
+    <name>GCDEMO55</name>
+    <groundspeak:cache id="9900055" available="True" archived="False">
+      <groundspeak:name>Hidden Feather</groundspeak:name>
+      <groundspeak:type>Unknown Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28087" lon="4.86841">
+    <name>GCDEMO56</name>
+    <groundspeak:cache id="9900056" available="True" archived="False">
+      <groundspeak:name>Crooked Lantern</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.27887" lon="4.84159">
+    <name>GCDEMO57</name>
+    <groundspeak:cache id="9900057" available="True" archived="False">
+      <groundspeak:name>Windy Feather</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.27926" lon="4.83104">
+    <name>GCDEMO58</name>
+    <groundspeak:cache id="9900058" available="True" archived="False">
+      <groundspeak:name>Sleepy Mushroom</groundspeak:name>
+      <groundspeak:type>Letterbox Hybrid</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.33413" lon="4.86315">
+    <name>GCDEMO59</name>
+    <groundspeak:cache id="9900059" available="True" archived="False">
+      <groundspeak:name>Sleepy Bridge</groundspeak:name>
+      <groundspeak:type>Unknown Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32602" lon="4.83949">
+    <name>GCDEMO60</name>
+    <groundspeak:cache id="9900060" available="True" archived="False">
+      <groundspeak:name>Little Feather</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.30873" lon="4.86333">
+    <name>GCDEMO61</name>
+    <groundspeak:cache id="9900061" available="True" archived="False">
+      <groundspeak:name>Golden Pond</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.34958" lon="4.81233">
+    <name>GCDEMO62</name>
+    <groundspeak:cache id="9900062" available="True" archived="False">
+      <groundspeak:name>Mossy Ladder</groundspeak:name>
+      <groundspeak:type>Unknown Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.34446" lon="4.86723">
+    <name>GCDEMO63</name>
+    <groundspeak:cache id="9900063" available="True" archived="False">
+      <groundspeak:name>Mossy Mushroom</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29630" lon="4.84561">
+    <name>GCDEMO64</name>
+    <groundspeak:cache id="9900064" available="True" archived="False">
+      <groundspeak:name>Silver Bridge</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28867" lon="4.87536">
+    <name>GCDEMO65</name>
+    <groundspeak:cache id="9900065" available="True" archived="False">
+      <groundspeak:name>Sleepy Acorn</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32633" lon="4.88803">
+    <name>GCDEMO66</name>
+    <groundspeak:cache id="9900066" available="True" archived="False">
+      <groundspeak:name>Crooked Heron</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.33601" lon="4.84724">
+    <name>GCDEMO67</name>
+    <groundspeak:cache id="9900067" available="True" archived="False">
+      <groundspeak:name>Silver Pond</groundspeak:name>
+      <groundspeak:type>Earthcache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.30866" lon="4.85433">
+    <name>GCDEMO68</name>
+    <groundspeak:cache id="9900068" available="True" archived="False">
+      <groundspeak:name>Golden Ladder</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29465" lon="4.87396">
+    <name>GCDEMO69</name>
+    <groundspeak:cache id="9900069" available="True" archived="False">
+      <groundspeak:name>Windy Bridge</groundspeak:name>
+      <groundspeak:type>Unknown Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32809" lon="4.87836">
+    <name>GCDEMO70</name>
+    <groundspeak:cache id="9900070" available="True" archived="False">
+      <groundspeak:name>Quiet Ladder</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32884" lon="4.86149">
+    <name>GCDEMO71</name>
+    <groundspeak:cache id="9900071" available="True" archived="False">
+      <groundspeak:name>Golden Bridge</groundspeak:name>
+      <groundspeak:type>Earthcache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.30511" lon="4.88009">
+    <name>GCDEMO72</name>
+    <groundspeak:cache id="9900072" available="True" archived="False">
+      <groundspeak:name>Windy Mushroom</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.33287" lon="4.85244">
+    <name>GCDEMO73</name>
+    <groundspeak:cache id="9900073" available="True" archived="False">
+      <groundspeak:name>Golden Lantern</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32917" lon="4.86870">
+    <name>GCDEMO74</name>
+    <groundspeak:cache id="9900074" available="True" archived="False">
+      <groundspeak:name>Quiet Acorn</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.30504" lon="4.81326">
+    <name>GCDEMO75</name>
+    <groundspeak:cache id="9900075" available="True" archived="False">
+      <groundspeak:name>Crooked Feather</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.32482" lon="4.88073">
+    <name>GCDEMO76</name>
+    <groundspeak:cache id="9900076" available="True" archived="False">
+      <groundspeak:name>Little Acorn</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31285" lon="4.87032">
+    <name>GCDEMO77</name>
+    <groundspeak:cache id="9900077" available="True" archived="False">
+      <groundspeak:name>Little Lantern</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.35137" lon="4.83318">
+    <name>GCDEMO78</name>
+    <groundspeak:cache id="9900078" available="True" archived="False">
+      <groundspeak:name>Mossy Bridge</groundspeak:name>
+      <groundspeak:type>Unknown Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29793" lon="4.80852">
+    <name>GCDEMO79</name>
+    <groundspeak:cache id="9900079" available="True" archived="False">
+      <groundspeak:name>Quiet Lantern</groundspeak:name>
+      <groundspeak:type>Unknown Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.33158" lon="4.80858">
+    <name>GCDEMO80</name>
+    <groundspeak:cache id="9900080" available="True" archived="False">
+      <groundspeak:name>Silver Lantern</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29719" lon="4.85653">
+    <name>GCDEMO81</name>
+    <groundspeak:cache id="9900081" available="True" archived="False">
+      <groundspeak:name>Golden Feather</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29954" lon="4.87139">
+    <name>GCDEMO82</name>
+    <groundspeak:cache id="9900082" available="True" archived="False">
+      <groundspeak:name>Hidden Mushroom</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.29762" lon="4.82463">
+    <name>GCDEMO83</name>
+    <groundspeak:cache id="9900083" available="True" archived="False">
+      <groundspeak:name>Silver Ladder</groundspeak:name>
+      <groundspeak:type>Multi-cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28534" lon="4.83197">
+    <name>GCDEMO84</name>
+    <groundspeak:cache id="9900084" available="True" archived="False">
+      <groundspeak:name>Mossy Acorn</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28382" lon="4.85390">
+    <name>GCDEMO85</name>
+    <groundspeak:cache id="9900085" available="True" archived="False">
+      <groundspeak:name>Silver Mushroom</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.33504" lon="4.82892">
+    <name>GCDEMO86</name>
+    <groundspeak:cache id="9900086" available="True" archived="False">
+      <groundspeak:name>Windy Lantern</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>2.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.28750" lon="4.81774">
+    <name>GCDEMO87</name>
+    <groundspeak:cache id="9900087" available="True" archived="False">
+      <groundspeak:name>Little Pond</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1.5</groundspeak:difficulty>
+      <groundspeak:terrain>2</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.27541" lon="4.85433">
+    <name>GCDEMO88</name>
+    <groundspeak:cache id="9900088" available="True" archived="False">
+      <groundspeak:name>Crooked Bridge</groundspeak:name>
+      <groundspeak:type>Traditional Cache</groundspeak:type>
+      <groundspeak:difficulty>1</groundspeak:difficulty>
+      <groundspeak:terrain>1.5</groundspeak:terrain>
+    </groundspeak:cache>
+  </wpt>
+  <wpt lat="52.31158" lon="4.82153">
+    <name>PADEMO01</name>
+    <sym>Parking Area</sym>
+  </wpt>
+</gpx>

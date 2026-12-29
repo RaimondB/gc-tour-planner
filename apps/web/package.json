@@ -15,6 +15,7 @@
     "test": "vitest run --passWithNoTests",
     "test:watch": "vitest",
     "test:e2e": "../../scripts/e2e.sh",
+    "shoot:welcome": "../../scripts/with-test-lock.sh ../../scripts/lib/without-netlink.py node scripts/shoot-welcome.mjs",
     "clean": "rm -rf dist .turbo .vite"
   },
   "dependencies": {
