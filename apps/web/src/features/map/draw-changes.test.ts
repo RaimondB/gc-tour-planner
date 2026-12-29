@@ -19,15 +19,16 @@ const TEN = Array.from({ length: 10 }, (_, i) => point(i + 1));
 function fakeMap() {
   const sources = new Map<string, object>();
   const sent: unknown[] = [];
+  const source = () => ({
+    setData: (d: GeoJSON.FeatureCollection) =>
+      sent.push({ all: d.features.length }),
+    updateData: (d: unknown) => sent.push(d),
+  });
   const map = {
     getSource: (id: string) => sources.get(id),
     addSource: (id: string, { data }: { data: GeoJSON.FeatureCollection }) => {
       sent.push({ all: data.features.length });
-      sources.set(id, {
-        setData: (d: GeoJSON.FeatureCollection) =>
-          sent.push({ all: d.features.length }),
-        updateData: (d: unknown) => sent.push(d),
-      });
+      sources.set(id, source());
     },
   };
   return {
@@ -38,6 +39,13 @@ function fakeMap() {
     },
     /** As when the map gets another style. */
     forget: () => sources.clear(),
+    /**
+     * As after a lost graphics context: MapLibre makes the sources again, with
+     * the points they had then.
+     */
+    restore: () => {
+      for (const id of sources.keys()) sources.set(id, source());
+    },
   };
 }
 
@@ -52,7 +60,6 @@ describe("drawChanges", () => {
     expect(draw(found)).toEqual([
       {
         remove: [],
-        add: [],
         update: [
           { id: 3, addOrUpdateProperties: [{ key: "found", value: 1 }] },
         ],
@@ -61,14 +68,13 @@ describe("drawChanges", () => {
     expect(draw(found)).toEqual([]);
   });
 
-  it("takes one away, adds one and moves one", () => {
+  it("takes one away and moves one", () => {
     const { draw } = fakeMap();
     draw(TEN);
     const moved = point(2, 0, 77);
-    expect(draw([moved, ...TEN.slice(2), point(11)])).toEqual([
+    expect(draw([moved, ...TEN.slice(2)])).toEqual([
       {
         remove: [1],
-        add: [point(11)],
         update: [
           { id: 2, newGeometry: moved.geometry, addOrUpdateProperties: [] },
         ],
@@ -81,6 +87,23 @@ describe("drawChanges", () => {
     draw(TEN);
     expect(draw(TEN.map((p) => point(p.id + 100)))).toEqual([{ all: 10 }]);
     expect(draw([])).toEqual([{ all: 0 }]);
+  });
+
+  it("draws all in a source that MapLibre made again, which has older points", () => {
+    const { draw, restore } = fakeMap();
+    draw(TEN);
+    restore();
+    const found = TEN.map((p) => (p.id === 3 ? point(3, 1) : p));
+    expect(draw(found)).toEqual([{ all: 10 }]);
+    expect(draw(found)).toEqual([]);
+  });
+
+  it("sends all when one is added or the order differs: the last is drawn on top", () => {
+    const { draw } = fakeMap();
+    const without3 = TEN.filter((p) => p.id !== 3);
+    draw(without3);
+    expect(draw(TEN)).toEqual([{ all: 10 }]);
+    expect(draw([...without3, TEN[2]!])).toEqual([{ all: 10 }]);
   });
 
   it("draws all again in a new source", () => {

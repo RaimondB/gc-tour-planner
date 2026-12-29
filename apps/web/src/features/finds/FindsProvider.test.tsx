@@ -57,8 +57,14 @@ vi.mock("../auth/AuthProvider.js", () => ({
   useAuth: () => ({ user: { id: "anna" } }),
 }));
 let foundSource: FoundSource = "gctp";
+/** The choice as the server has it, when that differs, or no answer. */
+let onServer: FoundSource | "no answer" | null = null;
 vi.mock("../auth/use-profile.js", () => ({
   useFoundSource: () => foundSource,
+  askFoundSource: async () => {
+    if (onServer === "no answer") throw new TypeError("Failed to fetch");
+    return onServer ?? foundSource;
+  },
 }));
 
 let FindsProvider: typeof Finds.FindsProvider;
@@ -105,6 +111,7 @@ beforeEach(async () => {
   ({ NotSentNote } = await import("./NotSentNote.js"));
   online = true;
   foundSource = "gctp";
+  onServer = null;
   markCacheFound.mockReset().mockResolvedValue(undefined);
   refreshes.length = 0;
 });
@@ -140,6 +147,27 @@ describe("the finds of the app (FR-W8)", () => {
     render(tree());
     await tap(1);
     expect(refreshes).toEqual([{ loadAgain: [1] }]);
+  });
+
+  it.each([
+    ["gctp", "official"],
+    ["official", "gctp"],
+  ] as const)(
+    "the choice changed from %s to %s on another device: the lists are loaded again",
+    async (here, there) => {
+      foundSource = here;
+      onServer = there;
+      render(tree());
+      await tap(1);
+      expect(refreshes).toEqual([{ loadAgain: [1] }]);
+    },
+  );
+
+  it("the server doesn't say which finds count: as last known", async () => {
+    onServer = "no answer";
+    render(tree());
+    await tap(1);
+    expect(refreshes).toEqual([{ change: { 1: true } }]);
   });
 
   it("a cache that is gone: the lists are loaded again, without it", async () => {

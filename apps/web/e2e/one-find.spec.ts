@@ -216,6 +216,31 @@ test("Hide found is on and the cache is in an unsaved plan: it stays, faded, and
   await closeCacheWindow(popup);
 });
 
+test("a find while the map has lost its graphics context is drawn once that is back", async ({
+  page,
+}, info) => {
+  test.setTimeout(60_000);
+  await openMap(page, info, false);
+  const popup = await openWindowOf(page, "GCONE03");
+  await page.evaluate(() => {
+    const w = window as any;
+    const gl = w.__gctp.map.getCanvas().getContext("webgl2");
+    w.__lost = gl.getExtension("WEBGL_lose_context");
+    w.__lost.loseContext();
+  });
+  await expect
+    .poll(() => page.evaluate(() => !(window as any).__gctp.map.style))
+    .toBe(true);
+  await popup.getByRole("button", { name: "Mark as found" }).click();
+  await expect(
+    popup.getByRole("button", { name: "Unmark as found" }),
+  ).toBeVisible();
+  await page.evaluate(() => (window as any).__lost.restoreContext());
+  await expect
+    .poll(() => onMap(page), { timeout: 15_000 })
+    .toEqual({ GCONE01: 0, GCONE02: 0, GCONE03: 1, GCONE04: 0 });
+});
+
 test("only a find in a saved tour loads the tours again", async ({
   page,
 }, info) => {

@@ -58,7 +58,10 @@ vi.mock("../shell/ConnectivityProvider.js", () => ({
 vi.mock("../auth/AuthProvider.js", () => ({
   useAuth: () => ({ user: { id: "anna" } }),
 }));
-vi.mock("../auth/use-profile.js", () => ({ useFoundSource: () => "gctp" }));
+vi.mock("../auth/use-profile.js", () => ({
+  useFoundSource: () => "gctp",
+  askFoundSource: async () => "gctp",
+}));
 vi.mock("../location/LocationProvider.js", () => ({
   useLocation: () => ({
     position: [5.12, 52.09],

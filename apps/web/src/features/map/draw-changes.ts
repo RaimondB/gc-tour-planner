@@ -14,9 +14,10 @@ type DrawnPoint = GeoJSON.Feature<
 const drawn = new WeakMap<object, ReadonlyMap<Id, DrawnPoint>>();
 
 /**
- * Draw these points in a source, which is added when it isn't there yet. After
- * the first time only the points that differ go to the map: working through
- * thousands of caches again for one find takes too long on a phone.
+ * Draw these points in a source, which is added when it isn't there yet. When
+ * only a few of them look different or are gone, only those go to the map:
+ * working through thousands of caches again for one find takes too long on a
+ * phone. Otherwise all of them do.
  *
  * Nothing else may change the data of the source.
  */
@@ -30,30 +31,52 @@ export function drawChanges(
     features: [...points],
   };
   const next = new Map(points.map((p) => [p.id, p]));
-  if (!map.getSource(sourceId))
+  const source = map.getSource<maplibregl.GeoJSONSource>(sourceId);
+  if (!source) {
     map.addSource(sourceId, { type: "geojson", data: all });
-  const source = map.getSource(sourceId) as maplibregl.GeoJSONSource;
+    drawn.set(map.getSource(sourceId)!, next);
+    return;
+  }
+  // Unknown in a source that MapLibre made again after a lost graphics context:
+  // that has the points from before the loss.
   const before = drawn.get(source);
   drawn.set(source, next);
-  if (!before) return;
-  const { remove, add, update } = changes(before, next);
-  const count = remove.length + add.length + update.length;
+  if (!before || !sameOrder(before, next)) {
+    void source.setData(all);
+    return;
+  }
+  const { remove, update } = changes(before, next);
+  const count = remove.length + update.length;
   if (count === 0) return;
-  // After another search, say, sending all is less work than all the changes.
   if (count > points.length / 2) void source.setData(all);
-  else void source.updateData({ remove, add, update });
+  else void source.updateData({ remove, update });
+}
+
+/**
+ * Nothing is new, and what stays is in the same order. The last point is drawn
+ * on top, and `updateData` can add one only at the end.
+ */
+function sameOrder(
+  before: ReadonlyMap<Id, DrawnPoint>,
+  next: ReadonlyMap<Id, DrawnPoint>,
+): boolean {
+  const stay = [...before.keys()].filter((id) => next.has(id));
+  return (
+    stay.length === next.size &&
+    [...next.keys()].every((id, i) => id === stay[i])
+  );
 }
 
 function changes(
   before: ReadonlyMap<Id, DrawnPoint>,
   next: ReadonlyMap<Id, DrawnPoint>,
 ) {
-  const add: DrawnPoint[] = [];
+  const remove: Id[] = [];
   const update: maplibregl.GeoJSONFeatureDiff[] = [];
-  for (const [id, point] of next) {
-    const old = before.get(id);
-    if (!old) {
-      add.push(point);
+  for (const [id, old] of before) {
+    const point = next.get(id);
+    if (!point) {
+      remove.push(id);
       continue;
     }
     const properties = Object.entries(point.properties)
@@ -69,6 +92,5 @@ function changes(
         addOrUpdateProperties: properties,
       });
   }
-  const remove = [...before.keys()].filter((id) => !next.has(id));
-  return { remove, add, update };
+  return { remove, update };
 }

@@ -348,19 +348,27 @@ describe("findsChanged", () => {
     close();
   });
 
-  it("loads the grids, which count caches, and the walks again", async () => {
-    const { qc, has, close } = app();
-    has(["tour-footprints"], []);
-    const reads = [
-      ["caches", "density-grid", "x"],
-      ["caches", "freshness-grid", "x"],
-      ["tour-walks", "a"],
-    ].map((key) => has(key, ["before"]));
-    void findsChanged(qc, new Map([[1, true]]));
-    await soon();
-    for (const { answers } of reads) expect(answers).toHaveLength(1);
-    close();
-  });
+  it.each([
+    ["in no saved tour", []],
+    ["in a saved tour", [1]],
+  ])(
+    "loads the grids, which count caches, and the walks again: a cache %s",
+    async (_, inTour) => {
+      const { qc, has, close } = app();
+      has(["tour-footprints"], footprint(...inTour));
+      const reads = [
+        ["caches", "density-grid", "x"],
+        ["caches", "freshness-grid", "x"],
+        ["tour-walks", "a"],
+        // A walk counts the finds outside its tour too.
+        ["tours", "outings"],
+      ].map((key) => has(key, ["before"]));
+      void findsChanged(qc, new Map([[1, true]]));
+      await soon();
+      for (const { answers } of reads) expect(answers).toHaveLength(1);
+      close();
+    },
+  );
 
   it("the cache is in no saved tour: no tour, list of tours or route is loaded", async () => {
     const { qc, has, close } = app();

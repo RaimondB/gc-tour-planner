@@ -66,8 +66,8 @@ const tourKeys = (tourId?: string): QueryKey[] => [
  *   find, or miss something else;
  * - lists without found caches that lack one that is no longer found: only the
  *   server knows whether it belongs there;
- * - the grids, which count caches, and the walks, whose results follow the
- *   finds, also for caches outside their tour;
+ * - the grids, which count caches, and the walks with the last one of each
+ *   tour, whose results follow the finds, also for caches outside the tour;
  * - the saved tours that hold one of these caches, for their counts.
  *
  * Resolves as `cachesChanged` does.
@@ -101,6 +101,7 @@ export async function findsChanged(
   const tours = footprints && upToDate(footprints);
   if (!tours || tours.some((tour) => holdsOne(tour.cacheIds)))
     keys.push(TOURS_KEY, TOUR_FOOTPRINTS_KEY);
+  else keys.push(WALK_OUTINGS_KEY);
 
   return refreshed(qc, keys);
 }

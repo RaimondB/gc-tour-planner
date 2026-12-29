@@ -15,7 +15,7 @@ import {
 import { useQueryClient } from "@tanstack/react-query";
 import { cachesChanged, findsChanged } from "../../lib/refresh.js";
 import { useAuth } from "../auth/AuthProvider.js";
-import { useFoundSource } from "../auth/use-profile.js";
+import { askFoundSource, useFoundSource } from "../auth/use-profile.js";
 import { useOnline, useTimesBack } from "../shell/ConnectivityProvider.js";
 import { EMPTY_FINDS, FindList, type FindsState } from "./find-list.js";
 
@@ -56,11 +56,18 @@ export function FindsProvider({
   marksCountRef.current = marksCount;
   const [list] = useState(
     () =>
-      new FindList((finds, someGone) =>
-        marksCountRef.current && !someGone
+      new FindList(async (finds, someGone) => {
+        const counted = marksCountRef.current;
+        // Without an answer: as last known.
+        const count = await askFoundSource(queryClient).then(
+          (source) => source !== "official",
+          () => counted,
+        );
+        // Chosen otherwise on another device, every list here is outdated.
+        return counted && count && !someGone
           ? findsChanged(queryClient, finds)
-          : cachesChanged(queryClient, [...finds.keys()]),
-      ),
+          : cachesChanged(queryClient, [...finds.keys()]);
+      }),
   );
   const { shown, notSent, notSaved, busy } = useSyncExternalStore(
     list.subscribe,
