@@ -5,7 +5,7 @@
 # more than Markdown: PostGIS, Valkey, a fake OSRM, the API, and the Vite dev
 # server with the e2e helpers + dev-login bypass. This is the only place where the
 # full set has to run, so `pnpm land` refuses a PR without a green run
-# (docs/sdlc/testing.md). A newer push cancels the running job, but each push
+# (docs/sdlc/testing.md). A newer push cancels the running jobs, but each push
 # still costs a full run: batch commits.
 #
 # Not again after the merge: a PR lands only when it is up to date with main, so
@@ -30,7 +30,14 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  e2e:
+  # Each part runs its own tests on its own machine, with its own database, two
+  # browsers at a time (playwright.config.ts). Playwright divides the spec files
+  # over the parts, so a new spec needs nothing here.
+  browser-tests:
+    strategy:
+      fail-fast: false # one run shows the failures of every part
+      matrix:
+        part: [1, 2]
     # Pinned: ubuntu-latest is 26.04, where Playwright 1.60 refuses to install
     # Chromium ("does not support chromium on ubuntu26.04-x64"). Move to latest
     # once a Playwright bump supports it.
@@ -122,7 +129,7 @@ jobs:
           cat "$RUNNER_TEMP/web.log"
           exit 1
 
-      - run: pnpm --filter @gctp/web test:e2e
+      - run: pnpm --filter @gctp/web test:e2e --shard=${{ matrix.part }}/${{ strategy.job-total }}
 
       - if: failure()
         run: |
@@ -132,8 +139,25 @@ jobs:
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-results
+          # Unique per part, and per attempt when failed parts are run again.
+          name: e2e-results-part-${{ matrix.part }}-attempt-${{ github.run_attempt }}
           path: |
             apps/web/test-results
             apps/web/playwright-report
           retention-days: 7
+
+  # The one check that `pnpm land` asks for, by this name. It runs whatever
+  # happened to the parts, and passes only when every part passed: a skipped
+  # check would count as passed on GitHub.
+  e2e:
+    needs: browser-tests
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every part passed
+        env:
+          RESULT: ${{ needs.browser-tests.result }}
+        run: |
+          echo "browser tests: $RESULT"
+          [ "$RESULT" = success ]

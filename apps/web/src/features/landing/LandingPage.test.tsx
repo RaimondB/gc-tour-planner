@@ -41,7 +41,8 @@ describe("LandingPage: the Garmin app (FR-D1.7)", () => {
     });
     expect(link.getAttribute("href")).toBe(STORE_PAGE);
     expect(link.getAttribute("target")).toBe("_blank");
-    expect(section.queryByText(/waiting for/)).toBeNull();
+    expect(screen.getAllByRole("link", { name: /Connect IQ/ })).toHaveLength(1);
+    expect(screen.queryByText(/approval/)).toBeNull();
   });
 
   it.each([
@@ -52,7 +53,28 @@ describe("LandingPage: the Garmin app (FR-D1.7)", () => {
     await show(url);
     expect(garmin()).toBeNull();
     expect(screen.queryByText(/Connect IQ/)).toBeNull();
+    expect(screen.queryByText(/approval/)).toBeNull();
   });
+
+  it.each(["soon", "Soon", " SOON "])(
+    "says that the app is coming and waits for approval when the setting is '%s'",
+    async (setting) => {
+      await show(setting);
+      const section = within(garmin()!);
+      expect(
+        section.getByRole("heading", {
+          name: "Coming soon: your tours on your Garmin",
+        }),
+      ).toBeTruthy();
+      expect(
+        section.getByText(
+          "The app is waiting for Garmin's approval. The link appears here as soon as it's in the store.",
+        ),
+      ).toBeTruthy();
+      expect(section.queryByRole("link")).toBeNull();
+      expect(screen.getAllByText(/approval/)).toHaveLength(1);
+    },
+  );
 });
 
 describe("LandingPage: short enough to read", () => {

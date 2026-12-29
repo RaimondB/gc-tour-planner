@@ -183,13 +183,19 @@ Prod runs on a **separate host** from UAT and tracks `main`. Per [docs/architect
 
 ### The link to the Garmin app
 
-`VITE_GARMIN_APP_URL` in `infra/.env` is the app's page in the Connect IQ Store ([FR-D1.7](../requirements/devices.md)). It is optional: without it the site shows no store link. Never commit a real one.
+`VITE_GARMIN_APP_URL` in `infra/.env` is the app's page in the Connect IQ Store ([FR-D1.7](../requirements/devices.md)). It is optional: without it the site doesn't mention the store. Never commit a real one.
+
+| Value | What the site shows |
+|---|---|
+| empty | nothing about the store; the welcome page has no Garmin section |
+| `soon` | that the app is waiting for Garmin's approval, without a link |
+| the link | the link to the store |
 
 - **The form** is `https://apps.garmin.com/en-US/apps/<id>`. Garmin's developer site shows its own address for an app, which the phone app doesn't open: use the `<id>` from it in this form.
-- **When:** only once the app can be opened in the store. A new app isn't there until Garmin has approved it. A beta app is a separate app with its own `<id>`, and Garmin shows its page only to the developer's own account.
-- **On UAT,** set it before `pnpm uat deploy`, which builds the web app. A link changed later comes with the next commit that is deployed: `pnpm uat deploy` does nothing for the commit that UAT already runs. Don't build `web` by hand there: that builds the code of the main folder, and `pnpm uat` then no longer knows which version runs.
-- **On prod,** also to change it later, the web app has to be built again, from the same code. In `infra/`, run `docker compose build web`, then `docker compose up -d --no-deps web`. The site is away for a few seconds.
-- **Check:** open the link once on the welcome page. Who visited the site before, in a browser or the installed app, sees the new link after accepting the update message.
+- **When:** the link only once the app can be opened in the store. A new app isn't there until Garmin has approved it: use `soon` until then, and change it to the link after the approval. Nothing does that by itself. A beta app is a separate app with its own `<id>`, and Garmin shows its page only to the developer's own account.
+- **On UAT,** set it before `pnpm uat deploy`, which builds the web app. A value changed later comes with the next commit that is deployed: `pnpm uat deploy` does nothing for the commit that UAT already runs. Don't build `web` by hand there: that builds the code of the main folder, and `pnpm uat` then no longer knows which version runs.
+- **On prod,** also to change it later (such as `soon` to the link), the web app has to be built again, from the same code. In `infra/`, run `docker compose build web`, then `docker compose up -d --no-deps web`. The site is away for a few seconds.
+- **Check:** look at the Garmin section on the welcome page, and open the link once if there is one. A mistyped `soon` would show up there as a link. Who visited the site before, in a browser or the installed app, sees the change after accepting the update message.
 
 ## Which ports are open
 

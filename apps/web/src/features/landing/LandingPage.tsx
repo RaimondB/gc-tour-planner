@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type JSX } from "react";
 import { Link } from "@tanstack/react-router";
 import { Logo } from "../shell/Logo.js";
 import { analyticsEnabled } from "../../lib/cloudflare-analytics.js";
-import { GARMIN_APP_URL } from "../../lib/garmin-app.js";
+import { GARMIN_APP_NOTE, GARMIN_APP_URL } from "../../lib/garmin-app.js";
 import { GarminSection } from "./GarminSection.js";
 import {
   ALSO_INCLUDED,
@@ -180,7 +180,7 @@ export function LandingPage(): JSX.Element {
           </ul>
         </section>
 
-        <GarminSection storeUrl={GARMIN_APP_URL} note={null} />
+        <GarminSection storeUrl={GARMIN_APP_URL} note={GARMIN_APP_NOTE} />
 
         <section
           id="coverage"
