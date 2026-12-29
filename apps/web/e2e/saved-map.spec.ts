@@ -30,20 +30,26 @@ const FIXTURE = fileURLToPath(
 );
 const TOUR = "E2E saved map";
 const MIDDLE: [number, number] = [5.1214, 52.0907];
-const STOPS = 3;
 
-/** A saved tour, opened. */
-async function openTour(page: Page): Promise<void> {
+/**
+ * A saved tour, opened. Gives its number of stops: the planner may leave a cache
+ * out, and does so with the straight routes on GitHub.
+ */
+async function openTour(page: Page): Promise<number> {
   await importBeforeOpening(page, FIXTURE);
   const { caches } = await apiOutsidePage<{ caches: { id: number }[] }>(
     page,
     `/caches?lng=${MIDDLE[0]}&lat=${MIDDLE[1]}&radiusM=2000`,
   );
-  expect(caches).toHaveLength(STOPS);
-  const plan = await apiOutsidePage(page, "/tours/plan", "POST", {
-    cacheIds: caches.map((c) => c.id),
-    timePerCacheMinutes: 3,
-  });
+  expect(caches).toHaveLength(3);
+  const plan = await apiOutsidePage<{ orderedCacheIds: number[] }>(
+    page,
+    "/tours/plan",
+    "POST",
+    { cacheIds: caches.map((c) => c.id), timePerCacheMinutes: 3 },
+  );
+  const stops = plan.orderedCacheIds.length;
+  expect(stops).toBeGreaterThan(1);
   await apiOutsidePage(page, "/tours", "POST", { name: TOUR, plan });
   // No usual map: its colors can't be taken for the saved one's.
   await page.route("https://tile.openstreetmap.org/**", (r) => r.abort());
@@ -60,8 +66,9 @@ async function openTour(page: Page): Promise<void> {
     .filter({ hasText: TOUR })
     .getByRole("button", { name: "Open" })
     .click({ timeout: 15_000 });
-  await expectTourDrawn(page, STOPS, 20_000);
+  await expectTourDrawn(page, stops, 20_000);
   await page.waitForFunction(() => !(window as any).__gctp.map.isMoving());
+  return stops;
 }
 
 const row = (page: Page) => page.locator(".saved-map");
@@ -106,7 +113,7 @@ for (const [size, use] of [
     }) => {
       test.setTimeout(120_000);
       await serveMap(page.context());
-      await openTour(page);
+      const stops = await openTour(page);
 
       await button(page, "Save map offline").click();
       await expect(row(page)).toContainText(/Map saved · \d+ MB · /);
@@ -118,7 +125,7 @@ for (const [size, use] of [
       await expect(row(page)).toContainText("Saved map, less detail");
       await expect(button(page, "Refresh")).toHaveCount(0);
       await expect.poll(() => partWater(page)).toBeGreaterThan(0.7);
-      await expectTourDrawn(page, STOPS, 10_000);
+      await expectTourDrawn(page, stops, 10_000);
       expect(await view(page)).toEqual(before);
       await expectMapCredit(page);
       await expect(page.locator(".map-view")).toContainText("OpenFreeMap");
@@ -137,12 +144,12 @@ for (const [size, use] of [
       await expect
         .poll(() => partWater(page), { timeout: 20_000 })
         .toBeGreaterThan(0.7);
-      await expectTourDrawn(page, STOPS, 10_000);
+      await expectTourDrawn(page, stops, 10_000);
 
       await goOnline(page);
       await expect(row(page)).toContainText("Map saved");
       await expect.poll(() => partWater(page)).toBe(0);
-      await expectTourDrawn(page, STOPS, 10_000);
+      await expectTourDrawn(page, stops, 10_000);
     });
   });
 }
@@ -152,11 +159,11 @@ test("not saved: offline the map stays as it is, and says so", async ({
 }) => {
   test.setTimeout(90_000);
   await serveMap(page.context());
-  await openTour(page);
+  const stops = await openTour(page);
   await goOffline(page);
   await expect(row(page)).toHaveText("This tour’s map isn’t saved.");
   await expect(row(page).getByRole("button")).toHaveCount(0);
-  await expectTourDrawn(page, STOPS, 10_000);
+  await expectTourDrawn(page, stops, 10_000);
   expect(await partWater(page)).toBe(0);
 });
 
@@ -211,7 +218,7 @@ test("graphics that come back after the connection bring the usual map", async (
 }) => {
   test.setTimeout(90_000);
   await serveMap(page.context());
-  await openTour(page);
+  const stops = await openTour(page);
   await button(page, "Save map offline").click();
   await expect(row(page)).toContainText("Map saved");
   await goOffline(page);
@@ -242,7 +249,7 @@ test("graphics that come back after the connection bring the usual map", async (
   await expect(row(page)).toContainText("Map saved");
   await page.evaluate(() => (window as any).restoreGraphics());
 
-  await expectTourDrawn(page, STOPS, 10_000);
+  await expectTourDrawn(page, stops, 10_000);
   const left = await page.evaluate(() =>
     (window as any).__gctp.map
       .getLayersOrder()
