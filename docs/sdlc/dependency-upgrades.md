@@ -8,6 +8,32 @@ We do **not** run `pnpm update --latest` across the tree in one branch. Several 
 
 Instead, upgrades land as **clusters**, each its own branch/PR, green before the next. A cluster groups packages that _must_ move together (peer-coupled) and excludes anything that would drag in an unrelated breaking major.
 
+## The monthly update PR
+
+On the 1st of each month Dependabot opens one PR with every minor and patch update of the npm packages, the GitHub Actions and the container images ([`.github/dependabot.yml`](../../.github/dependabot.yml)). Majors aren't in it: they go in clusters, as described on this page.
+
+It is a separate [High](testing.md#how-much-review-a-change-needs) change, never part of a feature. Whoever takes it:
+
+1. Copies the update to an own `claude/` branch in an own worktree, so that all checks run before the push. The Dependabot PR closes once `main` has the versions.
+2. Checks the licences of the changed packages by hand, transitive ones too (step 4 of the [checklist](#per-cluster-checklist)).
+3. Runs [`pnpm verify`](testing.md#before-every-push-pnpm-verify) and all browser tests. When something fails, takes the update that causes it out and lists it in the PR as held back.
+4. Adds two commands to the steps for the next upgrade, for images that name only a major version, so no PR announces a newer one:
+   - `docker compose build --pull` for Node (`node:22-…`), which our own images are built on.
+   - `docker compose pull postgres valkey cloudflared` for the ready-made images, such as Valkey (`valkey:8`). Name them as here: without names it also gets a newer OSRM.
+
+   The [steps for prod](release-and-deploy.md#environments--promotion) have both already. `pnpm uat deploy` does neither, so on UAT both are steps by hand, with the owner's OK. Don't run them in a worktree: they can replace the images UAT uses.
+
+**Security updates** don't wait for the 1st. GitHub opens a PR for each as soon as it knows of a weakness, also when the fix is a major version. [Triage](#triage-not-every-advisory-needs-a-code-change) it right away.
+
+**Not in the monthly PR,** so look at these by hand:
+
+- PostGIS: a new version needs steps on the existing database.
+- Ubuntu, for the osm2pgsql image: only LTS versions.
+- Images without a version number, such as OSRM's `latest`.
+- The solver's Maven packages (`infra/solver/pom.xml`).
+
+nginx: take only versions with an even second number (1.30, 1.32); the odd ones are the development line.
+
 ## Cluster ordering
 
 Roughly lowest-risk → highest-blast-radius. Current state:

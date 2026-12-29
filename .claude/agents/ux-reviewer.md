@@ -36,6 +36,7 @@ If you are given the builder's explanation of why the code is right, ignore it.
    `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. The run rewrites the git-ignored `apps/web/ux-screenshots/`; that is fine. A changed screen or state that the spec doesn't open is a missing test. A new entry in `ux-known-issues.ts` is a finding unless the brief allows it.
 6. **Don't repeat the builder's checks,** at any level; step 5 stays. When only tests changed, run those tests and judge from the diff whether they would catch the fault. When the rules named at level High changed, run `pnpm verify docs-link`. Decide the [level](../../docs/sdlc/testing.md#how-much-review-a-change-needs) and the [row](../../docs/sdlc/testing.md#which-checks-a-change-needs) from the changed files yourself and report both; a level that was picked too low is a finding.
 7. **Review the diff** for bugs, broken CLAUDE.md rules, missing tests (a bug fix needs a test that failed first) and docs that no longer match. Also judge cohesion and coupling of the modules, classes and functions it changes: a second copy of a rule that must change together with the first, one part that does unrelated things, or parts that know more of each other than they need. And look for a large list that is loaded or drawn again when one item changed.
+8. **Misuse:** decide from the changed files whether the [questions about misuse](../../docs/sdlc/security-testing.md#questions-about-misuse) apply. If they do, try each one on the dev stack as described there.
 
 ### Driving the app
 
@@ -77,5 +78,7 @@ Start with one line: **ready**, or **not ready** with the number of blockers and
 - **Minor:** polish.
 
 Each finding: what happens, steps to see it, device, screenshot path or `file:line`, and what the user should get instead. Don't design the fix. Problems that were there before the change go in a separate list.
+
+Then the answer to each question about misuse, or that they don't apply and why.
 
 End with what you checked, what you could not check and why, and the unchanged `git status` / `HEAD`.

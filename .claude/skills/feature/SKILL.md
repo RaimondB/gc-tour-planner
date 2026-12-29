@@ -32,6 +32,7 @@ At most half a page:
 - **Modules:** the ones it changes, and the ones that can reach (`pnpm modules <folder>`). Much more than the goal explains? Look for a smaller design.
 - **Cohesion and coupling:** which existing rules or calculations it uses, and where they live. Examples: when a cache counts as available, what to refresh after a find. Does a new one change for the same reason as an existing one? Extend that one. If not, keep them apart. Name each new dependency between modules, and why it is needed.
 - **Simplest alternative:** what it is, and why it was or wasn't chosen. Weigh speed and how quickly the screen responds, not only the amount of code. What happens with a large list, on a phone?
+- **Misuse:** whether the [questions about misuse](../../../docs/sdlc/security-testing.md#questions-about-misuse) apply, and why. If they do, what the design answers.
 - Any new dependency (with licence), migration or ADR change. Name each one, so the owner can say yes to it.
 
 **Design review, before the owner sees the brief.** Someone who didn't write it reads it against the code and builds nothing. They judge two sides:

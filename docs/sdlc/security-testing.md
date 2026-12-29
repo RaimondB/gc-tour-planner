@@ -1,10 +1,49 @@
 # Security testing
 
-How we penetration-test gc-tour-planner, and the **go/no-go gates** that must be
+The [questions about misuse](#questions-about-misuse) that a change has to answer, how
+we penetration-test gc-tour-planner, and the **go/no-go gates** that must be
 green before we remove a Cloudflare protection layer. Read alongside
 [ADR-0023](../adr/0023-staged-cloudflare-access-tunnel-removal.md) (why), [ADR-0021](../adr/0021-auth-and-session-strategy.md)
 (auth contract), and [auth-and-sharing.md](../design/auth-and-sharing.md) (the
 normative public-endpoint inventory).
+
+## Questions about misuse
+
+This is the only place that defines them. They apply when the changed files touch
+one of these:
+
+- login, accounts or paired devices
+- an address that works without signing in, or that a program calls
+- an upload
+- a costly calculation, such as finding clusters or planning a tour
+- stored personal data
+- the setup: `infra/`, the workflows on GitHub, the scripts that start or deploy a stack
+
+A change that touches none of them, such as most web-only changes, skips them.
+
+1. **What if I do this first, in someone else's name?** For example: sign up with their
+   address, send their id, or use a code or link meant for them before they do. And what
+   do I still have once the real owner arrives?
+2. **What if I do this a thousand times, or with the largest input?** Does the rest of the
+   site keep answering, and where does it stop me?
+3. **What do I see as another account, or without one?** Also when I change something, or
+   only learn that it exists.
+
+**Who answers them:** the brief says whether they apply. The reviewer decides it again,
+from the changed files, and tries each question on the dev stack as someone who wants to
+misuse the change. They report every answer, also when all is well: what they did and
+what the app did. A [Low](testing.md#how-much-review-a-change-needs) change has no brief
+and no separate reviewer: there the builder does all this and puts the answers in the PR.
+
+- **Another account:** sign up two on the dev stack and use the API with the session of each.
+- **Without an account:** the dev stack answers a request without a session as its dev
+  user. So look in the code whether the address is `@Public()`, and what its guard refuses.
+- **A thousand times:** send them only to the worktree's own dev stack, and take the
+  [test lock](testing.md#e2e-tests--playwright) first.
+
+**A weakness that production still has goes to the owner privately.** It never goes into a
+PR, a commit, a test name or another file of this public repo. The fix describes what the
+app does, not what was possible before.
 
 ## Why this exists
 
@@ -59,47 +98,41 @@ Everything in Gate 1, plus:
 
 ## Stand up the target
 
-An isolated compose project on fresh volumes — never shares with dev/UAT:
+The **attack stack**: an isolated compose project, `gctp-attack`, on fresh volumes. It
+never shares anything with dev/UAT.
 
 ```bash
-cd infra
-cp pentest.env.example pentest.env
-docker compose -p gctp-pentest \
-  -f docker-compose.yml -f docker-compose.pentest.yml --env-file pentest.env \
-  up --build -d
+scripts/pentest/up.sh            # start it; --run also runs every check
+scripts/pentest/down.sh --wipe   # remove it with its data
 ```
+
+Start it only with `up.sh`, not with a `docker compose` command of your own: the checks
+refuse a stack that `up.sh` didn't start. It always uses the Docker of this computer, and
+no variable of your shell reaches the stack. All worktrees share the one stack, so
+`up.sh` replaces what another worktree left there.
 
 The override ([`infra/docker-compose.pentest.yml`](../../infra/docker-compose.pentest.yml)):
 
 - **drops `cloudflared`** (disabled via an unselected profile),
-- **publishes `web` → `127.0.0.1:18080`** so a scanner hits the real same-origin
-  `nginx → api` path directly (the no-CF shape),
+- **publishes `web` → `127.0.0.1:18081`**, its only port, so a scanner hits the real
+  same-origin `nginx → api` path directly (the no-CF shape),
+- **replaces OSRM by the fake routing service** of the browser tests on GitHub
+  ([ADR-0041](../adr/0041-e2e-in-ci-with-fake-osrm.md)): straight lines, so there is no map
+  data to download or prepare. The landuse import doesn't run either,
 - **sets `TRUST_CF_CONNECTING_IP=0`**, as any deployment without the Tunnel does,
-- **sets `NODE_ENV=uat`**; the images say `production` (see [two config passes](#two-config-passes)),
+- **sets `NODE_ENV=uat`**; the images say `production` (see [two config passes](#two-config-passes)).
 
-`pentest.env` shifts the port that osrm publishes on this machine, so the stack can
-run beside a dev/UAT stack. Postgres, Valkey and the solver publish none.
+The settings are in [`infra/pentest.env.example`](../../infra/pentest.env.example), and
+no other file is read. To try another value, change it there and don't commit that.
 
-First boot preprocesses an OSRM extract; pick the **smallest** `OSRM_REGION` in
-`pentest.env` (the security surface barely uses routing). The api depends on
-osrm being healthy, so it boots once OSRM finishes (~minutes for a small region).
-Landuse import runs in parallel and is not needed for the test.
-
-Target origin: **`http://127.0.0.1:18080`**. Two first-boot gotchas:
+Two first-boot gotchas:
 
 - **`migrate` can lose a race on a cold volume.** On the very first boot Postgres
   briefly accepts then restarts during cluster init; the one-shot `migrate`
   (`restart: "no"`) may hit `ECONNREFUSED` and exit 1, which leaves `api`/`web`/`jobs`
-  in `Created`. Just re-run `up -d` — Postgres is healthy by then and migrate succeeds.
-- **The published port must be free on the host.** `web` binds `127.0.0.1:18080`; if a
-  host service already holds it, `web` fails to bind. Change the port in the override if
-  needed.
-
-Teardown wipes everything:
-
-```bash
-docker compose -p gctp-pentest -f docker-compose.yml -f docker-compose.pentest.yml down -v
-```
+  in `Created`. Just start it again — Postgres is healthy by then and migrate succeeds.
+- **The published port must be free on the host.** If a host service already holds it,
+  `web` fails to bind. Change the port in the override and in `scripts/pentest/target.sh`.
 
 ### Two config passes
 
@@ -126,9 +159,24 @@ Free/OSS, run-not-bundled (so no GPL dependency-licensing concern):
 ## Run the scripted checks
 
 ```bash
-cd scripts/pentest
-BASE_URL=http://127.0.0.1:18080 ./run-all.sh
+scripts/pentest/up.sh --run
 ```
+
+This starts the stack from your worktree and tests it in one turn, so no other worktree
+can replace the stack in between. The result names the commit it tested.
+`scripts/pentest/run-all.sh` runs the checks again on the stack that is there now, and
+warns when that was made from another commit than your worktree's.
+
+**When:**
+
+- for a change to login, to an address that works without signing in or that a program
+  calls, or to the setup. `pnpm verify` doesn't include them: paste the result in the PR,
+- before a production upgrade, on the version that production gets.
+
+**Where:** only on this computer, against the attack stack. Never against UAT or
+production: the checks make accounts, fill limits and try to break in. The scripts refuse
+every other address, also a dev stack's. They take the
+[test lock](testing.md#e2e-tests--playwright) themselves, so start them without it.
 
 Seeds two tenants (A, B) with cross-tenant cache data, then runs every check.
 `PASS` = the app behaved securely; `FAIL (finding)` = a defence failed open. The
@@ -146,6 +194,10 @@ runner exits non-zero if any finding fired. Map each finding to its Gate item.
 | CSRF double-submit | scripted | `check-csrf.sh` |
 | Session fixation / replay | scripted | `check-session.sh` |
 | Headers / cookies / CORS | scripted | `check-headers.sh` + production-config pass |
+| Internal addresses closed from outside | scripted; the web server's rule also in `web-server.integration.spec.ts` | `check-internal.sh` |
+| Paired devices: access ends when disconnected | scripted | `check-devices.sh` |
+| Paired devices: a pairing and an unused device expire | integration test: 10 minutes and 180 days are too long to wait for | `devices.integration.spec.ts` |
+| Uploads: the site answers during a large zip; 100 files an hour | scripted | `check-upload.sh` |
 | GPX XXE / XML-bomb | manual payloads vs `scripts/pentest/fixtures/*.gpx` | ZAP / curl |
 | SQL injection | scripted ZAP active scan (SQLi rules) on `GET /caches` filters + `POST /tours/clusters` body; `sqlmap` for deeper coverage | `zap-sqli.sh` / sqlmap |
 | Broad active scan | authenticated ZAP context + nuclei | ZAP / nuclei |
@@ -176,8 +228,10 @@ tripping CF abuse protection):
 
 ## Findings handling
 
-- Keep the findings report **out of the repo** if it contains live-prod specifics.
+- A finding that production still has goes to the owner privately, as with the
+  [questions about misuse](#questions-about-misuse). Keep every findings report **out of
+  the repo**.
 - Each finding → a follow-up fix PR (one per Gate item; don't fold fixes into the
   harness PR) or a written accepted-risk note.
-- Re-run `scripts/pentest/run-all.sh` after each fix; a Gate flips only when its items
+- Run `scripts/pentest/up.sh --run` again after each fix; a Gate flips only when its items
   are green **and** the ZAP/sqlmap passes are clean.
