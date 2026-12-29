@@ -19,6 +19,14 @@ vi.mock("../../lib/api.js", async (orig) => ({
 vi.mock("../shell/ConnectivityProvider.js", () => ({ useOnline: () => true }));
 
 const STORE_PAGE = "https://store.example/apps/1";
+const PAIRED: DeviceList = [
+  {
+    id: "00000000-0000-4000-8000-000000000001",
+    name: "My watch",
+    createdAt: "2026-12-01T10:00:00.000Z",
+    lastUsedAt: null,
+  },
+];
 
 // The link is read when the module loads, so each test loads a fresh copy.
 async function show(url: string | undefined, devices: DeviceList = []) {
@@ -54,16 +62,15 @@ describe("DevicesSection: where to get the app (FR-D1.7)", () => {
   });
 
   it("keeps the link once a device is paired", async () => {
-    await show(STORE_PAGE, [
-      {
-        id: "00000000-0000-4000-8000-000000000001",
-        name: "My watch",
-        createdAt: "2026-12-01T10:00:00.000Z",
-        lastUsedAt: null,
-      },
-    ]);
+    await show(STORE_PAGE, PAIRED);
     expect(await screen.findByText("My watch")).toBeTruthy();
     expect(screen.getByRole("link", { name: /Connect IQ Store/ })).toBeTruthy();
+  });
+
+  it("keeps saying that the app waits for approval once a device is paired", async () => {
+    await show("soon", PAIRED);
+    expect(await screen.findByText("My watch")).toBeTruthy();
+    expect(screen.getByText(/waiting for Garmin's approval/)).toBeTruthy();
   });
 
   it.each([
