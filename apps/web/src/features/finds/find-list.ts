@@ -39,11 +39,13 @@ interface SentFind {
   found: boolean;
   /** The change that was sent, when this tab sent it. */
   at?: number;
+  /** The server no longer has the cache. */
+  gone: boolean;
 }
 /** To the account's other tabs. With `sent`: these reached the server. */
 interface TabMessage {
   account: string;
-  sent?: [cacheId: number, found: boolean][];
+  sent?: [cacheId: number, found: boolean, gone: boolean][];
 }
 
 /**
@@ -53,7 +55,7 @@ interface TabMessage {
  *
  * Sending is one at a time, under a browser lock that all tabs share. After the
  * last one the stored tours are updated, then the sent finds leave the list,
- * then the lists on screen are refreshed. Until those are back, a sent find is
+ * then what is loaded is brought up to date. Until that is done, a sent find is
  * still shown (`sent`), or the cache would be unfound for a moment.
  */
 export class FindList {
@@ -79,11 +81,14 @@ export class FindList {
   private tabs: BroadcastChannel | null = null;
 
   /**
-   * `refresh` loads again what shows these caches; true when all on screen are
-   * back.
+   * `refresh` brings these finds into what is loaded; true when all on screen
+   * has them. `someGone`: the server no longer has all of these caches.
    */
   constructor(
-    private readonly refresh: (cacheIds: number[]) => Promise<boolean>,
+    private readonly refresh: (
+      finds: ReadonlyMap<number, boolean>,
+      someGone: boolean,
+    ) => Promise<boolean>,
   ) {}
 
   getState = (): FindsState => this.state;
@@ -98,7 +103,8 @@ export class FindList {
     const tabs = new BroadcastChannel("gctp-finds");
     tabs.onmessage = ({ data }: MessageEvent<TabMessage>) => {
       if (data.account !== this.account) return;
-      for (const [id, found] of data.sent ?? []) this.sent.set(id, { found });
+      for (const [id, found, gone] of data.sent ?? [])
+        this.sent.set(id, { found, gone });
       void this.reload();
     };
     this.tabs = tabs;
@@ -257,7 +263,11 @@ export class FindList {
         if (result === "sent") finds.set(id, find.found);
         if (!isCurrent()) break;
         if (isDone) {
-          this.sent.set(id, { found: find.found, at: find.at });
+          this.sent.set(id, {
+            found: find.found,
+            at: find.at,
+            gone: result === "gone",
+          });
           this.failed.delete(id);
           if (this.unstored.get(id)?.at === find.at) this.unstored.delete(id);
         } else if (result !== "changed") {
@@ -272,7 +282,8 @@ export class FindList {
       for (const [id, { at }] of done) await removeSentFind(account, id, at);
       this.tell({
         account,
-        sent: [...done].map(([id, find]) => [id, find.found]),
+        // What isn't in `finds` was no longer there.
+        sent: [...done].map(([id, find]) => [id, find.found, !finds.has(id)]),
       });
       const left = await loadWaitingFinds(account);
       if (left && isCurrent() && this.storing === 0) this.stored = left;
@@ -299,7 +310,10 @@ export class FindList {
     const { account } = this;
     const sent = [...this.sent];
     if (sent.length === 0 || !this.online) return;
-    const back = await this.refresh(sent.map(([id]) => id));
+    const back = await this.refresh(
+      new Map(sent.map(([id, { found }]) => [id, found])),
+      sent.some(([, { gone }]) => gone),
+    );
     if (!back || !this.online || account !== this.account) return;
     // One sent again meanwhile waits for its own refresh.
     for (const [id, find] of sent)

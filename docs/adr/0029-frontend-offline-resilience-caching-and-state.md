@@ -96,8 +96,8 @@ with a follow-up ADR.
     A find of an ad-hoc walk is kept in memory instead, because the walk itself
     has it logged as found.
   - The screens lay the list over what they loaded. After sending, the order is
-    fixed: the stored tours, then the list, then one refresh with `cachesChanged`.
-    A sent find stays shown until that refresh is back, or it would look unfound
+    fixed: the stored tours, then the list, then one update of what is loaded
+    (`lib/refresh.ts`). A sent find stays shown until that refresh is back, or it would look unfound
     for a moment.
 - **Never derive auth/session status from connectivity.** An errored `/auth/me`
   (network/5xx) keeps the last-known user; only a clean `401 → null` logs out.

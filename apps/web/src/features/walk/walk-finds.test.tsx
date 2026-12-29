@@ -36,7 +36,7 @@ vi.mock("../../lib/api.js", () => ({
 vi.mock("../../lib/tour-cache.js", () => ({
   storeFindsInTours: async () => {},
 }));
-vi.mock("../../lib/refresh.js", () => ({ cachesChanged: async () => true }));
+vi.mock("../../lib/refresh.js", () => ({ findsChanged: async () => true }));
 /** Reading the stored walk takes a while, as on a slow phone. */
 const READ_MS = 30;
 vi.mock("../../lib/walk-store.js", async (orig) => {
