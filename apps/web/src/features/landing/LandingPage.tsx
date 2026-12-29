@@ -5,7 +5,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type JSX } from "react";
 import { Link } from "@tanstack/react-router";
 import { Logo } from "../shell/Logo.js";
 import { analyticsEnabled } from "../../lib/cloudflare-analytics.js";
-import { GARMIN_APP_URL } from "../../lib/garmin-app.js";
+import { GARMIN_APP_NOTE, GARMIN_APP_URL } from "../../lib/garmin-app.js";
 
 const REPO_URL = "https://github.com/RaimondB/gc-tour-planner";
 
@@ -51,6 +51,7 @@ const FEATURES: readonly {
   title: string;
   body: string;
   link?: { text: string; href: string } | null;
+  note?: string | null;
 }[] = [
   {
     title: "GPX import, kept private",
@@ -114,6 +115,7 @@ const FEATURES: readonly {
     link: GARMIN_APP_URL
       ? { text: "Get the app in the Connect IQ Store ↗", href: GARMIN_APP_URL }
       : null,
+    note: GARMIN_APP_NOTE,
   },
 ];
 
@@ -225,6 +227,7 @@ export function LandingPage(): JSX.Element {
               <li key={f.title} className="landing__feature">
                 <h3 className="landing__feature-title">{f.title}</h3>
                 <p>{f.body}</p>
+                {f.note && <p>{f.note}</p>}
                 {f.link && (
                   <a
                     className="landing__feature-link"

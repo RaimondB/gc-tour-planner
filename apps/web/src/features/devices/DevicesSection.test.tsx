@@ -49,6 +49,7 @@ describe("DevicesSection: where to get the app (FR-D1.7)", () => {
     expect(link.parentElement?.textContent).toBe(
       "No app on your device yet? Get it in the Connect IQ Store ↗ on your phone.",
     );
+    expect(screen.queryByText(/approval/)).toBeNull();
     expect(screen.getByLabelText(/Code on the device/)).toBeTruthy();
   });
 
@@ -73,6 +74,22 @@ describe("DevicesSection: where to get the app (FR-D1.7)", () => {
     await show(url);
     expect(screen.getByLabelText(/Code on the device/)).toBeTruthy();
     expect(screen.queryByText(/No app on your device yet/)).toBeNull();
+    expect(screen.queryByText(/approval/)).toBeNull();
     expect(screen.queryByRole("link")).toBeNull();
   });
+
+  it.each(["soon", "Soon", " SOON "])(
+    "says the app waits for approval when the setting is '%s', and still pairs",
+    async (setting) => {
+      await show(setting);
+      expect(
+        screen.getByText(
+          "The app is waiting for Garmin's approval. The link appears here as soon as it's in the store.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/No app on your device yet/)).toBeNull();
+      expect(screen.queryByRole("link")).toBeNull();
+      expect(screen.getByLabelText(/Code on the device/)).toBeTruthy();
+    },
+  );
 });

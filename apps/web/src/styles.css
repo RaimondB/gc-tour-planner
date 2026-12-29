@@ -3514,6 +3514,10 @@ button.danger:hover:not(:disabled) {
   font-size: 0.95rem;
 }
 
+.landing__feature p + p {
+  margin-top: var(--space-2);
+}
+
 /* On a line of its own, so it needs the full touch height. */
 .landing__feature-link {
   display: inline-flex;
