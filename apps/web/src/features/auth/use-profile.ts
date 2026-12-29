@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { useEffect } from "react";
-import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import type { FoundSource } from "@gctp/shared/auth";
 import { fetchProfile } from "../../lib/api.js";
 import { useAccountState } from "../../lib/persistent-state.js";
@@ -10,19 +10,6 @@ import { useOnline } from "../shell/ConnectivityProvider.js";
 import { useAuth } from "./AuthProvider.js";
 
 export const PROFILE_KEY = ["profile"] as const;
-
-/**
- * The choice as the server has it now: it can be made on another device. Who
- * shows it gets the answer too.
- */
-export async function askFoundSource(qc: QueryClient): Promise<FoundSource> {
-  const { foundSource } = await qc.fetchQuery({
-    queryKey: PROFILE_KEY,
-    queryFn: fetchProfile,
-    staleTime: 0,
-  });
-  return foundSource;
-}
 
 /**
  * Which finds count as found for the signed-in user (ADR-0057). The server
