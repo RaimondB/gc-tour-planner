@@ -663,9 +663,9 @@ The saved-tour reads carry the freshness check (ETag → `304`) described under 
 | `PATCH /tours/:id` | session | yes | Rename |
 | `PUT /tours/:id` | session | yes | Overwrite route + snapshot in place (FR-P2.4); keeps `created_at`, share slug; drops the map snapshot |
 | `DELETE /tours/:id` | session | yes | Delete (revokes any share; its imported walks go with it) |
-| `POST /tours/:id/share` | session | yes | Mint slug (idempotent) |
+| `POST /tours/:id/share` | session | yes | Mint slug (idempotent). `409` for a tour that can't be shared ([ADR-0022](../adr/0022-tour-sharing-link-security.md) point 8), with `code: hidden_cache_type` (a mystery, multi, letterbox, Wherigo or unknown cache) or `missing_cache` (one missing from its snapshot) |
 | `DELETE /tours/:id/share` | session | yes | Revoke (old URL 404s) |
-| `GET /shared/:slug` | public | — | Read-only snapshot; no owner identity ([ADR-0022](../adr/0022-tour-sharing-link-security.md)); `offPath` = polyline vertex ranges with no mapped way ([ADR-0051](../adr/0051-off-path-stretches.md)) |
+| `GET /shared/:slug` | public | — | Read-only snapshot; no owner identity ([ADR-0022](../adr/0022-tour-sharing-link-security.md)); `offPath` = polyline vertex ranges with no mapped way ([ADR-0051](../adr/0051-off-path-stretches.md)); `404` also while the tour can't be shared; never stored (`private, no-store`) |
 | `POST /adventure-labs/sync` | session | yes | Enqueue an Adventure Lab sync for an area; returns a job id (FR-I19) |
 | `GET /adventure-labs/sync/:jobId` | session | — | Poll sync progress (owner-scoped; cross-user → 404); `requestsDone`/`requestsTotal` while running, once done `complete`, and when that is false `incompleteReason`: `area_not_reached` or `account_full` (FR-I22, FR-I25) |
 | `GET /adventure-labs/coverage?lng&lat&radiusM` | session | — | Share of the area covered by the caller's syncs in the last 14 days: `{ enabled, coveredFraction, lastSyncedAt, windowDays }` (FR-I22) |

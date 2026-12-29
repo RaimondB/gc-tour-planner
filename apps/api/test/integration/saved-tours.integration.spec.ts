@@ -423,9 +423,10 @@ describe("M6-γ saved-tours persistence (PostGIS via Testcontainers)", () => {
 
   it("the map image goes with the route it shows; a rename, a share and another user leave it (FR-W4)", async () => {
     const owner = await makeUser(pg.db);
+    const own = await insertCache(pg, owner, "GCM6G01", 5.12, 52.09);
     const saved = await service.save(owner, {
       name: "Pictured",
-      plan: makePlan(cacheIds, park),
+      plan: makePlan([own], park),
     });
     const bytes = Buffer.from([5, 6, 7, 8]);
     await service.savePreview(owner, saved.id, bytes, "image/webp");
@@ -443,7 +444,7 @@ describe("M6-γ saved-tours persistence (PostGIS via Testcontainers)", () => {
 
     const route = {
       name: "Rerouted",
-      plan: makePlan([cacheIds[0]!], park, { meters: 2222 }),
+      plan: makePlan([own], park, { meters: 2222 }),
     };
     await expect(service.update(otherId, saved.id, route)).rejects.toThrow(
       /not found/i,

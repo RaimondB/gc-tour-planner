@@ -17,6 +17,7 @@ import {
   TriangleAlert,
 } from "lucide-react";
 import {
+  ShareRefusal,
   tourAllFound,
   tourDone,
   tourNeedsUpdate,
@@ -24,7 +25,9 @@ import {
 } from "@gctp/shared/tours";
 import { haversineMeters } from "@gctp/shared/geo";
 import {
+  ApiError,
   deleteTour,
+  errorDetails,
   getTour,
   listTours,
   fetchWalkOutings,
@@ -78,6 +81,24 @@ async function copyShareLink(url: string): Promise<void> {
     window.alert("Share link copied to clipboard.");
   } catch {
     window.prompt("Copy this share link:", url);
+  }
+}
+
+/**
+ * What to say when the server refuses to share a tour for what it holds
+ * (ADR-0022 point 8); null for every other error.
+ */
+function shareRefusalText(err: unknown, isShared: boolean): string | null {
+  if (!(err instanceof ApiError) || err.status !== 409) return null;
+  switch (ShareRefusal.safeParse(errorDetails(err).code).data) {
+    case "hidden_cache_type":
+      return isShared
+        ? "The link to this tour no longer works, because it has a mystery, multi or similar cache."
+        : "Tours with a mystery, multi or similar cache can’t be shared, because finding the location is part of the game.";
+    case "missing_cache":
+      return "This tour can’t be shared, because one of its caches is missing.";
+    default:
+      return null;
   }
 }
 
@@ -197,6 +218,8 @@ export function MyToursPage(): JSX.Element {
   const [failed, setFailed] = useState<{
     id: string;
     text: string;
+    /** Refused for what the tour holds: trying again gives the same. */
+    final?: boolean;
     /** The list shows that the server did it after all. */
     isDone?: (tour: SavedTourSummary) => boolean;
   } | null>(null);
@@ -236,11 +259,18 @@ export function MyToursPage(): JSX.Element {
   // returns a client-relative path; we build the URL from the current origin so
   // the server never needs to know its public hostname.
   const shareMutation = useMutation({
-    mutationFn: (id: string) =>
+    mutationFn: ({ id }: SavedTourSummary) =>
       withAnswerLimit((signal) => shareTour(id, signal)),
     onMutate: clearFailed,
-    onError: (_, id) => setFailed({ id, text: "Couldn’t share this tour." }),
-    onSuccess: async (res, id) => {
+    onError: (err, { id, isShared }) => {
+      const refusal = shareRefusalText(err, isShared);
+      setFailed(
+        refusal
+          ? { id, text: refusal, final: true }
+          : { id, text: "Couldn’t share this tour." },
+      );
+    },
+    onSuccess: async (res, { id }) => {
       tourEdited(qc, id, { isShared: true });
       await copyShareLink(`${window.location.origin}${res.path}`);
     },
@@ -262,7 +292,7 @@ export function MyToursPage(): JSX.Element {
   // While one is sent its buttons are only `aria-disabled`: a button that is
   // really off loses the keyboard focus, just when "Try again" may follow.
   const onShare = (tour: SavedTourSummary) => {
-    if (!shareMutation.isPending) shareMutation.mutate(tour.id);
+    if (!shareMutation.isPending) shareMutation.mutate(tour);
   };
 
   const onUnshare = (tour: SavedTourSummary) => {
@@ -477,7 +507,7 @@ export function MyToursPage(): JSX.Element {
                   {hasFailed(tour) && (
                     <p className="auth-error" role="alert">
                       {failed?.text}
-                      {online && " Try again."}
+                      {online && !failed?.final && " Try again."}
                     </p>
                   )}
                 </div>

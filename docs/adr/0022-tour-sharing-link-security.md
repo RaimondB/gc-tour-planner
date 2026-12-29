@@ -17,6 +17,7 @@
 5. **No owner identity.** The payload never includes owner id, email, or display name, and never the user's other tours.
 6. **Not rate-limited.** `GET /shared/:slug` is intentionally not throttled — an ~80-bit opaque slug is not brute-forceable, so there is nothing to enumerate.
 7. **Revocation.** `DELETE /tours/:id/share` nulls the slug; the old URL immediately 404s. Re-sharing mints a **new** slug, so previously distributed links stay dead. Deleting the tour also revokes the share.
+8. **Places that are part of the game aren't shared.** A tour with a mystery, multi, letterbox, Wherigo or unknown cache, or with a cache missing from its snapshot, can't be shared, solved or not, because an import doesn't say which places are solutions. This is checked when sharing and on every read: an existing link answers 404 for as long as the tour has such a cache.
 
 ## Alternatives considered
 
