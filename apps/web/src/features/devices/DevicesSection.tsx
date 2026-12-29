@@ -9,7 +9,7 @@ import {
   listDevices,
   revokeDevice,
 } from "../../lib/api.js";
-import { GARMIN_APP_URL } from "../../lib/garmin-app.js";
+import { GARMIN_APP_NOTE, GARMIN_APP_URL } from "../../lib/garmin-app.js";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 
 export const DEVICES_KEY = ["devices"] as const;
@@ -86,6 +86,9 @@ export function DevicesSection(): JSX.Element {
           </a>{" "}
           on your phone.
         </p>
+      )}
+      {GARMIN_APP_NOTE && (
+        <p className="auth-card__subtitle">{GARMIN_APP_NOTE}</p>
       )}
 
       <form onSubmit={onSubmit} noValidate>

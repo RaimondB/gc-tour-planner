@@ -18,8 +18,9 @@ interface ImportMetaEnv {
    */
   readonly VITE_APP_ENV?: string;
   /**
-   * The Garmin app's page in the Connect IQ Store. Unset: the site shows no
-   * store link. See lib/garmin-app.ts.
+   * The Garmin app's page in the Connect IQ Store, or "soon" while the app
+   * waits for Garmin's approval. Unset: the site doesn't mention the store.
+   * See lib/garmin-app.ts.
    */
   readonly VITE_GARMIN_APP_URL?: string;
   /**
