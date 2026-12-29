@@ -13,9 +13,11 @@ export function siteOrigin(raw: string | undefined): string | null {
   const value = raw?.trim();
   if (!value) return null;
   const url = URL.canParse(value) ? new URL(value) : null;
-  if (url?.protocol !== "https:" && url?.protocol !== "http:")
+  // A name without a dot can't be reached by other sites. It is also what is
+  // left of "https://https://…", which is a valid address of the host "https".
+  if (!url || !/^https?:$/.test(url.protocol) || !url.hostname.includes("."))
     throw new Error(
-      "VITE_SITE_URL must be the site's full address, such as https://<app-host>, or empty.",
+      "VITE_SITE_URL must be the site's full public address, with https:// once and a domain name, such as https://<app-host>. Leave it empty for no picture with a shared link.",
     );
   return url.origin;
 }
