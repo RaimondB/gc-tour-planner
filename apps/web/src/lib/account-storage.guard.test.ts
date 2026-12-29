@@ -18,6 +18,7 @@ const STORES: Record<string, Record<string, string>> = {
   },
   indexedDB: {
     "lib/local-data.ts": "only removes",
+    "lib/saved-map-store.ts": "maps are stored under `[account, tour]`",
     "lib/tour-cache.ts": "tours are stored under `<account>/<tour>`",
     "lib/walk-db.ts": "the walk and the waiting finds carry a user id",
   },

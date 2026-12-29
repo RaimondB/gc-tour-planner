@@ -3,6 +3,7 @@
 
 import { timeLimit } from "../../lib/local-data.js";
 import { storeFindsInTours } from "../../lib/tour-cache.js";
+import { underLock } from "../../lib/under-lock.js";
 import {
   loadWaitingFinds,
   markFindTried,
@@ -365,14 +366,4 @@ function sameFinds(
   return (
     a.size === b.size && [...a].every(([id, found]) => b.get(id) === found)
   );
-}
-
-/** Without Web Locks (an old browser) one tab still sends one at a time. */
-async function underLock(
-  name: string,
-  work: () => Promise<void>,
-): Promise<void> {
-  if (typeof navigator !== "undefined" && "locks" in navigator)
-    await navigator.locks.request(name, work);
-  else await work();
 }

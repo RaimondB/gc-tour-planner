@@ -85,7 +85,7 @@ const FEATURES: readonly { title: string; body: string }[] = [
   },
   {
     title: "Saved tours on the map",
-    body: "Your saved loops show on the planner map, and their caches carry a badge, so you can see at a glance which areas you've already covered. Show all of them, only the ones still to do, or only the done ones — walked, or with every cache found. Each tour says how many caches it still has to find, counted from your finds on geocaching.com and in Adventure Lab, and optionally the ones you mark found here. Click one to open it. No signal on the way? Mark caches as found all the same: they are sent once you're back online. A tour whose caches have since been archived is flagged, so you can replan it without them or delete it, and replanning a tour skips the caches you have already found.",
+    body: "Your saved loops show on the planner map, and their caches carry a badge, so you can see at a glance which areas you've already covered. Show all of them, only the ones still to do, or only the done ones — walked, or with every cache found. Each tour says how many caches it still has to find, counted from your finds on geocaching.com and in Adventure Lab, and optionally the ones you mark found here. Click one to open it. No signal on the way? Save a tour's map on your device before you go, and mark caches as found all the same: they are sent once you're back online. A tour whose caches have since been archived is flagged, so you can replan it without them or delete it, and replanning a tour skips the caches you have already found.",
   },
   {
     title: "Import your walks",

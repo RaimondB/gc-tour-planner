@@ -285,6 +285,7 @@ let AlJobFollower: () => null;
 let FindsProvider: (p: { children: ReactNode }) => JSX.Element;
 let TourSessionProvider: (p: { children: ReactNode }) => JSX.Element;
 let PlanningSessionProvider: (p: { children: ReactNode }) => JSX.Element;
+let SavedMapProvider: (p: { children: ReactNode }) => JSX.Element;
 
 function Pages(): JSX.Element {
   const shown = useSyncExternalStore(
@@ -307,8 +308,10 @@ function renderApp(): void {
       <FindsProvider>
         <TourSessionProvider>
           <PlanningSessionProvider>
-            <AlJobFollower />
-            <Pages />
+            <SavedMapProvider>
+              <AlJobFollower />
+              <Pages />
+            </SavedMapProvider>
           </PlanningSessionProvider>
         </TourSessionProvider>
       </FindsProvider>
@@ -362,6 +365,9 @@ beforeAll(async () => {
   ));
   ({ PlanningSessionProvider } = await import(
     "./features/planning/PlanningSessionProvider.js"
+  ));
+  ({ SavedMapProvider } = await import(
+    "./features/saved-map/SavedMapProvider.js"
   ));
 }, 60_000);
 

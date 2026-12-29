@@ -44,6 +44,11 @@ vi.mock("../../lib/tour-cache.js", () => ({
   readCachedTourDetail: (id: string) => readCachedTourDetail(id),
 }));
 
+const deleteMapOfDeletedTour = vi.fn();
+vi.mock("../../lib/saved-map-store.js", () => ({
+  deleteMapOfDeletedTour: (id: string) => deleteMapOfDeletedTour(id),
+}));
+
 function detail(id: string, hasPreview = false) {
   return {
     id,
@@ -285,6 +290,8 @@ describe("TourSessionProvider", () => {
     fireEvent.click(screen.getByText("delete"));
     expect(screen.getByTestId("id").textContent).toBe("");
     expect(screen.getByTestId("plan").textContent).toBe("none");
+    // Their saved maps go too.
+    expect(deleteMapOfDeletedTour.mock.calls).toEqual([["t2"], ["t1"]]);
   });
 
   it("online open failure → generic error", async () => {
