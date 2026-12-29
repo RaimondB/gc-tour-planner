@@ -136,6 +136,11 @@ export class SavedToursController {
     description: "The share slug + path. Idempotent — re-sharing returns it.",
   })
   @ApiResponse({ status: 404, description: "Not found or not yours." })
+  @ApiResponse({
+    status: 409,
+    description:
+      "This tour can't be shared (ADR-0022 point 8). `code: hidden_cache_type`: it has a mystery, multi, letterbox, Wherigo or unknown cache. `code: missing_cache`: a cache is missing from its snapshot.",
+  })
   async share(
     @CurrentUser() user: AuthUser,
     @Param("id") id: string,

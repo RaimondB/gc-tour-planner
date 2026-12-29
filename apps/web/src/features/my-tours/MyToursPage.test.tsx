@@ -93,7 +93,8 @@ const fetchWalkOutings = vi.fn();
 const getTour = vi.fn();
 /** Everything the page asks the server to change about a tour. */
 const change = vi.fn();
-vi.mock("../../lib/api.js", () => ({
+vi.mock("../../lib/api.js", async (original) => ({
+  ...(await original<object>()),
   listTours: () => listTours(),
   fetchWalkOutings: () => fetchWalkOutings(),
   getTour: (id: string) => getTour(id),
@@ -106,6 +107,7 @@ vi.mock("../../lib/api.js", () => ({
 }));
 
 const { MyToursPage } = await import("./MyToursPage.js");
+const { ApiError } = await import("../../lib/api.js");
 
 function renderPage() {
   const qc = new QueryClient({
@@ -336,6 +338,40 @@ describe("MyToursPage", () => {
       expect(tourDeleted).not.toHaveBeenCalled();
       expect(tourRenamed).not.toHaveBeenCalled();
     });
+
+    const HIDDEN = "hidden_cache_type";
+    const MISSING =
+      "This tour can’t be shared, because one of its caches is missing.";
+    it.each([
+      [
+        "Share Forest loop",
+        HIDDEN,
+        "Tours with a mystery, multi or similar cache can’t be shared, because finding the location is part of the game.",
+      ],
+      [
+        "Copy share link for Shared loop",
+        HIDDEN,
+        "The link to this tour no longer works, because it has a mystery, multi or similar cache.",
+      ],
+      ["Share Forest loop", "missing_cache", MISSING],
+      ["Copy share link for Shared loop", "missing_cache", MISSING],
+      // A refusal this version doesn't know.
+      ["Share Forest loop", "else", "Couldn’t share this tour. Try again."],
+    ])(
+      "%s, refused with %s: says why, without Try again",
+      async (button, code, message) => {
+        change.mockRejectedValue(
+          new ApiError(409, "/tours/x/share", JSON.stringify({ code })),
+        );
+        renderPage();
+        fireEvent.click(await screen.findByRole("button", { name: button }));
+        expect((await screen.findByRole("alert")).textContent).toBe(message);
+        // It stays, also once the list has been loaded again.
+        await waitFor(() => expect(listTours).toHaveBeenCalledTimes(2));
+        await act(async () => {});
+        expect(screen.getByRole("alert").textContent).toBe(message);
+      },
+    );
 
     it("goes away at the next try, and shows one failure at a time", async () => {
       change.mockRejectedValue(new TypeError("no connection"));
