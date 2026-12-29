@@ -26,6 +26,31 @@ export const CACHE_TYPES = [
 export const CacheType = z.enum(CACHE_TYPES);
 export type CacheType = z.infer<typeof CacheType>;
 
+/**
+ * Whether finding the location is part of the game, per type (ADR-0022 point
+ * 8). A record, so that a new type doesn't compile until someone has chosen.
+ */
+const LOCATION_IS_PART_OF_GAME: Record<CacheType, boolean> = {
+  Traditional: false,
+  Multi: true,
+  Mystery: true,
+  Letterbox: true,
+  EarthCache: false,
+  Event: false,
+  Virtual: false,
+  Webcam: false,
+  Wherigo: true,
+  CITO: false,
+  "Adventure Lab": false,
+  Other: true,
+};
+
+/** Takes any text, as stored tours do: a type we don't know counts as true. */
+export function locationIsPartOfGame(type: string): boolean {
+  const known = CacheType.safeParse(type);
+  return !known.success || LOCATION_IS_PART_OF_GAME[known.data];
+}
+
 export const WAYPOINT_TYPES = [
   "parking",
   "reference",
