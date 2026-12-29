@@ -490,7 +490,17 @@ describe.concurrent("pnpm land", { timeout: 30_000 }, () => {
     // Either would let a part that didn't run or failed count as passed.
     expect(parts).not.toMatch(/^    (name|if):/m);
     expect(parts).not.toContain("continue-on-error");
+    // Together they run every test: parts 1 to n, each its own share of n.
+    const numbers =
+      /^      matrix:\n {8}part: \[(.*)\]\n(?! {8})/m.exec(parts)?.[1] ?? "";
+    const n = numbers.split(",").length;
+    expect(numbers).toBe(Array.from({ length: n }, (_, i) => i + 1).join(", "));
+    // A step of only this line, so without a condition.
+    expect(parts.match(/^.*test:e2e.*\n.*\n/gm)).toEqual([
+      "      - run: pnpm --filter @gctp/web test:e2e --shard=${{ matrix.part }}/${{ strategy.job-total }}\n\n",
+    ]);
 
+    expect(last.match(/\bif:/g)).toHaveLength(1);
     expect(last.split("\n").slice(0, 3)).toEqual([
       "  e2e:",
       "    needs: browser-tests",

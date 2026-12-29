@@ -1,7 +1,7 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import type { Page } from "@playwright/test";
+import type { BrowserContext, Page } from "@playwright/test";
 import { expect } from "./account.js";
 
 /**
@@ -39,11 +39,21 @@ export async function knowsConnection(
     .toBe(1);
 }
 
-/** From here on the page and its other tabs have a clock that can jump. */
+/** Installing the clock again would put the page's date back. */
+const canJump = new WeakSet<BrowserContext>();
+
+/**
+ * From here on the page and its other tabs have a clock that can jump. What the
+ * page was already waiting for stays on the real clock, so the app's next check
+ * of every 20 s can still come once by itself.
+ */
 export async function goOffline(page: Page): Promise<void> {
-  await page.context().route(API, (r) => r.abort());
-  // Before the checks start, or their waits are still on the real clock.
-  await page.clock.install();
+  const context = page.context();
+  // First: a jump also cuts off a check that still waits for its answer, which
+  // then counts as failed.
+  await context.route(API, (r) => r.abort());
+  if (!canJump.has(context)) await page.clock.install();
+  canJump.add(context);
   await knowsConnection(page, false);
 }
 
