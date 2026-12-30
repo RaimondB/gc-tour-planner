@@ -251,7 +251,7 @@ describe("device tour list: how much fits, and what changed", () => {
     expect(bytes + next).toBeGreaterThan(Devices.DEVICE_TOUR_LIST_BYTES - 20);
   });
 
-  it("puts the tours to walk first; walked ones fill the rest", async () => {
+  it("puts the tours to do first; done ones fill the rest", async () => {
     saved = [...tours(60, { walks: 2, from: 101 }), ...tours(70)];
     const { t, all } = await getList("w=1&n=100");
     expect(t).toHaveLength(100);
@@ -283,7 +283,7 @@ describe("device tour list: how much fits, and what changed", () => {
     expect((await getList("")).t).toHaveLength(30);
   });
 
-  it("without w: no mark when newer walked tours push out a tour to walk", async () => {
+  it("without w: no mark when newer done tours push out a tour to do", async () => {
     // 28 walked, then 5 to walk: the newest 30 hold only 2 of those.
     saved = [...tours(28, { walks: 1, from: 101 }), ...tours(5)];
     const cut = await getList("");

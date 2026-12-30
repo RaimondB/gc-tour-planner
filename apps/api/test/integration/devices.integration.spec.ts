@@ -553,6 +553,98 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     expect(await list("open")).toEqual(before);
   });
 
+  describe("which caches and finds count for done (FR-D4, ADR-0057)", () => {
+    /** A user's tour of two caches, the first found in GCTP only. */
+    async function halfFoundTour() {
+      const user = await makeUser(pg.db);
+      const ids: number[] = [];
+      for (const code of ["GCHALF1", "GCHALF2"]) {
+        const row = await pg.db
+          .insertInto("caches")
+          .values({
+            owner_id: user,
+            source: "gpx",
+            source_id: code,
+            code,
+            type: "Traditional",
+            name: `${code} test`,
+            location: sql<string>`ST_SetSRID(ST_MakePoint(5.9, 51.9005), 4326)::geography`,
+            raw: { test: true },
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        ids.push(Number(row.id));
+      }
+      const repository = new SavedToursRepository(pg.db);
+      const caches = new CachesRepository(pg.db);
+      const tour = await new SavedToursService(repository, caches).save(user, {
+        name: "Half found loop",
+        plan: { ...plan, orderedCacheIds: ids },
+      });
+      const tours = new DeviceToursService(
+        repository,
+        new FakeCourseService(true),
+        caches,
+      );
+      const find = (id: number) =>
+        pg.db
+          .insertInto("cache_finds")
+          .values({ cache_id: id, user_id: user, source: "manual" })
+          .execute();
+      await find(ids[0]!);
+      return {
+        user,
+        other: ids[1]!,
+        find,
+        toDo: [[tour.id, 0]],
+        done: [[tour.id, 1]],
+        rows: async (mode: Parameters<typeof tours.list>[1]) =>
+          (await tours.list(user, mode)).t.map(([id, , , , , w]) => [id, w]),
+      };
+    }
+
+    it("an archived cache isn't still to find; available again, it is", async () => {
+      const { other, toDo, done, rows } = await halfFoundTour();
+      const archive = (archived: boolean) =>
+        pg.db
+          .updateTable("caches")
+          .set({ archived })
+          .where("id", "=", other)
+          .execute();
+      expect(await rows("open")).toEqual(toDo);
+      await archive(true);
+      expect(await rows("open")).toEqual([]);
+      expect(await rows("both")).toEqual(done);
+      await archive(false);
+      expect(await rows("open")).toEqual(toDo);
+    });
+
+    it("a cache gone from the user's data isn't still to find", async () => {
+      const { other, toDo, done, rows } = await halfFoundTour();
+      expect(await rows("open")).toEqual(toDo);
+      await pg.db.deleteFrom("caches").where("id", "=", other).execute();
+      expect(await rows("open")).toEqual([]);
+      expect(await rows("both")).toEqual(done);
+    });
+
+    it("follows the user's choice of which finds count", async () => {
+      const { user, other, find, toDo, done, rows } = await halfFoundTour();
+      const count = (found_source: "gctp" | "official") =>
+        pg.db
+          .updateTable("users")
+          .set({ found_source })
+          .where("id", "=", user)
+          .execute();
+      await find(other);
+      expect(await rows("both")).toEqual(done);
+      // Marked in GCTP only: these finds don't count as official ones.
+      await count("official");
+      expect(await rows("open")).toEqual(toDo);
+      await count("gctp");
+      expect(await rows("open")).toEqual([]);
+    });
+  });
+
   it("lists the tours closest to the device's rough position, at most n per part (FR-D2.5)", async () => {
     const user = (
       await pg.db
