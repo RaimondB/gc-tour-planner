@@ -457,6 +457,102 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     ]);
   });
 
+  it("counts a tour with all its caches found as done, without a walk (FR-D4, ADR-0057)", async () => {
+    const user = await makeUser(pg.db);
+    const [a, b, c] = await Promise.all(
+      ["GCDONE1", "GCDONE2", "GCDONE3"].map(async (code) => {
+        const row = await pg.db
+          .insertInto("caches")
+          .values({
+            owner_id: user,
+            source: "gpx",
+            source_id: code,
+            code,
+            type: "Traditional",
+            name: `${code} test`,
+            location: sql<string>`ST_SetSRID(ST_MakePoint(5.9, 51.9005), 4326)::geography`,
+            raw: { test: true },
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        return Number(row.id);
+      }),
+    );
+    const repository = new SavedToursRepository(pg.db);
+    const saver = new SavedToursService(
+      repository,
+      new CachesRepository(pg.db),
+    );
+    const save = (name: string, orderedCacheIds: number[]) =>
+      saver.save(user, { name, plan: { ...plan, orderedCacheIds } });
+    // Saved oldest to newest.
+    const partly = await save("Partly found loop", [b!, c!]);
+    const found = await save("Found loop", [a!, b!]);
+    const walked = await save("Walked loop", [c!]);
+    for (const day of ["2026-12-01", "2026-12-08"]) {
+      await pg.db
+        .insertInto("activities")
+        .values({
+          owner_id: user,
+          tour_id: walked.id,
+          started_at: new Date(`${day}T10:00:00Z`),
+          ended_at: new Date(`${day}T12:00:00Z`),
+          source: "gpx",
+          points: JSON.stringify([]),
+          geom: sql<string>`ST_GeogFromText('LINESTRING(5.9 51.9, 5.902 51.901)')`,
+          stats: JSON.stringify({}),
+        })
+        .execute();
+    }
+    const tours = new DeviceToursService(
+      repository,
+      new FakeCourseService(true),
+      new CachesRepository(pg.db),
+    );
+    const list = async (mode: Parameters<typeof tours.list>[1]) => {
+      const { t, all, tag } = await tours.list(user, mode);
+      return { rows: t.map(([id, , , , , w]) => [id, w]), all, tag };
+    };
+    const find = (cacheId: number) =>
+      pg.db
+        .insertInto("cache_finds")
+        .values({ cache_id: cacheId, user_id: user, source: "manual" })
+        .execute();
+
+    await find(a!);
+    const before = await list("open");
+    expect(before.rows).toEqual([
+      [found.id, 0],
+      [partly.id, 0],
+    ]);
+
+    // Its last cache; the other tour still has one to find.
+    await find(b!);
+    const after = await list("open");
+    expect(after.rows).toEqual([[partly.id, 0]]);
+    expect(after.all).toBe(true);
+    expect(after.tag).not.toBe(before.tag);
+    // Done without a walk goes out as one walk; real walks keep their count.
+    expect((await list("both")).rows).toEqual([
+      [partly.id, 0],
+      [walked.id, 2],
+      [found.id, 1],
+    ]);
+    expect((await list("all")).rows).toEqual([
+      [walked.id, 2],
+      [found.id, 1],
+      [partly.id, 0],
+    ]);
+
+    // The find taken back: the tour is to do again, as it was.
+    await pg.db
+      .deleteFrom("cache_finds")
+      .where("cache_id", "=", b!)
+      .where("user_id", "=", user)
+      .execute();
+    expect(await list("open")).toEqual(before);
+  });
+
   it("lists the tours closest to the device's rough position, at most n per part (FR-D2.5)", async () => {
     const user = (
       await pg.db

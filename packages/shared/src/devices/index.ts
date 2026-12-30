@@ -172,11 +172,12 @@ export function parseDeviceNear(
 /**
  * `GET /device/v1/tours`: flat rows `[id, name, meters, caches, rev, walks,
  * lat, lon, label]`,
- * newest first, or closest first with `X-GCTP-Near` (parseDeviceNear). `?w=0` lists only tours not walked yet (the ones a device app keeps
- * as courses, FR-D4); `?w=1` those and then the walked ones, each part at most
+ * newest first, or closest first with `X-GCTP-Near` (parseDeviceNear). `?w=0` lists only tours still to do (tourDone(); the ones a device app keeps
+ * as courses, FR-D4); `?w=1` those and then the done ones, each part at most
  * `?n=` (DeviceTourCount), and the whole answer at most DEVICE_TOUR_MAX tours
  * and DEVICE_TOUR_LIST_BYTES. `rev` (seconds) changes whenever the tour does, so a device app
- * knows a course it stored is out of date; `walks` counts the tour's walks;
+ * knows a course it stored is out of date; `walks` counts the tour's walks,
+ * and is 1 for a tour done without one, so 0 always means still to do;
  * `lat, lon` is the tour's start (5 decimals), for "distance to the start" and
  * nearest-first on the device; `label` is the full name to list (`name`
  * stays the short native course name). Flat arrays + short keys: the
@@ -197,7 +198,7 @@ export type DeviceTourRow = z.infer<typeof DeviceTourRow>;
 export const DeviceTourList = z.object({
   v: z.literal(1),
   t: z.array(DeviceTourRow).max(DEVICE_TOUR_MAX),
-  /** Every tour without a walk is in `t`. Absent, never false, when one isn't. */
+  /** Every tour still to do is in `t`. Absent, never false, when one isn't. */
   all: z.literal(true).optional(),
   /** Code for the content, whatever the order of the tours; for `?tag=`. */
   tag: z.string().min(16),
