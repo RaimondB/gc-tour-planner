@@ -19,6 +19,7 @@ import {
   CourseServiceError,
   type CourseService,
 } from "./course-service.client.js";
+import { deviceTourList } from "./device-tour-list.js";
 
 /**
  * Course files cross the phone relay, which refused 24 KB responses on both
@@ -176,7 +177,7 @@ function courseOf(
 export type DeviceTourListMode = "all" | "open" | "both";
 
 export interface DeviceTourListOptions {
-  /** At most this many per part (a small device asks for fewer, FR-D2.5). */
+  /** At most this many per part (default DEVICE_TOUR_DEFAULT, FR-D2.5). */
   max?: number;
   /** The device's rough `[lat, lon]`: closest start first instead of newest. */
   near?: [number, number] | null;
@@ -194,7 +195,8 @@ export class DeviceToursService {
   ) {}
 
   /**
-   * Newest first, at most DEVICE_TOUR_LIMIT tours per part (FR-D2, FR-D4):
+   * Newest first, at most `max` tours per part (FR-D2, FR-D4), within the
+   * limits of the whole answer (deviceTourList()):
    * `open` the tours not walked yet, `both` those and then the walked ones,
    * `all` the newest of every tour (clients before FR-D4). With `near`, the
    * tours that start closest to it instead (FR-D2.5; ties stay newest
@@ -215,22 +217,18 @@ export class DeviceToursService {
           .sort((a, b) => a.d - b.d || a.i - b.i)
           .map((x) => x.r)
       : newest;
-    const limit = Math.min(
-      max ?? Devices.DEVICE_TOUR_LIMIT,
-      Devices.DEVICE_TOUR_LIMIT,
-    );
+    const limit = max ?? Devices.DEVICE_TOUR_DEFAULT;
+    const open = rows.filter((r) => r.walk_count === 0);
     let picked = rows.slice(0, limit);
     if (mode !== "all") {
-      const open = rows.filter((r) => r.walk_count === 0).slice(0, limit);
       const walked =
         mode === "both"
           ? rows.filter((r) => r.walk_count > 0).slice(0, limit)
           : [];
-      picked = [...open, ...walked];
+      picked = [...open.slice(0, limit), ...walked];
     }
-    return {
-      v: 1,
-      t: picked.map((r) => [
+    return deviceTourList(
+      picked.map((r) => [
         r.id,
         deviceName(r.name, Number(r.total_meters)),
         Math.round(Number(r.total_meters)),
@@ -240,7 +238,8 @@ export class DeviceToursService {
         ...startOf(r.start_geojson),
         deviceLabel(r.name),
       ]),
-    };
+      open.length,
+    );
   }
 
   /**
