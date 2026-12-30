@@ -93,7 +93,7 @@ Then:
 
 - **`main` hasn't moved** since your checks: the tested code is unchanged, so nothing runs again.
 - **`main` has moved:** GitHub's checks on the PR are the full run. Locally, run only the tests for the parts that both sides changed, or where you solved a conflict.
-- **Database tests** (`pnpm verify integration`): also run them locally when either side changed the API or the database, for as long as GitHub doesn't run them on PRs.
+- **Database tests** (`pnpm verify integration`): also run them locally when either side changed something they use: the API, the database, `packages/shared`, dependencies, `infra/` or `scripts/`. That holds for as long as GitHub doesn't run them on PRs.
 - **The [attack tests](security-testing.md#run-the-scripted-checks),** if the change needed them: again only when what came in from `main` touches the API, sign-in or the server setup.
 
 ### Several PRs in flight
