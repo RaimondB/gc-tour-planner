@@ -1,6 +1,6 @@
 # Word list
 
-The website and the device app use one word for one thing. New and changed texts use these words; a new word is added here first. Existing texts, also those quoted in requirements, change when their screen changes, together with the requirement and all texts on that screen.
+The website and the device app use one word for one thing. New and changed texts use these words; a new word is added here first. Existing texts, also those quoted in requirements, change when a feature changes their screen, together with the requirement and all texts on that screen.
 
 | Word | Means | Don’t use |
 |---|---|---|

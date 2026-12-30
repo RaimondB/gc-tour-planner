@@ -33,7 +33,7 @@ At most half a page, without the pictures and the list of decisions:
 - **Cohesion and coupling:** which existing rules or calculations it uses, and where they live. Examples: when a cache counts as available, what to refresh after a find. Does a new one change for the same reason as an existing one? Extend that one. If not, keep them apart. Name each new dependency between modules, and why it is needed.
 - **Simplest alternative:** what it is, and why it was or wasn't chosen. Weigh speed and how quickly the screen responds, not only the amount of code. What happens with a large list, on a phone?
 - **Misuse:** whether the [questions about misuse](../../../docs/sdlc/security-testing.md#questions-about-misuse) apply, and why. If they do, what the design answers.
-- **Decisions, as one list at the end,** each with your advice: ADR sentences, privacy and Account texts, the attack test, UAT yes or no, new packages (with licence) and migrations. A "yes to all" covers this feature only. The Allow on `pnpm uat deploy` and on `pnpm land` stays.
+- **Decisions, as one list at the end,** each with your advice: ADR sentences, privacy and Account texts, the attack test, also when it has to run again after taking in `main`, UAT yes or no, new packages (with licence) and migrations. A "yes to all" covers this feature only. The Allow on `pnpm uat deploy` and on `pnpm land` stays.
 
 **Design review, before the owner sees the brief.** Someone who didn't write it reads it against the code and builds nothing. They judge two sides:
 
