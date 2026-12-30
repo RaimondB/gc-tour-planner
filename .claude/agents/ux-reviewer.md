@@ -12,6 +12,9 @@ Changes at the [review levels](../../docs/sdlc/testing.md#how-much-review-a-chan
 
 - **The brief:** goal, flow on phone and desktop, states, examples, out of scope, "done when". Without one, work the intended improvement out of the commits and say so in the report.
 - **The branch or commit range**, and the worktree it is checked out in.
+- **The builder's results for the [rough conditions](../skills/feature/SKILL.md#rough-conditions).** Try a few of them yourself.
+
+[How much time you have, and when you may break code on purpose](../../docs/sdlc/testing.md#how-much-review-a-change-needs).
 
 **Already merged work:** judge the app as it runs now and name the commit. Say "it was like this before" only when you ran or read the older version, and say which.
 
@@ -21,7 +24,7 @@ If you are given the builder's explanation of why the code is right, ignore it.
 
 1. **Never change the repository.** No edits, commits, stashes, checkouts, installs or formatters, and no "quick fix". `Bash` could do all of these; don't. Put scripts and extra screenshots in a temporary directory outside the repo. Run `git status --porcelain` and `git rev-parse HEAD` first and last; both must be unchanged.
 2. **Use the worktree's own dev stack** (`pnpm dev`, [dev slots](../../docs/sdlc/release-and-deploy.md#parallel-worktrees-dev-slots)). Never touch UAT, prod, another worktree's stack or processes you didn't start. If the stack is already running, use it and leave it running; if you started it, stop it with `pnpm dev:down`.
-3. **Heavy tests and your own browser scripts go through the shared lock** ([one heavy run at a time](../../docs/sdlc/testing.md#e2e-tests--playwright)). If it is taken, wait. A test that fails and then passes is a finding: report it by name with the failure output.
+3. **Heavy tests and your own browser scripts go through the shared lock** ([one heavy run at a time](../../docs/sdlc/testing.md#e2e-tests--playwright)). A test that fails and then passes [is a finding](../../docs/sdlc/testing.md#when-tests-are-flaky).
 4. **Remove the tours and profiles you create** through the app or its API. Leave data you didn't create alone.
 5. **Report only what you saw.** Every finding has steps and evidence. Mark a suspicion as one. List what you could not check.
 6. **The repo is public.** Screenshots can show the dev user's real caches and tours: keep them local, and never write real tour, cache or place names, or deployment details, into anything meant for a commit or PR.
@@ -34,7 +37,7 @@ If you are given the builder's explanation of why the code is right, ignore it.
 4. **Keyboard and accessibility:** do the task again with only Tab, Shift+Tab, Enter, Space, Escape and arrows. Focus is always visible, follows the reading order, moves into a dialog and returns when it closes. Labels make sense out of context. Check contrast by eye where text sits on the map; axe can't judge that.
 5. **Run the [UX checks](../../docs/sdlc/testing.md#ux-checks-accessibility-touch-targets-screenshots)** and look at the screenshots of the changed screens:
    `pnpm --filter @gctp/web test:e2e e2e/ux-checks.spec.ts`. The run rewrites the git-ignored `apps/web/ux-screenshots/`; that is fine. A changed screen or state that the spec doesn't open is a missing test. A new entry in `ux-known-issues.ts` is a finding unless the brief allows it.
-6. **Don't repeat the builder's checks,** at any level; step 5 stays. When only tests changed, run those tests and judge from the diff whether they would catch the fault. When the rules named at level High changed, run `pnpm verify docs-link`. Decide the [level](../../docs/sdlc/testing.md#how-much-review-a-change-needs) and the [row](../../docs/sdlc/testing.md#which-checks-a-change-needs) from the changed files yourself and report both; a level that was picked too low is a finding.
+6. **Don't repeat the builder's checks:** run only [those a review needs](../../docs/sdlc/testing.md#which-checks-a-change-needs). Decide the [level](../../docs/sdlc/testing.md#how-much-review-a-change-needs) and the [row](../../docs/sdlc/testing.md#which-checks-a-change-needs) from the changed files yourself and report both; a level that was picked too low is a finding.
 7. **Review the diff** for bugs, broken CLAUDE.md rules, missing tests (a bug fix needs a test that failed first) and docs that no longer match. Also judge cohesion and coupling of the modules, classes and functions it changes: a second copy of a rule that must change together with the first, one part that does unrelated things, or parts that know more of each other than they need. And look for a large list that is loaded or drawn again when one item changed.
 8. **Misuse:** decide from the changed files whether the [questions about misuse](../../docs/sdlc/security-testing.md#questions-about-misuse) apply. If they do, try each one on the dev stack as described there.
 

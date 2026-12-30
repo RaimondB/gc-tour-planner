@@ -12,13 +12,18 @@ The path for any change, from idea to running in prod:
 
 1. **Branch** off `main` ([names](#branches)). `main` is protected — you can't push to it directly.
 2. **Build and self-validate on dev.** Iterate with `pnpm dev` — the isolated `gctp-dev` compose project on shifted ports (see [release-and-deploy.md](release-and-deploy.md)); run unit / integration / e2e ([testing.md](testing.md)).
-3. **Review,** as much as [the change's level](testing.md#how-much-review-a-change-needs) asks for: a checklist for Low, a separate review by someone who didn't build it for Normal and High. For a separate review, Claude sessions use the [`ux-reviewer`](../../.claude/agents/ux-reviewer.md) agent; the whole path from brief to merge is in the [`feature`](../../.claude/skills/feature/SKILL.md) skill.
-4. **Push + open a PR** into `main` — only after it is [ready to push](testing.md#how-much-review-a-change-needs): the review its level asks for is done, and [the checks the change needs](testing.md#which-checks-a-change-needs) pass locally; paste the `pnpm verify` summary in the PR and name the browser tests you ran. This needs no approval from the owner. Work that hasn't had that review is never pushed. The exception is a fix for a CI error, unless it changes what the change does or what a test checks. Conflicts solved in a rebase go through the review first too (at Low, the checklist). Batch commits; every push to an open PR re-runs CI, including [all browser tests](testing.md#the-full-set-runs-on-github) unless the PR changes only Markdown, so no push-fix-push loops. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
-5. **UAT, when the owner wants to try the change** before the merge; offer it once the PR's CI is green, browser tests included. UAT runs the in-flight feature branch, the real, container-shape app. Put it there with [`pnpm uat`](release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat); the owner's Allow on that command is their OK.
-6. **Accept + merge** once CI is green, with `pnpm land`. The owner's Allow on that command is the acceptance (see [Merge policy](#merge-policy)).
-7. **Promote to prod.** prod tracks `main` on a **separate host**; after the merge, pull `main` + redeploy there — manual (see [release-and-deploy.md](release-and-deploy.md)).
+3. **Review,** as much as [the change's level](testing.md#how-much-review-a-change-needs) asks for. Claude sessions follow the [`feature`](../../.claude/skills/feature/SKILL.md) skill from brief to merge.
+4. **[Push](#pushing) + open a PR** into `main`. CI is the **final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
+5. **UAT, when the owner wants to try the change** before the merge, with [`pnpm uat`](release-and-deploy.md#putting-a-branch-on-uat-pnpm-uat). Offer it once the PR's CI is green, browser tests included.
+6. **Accept + merge** once CI is green, with `pnpm land` (see [Merge policy](#merge-policy)).
+7. **Promote to prod,** by hand after the merge ([steps](release-and-deploy.md#environments--promotion)).
 
-The tiers: **dev** is the author/agent inner loop, **UAT** is where the owner tries a change before the merge (it *does* run feature branches), and **prod** is the always-`main` live tier. Keep prod's checkout exactly on `main`.
+## Pushing
+
+- **Push only what is [ready to push](testing.md#how-much-review-a-change-needs).** Pushing a feature branch and opening its PR then need no approval from the owner.
+- **A fix for a CI error** may go without a new review, unless it changes what the change does or what a test checks.
+- **Conflicts you solved** while taking in `main` go through the review first (at Low, the checklist).
+- **Batch commits:** every push to an open PR [runs CI again](testing.md#the-full-set-runs-on-github).
 
 ## Commit messages
 
@@ -78,8 +83,8 @@ Land a PR with two commands ([scripts/land.mjs](../../scripts/land.mjs)):
 Then:
 
 - **Merge commit, never squash or rebase-merge** (`pnpm land` does this). The PR's commits stay in the history as they were tested, and the merge commit groups them: `git log --first-parent main` shows one entry per PR.
-- **Bring the branch up to date with `main` first**, by rebasing it (see [Several PRs in flight](#several-prs-in-flight)), so the graph stays readable. Don't merge `main` into the branch.
-- **Tidy the branch before merging.** Each commit is one logical step with a Conventional Commit message. Fold fixups and WIP commits into the commit they belong to.
+- **Bring the branch up to date with `main` first**, by merging `main` into it: that keeps the reviewed commits unchanged (see [Several PRs in flight](#several-prs-in-flight)).
+- **Tidy the branch before the first push.** Each commit is one logical step with a Conventional Commit message. Fold fixups and WIP commits into the commit they belong to.
 - **Undo a PR** by reverting its merge commit: `git revert -m 1 <merge-commit>`. To bring the change back later, revert that revert first; merging the same branch again doesn't restore it.
 - Force-pushes to a feature branch are fine while a PR is open. Force-pushes to `main` are not.
 - Never skip pre-commit hooks or sign-off (`--no-verify`, `--no-gpg-sign`) unless the user explicitly asks. If a hook fails, fix the cause, don't bypass.
@@ -89,8 +94,8 @@ Then:
 Parallel sessions each work on their own branch in their own worktree (with its own dev slot, see [release-and-deploy.md](release-and-deploy.md#parallel-worktrees-dev-slots)). Branch protection requires a branch to be up to date with `main`, so merges land **one at a time, in an agreed order**:
 
 1. Land the first PR on green CI.
-2. Rebase the next branch on the new `main` (conflicts you solved go back to the review, at Low the checklist), run [its checks](testing.md#which-checks-a-change-needs) again, and push with `git push --force-with-lease`.
-3. Wait for its CI, then land it; repeat. The rebased commit needs its own `owner-approval`, so ask the owner only when the PR is next.
+2. Merge the new `main` into the next branch, run [its checks](testing.md#which-checks-a-change-needs) again, and [push](#pushing).
+3. Wait for its CI, then land it; repeat. The new commit needs its own `owner-approval`, so ask the owner only when the PR is next.
 
 After a merge, delete the remote branch, then `pnpm dev:slot drop` and `git worktree remove` the worktree, then delete the local branch, which git refuses while a worktree has it checked out.
 

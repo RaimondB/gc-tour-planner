@@ -89,13 +89,10 @@ isolated on its own Docker network behind a **dedicated Cloudflare Tunnel** with
 | **UAT**  | the `gctp` compose stack (shared host)         | the **feature branch under test** (its own copy)    | the owner — tries it **before** the merge         |
 | **prod** | a **separate host**                            | **`main`** (only ever merged code)                  | the PR is the final gate; prod is the live result |
 
-The path for any change:
+The path of a change through these tiers is in [branching-and-prs.md](branching-and-prs.md#development-workflow-dev--pr--uat--main--prod). UAT runs one branch at a time.
 
-1. **dev** — the author/agent iterates and self-validates (`pnpm dev`; unit / integration / e2e per [testing.md](testing.md)).
-2. **PR** — after [the review its level asks for](testing.md#how-much-review-a-change-needs), push the branch and open the PR into `main`; **CI is the final validation gate** (build / lint / typecheck / test / licenses / docs-links / e2e).
-3. **UAT** — on green CI, when the owner wants to try the change before the merge, put the **feature branch** on UAT with [`pnpm uat`](#putting-a-branch-on-uat-pnpm-uat). The owner's Allow on that command is their OK. UAT runs one branch at a time.
-4. **Merge** — on green CI, land it with `pnpm land`. The owner's Allow on that command is the acceptance ([merge policy](branching-and-prs.md#merge-policy)).
-5. **prod** — prod tracks `main` on a separate host; promote **manually** after the merge. On the prod host:
+**prod** is promoted **manually** after the merge. On the prod host:
+
    - `git checkout main && git pull --ff-only` — prod must sit exactly on `main`; if `--ff-only` refuses, the checkout drifted (don't force — investigate).
    - The API starts only with a database password of your own, not with the one in `infra/.env.example` ([how to change it](#changing-the-database-password)).
    - `OSRM_PORT` in `infra/.env` holds only a number ([how to check](#which-ports-are-open)).
