@@ -89,12 +89,19 @@ Then:
 - After the first push, add commits instead of rewriting them. If a rewrite is needed, such as to remove a private word, use `--force-with-lease`. Never force-push to `main`.
 - Never skip pre-commit hooks or sign-off (`--no-verify`, `--no-gpg-sign`) unless the user explicitly asks. If a hook fails, fix the cause, don't bypass.
 
+### What to test after taking in `main`
+
+- **`main` hasn't moved** since your checks: the tested code is unchanged, so nothing runs again.
+- **`main` has moved:** GitHub's checks on the PR are the full run. Locally, run only the tests for the parts that both sides changed, or where you solved a conflict.
+- **Database tests** (`pnpm verify integration`): also run them locally when either side changed the API or the database, for as long as GitHub doesn't run them on PRs.
+- **The [attack tests](security-testing.md#run-the-scripted-checks),** if the change needed them: again only when what came in from `main` touches the API, sign-in or the server setup.
+
 ### Several PRs in flight
 
 Parallel sessions each work on their own branch in their own worktree (with its own dev slot, see [release-and-deploy.md](release-and-deploy.md#parallel-worktrees-dev-slots)). Branch protection requires a branch to be up to date with `main`, so merges land **one at a time, in an agreed order**:
 
 1. Land the first PR on green CI.
-2. Merge the new `main` into the next branch, run [its checks](testing.md#which-checks-a-change-needs) again, and [push](#pushing).
+2. Merge the new `main` into the next branch, [test what that asks for](#what-to-test-after-taking-in-main), and [push](#pushing).
 3. Wait for its CI, then land it; repeat. The new commit needs its own `owner-approval`, so ask the owner only when the PR is next.
 
 After a merge, delete the remote branch, then `pnpm dev:slot drop` and `git worktree remove` the worktree, then delete the local branch, which git refuses while a worktree has it checked out.

@@ -37,7 +37,7 @@ Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, 
 - **Login, addresses that work without signing in or that a program calls, and the setup:** also run the [attack tests](security-testing.md#run-the-scripted-checks). `pnpm verify` doesn't include them.
 - **A new or changed test is not test setup.** It follows the row of the code it tests. Test setup is what many tests share: the Playwright and Vitest configuration, helpers and shared fixtures (such as `global-setup.ts`, `import-files.ts`, `ux-audit.ts`, `integration-helpers.ts`, `test-helpers.ts`) and the scripts that start the tests. A new fixture for one spec is not.
 - **While building or fixing,** run only the tests for the part that changed.
-- **Before the push,** run the row's checks once, on the final version after taking in `main`. Run them again only when the code changes after that.
+- **Before the first push,** take in `main` and run the row's checks once, on the final version. Run them again only when you change the code after that. Taking in `main` later [needs less](branching-and-prs.md#what-to-test-after-taking-in-main).
 - **The reviewer** doesn't repeat these checks, at any [review level](#how-much-review-a-change-needs). They run only what their own review needs: the UX checks for changed screens, the changed tests when only tests change, and `pnpm verify docs-link` when the rules named at High change.
 - **In the PR,** name the row, the review level, and the browser tests you ran with their result, next to the summary. A selection always ends as INCOMPLETE; that is fine when every check of the row passed, or the owner allowed the skip.
 
