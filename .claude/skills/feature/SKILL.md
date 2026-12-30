@@ -6,8 +6,9 @@ description: The steps for a gc-tour-planner feature or fix, from an approved br
 # From brief to merge
 
 Quality over speed: when they conflict, make the scope smaller. One feature per
-branch and worktree, and at most two features being built at the same time.
-Parallel sessions don't edit the same files at the same time; plan around the overlap.
+branch and worktree, and at most two builders in this repo at the same time.
+Parallel sessions may touch the same files, but not when both change a lot there;
+agree beforehand who merges first.
 **Stop** means: ask the owner and wait. Every feature has two stops: the brief and
 the acceptance, which is the request to merge. Steps 4 to 6 name the problems that
 add one.
@@ -56,7 +57,7 @@ Read [ux-strategy.md](../../../docs/design/ux-strategy.md) first; it says where 
 
 ### Rough conditions
 
-Try these yourself before the review. Write down the result of each line that applies, for the reviewer and the PR:
+At Normal and High, try these yourself before the review. At Low, the [checklist](../../../docs/sdlc/testing.md#checklist-for-a-low-change) replaces them. Write down the result of each line that applies, for the reviewer and the PR:
 
 1. A slow answer, and one that never comes. Being offline is a different case.
 2. Closing, reloading or going back halfway.
@@ -84,7 +85,7 @@ Fix every blocker and should-fix item; testing.md says when the reviewer takes [
 
 When the change is [ready to push](../../../docs/sdlc/testing.md#how-much-review-a-change-needs), push and open the PR, by the [rules for pushing](../../../docs/sdlc/branching-and-prs.md#pushing).
 
-- Put in the PR [what testing.md asks for](../../../docs/sdlc/testing.md#which-checks-a-change-needs), and your results for the rough conditions. A check that the change needs was skipped, and you can't run it? **Stop** and tell the owner why.
+- Put in the PR [what testing.md asks for](../../../docs/sdlc/testing.md#which-checks-a-change-needs), and at Normal and High your results for the rough conditions. A check that the change needs was skipped, and you can't run it? **Stop** and tell the owner why.
 - Tidy the commits; follow the [PR template](../../../.github/PULL_REQUEST_TEMPLATE.md). Push the `claude/` branch once.
 - [Scan everything that becomes public](../../../CLAUDE.md#working-alongside-other-sessions) before you push, and the PR title and description before you create or edit the PR. A push check doesn't see those two, so run its text mode on them if this machine has one (the `pre-push` hook names the script); otherwise reread them. If a push check blocks the push, reword.
 - Fix CI errors without asking.

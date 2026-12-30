@@ -86,7 +86,7 @@ Then:
 - **Bring the branch up to date with `main` first**, by merging `main` into it: that keeps the reviewed commits unchanged (see [Several PRs in flight](#several-prs-in-flight)).
 - **Tidy the branch before the first push.** Each commit is one logical step with a Conventional Commit message. Fold fixups and WIP commits into the commit they belong to.
 - **Undo a PR** by reverting its merge commit: `git revert -m 1 <merge-commit>`. To bring the change back later, revert that revert first; merging the same branch again doesn't restore it.
-- Force-pushes to a feature branch are fine while a PR is open. Force-pushes to `main` are not.
+- After the first push, add commits instead of rewriting them. If a rewrite is needed, such as to remove a private word, use `--force-with-lease`. Never force-push to `main`.
 - Never skip pre-commit hooks or sign-off (`--no-verify`, `--no-gpg-sign`) unless the user explicitly asks. If a hook fails, fix the cause, don't bypass.
 
 ### Several PRs in flight

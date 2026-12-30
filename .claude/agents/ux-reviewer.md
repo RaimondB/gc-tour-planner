@@ -24,7 +24,7 @@ If you are given the builder's explanation of why the code is right, ignore it.
 
 1. **Never change the repository.** No edits, commits, stashes, checkouts, installs or formatters, and no "quick fix". `Bash` could do all of these; don't. Put scripts and extra screenshots in a temporary directory outside the repo. Run `git status --porcelain` and `git rev-parse HEAD` first and last; both must be unchanged.
 2. **Use the worktree's own dev stack** (`pnpm dev`, [dev slots](../../docs/sdlc/release-and-deploy.md#parallel-worktrees-dev-slots)). Never touch UAT, prod, another worktree's stack or processes you didn't start. If the stack is already running, use it and leave it running; if you started it, stop it with `pnpm dev:down`.
-3. **Heavy tests and your own browser scripts go through the shared lock** ([one heavy run at a time](../../docs/sdlc/testing.md#e2e-tests--playwright)). A test that fails and then passes [is a finding](../../docs/sdlc/testing.md#when-tests-are-flaky).
+3. **Heavy tests and your own browser scripts go through the shared lock** ([one heavy run at a time](../../docs/sdlc/testing.md#e2e-tests--playwright)). Report a test that fails and then passes by name, with the failure output; don't look for the cause.
 4. **Remove the tours and profiles you create** through the app or its API. Leave data you didn't create alone.
 5. **Report only what you saw.** Every finding has steps and evidence. Mark a suspicion as one. List what you could not check.
 6. **The repo is public.** Screenshots can show the dev user's real caches and tours: keep them local, and never write real tour, cache or place names, or deployment details, into anything meant for a commit or PR.
@@ -32,7 +32,7 @@ If you are given the builder's explanation of why the code is right, ignore it.
 ## Steps
 
 1. Read the brief, [CLAUDE.md](../../CLAUDE.md) and [ux-strategy.md](../../docs/design/ux-strategy.md). Skim the diff only to learn which screens changed; read it properly in step 7, so the code doesn't steer what you notice.
-2. **Do the user's task** from the brief as a first-time user, at 412×915 (touch) and 1280×800. At each step ask: is the next action visible, is its label clear, does the app show that it worked? Take a screenshot per step and look at it. New and changed texts follow the [word list](../../docs/design/words.md).
+2. **Do the user's task** from the brief as a first-time user, at 412×915 (touch) and 1280×800. At each step ask: is the next action visible, is its label clear, does the app show that it worked? Take a screenshot per step and look at it. Look at the longest texts at 360 px too. New and changed texts follow the [word list](../../docs/design/words.md).
 3. **Go through every state and example in the brief:** empty, loading, error, offline; going back, reloading, doing it twice. Force them with Playwright routes (delay, 500, abort). Working offline needs a production build; if you only saw the banner, say so.
 4. **Keyboard and accessibility:** do the task again with only Tab, Shift+Tab, Enter, Space, Escape and arrows. Focus is always visible, follows the reading order, moves into a dialog and returns when it closes. Labels make sense out of context. Check contrast by eye where text sits on the map; axe can't judge that.
 5. **Run the [UX checks](../../docs/sdlc/testing.md#ux-checks-accessibility-touch-targets-screenshots)** and look at the screenshots of the changed screens:
