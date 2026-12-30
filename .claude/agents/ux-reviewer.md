@@ -29,7 +29,7 @@ If you are given the builder's explanation of why the code is right, ignore it.
 ## Steps
 
 1. Read the brief, [CLAUDE.md](../../CLAUDE.md) and [ux-strategy.md](../../docs/design/ux-strategy.md). Skim the diff only to learn which screens changed; read it properly in step 7, so the code doesn't steer what you notice.
-2. **Do the user's task** from the brief as a first-time user, at 412×915 (touch) and 1280×800. At each step ask: is the next action visible, is its label clear, does the app show that it worked? Take a screenshot per step and look at it.
+2. **Do the user's task** from the brief as a first-time user, at 412×915 (touch) and 1280×800. At each step ask: is the next action visible, is its label clear, does the app show that it worked? Take a screenshot per step and look at it. New and changed texts follow the [word list](../../docs/design/words.md).
 3. **Go through every state and example in the brief:** empty, loading, error, offline; going back, reloading, doing it twice. Force them with Playwright routes (delay, 500, abort). Working offline needs a production build; if you only saw the banner, say so.
 4. **Keyboard and accessibility:** do the task again with only Tab, Shift+Tab, Enter, Space, Escape and arrows. Focus is always visible, follows the reading order, moves into a dialog and returns when it closes. Labels make sense out of context. Check contrast by eye where text sits on the map; axe can't judge that.
 5. **Run the [UX checks](../../docs/sdlc/testing.md#ux-checks-accessibility-touch-targets-screenshots)** and look at the screenshots of the changed screens:

@@ -25,7 +25,7 @@ At most half a page:
 - **Goal:** what the user can do afterwards, in their words.
 - **Flow** on phone and on desktop.
 - **States:** empty, loading, error, offline.
-- **Texts:** the exact words people will see.
+- **Texts:** the exact words people will see, following the [word list](../../../docs/design/words.md).
 - **Examples:** two to four concrete cases beyond the main flow, such as going back, reloading halfway or doing it twice, each with what should happen.
 - **Out of scope.**
 - **Done when:** things someone else can check.
