@@ -4,7 +4,10 @@
 import { Inject, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { Devices, Tours } from "@gctp/shared";
 import { CachesRepository } from "../caches/caches.repository.js";
-import { SavedToursRepository } from "../tours/saved-tours.repository.js";
+import {
+  SavedToursRepository,
+  type TourSummaryRow,
+} from "../tours/saved-tours.repository.js";
 import { cacheGpx, type DeviceGpxCache } from "./cache-gpx.js";
 import {
   buildCourse,
@@ -95,6 +98,20 @@ function startOf(geojson: string): [number, number] {
  */
 function revOf(row: { updated_at: Date }): number {
   return Math.floor(new Date(row.updated_at).getTime() / 1000);
+}
+
+/**
+ * The `walks` a device gets: 0 only for a tour still to do. A tour done
+ * without a walk (all its caches found, ADR-0057) goes out as one walk,
+ * because device apps read anything above 0 as walked.
+ */
+function walksOf(row: TourSummaryRow): number {
+  const done = Tours.tourDone({
+    walkCount: row.walk_count,
+    foundCount: row.found_count,
+    stillToFind: row.still_to_find,
+  });
+  return done ? Math.max(row.walk_count, 1) : 0;
 }
 
 interface TourStop {
@@ -197,7 +214,7 @@ export class DeviceToursService {
   /**
    * Newest first, at most `max` tours per part (FR-D2, FR-D4), within the
    * limits of the whole answer (deviceTourList()):
-   * `open` the tours not walked yet, `both` those and then the walked ones,
+   * `open` the tours still to do, `both` those and then the done ones,
    * `all` the newest of every tour (clients before FR-D4). With `near`, the
    * tours that start closest to it instead (FR-D2.5; ties stay newest
    * first); `near` is used for this sort only.
@@ -218,14 +235,14 @@ export class DeviceToursService {
           .map((x) => x.r)
       : newest;
     const limit = max ?? Devices.DEVICE_TOUR_DEFAULT;
-    const open = rows.filter((r) => r.walk_count === 0);
+    const open = rows.filter((r) => walksOf(r) === 0);
     let picked = rows.slice(0, limit);
     if (mode !== "all") {
-      const walked =
+      const done =
         mode === "both"
-          ? rows.filter((r) => r.walk_count > 0).slice(0, limit)
+          ? rows.filter((r) => walksOf(r) > 0).slice(0, limit)
           : [];
-      picked = [...open.slice(0, limit), ...walked];
+      picked = [...open.slice(0, limit), ...done];
     }
     return deviceTourList(
       picked.map((r) => [
@@ -234,7 +251,7 @@ export class DeviceToursService {
         Math.round(Number(r.total_meters)),
         r.cache_count,
         revOf(r),
-        r.walk_count,
+        walksOf(r),
         ...startOf(r.start_geojson),
         deviceLabel(r.name),
       ]),

@@ -170,6 +170,65 @@ describe("device tour list: how much fits, and what changed", () => {
     expect(all).toBe(true);
   });
 
+  /** Without a walk: `found` of the 14 caches found, `left` still to find. */
+  const withFinds = (row: TourSummaryRow, found: number, left: number) => ({
+    ...row,
+    found_count: found,
+    still_to_find: left,
+  });
+
+  it("leaves out a tour without a walk when all its caches are found (FR-D4)", async () => {
+    const [toDo, partly, allFound] = tours(3) as [
+      TourSummaryRow,
+      TourSummaryRow,
+      TourSummaryRow,
+    ];
+    saved = [
+      withFinds(allFound, 14, 0),
+      withFinds(partly, 13, 1),
+      withFinds(toDo, 0, 14),
+    ];
+    const open = await getList("w=0&n=100");
+    expect(open.t.map((r) => [r[0], r[5]])).toEqual([
+      [partly.id, 0],
+      [toDo.id, 0],
+    ]);
+    // Nothing to do is missing: a device may drop the done one's course.
+    expect(open.all).toBe(true);
+  });
+
+  it("lists a done tour without a walk with the walked ones, as one walk", async () => {
+    const [toDo, allFound] = tours(2) as [TourSummaryRow, TourSummaryRow];
+    const walked = tours(1, { walks: 3, from: 101 })[0]!;
+    saved = [
+      withFinds(allFound, 14, 0),
+      withFinds(walked, 14, 0),
+      withFinds(toDo, 0, 14),
+    ];
+    const rows = async (query: string) =>
+      (await getList(query)).t.map((r) => [r[0], r[5]]);
+    expect(await rows("w=1")).toEqual([
+      [toDo.id, 0],
+      [allFound.id, 1],
+      [walked.id, 3],
+    ]);
+    expect(await rows("")).toEqual([
+      [allFound.id, 1],
+      [walked.id, 3],
+      [toDo.id, 0],
+    ]);
+  });
+
+  it("gives another tag when the last cache of a tour is found", async () => {
+    const [first, second] = tours(2) as [TourSummaryRow, TourSummaryRow];
+    saved = [withFinds(second, 13, 1), first];
+    const toDo = await getList("w=0");
+    const both = await getList("w=1");
+    saved = [withFinds(second, 14, 0), first];
+    expect((await getList(`w=0&tag=${toDo.tag}`)).t).toHaveLength(1);
+    expect((await getList(`w=1&tag=${both.tag}`)).t).toHaveLength(2);
+  });
+
   it("gives 100 of 120, without the mark", async () => {
     saved = tours(120);
     const { body } = await get("w=0&n=100");
@@ -192,7 +251,7 @@ describe("device tour list: how much fits, and what changed", () => {
     expect(bytes + next).toBeGreaterThan(Devices.DEVICE_TOUR_LIST_BYTES - 20);
   });
 
-  it("puts the tours to walk first; walked ones fill the rest", async () => {
+  it("puts the tours to do first; done ones fill the rest", async () => {
     saved = [...tours(60, { walks: 2, from: 101 }), ...tours(70)];
     const { t, all } = await getList("w=1&n=100");
     expect(t).toHaveLength(100);
@@ -200,7 +259,7 @@ describe("device tour list: how much fits, and what changed", () => {
       ...Array<number>(70).fill(0),
       ...Array<number>(30).fill(2),
     ]);
-    // Only tours without a walk count for the mark.
+    // Only tours still to do count for the mark.
     expect(all).toBe(true);
   });
 
@@ -224,7 +283,7 @@ describe("device tour list: how much fits, and what changed", () => {
     expect((await getList("")).t).toHaveLength(30);
   });
 
-  it("without w: no mark when newer walked tours push out a tour to walk", async () => {
+  it("without w: no mark when newer done tours push out a tour to do", async () => {
     // 28 walked, then 5 to walk: the newest 30 hold only 2 of those.
     saved = [...tours(28, { walks: 1, from: 101 }), ...tours(5)];
     const cut = await getList("");

@@ -109,7 +109,7 @@ export class DeviceApiController {
     name: "w",
     required: false,
     description:
-      "`0`: only tours not walked yet (the ones a device app keeps); `1`: those plus the walked ones.",
+      "`0`: only tours still to do (the ones a device app keeps); `1`: those plus the done ones.",
   })
   @ApiQuery({
     name: "n",
@@ -125,7 +125,7 @@ export class DeviceApiController {
   @ApiResponse({
     status: 200,
     description:
-      "t the rows, all: true when every tour without a walk is in it (else absent), tag a code for the content; or only v and same: true.",
+      "t the rows (walks is 1 for a tour done without a walk), all: true when every tour still to do is in it (else absent), tag a code for the content; or only v and same: true.",
   })
   @ApiHeader({
     name: "X-GCTP-Near",
