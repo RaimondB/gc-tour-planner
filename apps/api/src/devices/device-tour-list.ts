@@ -31,7 +31,7 @@ function tagOf(rows: Devices.DeviceTourRow[], all: boolean): string {
  * The tour list as a device gets it (FR-D2.8): the first of `rows` that fit in
  * DEVICE_TOUR_MAX tours and DEVICE_TOUR_LIST_BYTES. It stops at the first row
  * that doesn't fit, so no tour takes the place of one listed before it.
- * `openTours` is how many tours without a walk the user has.
+ * `openTours` is how many tours still to do the user has.
  */
 export function deviceTourList(
   rows: Devices.DeviceTourRow[],

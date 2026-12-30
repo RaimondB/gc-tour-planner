@@ -457,6 +457,194 @@ describe("device pairing + device API (FR-D1/FR-D2, PostGIS via Testcontainers)"
     ]);
   });
 
+  it("counts a tour with all its caches found as done, without a walk (FR-D4, ADR-0057)", async () => {
+    const user = await makeUser(pg.db);
+    const [a, b, c] = await Promise.all(
+      ["GCDONE1", "GCDONE2", "GCDONE3"].map(async (code) => {
+        const row = await pg.db
+          .insertInto("caches")
+          .values({
+            owner_id: user,
+            source: "gpx",
+            source_id: code,
+            code,
+            type: "Traditional",
+            name: `${code} test`,
+            location: sql<string>`ST_SetSRID(ST_MakePoint(5.9, 51.9005), 4326)::geography`,
+            raw: { test: true },
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        return Number(row.id);
+      }),
+    );
+    const repository = new SavedToursRepository(pg.db);
+    const saver = new SavedToursService(
+      repository,
+      new CachesRepository(pg.db),
+    );
+    const save = (name: string, orderedCacheIds: number[]) =>
+      saver.save(user, { name, plan: { ...plan, orderedCacheIds } });
+    // Saved oldest to newest.
+    const partly = await save("Partly found loop", [b!, c!]);
+    const found = await save("Found loop", [a!, b!]);
+    const walked = await save("Walked loop", [c!]);
+    for (const day of ["2026-12-01", "2026-12-08"]) {
+      await pg.db
+        .insertInto("activities")
+        .values({
+          owner_id: user,
+          tour_id: walked.id,
+          started_at: new Date(`${day}T10:00:00Z`),
+          ended_at: new Date(`${day}T12:00:00Z`),
+          source: "gpx",
+          points: JSON.stringify([]),
+          geom: sql<string>`ST_GeogFromText('LINESTRING(5.9 51.9, 5.902 51.901)')`,
+          stats: JSON.stringify({}),
+        })
+        .execute();
+    }
+    const tours = new DeviceToursService(
+      repository,
+      new FakeCourseService(true),
+      new CachesRepository(pg.db),
+    );
+    const list = async (mode: Parameters<typeof tours.list>[1]) => {
+      const { t, all, tag } = await tours.list(user, mode);
+      return { rows: t.map(([id, , , , , w]) => [id, w]), all, tag };
+    };
+    const find = (cacheId: number) =>
+      pg.db
+        .insertInto("cache_finds")
+        .values({ cache_id: cacheId, user_id: user, source: "manual" })
+        .execute();
+
+    await find(a!);
+    const before = await list("open");
+    expect(before.rows).toEqual([
+      [found.id, 0],
+      [partly.id, 0],
+    ]);
+
+    // Its last cache; the other tour still has one to find.
+    await find(b!);
+    const after = await list("open");
+    expect(after.rows).toEqual([[partly.id, 0]]);
+    expect(after.all).toBe(true);
+    expect(after.tag).not.toBe(before.tag);
+    // Done without a walk goes out as one walk; real walks keep their count.
+    expect((await list("both")).rows).toEqual([
+      [partly.id, 0],
+      [walked.id, 2],
+      [found.id, 1],
+    ]);
+    expect((await list("all")).rows).toEqual([
+      [walked.id, 2],
+      [found.id, 1],
+      [partly.id, 0],
+    ]);
+
+    // The find taken back: the tour is to do again, as it was.
+    await pg.db
+      .deleteFrom("cache_finds")
+      .where("cache_id", "=", b!)
+      .where("user_id", "=", user)
+      .execute();
+    expect(await list("open")).toEqual(before);
+  });
+
+  describe("which caches and finds count for done (FR-D4, ADR-0057)", () => {
+    /** A user's tour of two caches, the first found in GCTP only. */
+    async function halfFoundTour() {
+      const user = await makeUser(pg.db);
+      const ids: number[] = [];
+      for (const code of ["GCHALF1", "GCHALF2"]) {
+        const row = await pg.db
+          .insertInto("caches")
+          .values({
+            owner_id: user,
+            source: "gpx",
+            source_id: code,
+            code,
+            type: "Traditional",
+            name: `${code} test`,
+            location: sql<string>`ST_SetSRID(ST_MakePoint(5.9, 51.9005), 4326)::geography`,
+            raw: { test: true },
+          })
+          .returning("id")
+          .executeTakeFirstOrThrow();
+        ids.push(Number(row.id));
+      }
+      const repository = new SavedToursRepository(pg.db);
+      const caches = new CachesRepository(pg.db);
+      const tour = await new SavedToursService(repository, caches).save(user, {
+        name: "Half found loop",
+        plan: { ...plan, orderedCacheIds: ids },
+      });
+      const tours = new DeviceToursService(
+        repository,
+        new FakeCourseService(true),
+        caches,
+      );
+      const find = (id: number) =>
+        pg.db
+          .insertInto("cache_finds")
+          .values({ cache_id: id, user_id: user, source: "manual" })
+          .execute();
+      await find(ids[0]!);
+      return {
+        user,
+        other: ids[1]!,
+        find,
+        toDo: [[tour.id, 0]],
+        done: [[tour.id, 1]],
+        rows: async (mode: Parameters<typeof tours.list>[1]) =>
+          (await tours.list(user, mode)).t.map(([id, , , , , w]) => [id, w]),
+      };
+    }
+
+    it("an archived cache isn't still to find; available again, it is", async () => {
+      const { other, toDo, done, rows } = await halfFoundTour();
+      const archive = (archived: boolean) =>
+        pg.db
+          .updateTable("caches")
+          .set({ archived })
+          .where("id", "=", other)
+          .execute();
+      expect(await rows("open")).toEqual(toDo);
+      await archive(true);
+      expect(await rows("open")).toEqual([]);
+      expect(await rows("both")).toEqual(done);
+      await archive(false);
+      expect(await rows("open")).toEqual(toDo);
+    });
+
+    it("a cache gone from the user's data isn't still to find", async () => {
+      const { other, toDo, done, rows } = await halfFoundTour();
+      expect(await rows("open")).toEqual(toDo);
+      await pg.db.deleteFrom("caches").where("id", "=", other).execute();
+      expect(await rows("open")).toEqual([]);
+      expect(await rows("both")).toEqual(done);
+    });
+
+    it("follows the user's choice of which finds count", async () => {
+      const { user, other, find, toDo, done, rows } = await halfFoundTour();
+      const count = (found_source: "gctp" | "official") =>
+        pg.db
+          .updateTable("users")
+          .set({ found_source })
+          .where("id", "=", user)
+          .execute();
+      await find(other);
+      expect(await rows("both")).toEqual(done);
+      // Marked in GCTP only: these finds don't count as official ones.
+      await count("official");
+      expect(await rows("open")).toEqual(toDo);
+      await count("gctp");
+      expect(await rows("open")).toEqual([]);
+    });
+  });
+
   it("lists the tours closest to the device's rough position, at most n per part (FR-D2.5)", async () => {
     const user = (
       await pg.db
