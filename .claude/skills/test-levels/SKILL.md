@@ -46,48 +46,23 @@ more deterministic, more precise about the cause. Don't climb a level for
 
 ## Every bug: reproduce first, then fix — the repro stays as the test
 
-Non-negotiable order: **repro → red → fix → green → commit both.**
-
-1. Write the reproduction as a real test at the lowest level that captures the
-   bug (tree above) and run it on the unfixed code. It must fail on the
-   *symptom the user reported*. Use their data shape where it matters (copy the
-   affected tour/caches into the dev DB) and bake it into the fixture.
-2. Fix; the same test goes green.
-3. The repro is committed as the regression test — an exploratory script that
-   found the cause is ported into `apps/web/e2e/` or pushed down a level.
-4. If the fix came first, run a negative control: revert only the fix, see the
-   test fail, restore.
-5. In the PR, name the test and paste its red failure line.
-
-- **Two code paths drifted apart** (client vs server, two callers of one rule)?
-  Single-source the rule, then test the shared unit — kills the class, not just
-  the instance. *Example:* the boundary-halo render bug was the web map fetch
-  radius disagreeing with the API discovery-pool radius; the fix put the formula
-  in `Tours.clusterPoolRadiusMeters` and the regression tests pin that one
-  function (`packages/shared/.../cluster-growth.spec.ts`) plus the web
-  cache-union helper — no e2e needed.
-- Resist "it's too small to test." Small bugs recur the most.
+Non-negotiable order: **repro → red → fix → green → commit both.** Follow
+[the steps](../../../docs/sdlc/testing.md#bugs-reproduce-first-then-fix) before
+you touch the code, also for a bug that looks too small to test.
 
 ## E2E test helpers — `VITE_E2E`
 
-Playwright can't see WebGL markers or React state. The app exposes ONE
-env-gated surface: `apps/web/src/lib/test-helpers.ts`. In a **dev-mode** build
-with `VITE_E2E` set, helpers live under `window.__gctp` (e.g. `window.__gctp.map`
-→ the live MapLibre map, for `getSource(id).serialize().data.features`
-assertions). Run e2e against a dev server: `VITE_E2E=1 pnpm --filter @gctp/web
-dev`. Extend that module (don't sprinkle `window.__x`), and document each handle.
-
-**Production-safe by construction.** The gate is `import.meta.env.DEV &&
-VITE_E2E` (both compile-time literals), so every `vite build` folds it to
-`false` and esbuild strips the helper from the bundle — even if `VITE_E2E=1`
-leaks into a prod build. Verify with `grep __gctp apps/web/dist/**/*.js` (empty).
+Playwright can't see WebGL markers or React state. Use `window.__gctp` (e.g.
+`window.__gctp.map` → the live MapLibre map, for
+`getSource(id).serialize().data.features` assertions), and extend
+[that one module](../../../docs/sdlc/testing.md#e2e-test-helpers-vite_e2e).
 
 ## Flaky e2e: a suspected bug, not noise
 
-A test that fails now and then is a race. Often it is in the app, not the test:
-the settings panel once took focus back on every re-render, so a key press
-sometimes went nowhere — it only showed as a "flaky" phone e2e. On GitHub a test that passes only on the
-retry makes the run red. Don't just run it again:
+[The rule](../../../docs/sdlc/testing.md#when-tests-are-flaky). A test that fails
+now and then is a race. Often it is in the app, not the test: the settings panel
+once took focus back on every re-render, so a key press sometimes went nowhere —
+it only showed as a "flaky" phone e2e. To find the cause:
 
 - Reproduce the failure rate: `pnpm --filter @gctp/web test:e2e <spec> -g "<name>" --repeat-each 10 --retries 0 --trace off`.
 - Read Playwright's wait log: "not enabled" and "not stable" point to different
@@ -113,12 +88,3 @@ Playwright traps seen here:
 - A test that only needs caches imports them with `importBeforeOpening`; the
   panel costs seconds. Fails only on a busy machine? Pin the run and a few busy
   processes to the same cores (`taskset`), and time the steps before raising a limit.
-
-## Checklist before opening the PR
-
-- [ ] New/changed pure logic has unit tests covering edge cases (target 90 %+).
-- [ ] New SQL/spatial shape has an integration test against real PostGIS.
-- [ ] Bug fix? The repro test was written first, seen red on the pre-fix code
-      (failure line in the PR), and is committed as the regression test.
-- [ ] No DB mocks. No `.skip()` without an `xfail` reason + tracking issue.
-- [ ] Docs synced if behaviour/requirement/env-knob changed (docs-policy).
