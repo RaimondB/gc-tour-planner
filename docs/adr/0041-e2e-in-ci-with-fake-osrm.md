@@ -68,9 +68,12 @@ refused connections from GitHub runners on most attempts, even with retries.
    `TURNSTILE_SECRET` unset, because a captcha would refuse the sign-ups, and
    serves the web app with Vite in dev mode, the only mode with the
    `window.__gctp` helpers.
-5. **Locally only the affected browser tests.** Before a push, the builder runs
-   the specs that go through what changed
-   ([testing.md](../sdlc/testing.md#affected-browser-tests)). `pnpm verify` has
+5. **Locally only the affected browser tests.** Before the first push, the
+   builder runs the specs that go through what changed
+   ([testing.md](../sdlc/testing.md#affected-browser-tests)). After taking in
+   `main` later,
+   [less is needed](../sdlc/branching-and-prs.md#what-to-test-after-taking-in-main).
+   `pnpm verify` has
    no browser tests. Each push still costs a full run on GitHub, so commits are
    batched — no push-fix-push loops on an open PR. The dev stack uses the real
    (shared) OSRM, so a change to routing or planning also runs the map, cluster
