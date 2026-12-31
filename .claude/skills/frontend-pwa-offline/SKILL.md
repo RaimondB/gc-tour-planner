@@ -12,7 +12,9 @@ Each rule below is a real incident that cost UAT round-trips.
 ## Service worker (vite.config.ts → VitePWA workbox)
 
 - **`navigateFallbackDenylist` must exclude every path the origin/edge/SW owns** —
-  currently `[/^\/api\//, /^\/cdn-cgi\//, /^\/_gpx\//]`. `/cdn-cgi/*` is
+  the list is `NAVIGATE_FALLBACK_DENYLIST` in `src/lib/pwa-config.ts`, and it also
+  has every address of a file (a picture that isn't precached, opened in its own
+  tab, showed "Not Found"). `/cdn-cgi/*` is
   Cloudflare's reserved space (Access login callback `/cdn-cgi/access/authorized`).
   `/_gpx/*` is the SW-mediated GPX download (below). If the SW answers such a
   navigation with the precached `index.html`, the SPA renders "Not Found", the
