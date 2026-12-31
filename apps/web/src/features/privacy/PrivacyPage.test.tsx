@@ -102,7 +102,7 @@ describe("privacy policy page (FR-P13)", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     const text = screen.getByText(/^Paired Garmin devices:/).parentElement;
     expect(text?.textContent).toMatch(
-      /of the tours you download or start\..*Courses stay on the device until you remove them in the app, one by one or with Clean up, also when the tour is done or deleted\. When you unpair the device, the app removes all its courses and lists; if you do that on the Account page, it happens the next time the app opens with a connection\./,
+      /of the tours you download or start\..*Courses stay on the device until you remove them in the app, one by one or with Clean up, also when the tour is done or deleted\. When you unpair the device, the app removes all its courses and lists; if you do that on the Account page, it happens the next time the app opens with a connection\..*fetches the caches of the tours you download or start, as geocaches/,
     );
     expect(text?.textContent).not.toMatch(/Keep tours on the device/);
   });
@@ -111,7 +111,7 @@ describe("privacy policy page (FR-P13)", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     expect(
       screen.getAllByText(
-        /A tour is done when you have walked it or found all its caches\./,
+        /A tour is done when you have walked it, or found all its caches that can still be found\./,
       ),
     ).toHaveLength(1);
   });
@@ -184,7 +184,7 @@ describe("other services in the policy follow the configuration", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     const text = screen.getByText(/^Garmin Connect:$/).parentElement;
     expect(text?.textContent).toMatch(
-      /the whole recording of each new one\. Garmin sends more than the service needs:.*everything your device measured, which can include your heart rate.*passes on to this site only the activity’s Garmin id and name, the positions with their times, whether you walked or cycled, and whether there was a heart rate\. It doesn’t keep the list or the recordings/,
+      /the whole recording of each new one\. Garmin sends more than the service needs:.*everything your device measured, which can include your heart rate.*passes on to this site only the activity’s Garmin id and name, the positions with their times, whether you walked or cycled, and whether there was a heart rate\. It doesn’t keep the list or the recordings.*This site keeps a walk only if you visited a cache on it that you hadn’t found before; it stores nothing of the others\./,
     );
     expect(text?.textContent).not.toMatch(/nothing else is read/);
   });
@@ -194,7 +194,7 @@ describe("other services in the policy follow the configuration", () => {
     expect(
       screen.getByText(/^Your Garmin Connect link/).parentElement?.textContent,
     ).toMatch(
-      /access token from Garmin that works for at most 24 hours\. It keeps that encrypted too\..*when your newest walk started.*Disconnecting, withdrawing the walks consent or deleting your account deletes the key and the token\.$/,
+      /access token from Garmin that works for at most 24 hours\. It keeps that encrypted too\. The service also keeps when you connected, when the key expires, when it last checked, the last problem it had, when your newest walk started, .*Disconnecting, withdrawing the walks consent or deleting your account deletes the key and the token\.$/,
     );
   });
 

@@ -120,11 +120,11 @@ A device app sends `a: 1` when an activity has just ended on the device (the Gar
 
 ## 4b. Tours kept on the device (FR-D4)
 
-What the list gives a device app that keeps the tours still to do as native courses, so they start offline:
+What the list gives a device app that keeps the tours the user chose as native courses, so they start offline:
 
-- **Which:** `?w=0` → the tours still to do (newest first; how many, and what counts as done: §2a) — keep these; `?w=1` → those, then the done ones, for an app that lists those too (it can mark them from `walks` and download their course only when started).
+- **Which:** the user chooses in the app; GCTP doesn't know the choice. `?w=0` → the tours still to do, to choose from (newest first; how many, and what counts as done: §2a); `?w=1` → those, then the done ones, for an app that lists those too (it can mark them from `walks` and download their course only when started).
 - **When to download:** a course whose `rev` or `name` differs from the one the app stored is out of date. One course download at a time, as for every device request.
-- **When to remove:** a stored course only when its tour is in the list with `walks` above 0, or is missing from an answer with `all: true` (done or deleted). Missing from an answer without `all`, it may only not have fitted (§2a): keep the course.
+- **When to remove:** when the user asks, when a newer version has replaced the course, and all courses when the device is unpaired (also after a `401`). For "remove the tours that are done", a tour counts as done or deleted only when it is in the list with `walks` above 0, or is missing from an answer with `all: true`. Missing from an answer without `all`, it may only not have fitted (§2a): keep the course.
 - **Telling courses apart:** by the app's own handle for the stored course, not by name (§3).
 - **Distance and nearest first:** from the row's start (`lat, lon`) and the device's own position, computed on the device, also without a connection. An app that wants the closest tours to be the ones in the list sends its rough position with the request (`X-GCTP-Near`, §2): rounded to about 1 km, used only for that sort, not stored or logged.
 
