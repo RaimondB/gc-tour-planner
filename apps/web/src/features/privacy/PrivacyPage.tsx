@@ -157,19 +157,22 @@ export function PrivacyPolicy({
           one-way hash. On the device itself, the GCTP device app keeps its key,
           its settings, the list of your tours still to do (with{" "}
           <em>Show walked tours</em> on, the done ones too) and the courses
-          (route and cache positions) of the tours still to do — or, with{" "}
-          <em>Keep tours on the device</em> off, only the courses you start. A
-          tour is done when you have walked it or found all its caches. The app
-          removes the courses of tours that are done or deleted the next time it
-          opens with a connection, and all its courses and lists when you unpair
-          it. If you delete the app without unpairing, its courses may stay in
-          the device's Courses until you delete them there. On a device that
-          takes GPX files (a handheld), with <em>Caches as geocaches</em> on,
-          the app also fetches each tour&rsquo;s caches as geocaches: their
-          code, name, type, size, difficulty, terrain, hint and whether you
-          found them. The device keeps these in its own geocache files, which
-          the app can&rsquo;t remove, also not when you unpair it: switch them
-          off or delete them on the device (over USB).
+          (route and cache positions) of the tours you download or start. A tour
+          is done when you have walked it or found all its caches. Courses stay
+          on the device until you remove them in the app, one by one or with{" "}
+          <em>Clean up</em>, also when the tour is done or deleted. When you
+          unpair the device, the app removes all its courses and lists; if you
+          do that on the Account page, it happens the next time the app opens
+          with a connection. If you use Garmin Explore, it may keep its own
+          copies of the courses; delete those there too. If you delete the app
+          without unpairing, its courses may stay in the device's Courses until
+          you delete them there. On a device that takes GPX files (a handheld),
+          with <em>Caches as geocaches</em> on, the app also fetches each
+          tour&rsquo;s caches as geocaches: their code, name, type, size,
+          difficulty, terrain, hint and whether you found them. The device keeps
+          these in its own geocache files, which the app can&rsquo;t remove,
+          also not when you unpair it: switch them off or delete them on the
+          device (over USB).
           <p>
             On a watch, with <em>Caches as locations</em> on (off by default),
             the app also keeps the cache positions of the tours on the watch.
@@ -188,8 +191,8 @@ export function PrivacyPolicy({
             can send the tours that start closest to you; the site uses it only
             to sort that list and doesn&rsquo;t store or log it. <em>Why:</em>{" "}
             so the device can show and navigate your tours, also without a
-            connection, and devices with little memory get the tours nearest to
-            you.
+            connection, and, if you have many tours, the list holds the ones
+            nearest to you.
           </p>
         </li>
         <li>

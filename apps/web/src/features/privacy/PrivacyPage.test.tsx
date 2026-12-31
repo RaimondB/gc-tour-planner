@@ -98,6 +98,15 @@ describe("privacy policy page (FR-P13)", () => {
     );
   });
 
+  it("says that courses stay on a device until the user removes them (FR-D4)", () => {
+    render(<PrivacyPolicy facts={facts} browser={browser} />);
+    const text = screen.getByText(/^Paired Garmin devices:/).parentElement;
+    expect(text?.textContent).toMatch(
+      /of the tours you download or start\..*Courses stay on the device until you remove them in the app, one by one or with Clean up, also when the tour is done or deleted\. When you unpair the device, the app removes all its courses and lists; if you do that on the Account page, it happens the next time the app opens with a connection\./,
+    );
+    expect(text?.textContent).not.toMatch(/Keep tours on the device/);
+  });
+
   it("explains once when a tour is done, as the site counts it (ADR-0057)", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     expect(
