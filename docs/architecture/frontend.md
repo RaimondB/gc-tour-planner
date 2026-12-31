@@ -58,8 +58,10 @@ fast agent checklist in the [`frontend-pwa-offline`](../../.claude/skills/fronte
   the last-known user (cold-start offline restore); only a clean `401 → null`
   signs out. A probe flipping `online` must not flip identity.
 - **SW navigation fallback excludes every origin/edge path:**
-  `navigateFallbackDenylist: [/^\/api\//, /^\/cdn-cgi\//]` (the latter is the
-  Cloudflare Access callback). Stable-named assets are `no-cache` (never
+  the list is `NAVIGATE_FALLBACK_DENYLIST` in
+  [lib/pwa-config.ts](../../apps/web/src/lib/pwa-config.ts), such as `/api/*`,
+  `/cdn-cgi/*` (the Cloudflare Access callback) and every address of a file.
+  Stable-named assets are `no-cache` (never
   `immutable`); PWA icon changes bump a `?v=N` on the manifest `src`s because the
   installed WebAPK is keyed on the URL.
 - **MapLibre ops are `ready`-gated and lifecycle-safe**, and the router has a

@@ -27,6 +27,7 @@ Only `osrm` publishes a port, on `127.0.0.1`: programs on the host reach it, oth
 The images set `NODE_ENV=production`, so UAT and production run in the same server mode. Production differs only in:
 
 - `VITE_APP_ENV=production`: the app's name and icons, without the UAT badge.
+- `VITE_SITE_URL`: its own address, for the picture with a shared link.
 - TLS terminated upstream (reverse proxy / load balancer).
 - Backups on `pgdata` and `osrm-data`.
 - A **separate host** from UAT; it tracks `main` and is promoted manually after each merge (UAT runs the in-flight feature branch when the owner wants to try it before the merge). See [sdlc/release-and-deploy.md](../sdlc/release-and-deploy.md#environments--promotion).
