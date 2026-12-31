@@ -379,12 +379,12 @@ export function PrivacyPolicy({
             and name, the positions with their times, whether you walked or
             cycled, and whether there was a heart rate. It doesn&rsquo;t keep
             the list or the recordings, and it doesn&rsquo;t ask for other
-            activities. This site keeps a walk only if you visited a cache on it
-            that you hadn&rsquo;t found before; it stores nothing of the others.
-            Garmin sees these requests, under its own privacy terms. Garmin
-            doesn&rsquo;t let a key be limited to activities — it could read
-            more of your Garmin data — which is why only the sync service holds
-            it.
+            activities. This site keeps a walk from Garmin only if you visited a
+            cache on it that wasn&rsquo;t yet marked as found here when the walk
+            began; it stores nothing of the others. Garmin sees these requests,
+            under its own privacy terms. Garmin doesn&rsquo;t let a key be
+            limited to activities — it could read more of your Garmin data —
+            which is why only the sync service holds it.
           </li>
         )}
         <li>

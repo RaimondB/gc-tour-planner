@@ -184,7 +184,7 @@ describe("other services in the policy follow the configuration", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
     const text = screen.getByText(/^Garmin Connect:$/).parentElement;
     expect(text?.textContent).toMatch(
-      /the whole recording of each new one\. Garmin sends more than the service needs:.*everything your device measured, which can include your heart rate.*passes on to this site only the activity’s Garmin id and name, the positions with their times, whether you walked or cycled, and whether there was a heart rate\. It doesn’t keep the list or the recordings.*This site keeps a walk only if you visited a cache on it that you hadn’t found before; it stores nothing of the others\./,
+      /the whole recording of each new one\. Garmin sends more than the service needs:.*everything your device measured, which can include your heart rate.*passes on to this site only the activity’s Garmin id and name, the positions with their times, whether you walked or cycled, and whether there was a heart rate\. It doesn’t keep the list or the recordings.*This site keeps a walk from Garmin only if you visited a cache on it that wasn’t yet marked as found here when the walk began; it stores nothing of the others\./,
     );
     expect(text?.textContent).not.toMatch(/nothing else is read/);
   });
