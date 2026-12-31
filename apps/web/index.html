@@ -15,6 +15,14 @@
          gctp-html-app-identity plugin in vite.config.ts (UAT gets a "(UAT)"
          suffix + the badged apple-touch icon). -->
     <title>%APP_TITLE%</title>
+    <!-- Shown by search engines, and by other sites and chat apps with a shared
+         link. All pages have this one file, so a shared tour shows it too: no
+         og:url, which would make every link one to the same page. The picture's
+         tags need the site's address and come from vite.config.ts. -->
+    <meta name="description" content="%PAGE_DESCRIPTION%" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="%APP_TITLE%" />
+    <meta property="og:description" content="%PAGE_DESCRIPTION%" />
     <!-- PWA: vite-plugin-pwa injects <link rel="manifest"> at build. The
          theme-color and apple-* tags it does NOT inject are added by hand
          (iOS ignores the manifest's icons/standalone hints anyway). -->

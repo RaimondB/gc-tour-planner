@@ -1,9 +1,12 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { defineConfig } from "vite";
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import { VitePWA } from "vite-plugin-pwa";
+import { LINK_PREVIEW } from "./src/features/landing/landing-texts.js";
 import {
   dropAnswersOfOlderEpoch,
   keepAnswersPerAccount,
@@ -11,8 +14,10 @@ import {
   noteDeletedAccount,
 } from "./src/lib/account-epoch.js";
 import { appIdentity, resolveAppEnv } from "./src/lib/app-identity.js";
+import { pictureTags, siteOrigin } from "./src/lib/link-preview.js";
 import {
   NAVIGATE_FALLBACK_DENYLIST,
+  PRECACHE_FILES,
   SHARE_TARGET,
   SHARE_TARGET_SW,
 } from "./src/lib/pwa-config.js";
@@ -28,6 +33,32 @@ const v = "v=4";
 // took a new deploy vs. is still serving the precached old SW. Changes on every
 // build regardless of git/commit state (git isn't in the Docker build context).
 const buildTime = new Date().toISOString();
+
+/** The picture with a shared link: in the build, and named in its index.html. */
+function linkPreview(origin: string | null): Plugin | null {
+  if (!origin) return null;
+  const source = readFileSync(
+    new URL("./src/features/landing/pictures/share.jpg", import.meta.url),
+  );
+  // Other sites keep a picture under its address: a changed one gets a new one.
+  const hash = createHash("sha256").update(source).digest("hex").slice(0, 8);
+  const fileName = `assets/share-${hash}.jpg`;
+  return {
+    name: "gctp-link-preview",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({ type: "asset", fileName, source });
+    },
+    transformIndexHtml: () =>
+      pictureTags(origin, {
+        path: `/${fileName}`,
+        type: "image/jpeg",
+        width: 1200,
+        height: 630,
+        alt: LINK_PREVIEW.pictureAlt,
+      }),
+  };
+}
 
 export default defineConfig({
   define: {
@@ -45,6 +76,7 @@ export default defineConfig({
         handler: (html: string) =>
           html
             .replaceAll("%APP_TITLE%", id.title)
+            .replaceAll("%PAGE_DESCRIPTION%", LINK_PREVIEW.description)
             .replaceAll("%APPLE_APP_TITLE%", id.shortName)
             .replaceAll(
               "%APPLE_TOUCH_ICON%",
@@ -52,6 +84,7 @@ export default defineConfig({
             ),
       },
     },
+    linkPreview(siteOrigin(process.env.VITE_SITE_URL)),
     VitePWA({
       registerType: "prompt",
       injectRegister: false,
@@ -97,8 +130,7 @@ export default defineConfig({
         share_target: SHARE_TARGET,
       },
       workbox: {
-        // json: the list of the saved map's symbols (`public/map-symbols`).
-        globPatterns: ["**/*.{js,css,html,svg,png,ico,webp,woff2,json}"],
+        globPatterns: [PRECACHE_FILES],
         // Loaded into the generated SW; handles only POST /share-target.
         importScripts: [SHARE_TARGET_SW],
         // Take control of the open page as soon as a new SW activates. Without

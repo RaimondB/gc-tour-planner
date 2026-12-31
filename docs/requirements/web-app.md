@@ -8,7 +8,8 @@ See [design/frontend.md](../design/frontend.md) and
 
 - **FR-W1 (installable PWA).** The app ships a web manifest (name, icons incl. a
   maskable variant, `theme_color`, `display: standalone`, `start_url: /`) and a
-  service worker that precaches the app shell, so a supporting browser offers
+  service worker that precaches the app shell (without the pictures of the
+  welcome page, which need a connection), so a supporting browser offers
   **Install** and the installed app launches standalone with its own home-screen
   icon. The app is **not** offline-capable for planning — discovery/planning need
   the live API + OSRM. A new deploy surfaces an unobtrusive **"update available —
@@ -186,4 +187,10 @@ See [design/frontend.md](../design/frontend.md) and
   - **Offline** the saved map takes over by itself. Position, zoom, route and stops stay as they are. The panel says "Saved map, less detail", or "This tour’s map isn’t saved." Saving and refreshing are hidden. Removing asks first: "Remove this map? You need a connection to save it again." Back online the usual map returns.
   - **The map leaves the device** when the user removes it, deletes the tour, or signs out, when the session has ended, and when the account is deleted. The map of a tour made from a walk also goes when the user withdraws the consent for walks. A map that is still being saved in the same tab then stops, and nothing of it stays; one being saved in another tab goes the next time the app opens online. A tour deleted on another device loses its map the next time the app is online.
   - **Per account.** A saved map belongs to the account that saved it (FR-P6).
+
+- **FR-W10 (what a link to the site shows).** Search engines, other sites and chat apps show for every page of the site:
+  - **Title:** "GC Tour Planner: geocaching walks from a parking spot", also in the browser's tab. The installed app keeps its own short name.
+  - **Description:** "Import your caches from geocaching.com and get a round trip from a parking spot. For your phone and computer."
+  - **Picture:** a planned walk past invented caches, with the map's credit. Only where the deployment has set [its own address](../sdlc/release-and-deploy.md#the-picture-with-a-shared-link).
+  - **A shared tour** ([FR-P3](persistence-sharing.md)) shows the same: nothing about the tour is visible before someone opens the link.
 

@@ -27,7 +27,7 @@ describe("appIdentity", () => {
       iconSuffix: "",
       name: "gc-tour-planner",
       shortName: "GC Tour",
-      title: "gc-tour-planner",
+      title: "GC Tour Planner: geocaching walks from a parking spot",
     });
   });
 
@@ -36,6 +36,8 @@ describe("appIdentity", () => {
     expect(id.iconSuffix).toBe("-uat");
     expect(id.name).toBe("gc-tour-planner (UAT)");
     expect(id.shortName).toBe("GC Tour (UAT)");
-    expect(id.title).toBe("gc-tour-planner (UAT)");
+    expect(id.title).toBe(
+      "GC Tour Planner: geocaching walks from a parking spot (UAT)",
+    );
   });
 });

@@ -12,6 +12,9 @@
  * so `vite.config.ts` (Node) and the unit test can both use it.
  */
 
+/** What the site is, for someone who doesn't know it yet. */
+const TITLE = "GC Tour Planner: geocaching walks from a parking spot";
+
 export type AppEnv = "production" | "uat";
 
 export function resolveAppEnv(raw: string | undefined): AppEnv {
@@ -25,7 +28,7 @@ export interface AppIdentity {
   name: string;
   /** PWA manifest `short_name` + iOS home-screen label. */
   shortName: string;
-  /** Browser tab `<title>`. */
+  /** Browser tab `<title>`, also shown by search engines and with a shared link. */
   title: string;
 }
 
@@ -35,13 +38,13 @@ export function appIdentity(env: AppEnv): AppIdentity {
       iconSuffix: "",
       name: "gc-tour-planner",
       shortName: "GC Tour",
-      title: "gc-tour-planner",
+      title: TITLE,
     };
   }
   return {
     iconSuffix: "-uat",
     name: "gc-tour-planner (UAT)",
     shortName: "GC Tour (UAT)",
-    title: "gc-tour-planner (UAT)",
+    title: `${TITLE} (UAT)`,
   };
 }
