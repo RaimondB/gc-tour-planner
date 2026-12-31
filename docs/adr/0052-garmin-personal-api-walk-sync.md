@@ -26,7 +26,7 @@ On the Account page, a **Garmin Connect** section explains how to create a key (
 
 ### 2. A separate Garmin sync service keeps the key and does the fetching; GCTP never stores it
 
-A small service **outside this repository**, run next to GCTP on the deployment's internal network, is the only place that holds keys and the only code that talks to Garmin. GCTP hands it the key **once**, when the user connects; after that the service polls Garmin by itself and **pushes** each new walk to GCTP. Keys go in and never come out: no route of the service returns a key, a token or Garmin data, it reads only walking and hiking activities, and it keeps keys encrypted under a key of its own, in a database of its own that GCTP cannot reach.
+A small service **outside this repository**, run next to GCTP on the deployment's internal network, is the only place that holds keys and the only code that talks to Garmin. GCTP hands it the key **once**, when the user connects; after that the service polls Garmin by itself and **pushes** each new walk to GCTP. Keys go in and never come out: no route of the service returns a key, a token or Garmin data, it asks only for walks, hikes and rides, and it keeps keys encrypted under a key of its own, in a database of its own that GCTP cannot reach.
 
 The api passes the key through in memory once (the browser posts it like any form). It is never logged or stored in GCTP. **GCTP's database therefore holds no third-party credential, and the hard rule stands unchanged.**
 
@@ -63,7 +63,7 @@ Connecting needs the **walks** consent (ADR-0045); the key exists only to import
 
 *Disconnect* keeps imported walks. The Account page reminds the user 7 days before the key expires.
 
-The privacy policy names Garmin Connect and the sync service: what is read (the activity list, and the tracks of walks, hikes and rides), what is kept where, and that the key is held only by the service. The data export includes what the service keeps about the user (state, and the Garmin activity ids it has seen) without the key. `PRIVACY_VERSION` is bumped.
+The privacy policy names Garmin Connect and the sync service: what is read (the list of walks, hikes and rides, and the whole recording of each new one, which can include heart rate), what is kept where, and that the key is held only by the service. The data export includes what the service keeps about the user (state, and the Garmin activity ids it has seen) without the key. `PRIVACY_VERSION` is bumped.
 
 ## Alternatives considered
 

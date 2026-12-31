@@ -172,8 +172,8 @@ export function parseDeviceNear(
 /**
  * `GET /device/v1/tours`: flat rows `[id, name, meters, caches, rev, walks,
  * lat, lon, label]`,
- * newest first, or closest first with `X-GCTP-Near` (parseDeviceNear). `?w=0` lists only tours still to do (tourDone(); the ones a device app keeps
- * as courses, FR-D4); `?w=1` those and then the done ones, each part at most
+ * newest first, or closest first with `X-GCTP-Near` (parseDeviceNear). `?w=0` lists only tours still to do (tourDone(); the ones the user can choose
+ * to keep as courses, FR-D4); `?w=1` those and then the done ones, each part at most
  * `?n=` (DeviceTourCount), and the whole answer at most DEVICE_TOUR_MAX tours
  * and DEVICE_TOUR_LIST_BYTES. `rev` (seconds) changes whenever the tour does, so a device app
  * knows a course it stored is out of date; `walks` counts the tour's walks,

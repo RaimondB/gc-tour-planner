@@ -157,19 +157,28 @@ export function PrivacyPolicy({
           one-way hash. On the device itself, the GCTP device app keeps its key,
           its settings, the list of your tours still to do (with{" "}
           <em>Show walked tours</em> on, the done ones too) and the courses
-          (route and cache positions) of the tours still to do — or, with{" "}
-          <em>Keep tours on the device</em> off, only the courses you start. The
-          app removes the courses of tours that are done or deleted the next
-          time it opens with a connection, and all its courses and lists when
-          you unpair it. If you delete the app without unpairing, its courses
-          may stay in the device's Courses until you delete them there. On a
-          device that takes GPX files (a handheld), with{" "}
-          <em>Caches as geocaches</em> on, the app also fetches each
-          tour&rsquo;s caches as geocaches: their code, name, type, size,
-          difficulty, terrain, hint and whether you found them. The device keeps
-          these in its own geocache files, which the app can&rsquo;t remove,
-          also not when you unpair it: switch them off or delete them on the
-          device (over USB).
+          (route and cache positions) of the tours you download or start. A tour
+          is done when you have walked it, or found all its caches that can
+          still be found.
+          <p>
+            Courses stay on the device until you remove them in the app, one by
+            one or with <em>Clean up</em>, also when the tour is done or
+            deleted. When you unpair the device, the app removes all its courses
+            and lists; if you do that on the Account page, it happens the next
+            time the app opens with a connection. If you use Garmin Explore, it
+            may keep its own copies of the courses; delete those there too. If
+            you delete the app without unpairing, its courses may stay in the
+            device's Courses until you delete them there.
+          </p>
+          <p>
+            On a device that takes GPX files (a handheld), with{" "}
+            <em>Caches as geocaches</em> on, the app also fetches the caches of
+            the tours you download or start, as geocaches: their code, name,
+            type, size, difficulty, terrain, hint and whether you found them.
+            The device keeps these in its own geocache files, which the app
+            can&rsquo;t remove, also not when you unpair it: switch them off or
+            delete them on the device (over USB).
+          </p>
           <p>
             On a watch, with <em>Caches as locations</em> on (off by default),
             the app also keeps the cache positions of the tours on the watch.
@@ -188,8 +197,8 @@ export function PrivacyPolicy({
             can send the tours that start closest to you; the site uses it only
             to sort that list and doesn&rsquo;t store or log it. <em>Why:</em>{" "}
             so the device can show and navigate your tours, also without a
-            connection, and devices with little memory get the tours nearest to
-            you.
+            connection, and, if you have many tours, the list holds the ones
+            nearest to you.
           </p>
         </li>
         <li>
@@ -226,18 +235,21 @@ export function PrivacyPolicy({
             and only with the walks consent): the Personal API key you create at
             Garmin is passed once to this site&rsquo;s separate Garmin sync
             service, which keeps it encrypted — this site itself does not keep
-            it. The service also keeps when the key expires, when it last
-            checked, how many walks it handed over and, for 60 days, which
-            Garmin activities it has already handled. With a walk from Garmin
-            this site keeps its name, whether it was walked or cycled, and
-            whether the device recorded heart rate (not the heart rate itself),
-            to keep the best of two recordings of one walk and to learn your
-            walking speed from walks only. When you delete a walk from Garmin,
-            or its tour, its Garmin activity id is kept so it isn&rsquo;t
-            imported again; it is deleted with the walks consent or your
-            account. <em>Why:</em> to import your walks, hikes and rides
-            automatically. Disconnecting, withdrawing the walks consent or
-            deleting your account deletes the key.
+            it. With the key, the service gets an access token from Garmin that
+            works for at most 24 hours. It keeps that encrypted too. The service
+            also keeps when you connected, when the key expires, when it last
+            checked, the last problem it had, when your newest walk started, how
+            many walks it handed over and, for 60 days, which Garmin activities
+            it has already handled. With a walk from Garmin this site keeps its
+            name, whether it was walked or cycled, and whether the device
+            recorded heart rate (not the heart rate itself), to keep the best of
+            two recordings of one walk and to learn your walking speed from
+            walks only. When you delete a walk from Garmin, or its tour, its
+            Garmin activity id is kept so it isn&rsquo;t imported again; it is
+            deleted with the walks consent or your account. <em>Why:</em> to
+            import your walks, hikes and rides automatically. Disconnecting,
+            withdrawing the walks consent or deleting your account deletes the
+            key and the token.
           </li>
         )}
         <li>
@@ -364,13 +376,21 @@ export function PrivacyPolicy({
           <li>
             <strong>Garmin Connect:</strong> if you connected it, the sync
             service uses your key to ask Garmin, from this site&rsquo;s server,
-            for your list of activities (type, name, start time, distance,
-            average heart rate — of which only whether there is one is passed
-            on) and the recorded tracks of your walks, hikes and rides; nothing
-            else is read, and other activities are not stored. Garmin sees these
-            requests, under its own privacy terms. Garmin doesn&rsquo;t let a
-            key be limited to activities — it could read more of your Garmin
-            data — which is why only the sync service holds it.
+            for the list of your walks, hikes and rides, and for the whole
+            recording of each new one. Garmin sends more than the service needs:
+            the list also has details such as your name at Garmin, distance and
+            average heart rate, and a recording has everything your device
+            measured, which can include your heart rate during the walk. The
+            service passes on to this site only the activity&rsquo;s Garmin id
+            and name, the positions with their times, whether you walked or
+            cycled, and whether there was a heart rate. It doesn&rsquo;t keep
+            the list or the recordings, and it doesn&rsquo;t ask for other
+            activities. This site keeps a walk from Garmin only if you visited a
+            cache on it that wasn&rsquo;t yet marked as found here when the walk
+            began; it stores nothing of the others. Garmin sees these requests,
+            under its own privacy terms. Garmin doesn&rsquo;t let a key be
+            limited to activities — it could read more of your Garmin data —
+            which is why only the sync service holds it.
           </li>
         )}
         <li>
