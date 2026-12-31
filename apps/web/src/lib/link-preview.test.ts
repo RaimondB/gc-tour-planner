@@ -7,6 +7,7 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { JSDOM } from "jsdom";
 import { build } from "vite";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { pictureTags, siteOrigin } from "./link-preview.js";
@@ -131,18 +132,18 @@ it("the picture has its full address and its size", () => {
 });
 
 describe("index.html, the same file for every page", () => {
-  const html = readFileSync(
-    new URL("../../index.html", import.meta.url),
-    "utf8",
-  ).replace(/<!--.*?-->/gs, "");
+  const { document } = new JSDOM(
+    readFileSync(new URL("../../index.html", import.meta.url), "utf8"),
+  ).window;
+  const has = (selector: string) => document.querySelector(selector) !== null;
 
   it("has the title and description, without the setting too", () => {
-    expect(html).toContain('<meta name="description"');
-    expect(html).toContain('<meta property="og:title"');
-    expect(html).toContain('<meta property="og:description"');
+    expect(has('meta[name="description"]')).toBe(true);
+    expect(has('meta[property="og:title"]')).toBe(true);
+    expect(has('meta[property="og:description"]')).toBe(true);
   });
 
   it("doesn't turn every shared link into one to the same page", () => {
-    expect(html).not.toMatch(/og:url|canonical/);
+    expect(has('meta[property="og:url"], link[rel="canonical"]')).toBe(false);
   });
 });
