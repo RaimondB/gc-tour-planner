@@ -19,5 +19,6 @@ Concrete-level design — schemas, API shapes, algorithms. Read [../requirements
 - [Routing — OSRM](routing-osrm.md) — leg/matrix cache, foot profile
 - [Frontend implementation notes](frontend.md) — TanStack Query keys, URL state, map layers
 - [UX strategy](ux-strategy.md) — map-first command panel + journey rail, advanced-options & admin-tools placement, map-interaction model, mobile bottom sheet
+- [Word list](words.md) — the words and writing rules for every text people see
 - [Conventions](conventions.md) — naming, errors, logging, migrations, tests
 - [Open design questions](open-questions.md) — deferred decisions

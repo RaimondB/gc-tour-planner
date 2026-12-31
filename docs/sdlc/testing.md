@@ -37,7 +37,7 @@ Quick checks: `pnpm verify format lint typecheck build unit licence docs-link`, 
 - **Login, addresses that work without signing in or that a program calls, and the setup:** also run the [attack tests](security-testing.md#run-the-scripted-checks). `pnpm verify` doesn't include them.
 - **A new or changed test is not test setup.** It follows the row of the code it tests. Test setup is what many tests share: the Playwright and Vitest configuration, helpers and shared fixtures (such as `global-setup.ts`, `import-files.ts`, `ux-audit.ts`, `integration-helpers.ts`, `test-helpers.ts`) and the scripts that start the tests. A new fixture for one spec is not.
 - **While building or fixing,** run only the tests for the part that changed.
-- **Before the push,** run the row's checks once, on the final version after taking in `main`. Run them again only when the code changes after that.
+- **Before the first push,** take in `main` and run the row's checks once, on the final version. Run them again only when you change the code after that, other than by taking in `main`, which [needs less](branching-and-prs.md#what-to-test-after-taking-in-main).
 - **The reviewer** doesn't repeat these checks, at any [review level](#how-much-review-a-change-needs). They run only what their own review needs: the UX checks for changed screens, the changed tests when only tests change, and `pnpm verify docs-link` when the rules named at High change.
 - **In the PR,** name the row, the review level, and the browser tests you ran with their result, next to the summary. A selection always ends as INCOMPLETE; that is fine when every check of the row passed, or the owner allowed the skip.
 
@@ -58,16 +58,18 @@ This is the only place that defines the review levels. The builder picks the lev
 
 | Level | Change | Review |
 |---|---|---|
-| **Low** | docs; a small fix: something that exists now does or shows what it was meant to, such as a typo, a wrong colour or a crash, without a new screen, flow, API or data change | no separate review: the builder goes through [the checklist](#checklist-for-a-low-change) |
+| **Low** | docs; rewording an existing text to the [word list](../design/words.md); a small fix: something that exists now does or shows what it was meant to, such as a typo, a wrong colour or a crash, without a new screen, flow, API or data change | no separate review: the builder goes through [the checklist](#checklist-for-a-low-change) |
 | **Normal** | a new screen, flow or API, or one that is meant to work or look different from before; a changed planner result; a separate tool that is new or meant to work differently; a change to only tests, unless they check less (see below); **everything this table doesn't name**, such as a refactor or a background job | one separate review |
-| **High** | everything in the last row of the table above; the rules for tests, checks, reviews, pushes, merges and permissions, also when only docs, agent or skill files change | a separate review, and a second round after fixes |
+| **High** | everything in the last row of the table above; the rules for tests, checks, reviews, pushes, merges and permissions, also when only docs, agent or skill files change | one separate review |
 
 - **The area beats the size.** A one-line fix in the login is High. Docs that only describe such an area stay Low.
 - **Tests that come with a feature or fix** follow its level.
 - **A change to only tests is Normal, whatever code they test,** so also for the login. The row of that code decides only which checks to run, not the level. The reviewer runs the changed tests and judges from the diff whether they would catch the fault.
 - **A test that checks less is High,** on its own or as part of a feature or fix. That covers changing, skipping or removing an existing test.
-- **A separate review** is done by someone who didn't build the change. They get the brief and the branch, not the builder's reasoning. They do the user's task in the app, read the diff and try to break the change. For changed screens they also run the [UX checks](#ux-checks-accessibility-touch-targets-screenshots), for their screenshots. For a tool they use the tool; for rules they follow the text.
-- **Blockers and should-fix items** are fixed at every level. At Normal the reviewer looks again only when a fix changes how the app behaves (for a tool: how the tool behaves). At High they always look at the fixes. An item stays open until it is fixed and, where needed, looked at again.
+- **A separate review** is done by someone who didn't build the change. They get the brief, the branch and the builder's results for the [rough conditions](../../.claude/skills/feature/SKILL.md#rough-conditions), which they spot-check, not the builder's reasoning. They do the user's task in the app, read the diff and try to break the change. For changed screens they also run the [UX checks](#ux-checks-accessibility-touch-targets-screenshots), for their screenshots. For a tool they use the tool; for rules they follow the text.
+- **Time for a review:** about 30 minutes for the first round and 15 for a later one, which looks only at the fixes. Using the app comes first. When the time is up, the reviewer reports what they found and what they didn't check.
+- **Breaking code on purpose,** to see whether the tests notice: the reviewer may do it only for login, data loss and privacy, at most five times in a round, in a separate copy. The builder does it once for each promise in the brief.
+- **Blockers and should-fix items** are fixed at every level. The reviewer takes **a second look** at the fixes only after a blocker, when the change is about sign-in, privacy or data stored on the server or in the browser, or when a fix adds or changes behaviour (for a tool, what it does; for rules, what they ask). For a change to only tests: only after a blocker, or when a fix changes what a test checks. Without a second look, the builder writes in the PR why none was needed. An item stays open until it is fixed and, where needed, looked at again.
 - **Ready to push** means: at Low, every point of the checklist that applies holds; at Normal and High, the review has no open blockers or should-fix items. At every level the checks from the table above pass too.
 - **When a problem slips through** at Low or Normal, that kind of change moves up a level: add it to this table.
 
@@ -115,7 +117,7 @@ For the actual user flow: GPX upload → filter → plan → save.
 - Location: `apps/web/e2e/`.
 - Stack: the **dev stack** (`pnpm dev`: web :5173 → api :3030, dev Postgres/Valkey, UAT's OSRM) with the dev-login bypass and `VITE_E2E=1` — see [E2E test helpers](#e2e-test-helpers-vite_e2e). Each git worktree tests its own [dev slot](release-and-deploy.md#parallel-worktrees-dev-slots) automatically. Point elsewhere with `E2E_BASE_URL`.
 - **Accounts:** a spec takes `test` and `expect` from `e2e/account.ts`, and only types from Playwright. Each test then runs as an account of its own, in `page` and in `request`, and the account is deleted after it, also when the test failed ([why](#tests-dont-share-what-they-change)). The test gets it as `account` (id, email, password). Without a session the dev stack answers as its dev user, so the fixture checks at the start and the end that the test is still signed in as its own account; a test that deletes it then sets `account.deletedByTest`. A session that drops and comes back during a test isn't noticed: what the test does in between is done as the dev user. Sign-up needs a stack without `TURNSTILE_SECRET`.
-- **One heavy run at a time.** `test:e2e`, `test:integration` and `test:uat-command` take a lock shared by all worktrees ([scripts/with-test-lock.sh](../../scripts/with-test-lock.sh)); a second run waits for the first. Don't bypass it. A script of your own that starts a browser takes it too: `scripts/with-test-lock.sh scripts/lib/without-netlink.py node <script>`, one browser at a time. Unit tests, lint and typecheck run in parallel freely; run all unit tests with `pnpm verify unit`, which leaves room for the other worktrees.
+- **One heavy run at a time.** `test:e2e`, `test:integration` and `test:uat-command` take a lock shared by all worktrees ([scripts/with-test-lock.sh](../../scripts/with-test-lock.sh)); a second run waits for the first. Don't bypass it or stop the other run. A script of your own that starts a browser takes it too: `scripts/with-test-lock.sh scripts/lib/without-netlink.py node <script>`, one browser at a time. Unit tests, lint and typecheck run in parallel freely; run all unit tests with `pnpm verify unit`, which leaves room for the other worktrees.
 - **One browser at a time here, two in each part on GitHub** (`workers` in `playwright.config.ts`). Beside other heavy work, two browsers ran out of the tests' time limits.
 - **Offline in a test:** use `goOffline` and `goOnline` from `e2e/connection.ts`. The app needs about 10 seconds to notice that it is offline; `goOffline` lets the page's clock jump over them. After it, the clock runs on at normal speed, also after a reload and in other tabs. `short-drop.spec.ts` keeps the real clock: it checks those 10 seconds themselves.
 - **The host's network doesn't matter.** Chromium drops its connections when any network interface on the host changes, and every container that starts or stops changes one, so pages used to lose half their modules (`net::ERR_NETWORK_CHANGED`) while other work ran. `test:e2e` ([scripts/e2e.sh](../../scripts/e2e.sh)) hides those changes from the browser with [without-netlink.py](../../scripts/lib/without-netlink.py) (Linux; without `python3` it warns and runs unprotected). Inside a run `sudo` and `os.networkInterfaces()` don't work. Start one spec the same way: `pnpm --filter @gctp/web test:e2e e2e/<name>.spec.ts`, not a bare `playwright test`.
@@ -133,7 +135,7 @@ The [`e2e` workflow](../../.github/workflows/e2e.yml) runs all browser tests on 
 - **`pnpm land` refuses without a green run,** unless the PR changes only Markdown.
 - **Wait for green** before you give the owner the acceptance message or offer UAT.
 - **Red:** reproduce it here with that one spec before you push a fix. Each push costs a full run, so batch commits; no push-fix-push loops.
-- **A flaky test makes the run red:** one that fails and then passes on the retry. Find the cause; don't just run it again.
+- **A [flaky test](#when-tests-are-flaky) makes the run red,** also when it passes on the retry.
 - **Run it again only when the failure lies outside the tests,** such as a failed download or a runner that stopped. Use "Re-run failed jobs" on that run, and say so in the PR.
 - **The run never started?** Start it on the branch: `gh workflow run e2e.yml --ref <branch>`.
 - **Not again after the merge.** `pnpm land` requires a branch that is up to date with `main`, so the run on the PR tested the same files.
@@ -234,5 +236,7 @@ guarantees below.
 - UI: cover the user-visible behaviour, not internal component state.
 
 ## When tests are flaky
+
+A test that fails and then passes is a finding, not noise: a suspected bug. Find the cause (the `test-levels` skill says how), or report the test by name with the failure output; don't just run it again. When the same test does it twice, fix the cause before the next feature.
 
 Don't `.skip()` a flake without an `xfail` reason in code AND a tracking issue. Flaky tests degrade trust in the whole suite faster than missing tests do.

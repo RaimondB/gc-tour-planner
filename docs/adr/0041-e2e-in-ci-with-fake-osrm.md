@@ -1,7 +1,7 @@
 # ADR-0041 — The full e2e run is in CI, on every PR with more than Markdown, against a fake OSRM
 
 - **Status:** Accepted
-- **Date:** 2026-11-30; decisions 1, 4 and 5 amended 2026-12-26, decision 1 again 2026-12-29
+- **Date:** 2026-11-30; decisions 1, 4 and 5 amended 2026-12-26, decision 1 again 2026-12-29, decision 5 again 2026-12-31
 - **Deciders:** Raimond Brookman (owner)
 - **Related:** [ADR-0009](0009-osm2pgsql-replaces-overpass.md) (OSRM/OSM data pipeline), [ADR-0013](0013-walkable-cycleways-in-foot-profile.md) (foot profile); [testing.md](../sdlc/testing.md), [branching-and-prs.md](../sdlc/branching-and-prs.md).
 
@@ -68,9 +68,12 @@ refused connections from GitHub runners on most attempts, even with retries.
    `TURNSTILE_SECRET` unset, because a captcha would refuse the sign-ups, and
    serves the web app with Vite in dev mode, the only mode with the
    `window.__gctp` helpers.
-5. **Locally only the affected browser tests.** Before a push, the builder runs
-   the specs that go through what changed
-   ([testing.md](../sdlc/testing.md#affected-browser-tests)). `pnpm verify` has
+5. **Locally only the affected browser tests.** Before the first push, and
+   after a later change to the code, the builder runs the specs that go through
+   what changed ([testing.md](../sdlc/testing.md#affected-browser-tests)). After taking in
+   `main` later,
+   [less is needed](../sdlc/branching-and-prs.md#what-to-test-after-taking-in-main).
+   `pnpm verify` has
    no browser tests. Each push still costs a full run on GitHub, so commits are
    batched — no push-fix-push loops on an open PR. The dev stack uses the real
    (shared) OSRM, so a change to routing or planning also runs the map, cluster
@@ -79,6 +82,10 @@ refused connections from GitHub runners on most attempts, even with retries.
    **Amended 2026-12-26.** Before, every push that changed the app needed the
    full set locally first. That took a lock shared by all worktrees, so parallel
    work waited for it, and GitHub then often ran the same tests again.
+
+   **Amended 2026-12-31.** Before, the affected tests ran locally before every
+   push, also when only `main` had come in. GitHub runs the full set on that
+   version anyway.
 
 ## Consequences
 
