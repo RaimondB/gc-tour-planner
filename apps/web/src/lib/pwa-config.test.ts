@@ -27,13 +27,28 @@ describe("SW navigateFallback denylist", () => {
     "/cdn-cgi/access/authorized",
     "/_gpx/x/a.gpx",
     "/share-target",
+    // Files that aren't stored up front, opened on their own.
+    "/assets/share-1234abcd.jpg",
+    "/assets/share-1234abcd.jpg?v=1",
+    "/sw.js",
+    "/map-symbols/ofm-1/LICENSE.txt",
+    "/.well-known/security",
   ])("never serves the SPA shell for %s", (path) =>
     expect(denied(path)).toBe(true),
   );
 
-  it.each(["/", "/tours", "/shared/abc", "/share-targets-page"])(
-    "still serves the SPA shell for %s",
-    (path) => expect(denied(path)).toBe(false),
+  it.each([
+    "/",
+    "/tours",
+    "/shared/abc",
+    "/share-targets-page",
+    "/region-requests/withdraw/aB3_-x",
+    "/login?next=/a.b",
+    "/?share=x.gpx",
+    // A link at the end of a sentence, copied with its full stop.
+    "/welcome.",
+  ])("still serves the SPA shell for %s", (path) =>
+    expect(denied(path)).toBe(false),
   );
 });
 

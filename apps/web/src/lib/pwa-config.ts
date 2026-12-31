@@ -16,6 +16,10 @@ export const NAVIGATE_FALLBACK_DENYLIST: RegExp[] = [
   /^\/cdn-cgi\//,
   /^\/_gpx\//,
   /^\/share-target(\/|$)/,
+  // Files, such as a picture opened on its own: no page has an extension or a
+  // name that starts with a dot. The files stored up front still open offline.
+  // Workbox adds the query to the path, and a page's query may have dots.
+  /^[^?]*(\/\.|\.[a-z0-9]+(\?|$))/i,
 ];
 
 /**

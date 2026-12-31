@@ -60,7 +60,7 @@
 - **Never real data.** A picture shows no real cache, tour or person. The map under it is the real one, so it also carries the map's credit: in the picture, or placed over it by the page. On a phone the three small ones share one line below them.
 - **Nothing jumps.** Each picture's box, and the place of the coverage map, has its size before it loads. So going back also returns to the same place on the page.
 - **The Garmin section** has three states, from the deployment's [store link](../sdlc/release-and-deploy.md#the-link-to-the-garmin-app).
-- **Not in the installed app.** The service worker downloads the files of `PRECACHE_FILES` ([lib/pwa-config.ts](../../apps/web/src/lib/pwa-config.ts)) up front, and `webp` and `jpg` aren't among them: only this page has such files, and someone who has the app doesn't need them. Without a connection the page shows the descriptions. A unit test fails when a picture elsewhere gets a type that isn't stored.
+- **Not in the installed app.** The service worker downloads the files of `PRECACHE_FILES` ([lib/pwa-config.ts](../../apps/web/src/lib/pwa-config.ts)) up front, and `webp` and `jpg` aren't among them: only this page has such files, and someone who has the app doesn't need them. Without a connection the page shows the descriptions. A picture opened on its own comes from the server: `NAVIGATE_FALLBACK_DENYLIST` leaves every address of a file to it, so the app doesn't answer with "Not Found". A unit test fails when a picture elsewhere gets a type that isn't stored.
 
 ### With a shared link
 
