@@ -656,7 +656,8 @@ export default function App(): JSX.Element {
     const id = await persistTour(null, name);
     if (id === null) return;
     savedAsNew(planResult, id);
-    void navigate({ to: "/tours" });
+    // Whatever My Tours showed last, the new tour is in sight.
+    void navigate({ to: "/tours", search: { show: "all" } });
   }, [
     planResult,
     saving,

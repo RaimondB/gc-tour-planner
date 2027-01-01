@@ -15,9 +15,11 @@ import {
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { JSX, ReactNode } from "react";
+import { setCurrentAccount } from "../../lib/account-storage.js";
+import type { ToursSearch } from "./list-choice.js";
 
 const navigate = vi.fn();
-let mockSearch: { walked?: "yes" | "no"; update?: 1 } = {};
+let mockSearch: ToursSearch = {};
 vi.mock("@tanstack/react-router", () => ({
   useNavigate: () => navigate,
   useSearch: () => mockSearch,
@@ -77,9 +79,14 @@ vi.mock("../location/LocationProvider.js", () => ({
 // The tours with a map on this device; the saving has its own tests.
 let withMap: Set<string> | undefined;
 const removeMap = vi.fn();
+/** Called with a tour each time its row is drawn. */
+const drawn = vi.fn();
 vi.mock("../saved-map/SavedMapProvider.js", () => ({
   useToursWithMap: () => withMap,
-  useMapSaving: () => ({ state: undefined, remove: removeMap }),
+  useMapSaving: (tourId: string) => {
+    drawn(tourId);
+    return { state: undefined, remove: removeMap };
+  },
 }));
 
 const TOUR = {
@@ -131,6 +138,8 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
+  setCurrentAccount("ann");
   withMap = new Set();
   listTours.mockResolvedValue([TOUR]);
   fetchWalkOutings.mockResolvedValue([]);
@@ -144,6 +153,7 @@ afterEach(() => {
   timesBack = 0;
   mockLocation.position = null;
   mockLocation.status = "off";
+  mockLocation.enabled = false;
   mockSearch = {};
 });
 
@@ -158,7 +168,7 @@ describe("MyToursPage", () => {
     lastWalkedAt: "2026-06-02T09:00:00.000Z",
   };
 
-  it("shows all, walked or not walked tours, kept in the URL", async () => {
+  it("shows all, done or still to do tours", async () => {
     listTours.mockResolvedValue([WALKED, { ...TOUR, walkCount: 0 }]);
     renderPage();
     await screen.findByText("Heath walk");
@@ -168,11 +178,6 @@ describe("MyToursPage", () => {
     fireEvent.click(screen.getByRole("button", { name: "Done (1)" }));
     expect(screen.queryByText("Forest loop")).toBeNull();
     expect(screen.getByText("Heath walk")).toBeTruthy();
-    expect(navigate).toHaveBeenLastCalledWith({
-      to: "/tours",
-      search: { walked: "yes" },
-      replace: true,
-    });
 
     fireEvent.click(screen.getByRole("button", { name: "To do (1)" }));
     expect(screen.queryByText("Heath walk")).toBeNull();
@@ -180,11 +185,7 @@ describe("MyToursPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "All (2)" }));
     expect(screen.getByText("Heath walk")).toBeTruthy();
-    expect(navigate).toHaveBeenLastCalledWith({
-      to: "/tours",
-      search: {},
-      replace: true,
-    });
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it("shows how a walked tour's latest outing went", async () => {
@@ -245,11 +246,6 @@ describe("MyToursPage", () => {
     expect(screen.getByText("Lab loop")).toBeTruthy();
     expect(screen.queryByText("Heath walk")).toBeNull();
     expect(screen.queryByText("Forest loop")).toBeNull();
-    expect(navigate).toHaveBeenLastCalledWith({
-      to: "/tours",
-      search: { update: 1 },
-      replace: true,
-    });
   });
 
   it("shows how many caches a tour still has to find, and counts an all-found tour as done", async () => {
@@ -314,6 +310,20 @@ describe("MyToursPage", () => {
       expect(names()).toEqual(["A", "C"]);
     });
 
+    it("a map that comes in only draws that tour's row again", async () => {
+      mockLocation.position = [5.0, 52.0];
+      listTours.mockResolvedValue(tours);
+      const { again } = renderPage();
+      await screen.findByText("A");
+      drawn.mockClear();
+      withMap = new Set(["tour-B"]);
+      again();
+      expect(
+        screen.getByRole("button", { name: "Offline map (1)" }),
+      ).toBeTruthy();
+      expect(drawn.mock.calls).toEqual([["tour-B"]]);
+    });
+
     it("removing one takes its row away, and the focus stays in the list", async () => {
       withMap = new Set(["tour-A", "tour-C"]);
       listTours.mockResolvedValue(tours);
@@ -347,12 +357,121 @@ describe("MyToursPage", () => {
     });
   });
 
-  it("starts from the filter in the URL", async () => {
-    mockSearch = { walked: "yes" };
-    listTours.mockResolvedValue([{ ...TOUR, walkCount: 0 }]);
-    renderPage();
-    await screen.findByText("None of your tours is done yet.");
-    expect(screen.queryByText("Forest loop")).toBeNull();
+  describe("Sort and Show are remembered", () => {
+    const pressed = (name: RegExp) =>
+      screen.getByRole("button", { name }).getAttribute("aria-pressed");
+    /** Open the page again, as after another page or a restart of the app. */
+    const reopen = async () => {
+      cleanup();
+      const view = renderPage();
+      await screen.findByText(/^All \(/);
+      return view;
+    };
+    const choose = async (...names: RegExp[]) => {
+      renderPage();
+      await screen.findByText(/^All \(/);
+      for (const name of names)
+        fireEvent.click(screen.getByRole("button", { name }));
+    };
+    beforeEach(() => {
+      listTours.mockResolvedValue([WALKED, { ...TOUR, walkCount: 0 }]);
+    });
+
+    it("for the account that chose it", async () => {
+      mockLocation.enabled = true;
+      await choose(/^To do/, /Nearest/);
+      await reopen();
+      expect(pressed(/^To do/)).toBe("true");
+      expect(pressed(/Nearest/)).toBe("true");
+      expect(screen.queryByText("Heath walk")).toBeNull();
+      act(() => setCurrentAccount("ben"));
+      await reopen();
+      expect(pressed(/^All/)).toBe("true");
+      expect(pressed(/Recent/)).toBe("true");
+      act(() => setCurrentAccount("ann"));
+      await reopen();
+      expect(pressed(/^To do/)).toBe("true");
+    });
+
+    it("opens on All when the choice has no tours any more, and stays there", async () => {
+      await choose(/^Done/);
+      listTours.mockResolvedValue([{ ...TOUR, walkCount: 0 }]);
+      await reopen();
+      expect(pressed(/^All/)).toBe("true");
+      expect(screen.getByText("Forest loop")).toBeTruthy();
+      listTours.mockResolvedValue([WALKED]);
+      await reopen();
+      expect(pressed(/^All/)).toBe("true");
+    });
+
+    it("waits for the maps on this device before it says there are none", async () => {
+      withMap = new Set([WALKED.id]);
+      await choose(/^Offline map/);
+      withMap = undefined;
+      const { again } = await reopen();
+      withMap = new Set([WALKED.id]);
+      again();
+      expect(pressed(/^Offline map/)).toBe("true");
+      expect(screen.queryByText("Forest loop")).toBeNull();
+    });
+
+    it("keeps an emptied choice while the page is open, and then opens on All", async () => {
+      withMap = new Set([WALKED.id]);
+      const { again } = renderPage();
+      fireEvent.click(
+        await screen.findByRole("button", { name: /^Offline map/ }),
+      );
+      withMap = new Set();
+      again();
+      expect(screen.getByText("No tour has an offline map.")).toBeTruthy();
+      await reopen();
+      expect(pressed(/^All/)).toBe("true");
+      expect(screen.queryByRole("button", { name: /^Offline map/ })).toBeNull();
+    });
+
+    it.each<[ToursSearch, RegExp]>([
+      [{ walked: "yes" }, /^Done/],
+      [{ walked: "no" }, /^To do/],
+      [{ update: 1 }, /^Needs update/],
+      // After saving a new tour.
+      [{ show: "all" }, /^All/],
+    ])("an address with %j wins, once", async (search, choice) => {
+      await choose(choice.source === "^Done" ? /^To do/ : /^Done/);
+      navigate.mockClear();
+      mockSearch = search;
+      await reopen();
+      expect(pressed(choice)).toBe("true");
+      // Otherwise it would win again at every reload.
+      expect(navigate).toHaveBeenCalledWith({
+        to: "/tours",
+        search: {},
+        replace: true,
+      });
+    });
+
+    it("something unknown in the browser counts as All and Recent", async () => {
+      localStorage.setItem(
+        "gctp:account:ann:tours-list",
+        '{"show":"someday","sort":"size"}',
+      );
+      await reopen();
+      expect(pressed(/^All/)).toBe("true");
+      expect(pressed(/Recent/)).toBe("true");
+    });
+
+    it("a remembered Nearest doesn't turn location on, and is back with it", async () => {
+      mockLocation.enabled = true;
+      await choose(/Nearest/);
+      mockLocation.enabled = false;
+      vi.mocked(mockLocation.enable).mockClear();
+      const { again } = await reopen();
+      expect(pressed(/Recent/)).toBe("true");
+      expect(screen.queryByText("Finding your position…")).toBeNull();
+      expect(mockLocation.enable).not.toHaveBeenCalled();
+      mockLocation.enabled = true;
+      again();
+      expect(pressed(/Nearest/)).toBe("true");
+    });
   });
 
   it("keeps Open enabled but disables rename/delete when offline", async () => {
@@ -624,7 +743,7 @@ describe("MyToursPage", () => {
     expect(pruneCachedTours).toHaveBeenCalledWith([TOUR.id]);
   });
 
-  it("shows distance badges and re-sorts nearest when location is on", async () => {
+  describe("Nearest", () => {
     const near = {
       ...TOUR,
       id: "22222222-2222-2222-2222-222222222222",
@@ -637,22 +756,68 @@ describe("MyToursPage", () => {
       name: "Far loop",
       startPoint: { type: "Point", coordinates: [6.0, 52.0] },
     };
+    const first = () =>
+      document.querySelector(".tours-list__name")?.textContent;
+    const nearest = () => screen.getByRole("button", { name: /Nearest/ });
+    const at = (position: [number, number] | null, status: string) =>
+      Object.assign(mockLocation, {
+        position,
+        status,
+        enabled: status === "locating" || status === "watching",
+      });
     // Server order is newest-first: Far then Near.
-    listTours.mockResolvedValue([far, near]);
-    mockLocation.position = [5.0, 52.0];
-    mockLocation.status = "watching";
+    beforeEach(() => listTours.mockResolvedValue([far, near]));
 
-    renderPage();
-    await screen.findByText("Far loop");
+    it("shows distance badges and re-sorts when location is on", async () => {
+      at([5.0, 52.0], "watching");
+      renderPage();
+      await screen.findByText("Far loop");
+      expect(screen.getAllByText(/away/)).toHaveLength(2);
+      expect(first()).toBe("Far loop");
+      fireEvent.click(nearest());
+      expect(first()).toBe("Near loop");
+    });
 
-    // A distance-from-me badge renders for each tour.
-    expect(screen.getAllByText(/away/).length).toBeGreaterThan(0);
+    it("one tap turns location on, and sorts once the position is there", async () => {
+      const { again } = renderPage();
+      await screen.findByText("Far loop");
+      fireEvent.click(nearest());
+      expect(mockLocation.enable).toHaveBeenCalledTimes(1);
+      at(null, "locating");
+      again();
+      expect(screen.getByText("Finding your position…")).toBeTruthy();
+      expect(nearest().getAttribute("aria-pressed")).toBe("true");
+      expect(first()).toBe("Far loop");
+      at([5.0, 52.0], "watching");
+      again();
+      expect(screen.queryByText("Finding your position…")).toBeNull();
+      expect(first()).toBe("Near loop");
+    });
 
-    // Default keeps server order (Far first); "Nearest" puts Near on top.
-    fireEvent.click(screen.getByRole("button", { name: /Nearest/ }));
-    const names = Array.from(
-      document.querySelectorAll(".tours-list__name"),
-    ).map((n) => n.textContent);
-    expect(names[0]).toBe("Near loop");
+    it("refused, the list is on Recent again", async () => {
+      const { again } = renderPage();
+      await screen.findByText("Far loop");
+      fireEvent.click(nearest());
+      at(null, "denied");
+      again();
+      expect(
+        screen
+          .getByRole("button", { name: "Recent" })
+          .getAttribute("aria-pressed"),
+      ).toBe("true");
+      expect(screen.queryByText("Finding your position…")).toBeNull();
+    });
+
+    it("rows stay where they are while walking, until the next tap", async () => {
+      at([5.0, 52.0], "watching");
+      const { again } = renderPage();
+      await screen.findByText("Far loop");
+      fireEvent.click(nearest());
+      at([6.0, 52.0], "watching");
+      again();
+      expect(first()).toBe("Near loop");
+      fireEvent.click(nearest());
+      expect(first()).toBe("Far loop");
+    });
   });
 });

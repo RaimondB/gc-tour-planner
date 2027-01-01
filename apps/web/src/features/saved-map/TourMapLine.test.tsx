@@ -27,7 +27,6 @@ const maps = vi.hoisted(() => ({
   remove: vi.fn(),
 }));
 vi.mock("./SavedMapProvider.js", () => ({
-  useToursWithMap: () => maps.tours,
   useMapSaving: () => maps,
 }));
 const { TourMapLine } = await import("./TourMapLine.js");
@@ -38,6 +37,7 @@ const line = (meters = 5_000): JSX.Element => (
     tourId="a"
     name="Forest loop"
     meters={meters}
+    hasMap={maps.tours?.has("a")}
     onRemove={onRemove}
   />
 );

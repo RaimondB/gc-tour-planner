@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   useSyncExternalStore,
+  type Context,
   type JSX,
   type ReactNode,
 } from "react";
@@ -44,17 +45,23 @@ import {
 /** For all tabs together: see `SavedMapProvider`. */
 const DOWNLOAD_LOCK = "gctp-map-download";
 
+/** Never changes, so what only uses this isn't drawn again when a map comes in. */
+interface MapSavingValue {
+  states: SaveStates;
+  save: (tourId: string) => void;
+  cancel: (tourId: string) => void;
+  remove: (tourId: string) => Promise<void>;
+}
+
+const MapSavingContext = createContext<MapSavingValue | null>(null);
+
 /** Changes only when a map comes, goes or is looked up. */
 interface SavedMapsValue {
-  states: SaveStates;
   /** The tours with a map on this device; undefined until it was asked. */
   tours: ReadonlySet<string> | undefined;
   /** The saved maps looked up so far; null for a tour without one. */
   infos: ReadonlyMap<string, SavedMapInfo | null>;
   lookUp: (tourId: string) => Promise<void>;
-  save: (tourId: string) => void;
-  cancel: (tourId: string) => void;
-  remove: (tourId: string) => Promise<void>;
 }
 
 const SavedMapsContext = createContext<SavedMapsValue | null>(null);
@@ -263,26 +270,32 @@ export function SavedMapProvider({
     );
   }, [account, online, remove]);
 
-  const value = useMemo(
-    () => ({ states, tours, infos, lookUp, save, cancel, remove }),
-    [states, tours, infos, lookUp, save, cancel, remove],
+  const saving = useMemo(
+    () => ({ states, save, cancel, remove }),
+    [states, save, cancel, remove],
+  );
+  const maps = useMemo(
+    () => ({ tours, infos, lookUp }),
+    [tours, infos, lookUp],
   );
   return (
-    <SavedMapsContext.Provider value={value}>
-      {children}
-    </SavedMapsContext.Provider>
+    <MapSavingContext.Provider value={saving}>
+      <SavedMapsContext.Provider value={maps}>
+        {children}
+      </SavedMapsContext.Provider>
+    </MapSavingContext.Provider>
   );
 }
 
-function useSavedMaps(): SavedMapsValue {
-  const maps = useContext(SavedMapsContext);
-  if (!maps) throw new Error("This must be used within a SavedMapProvider");
-  return maps;
+function useProvided<T>(context: Context<T | null>): T {
+  const value = useContext(context);
+  if (!value) throw new Error("This must be used within a SavedMapProvider");
+  return value;
 }
 
 /** The tours with a map on this device; undefined until it was asked. */
 export const useToursWithMap = (): ReadonlySet<string> | undefined =>
-  useSavedMaps().tours;
+  useProvided(SavedMapsContext).tours;
 
 /** Saving and removing one tour's map, and how the saving goes. */
 export function useMapSaving(tourId: string): {
@@ -291,7 +304,7 @@ export function useMapSaving(tourId: string): {
   cancel: () => void;
   remove: () => Promise<void>;
 } {
-  const { states, save, cancel, remove } = useSavedMaps();
+  const { states, save, cancel, remove } = useProvided(MapSavingContext);
   return {
     state: useSyncExternalStore(states.subscribe, () => states.get(tourId)),
     save: () => save(tourId),
@@ -305,7 +318,7 @@ export function useMapSaving(tourId: string): {
  * null when there is no map.
  */
 export function useSavedMap(tourId: string): SavedMapInfo | null | undefined {
-  const { infos, lookUp } = useSavedMaps();
+  const { infos, lookUp } = useProvided(SavedMapsContext);
   const online = useOnline();
   // Again when the connection goes: another tab may have changed it.
   useEffect(() => void lookUp(tourId), [lookUp, tourId, online]);

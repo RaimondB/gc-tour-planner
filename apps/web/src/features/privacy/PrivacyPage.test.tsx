@@ -74,7 +74,9 @@ describe("privacy policy page (FR-P13)", () => {
 
   it("names OpenFreeMap, which the browser asks for a map to save", () => {
     render(<PrivacyPolicy facts={facts} browser={browser} />);
-    expect(screen.getByText("Saved maps:").parentElement?.textContent).toMatch(
+    expect(
+      screen.getByText("Offline maps:").parentElement?.textContent,
+    ).toMatch(
       /tiles\.openfreemap\.org.*IP address and the area.*until you remove it, delete the tour or sign out/,
     );
   });
@@ -85,7 +87,7 @@ describe("privacy policy page (FR-P13)", () => {
       screen.getByText(/^Your planner in this browser:/).parentElement
         ?.textContent,
     ).toMatch(
-      /changed routes, and whether you count official finds only.*internal id \(no name or email\).*show them to another account.*only while you are signed in: they are deleted when you sign out or your session has expired.*shared while nobody is signed in is not kept.*Deleting your account from this browser.*removes all of this.*before the deletion is confirmed.*can stay in this browser.*clearing this site’s data removes them/,
+      /changed routes, how you sort and filter My Tours, and whether you count official finds only.*internal id \(no name or email\).*show them to another account.*only while you are signed in: they are deleted when you sign out or your session has expired.*shared while nobody is signed in is not kept.*Deleting your account from this browser.*removes all of this.*before the deletion is confirmed.*can stay in this browser.*clearing this site’s data removes them/,
     );
   });
 

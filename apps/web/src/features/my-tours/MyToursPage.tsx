@@ -1,24 +1,20 @@
 // Copyright (C) 2026 Raimond Brookman and contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { useEffect, useMemo, useRef, useState, type JSX } from "react";
-import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  Footprints,
-  ImageOff,
-  Link2,
-  Link2Off,
-  LocateFixed,
-  Navigation,
-  Pencil,
-  Share2,
-  Trash2,
-  TriangleAlert,
-} from "lucide-react";
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type JSX,
+} from "react";
+import { Link, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Footprints, LocateFixed } from "lucide-react";
 import {
   ShareRefusal,
-  tourAllFound,
   tourDone,
   tourNeedsUpdate,
   type SavedTourSummary,
@@ -37,8 +33,6 @@ import {
   unshareTour,
 } from "../../lib/api.js";
 import { withAnswerLimit } from "../../lib/answer-limit.js";
-import { parkingNavTarget } from "../../lib/maps.js";
-import { formatMinutes } from "../../lib/duration.js";
 import {
   tourEdited,
   TOURS_KEY,
@@ -54,26 +48,14 @@ import { ImportWalkDialog } from "../activities/ImportWalkDialog.js";
 import { outingLine } from "../activities/walk-format.js";
 import { OFFLINE_MAP } from "../saved-map/map-texts.js";
 import { useToursWithMap } from "../saved-map/SavedMapProvider.js";
-import { TourMapLine } from "../saved-map/TourMapLine.js";
-import {
-  deadCachesLabel,
-  disabledCachesLabel,
-} from "../tours/unavailable-caches.js";
-
-function km(meters: number): string {
-  return `${(meters / 1000).toFixed(1)} km`;
-}
+import { useListChoice, type Show } from "./list-choice.js";
+import { TourRow, type TourAction } from "./TourRow.js";
 
 /** Compact "X away" for the distance-from-me badge. */
 function away(meters: number): string {
   return meters < 950
     ? `${Math.round(meters / 10) * 10} m away`
     : `${(meters / 1000).toFixed(1)} km away`;
-}
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString();
 }
 
 /** Copy a share URL to the clipboard, falling back to a prompt the user can
@@ -110,41 +92,12 @@ function shareRefusalText(err: unknown, isShared: boolean): string | null {
  * lets them open one (rehydrates the planner without replanning), rename, or
  * delete. List/mutations are owner-scoped server-side; a cross-tenant id 404s.
  */
-/**
- * `/tours?walked=yes|no`: only walked / not walked tours; `?update=1`: only
- * the tours that need an update (ADR-0056); absent = all.
- */
-export interface ToursSearch {
-  walked?: "yes" | "no";
-  update?: 1;
-}
-type WalkedFilter = "all" | "yes" | "no" | "update" | "map";
-
 export function MyToursPage(): JSX.Element {
   const navigate = useNavigate();
   const qc = useQueryClient();
   const online = useOnline();
   const location = useLocation();
   const { openTour, tourRenamed, tourDeleted } = usePlanningSession();
-  const [sortMode, setSortMode] = useState<"recent" | "nearest">("recent");
-  // Walked / not walked / all — in the URL, so it survives opening a tour.
-  const search: ToursSearch = useSearch({ strict: false });
-  const [walked, setWalked] = useState<WalkedFilter>(
-    search.update ? "update" : (search.walked ?? "all"),
-  );
-  const showWalked = (next: WalkedFilter) => {
-    setWalked(next);
-    void navigate({
-      to: "/tours",
-      search:
-        next === "update"
-          ? { update: 1 }
-          : next === "yes" || next === "no"
-            ? { walked: next }
-            : {},
-      replace: true,
-    });
-  };
   // Import a walk (ADR-0044): `null` tour = pick the tour from the walk.
   const [walkImport, setWalkImport] = useState<{
     tour: { id: string; name: string } | null;
@@ -155,49 +108,67 @@ export function MyToursPage(): JSX.Element {
   });
 
   // Distance from the user to each tour's start (client-side; position never
-  // leaves the device). null when location is off / no fix yet.
+  // leaves the device). undefined when location is off / no fix yet.
   const here = location.position;
-  const distanceTo = (t: SavedTourSummary): number | null =>
-    here ? haversineMeters(here, t.startPoint.coordinates) : null;
+  const distanceTo = (t: SavedTourSummary): string | undefined =>
+    here ? away(haversineMeters(here, t.startPoint.coordinates)) : undefined;
 
   const withMap = useToursWithMap();
+  /** The tours of each choice in Show. */
+  const choices = useMemo(() => {
+    const all = toursQuery.data;
+    return (
+      all && {
+        all,
+        // Done = walked, or every cache found (ADR-0057).
+        done: all.filter(tourDone),
+        todo: all.filter((t) => !tourDone(t)),
+        update: all.filter(tourNeedsUpdate),
+        map: withMap && all.filter((t) => withMap.has(t.id)),
+      }
+    );
+  }, [toursQuery.data, withMap]);
+  const count = (show: Show) => choices?.[show]?.length ?? 0;
+  const { sort, show, setSort, setShow } = useListChoice(
+    choices && {
+      all: choices.all.length,
+      done: choices.done.length,
+      todo: choices.todo.length,
+      update: choices.update.length,
+      map: choices.map?.length,
+    },
+  );
+
+  // Only while location is on: a remembered choice doesn't turn it on.
+  const nearest =
+    sort === "nearest" &&
+    location.enabled &&
+    location.status !== "denied" &&
+    location.status !== "unavailable";
+  /** Not the live position: rows would move while the user walks. */
+  const [sortedFrom, setSortedFrom] = useState(here);
+  if (nearest && !sortedFrom && here) setSortedFrom(here);
   // The server returns newest-first; "nearest" re-sorts by distance client-side.
   const sortedTours = useMemo(() => {
-    const list = (toursQuery.data ?? []).filter((t) =>
-      walked === "all"
-        ? true
-        : walked === "update"
-          ? tourNeedsUpdate(t)
-          : walked === "map"
-            ? withMap?.has(t.id)
-            : (walked === "yes") === tourDone(t),
-    );
-    if (sortMode !== "nearest" || !here) return list;
+    const list = choices?.[show] ?? [];
+    if (!nearest || !sortedFrom) return list;
     return [...list].sort(
       (a, b) =>
-        haversineMeters(here, a.startPoint.coordinates) -
-        haversineMeters(here, b.startPoint.coordinates),
+        haversineMeters(sortedFrom, a.startPoint.coordinates) -
+        haversineMeters(sortedFrom, b.startPoint.coordinates),
     );
-  }, [toursQuery.data, sortMode, here, walked, withMap]);
-  // Done = walked, or every cache found (ADR-0057).
-  const walkedCount = (toursQuery.data ?? []).filter(tourDone).length;
-  const needsUpdateCount = (toursQuery.data ?? []).filter(
-    tourNeedsUpdate,
-  ).length;
-  const withMapCount = (toursQuery.data ?? []).filter((t) =>
-    withMap?.has(t.id),
-  ).length;
+  }, [choices, show, nearest, sortedFrom]);
   // How each walked tour's latest outing went (found / not found / skipped).
   const outingsQuery = useQuery({
     queryKey: WALK_OUTINGS_KEY,
     queryFn: () => fetchWalkOutings(),
-    enabled: online && walkedCount > 0,
+    enabled: online && count("done") > 0,
   });
   const outingOf = useMemo(
-    () => new Map((outingsQuery.data ?? []).map((o) => [o.tourId, o])),
+    () =>
+      new Map((outingsQuery.data ?? []).map((o) => [o.tourId, outingLine(o)])),
     [outingsQuery.data],
   );
-  const totalCount = toursQuery.data?.length ?? 0;
 
   // Warm the offline store: while online, fetch each listed tour's full detail
   // into IndexedDB (and prime its snapshot in the SW cache) so ANY listed tour
@@ -235,6 +206,10 @@ export function MyToursPage(): JSX.Element {
   const clearFailed = () => setFailed(null);
   const hasFailed = (tour: SavedTourSummary) =>
     failed?.id === tour.id && !failed.isDone?.(tour);
+  const failedText = (tour: SavedTourSummary) =>
+    failed && hasFailed(tour)
+      ? failed.text + (online && !failed.final ? " Retry." : "")
+      : undefined;
   // The server may have done it, and only its answer was lost. Without a
   // connection the list can't tell, so again when that is back.
   const timesBack = useTimesBack();
@@ -298,8 +273,6 @@ export function MyToursPage(): JSX.Element {
     onSuccess: (_, id) => tourEdited(qc, id, { isShared: false }),
   });
 
-  // While one is sent its buttons are only `aria-disabled`: a button that is
-  // really off loses the keyboard focus, just when "Retry" may follow.
   const onShare = (tour: SavedTourSummary) => {
     if (!shareMutation.isPending) shareMutation.mutate(tour);
   };
@@ -318,13 +291,14 @@ export function MyToursPage(): JSX.Element {
   const rows = useRef<HTMLUListElement>(null);
   const shownChoice = useRef<HTMLButtonElement>(null);
   /**
-   * The map of the tour in this row is being removed. The keyboard focus stays in
-   * the list when that takes away the row, or offline its only map button.
+   * The map of this tour is being removed. The keyboard focus stays in the list
+   * when that takes away the row, or offline its only map button.
    */
-  const keepFocus = (i: number) => {
-    if (walked !== "map" && online) return;
+  const keepFocus = (tour: SavedTourSummary) => {
+    if (show !== "map" && online) return;
     const all = rows.current?.children;
-    const row = walked === "map" ? (all?.[i + 1] ?? all?.[i - 1]) : all?.[i];
+    const i = sortedTours.indexOf(tour);
+    const row = show === "map" ? (all?.[i + 1] ?? all?.[i - 1]) : all?.[i];
     const target =
       row?.querySelector<HTMLElement>(".primary") ?? shownChoice.current;
     target?.focus({ preventScroll: true });
@@ -361,6 +335,26 @@ export function MyToursPage(): JSX.Element {
       deleteMutation.mutate(tour.id);
     }
   };
+
+  const actions: Record<TourAction, (tour: SavedTourSummary) => void> = {
+    open: onOpen,
+    share: onShare,
+    unshare: onUnshare,
+    importWalk: ({ id, name }) => setWalkImport({ tour: { id, name } }),
+    rename: onRename,
+    delete: onDelete,
+    mapGoes: keepFocus,
+  };
+  // Always the same function, so that a row is only drawn again for its own tour.
+  const latestActions = useRef(actions);
+  useLayoutEffect(() => {
+    latestActions.current = actions;
+  });
+  const onAction = useCallback(
+    (action: TourAction, tour: SavedTourSummary) =>
+      latestActions.current[action](tour),
+    [],
+  );
 
   return (
     <div className="tours-page">
@@ -413,17 +407,20 @@ export function MyToursPage(): JSX.Element {
             <span className="tours-sort__label">Sort</span>
             <button
               type="button"
-              className={`tours-sort__btn${sortMode === "recent" ? " tours-sort__btn--on" : ""}`}
-              onClick={() => setSortMode("recent")}
+              aria-pressed={!nearest}
+              className={`tours-sort__btn${nearest ? "" : " tours-sort__btn--on"}`}
+              onClick={() => setSort("recent")}
             >
               Recent
             </button>
             <button
               type="button"
-              className={`tours-sort__btn${sortMode === "nearest" ? " tours-sort__btn--on" : ""}`}
+              aria-pressed={nearest}
+              className={`tours-sort__btn${nearest ? " tours-sort__btn--on" : ""}`}
               onClick={() => {
-                if (here) setSortMode("nearest");
-                else location.enable();
+                setSort("nearest");
+                setSortedFrom(here);
+                if (!here) location.enable();
               }}
               disabled={
                 location.status === "denied" ||
@@ -437,218 +434,67 @@ export function MyToursPage(): JSX.Element {
             >
               <LocateFixed size={14} aria-hidden="true" /> Nearest
             </button>
+            <span className="tours-sort__label" role="status">
+              {nearest && !sortedFrom && "Finding your position…"}
+            </span>
           </div>
           <div className="tours-sort" role="group" aria-label="Show">
             <span className="tours-sort__label">Show</span>
             {(
               [
-                ["all", "All", totalCount],
-                ["yes", "Done", walkedCount],
-                ["no", "To do", totalCount - walkedCount],
-                ...(needsUpdateCount > 0 || walked === "update"
-                  ? ([["update", "Needs update", needsUpdateCount]] as const)
-                  : []),
-                ...(withMapCount > 0 || walked === "map"
-                  ? ([["map", OFFLINE_MAP, withMapCount]] as const)
-                  : []),
+                ["all", "All"],
+                ["done", "Done"],
+                ["todo", "To do"],
+                ["update", "Needs update"],
+                ["map", OFFLINE_MAP],
               ] as const
-            ).map(([value, label, n]) => (
-              <button
-                key={value}
-                ref={walked === value ? shownChoice : undefined}
-                type="button"
-                aria-pressed={walked === value}
-                className={`tours-sort__btn${walked === value ? " tours-sort__btn--on" : ""}`}
-                onClick={() => showWalked(value)}
-              >
-                {label} ({n})
-              </button>
-            ))}
+            )
+              // These two only when there is something to find with them.
+              .filter(
+                ([value]) =>
+                  (value !== "update" && value !== "map") ||
+                  count(value) > 0 ||
+                  show === value,
+              )
+              .map(([value, label]) => (
+                <button
+                  key={value}
+                  ref={show === value ? shownChoice : undefined}
+                  type="button"
+                  aria-pressed={show === value}
+                  className={`tours-sort__btn${show === value ? " tours-sort__btn--on" : ""}`}
+                  onClick={() => setShow(value)}
+                >
+                  {label} ({count(value)})
+                </button>
+              ))}
           </div>
           {sortedTours.length === 0 && (
             <p className="muted tours-empty">
-              {walked === "yes"
+              {show === "done"
                 ? "None of your tours is done yet."
-                : walked === "update"
+                : show === "update"
                   ? "All caches in your tours are still there."
-                  : walked === "map"
+                  : show === "map"
                     ? "No tour has an offline map."
                     : "Every tour is done."}
             </p>
           )}
           <ul className="tours-list" ref={rows}>
-            {sortedTours.map((tour, i) => (
-              <li key={tour.id} className="tours-list__item">
-                {tour.hasPreview ? (
-                  <img
-                    className="tours-list__thumb"
-                    src={tourPreviewUrl(tour.id)}
-                    alt=""
-                    loading="lazy"
-                    onClick={() => onOpen(tour)}
-                  />
-                ) : (
-                  <div
-                    className="tours-list__thumb tours-list__thumb--placeholder"
-                    onClick={() => onOpen(tour)}
-                    title="No map preview captured yet"
-                    aria-hidden="true"
-                  >
-                    <ImageOff size={22} />
-                  </div>
-                )}
-                <div className="tours-list__main">
-                  <span className="tours-list__name">{tour.name}</span>
-                  <span className="tours-list__meta">
-                    {tour.cacheCount} caches · {km(tour.totalMeters)} ·{" "}
-                    {formatMinutes(tour.totalSeconds / 60)} walking ·{" "}
-                    {formatDate(tour.createdAt)}
-                    {distanceTo(tour) != null && (
-                      <span className="badge badge--distance">
-                        <LocateFixed size={11} aria-hidden="true" />{" "}
-                        {away(distanceTo(tour)!)}
-                      </span>
-                    )}
-                    {tour.isShared && (
-                      <span className="badge badge--shared">shared</span>
-                    )}
-                    {tour.origin === "adhoc" && (
-                      <span
-                        className="badge badge--adhoc"
-                        title="Made from an imported walk that matched none of your tours"
-                      >
-                        ad hoc
-                      </span>
-                    )}
-                    {tour.walkCount > 0 && tour.lastWalkedAt && (
-                      <span className="badge badge--walked">
-                        walked {tour.walkedDays}×, last{" "}
-                        {formatDate(tour.lastWalkedAt)}
-                      </span>
-                    )}
-                    <FindBadge tour={tour} />
-                    <UnavailableBadges tour={tour} />
-                  </span>
-                  {outingOf.has(tour.id) && (
-                    <span className="tours-list__outing">
-                      Last walk: {outingLine(outingOf.get(tour.id)!)}
-                    </span>
-                  )}
-                  <TourMapLine
-                    tourId={tour.id}
-                    name={tour.name}
-                    meters={tour.totalMeters}
-                    onRemove={() => keepFocus(i)}
-                  />
-                  {hasFailed(tour) && (
-                    <p className="auth-error" role="alert">
-                      {failed?.text}
-                      {online && !failed?.final && " Retry."}
-                    </p>
-                  )}
-                </div>
-                <div className="tours-list__actions">
-                  <button
-                    type="button"
-                    className="primary"
-                    onClick={() => onOpen(tour)}
-                  >
-                    Open
-                  </button>
-                  <a
-                    className="icon-btn"
-                    href={parkingNavTarget(tour.startPoint).href}
-                    {...(parkingNavTarget(tour.startPoint).external
-                      ? { target: "_blank", rel: "noreferrer" }
-                      : {})}
-                    aria-label={`Navigate to the start of ${tour.name}`}
-                    title="Navigate to the tour start (opens your maps app)"
-                  >
-                    <Navigation size={18} aria-hidden="true" />
-                  </a>
-                  {tour.isShared ? (
-                    <>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        onClick={() => onShare(tour)}
-                        disabled={!online}
-                        aria-disabled={shareMutation.isPending}
-                        aria-label={`Copy share link for ${tour.name}`}
-                        title={
-                          online ? "Copy share link" : "Needs a connection."
-                        }
-                      >
-                        <Link2 size={18} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className="icon-btn"
-                        onClick={() => onUnshare(tour)}
-                        disabled={!online}
-                        aria-disabled={unshareMutation.isPending}
-                        aria-label={`Stop sharing ${tour.name}`}
-                        title={online ? "Stop sharing" : "Needs a connection."}
-                      >
-                        <Link2Off size={18} aria-hidden="true" />
-                      </button>
-                    </>
-                  ) : (
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      onClick={() => onShare(tour)}
-                      disabled={!online}
-                      aria-disabled={shareMutation.isPending}
-                      aria-label={`Share ${tour.name}`}
-                      title={
-                        online
-                          ? "Create a read-only share link"
-                          : "Sharing needs a connection."
-                      }
-                    >
-                      <Share2 size={18} aria-hidden="true" />
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    onClick={() =>
-                      setWalkImport({ tour: { id: tour.id, name: tour.name } })
-                    }
-                    disabled={!online}
-                    aria-label={`Import a walk of ${tour.name}`}
-                    title={
-                      online
-                        ? "Import your recorded walk of this tour"
-                        : "Importing needs a connection."
-                    }
-                  >
-                    <Footprints size={18} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    onClick={() => onRename(tour)}
-                    disabled={!online}
-                    aria-label={`Rename ${tour.name}`}
-                    title={online ? "Rename" : "Renaming needs a connection."}
-                  >
-                    <Pencil size={18} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn icon-btn--danger"
-                    onClick={() => onDelete(tour)}
-                    disabled={!online}
-                    aria-disabled={deleteMutation.isPending}
-                    aria-label={`Delete ${tour.name}`}
-                    title={online ? "Delete" : "Deleting needs a connection."}
-                  >
-                    <Trash2 size={18} aria-hidden="true" />
-                  </button>
-                </div>
-              </li>
+            {sortedTours.map((tour) => (
+              <TourRow
+                key={tour.id}
+                tour={tour}
+                hasMap={withMap?.has(tour.id)}
+                distance={distanceTo(tour)}
+                outing={outingOf.get(tour.id)}
+                failed={failedText(tour)}
+                online={online}
+                sharing={shareMutation.isPending}
+                unsharing={unshareMutation.isPending}
+                deleting={deleteMutation.isPending}
+                onAction={onAction}
+              />
             ))}
           </ul>
         </>
@@ -660,63 +506,5 @@ export function MyToursPage(): JSX.Element {
         />
       )}
     </div>
-  );
-}
-
-/**
- * The tour's archived / gone caches (ADR-0056): a warning on a tour still to
- * walk (it needs an update), a plain note on a walked one, and a soft note
- * for caches that are only disabled.
- */
-function UnavailableBadges({ tour }: { tour: SavedTourSummary }) {
-  const dead = deadCachesLabel(tour.unavailableCaches);
-  const disabled = disabledCachesLabel(tour.unavailableCaches);
-  const update = tourNeedsUpdate(tour);
-  return (
-    <>
-      {dead && (
-        <span
-          className={`badge ${update ? "badge--warn" : "badge--muted"}`}
-          title={
-            update
-              ? "Open the tour to replan it without them, or delete it"
-              : "Archived or removed since you walked this tour"
-          }
-        >
-          {update && <TriangleAlert size={11} aria-hidden="true" />} {dead}
-        </span>
-      )}
-      {disabled && (
-        <span
-          className="badge badge--muted"
-          title="The owner disabled them for now; they often come back"
-        >
-          {disabled}
-        </span>
-      )}
-    </>
-  );
-}
-
-/**
- * How many caches a tour still has to find (ADR-0057) — a walk may not have
- * been recorded, or caches were found another day. "All found" when nothing
- * is left; nothing on a walked tour (its walk says how it went).
- */
-function FindBadge({ tour }: { tour: SavedTourSummary }) {
-  if (tourAllFound(tour))
-    return (
-      <span
-        className="badge badge--walked"
-        title="Every cache is found, though no walk is recorded"
-      >
-        all found
-      </span>
-    );
-  if (tourDone(tour)) return null;
-  return (
-    <span className="badge badge--tofind">
-      {tour.stillToFind} of {tour.cacheCount} still to find
-    </span>
   );
 }

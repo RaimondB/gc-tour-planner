@@ -110,8 +110,8 @@ See [design/frontend.md](../design/frontend.md) and
   accuracy ring on the map (planner **and** the public shared-tour view); the
   position is held only in memory and **never sent to the server**. The My Tours
   list shows each tour's **distance from the user** ("X km away") and offers a
-  **Nearest-first sort**, computed client-side from the summary's `startPoint`,
-  and a per-row **Navigate** that opens the device maps app to the tour start.
+  **Nearest-first sort** ([FR-P2.7](persistence-sharing.md)), computed
+  client-side from the summary's `startPoint`, and a per-row **Navigate** that opens the device maps app to the tour start.
   **Follow mode**: with a tour open and location on, the planner shows the distance
   to the **next stop** in plan order, auto-advances when within ~30 m, highlights
   the target stop, and a per-stop **Navigate** hands the actual walking directions

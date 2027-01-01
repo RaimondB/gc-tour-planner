@@ -13,7 +13,7 @@ import {
   SAVING_FAILED,
   TOO_LARGE,
 } from "./map-texts.js";
-import { useMapSaving, useToursWithMap } from "./SavedMapProvider.js";
+import { useMapSaving } from "./SavedMapProvider.js";
 
 /**
  * In the list of tours, one line per tour: whether it has an offline map, and
@@ -24,17 +24,19 @@ export function TourMapLine({
   tourId,
   name,
   meters,
+  hasMap,
   onRemove,
 }: {
   tourId: string;
   name: string;
   /** How long the tour is now. */
   meters: number;
+  /** Whether its map is on this device; undefined until that is known. */
+  hasMap: boolean | undefined;
   /** Just before the map goes: this line may go with it. */
   onRemove: () => void;
 }): JSX.Element | null {
   const online = useOnline();
-  const hasMap = useToursWithMap()?.has(tourId);
   const { state, save, cancel, remove } = useMapSaving(tourId);
 
   const removeMap = () => {

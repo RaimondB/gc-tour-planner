@@ -20,19 +20,20 @@ export async function knowsConnection(
   page: Page,
   online: boolean,
 ): Promise<void> {
-  const banner = page.locator(".offline-banner");
+  // Every page for signed-in users has it; the banner is only on the planner.
+  const badge = page.locator(".offline-badge");
   // It starts checking now instead of within 20 s. Once: each time the count
   // starts again.
   await page.evaluate(() => void window.dispatchEvent(new Event("online")));
   if (online) {
-    await expect(banner).toHaveCount(0, { timeout: 20_000 });
+    await expect(badge).toHaveCount(0, { timeout: 20_000 });
     return;
   }
   await expect
     .poll(
       async () => {
         await page.clock.fastForward(5_000);
-        return banner.count();
+        return badge.count();
       },
       { timeout: 20_000 },
     )
