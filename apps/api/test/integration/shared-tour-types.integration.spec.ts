@@ -13,9 +13,9 @@ import { sql } from "kysely";
 import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
-import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
-import { SavedToursService } from "../../src/tours/saved-tours.service.js";
-import { SharedTourController } from "../../src/tours/shared-tour.controller.js";
+import { SavedToursRepository } from "../../src/saved-tours/saved-tours.repository.js";
+import { SavedToursService } from "../../src/saved-tours/saved-tours.service.js";
+import { SharedTourController } from "../../src/saved-tours/shared-tour.controller.js";
 import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,

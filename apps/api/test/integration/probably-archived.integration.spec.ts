@@ -23,8 +23,8 @@ import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
 import { GpxService } from "../../src/gpx/gpx.service.js";
 import { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
-import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
-import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import { SavedToursRepository } from "../../src/saved-tours/saved-tours.repository.js";
+import { SavedToursService } from "../../src/saved-tours/saved-tours.service.js";
 import { gpxReader, makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,

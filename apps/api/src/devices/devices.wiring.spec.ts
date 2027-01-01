@@ -12,7 +12,7 @@ import { DatabaseModule } from "../database/database.module.js";
 import { KYSELY } from "../database/database.tokens.js";
 import { CachesModule } from "../caches/caches.module.js";
 import { CachesRepository } from "../caches/caches.repository.js";
-import { SavedToursRepository } from "../tours/saved-tours.repository.js";
+import { SavedToursRepository } from "../saved-tours/saved-tours.repository.js";
 import { COURSE_SERVICE, type CourseService } from "./course-service.client.js";
 import { GarminModule } from "../garmin/garmin.module.js";
 import { GarminService } from "../garmin/garmin.service.js";

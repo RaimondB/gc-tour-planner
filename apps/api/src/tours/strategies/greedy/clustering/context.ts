@@ -6,7 +6,7 @@ import { Geo, Tours, type Routing } from "@gctp/shared";
 import type { CacheLanduseRepository } from "../../../../caches/cache-landuse.repository.js";
 import type { CachesRepository } from "../../../../caches/caches.repository.js";
 import type { CachesService } from "../../../../caches/caches.service.js";
-import type { SavedToursRepository } from "../../../saved-tours.repository.js";
+import type { SavedToursRepository } from "../../../../saved-tours/saved-tours.repository.js";
 import type { OsrmClient } from "../../../../routing/osrm.client.js";
 import type { OsrmVersionService } from "../../../../routing/osrm-version.service.js";
 import type { RoutingRepository } from "../../../../routing/routing.repository.js";

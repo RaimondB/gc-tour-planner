@@ -12,7 +12,7 @@ import { GarminService } from "../garmin/garmin.service.js";
 import type {
   SavedToursRepository,
   TourSummaryRow,
-} from "../tours/saved-tours.repository.js";
+} from "../saved-tours/saved-tours.repository.js";
 import type { CourseService } from "./course-service.client.js";
 import { DeviceApiController } from "./device-api.controller.js";
 import { DeviceAuthGuard } from "./device-auth.guard.js";

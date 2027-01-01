@@ -32,6 +32,7 @@ import { WalkingPrecomputeModule } from "./jobs/walking-precompute/walking-preco
 import { PrecomputeStateModule } from "./precompute-state/precompute-state.module.js";
 import { QueueModule } from "./queues/queue.module.js";
 import { RoutingModule } from "./routing/routing.module.js";
+import { SavedToursModule } from "./saved-tours/saved-tours.module.js";
 import { ToursModule } from "./tours/tours.module.js";
 
 @Module({
@@ -75,6 +76,7 @@ import { ToursModule } from "./tours/tours.module.js";
     PrivacyModule,
     RoutingModule,
     ToursModule,
+    SavedToursModule,
     ActivitiesModule,
     GarminModule,
     RegionRequestsModule,

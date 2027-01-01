@@ -13,7 +13,7 @@ import { Tours, type Caches, type Geo, type Routing } from "@gctp/shared";
 import { visitMinutesFor, type VisitTimeModel } from "@gctp/shared/tours";
 import { CachesService } from "../../../caches/caches.service.js";
 import { CachesRepository } from "../../../caches/caches.repository.js";
-import { SavedToursRepository } from "../../saved-tours.repository.js";
+import { SavedToursRepository } from "../../../saved-tours/saved-tours.repository.js";
 import { CacheLanduseRepository } from "../../../caches/cache-landuse.repository.js";
 import { RoutingService } from "../../../routing/routing.service.js";
 import { RoutingRepository } from "../../../routing/routing.repository.js";

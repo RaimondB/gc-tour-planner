@@ -5,8 +5,6 @@ import { DensityGridService } from "./density-grid.service.js";
 import { Module, type Provider } from "@nestjs/common";
 import { ConfigService } from "@nestjs/config";
 import { Tours } from "@gctp/shared";
-import { FreshnessModule } from "../freshness/freshness.module.js";
-import { DatabaseModule } from "../database/database.module.js";
 import { CachesModule } from "../caches/caches.module.js";
 import { CachesRepository } from "../caches/caches.repository.js";
 import { CachesService } from "../caches/caches.service.js";
@@ -37,10 +35,8 @@ import {
 import { GREEDY_PLANNER, SOLVER_PLANNER } from "./planner.tokens.js";
 import { ToursController } from "./tours.controller.js";
 import { ToursService } from "./tours.service.js";
-import { SavedToursController } from "./saved-tours.controller.js";
-import { SharedTourController } from "./shared-tour.controller.js";
-import { SavedToursService } from "./saved-tours.service.js";
-import { SavedToursRepository } from "./saved-tours.repository.js";
+import { SavedToursModule } from "../saved-tours/saved-tours.module.js";
+import { SavedToursRepository } from "../saved-tours/saved-tours.repository.js";
 
 /**
  * Both Pass-2 planners are always instantiated and exposed under their own
@@ -138,32 +134,24 @@ const tourPlannerProvider: Provider = {
 
 @Module({
   imports: [
-    DatabaseModule,
     CachesModule,
     RoutingModule,
     OsmModule,
     LanduseProfilesModule,
     AdventureLabModule,
-    FreshnessModule,
+    SavedToursModule,
   ],
-  controllers: [ToursController, SavedToursController, SharedTourController],
+  controllers: [ToursController],
   providers: [
     ToursService,
     DensityGridService,
-    SavedToursService,
-    SavedToursRepository,
     { provide: SOLVER_CLIENT, useClass: HttpSolverClient },
     { provide: COMPUTE_POOL, useClass: PiscinaComputePool },
     greedyPlannerProvider,
     solverPlannerProvider,
     tourPlannerProvider,
   ],
-  // The walk replan (ADR-0040) shares the compute pool + saved-tour lookup.
-  exports: [
-    Tours.TOUR_PLANNER,
-    ToursService,
-    COMPUTE_POOL,
-    SavedToursRepository,
-  ],
+  // The walk replan (ADR-0040) shares the compute pool.
+  exports: [Tours.TOUR_PLANNER, ToursService, COMPUTE_POOL],
 })
 export class ToursModule {}

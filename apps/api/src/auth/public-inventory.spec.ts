@@ -19,7 +19,7 @@ import { OsmController } from "../osm/osm.controller.js";
 import { ParkingFacilitiesController } from "../osm/parking-facilities.controller.js";
 import { RoutingController } from "../routing/routing.controller.js";
 import { ToursController } from "../tours/tours.controller.js";
-import { SharedTourController } from "../tours/shared-tour.controller.js";
+import { SharedTourController } from "../saved-tours/shared-tour.controller.js";
 import { LanduseProfilesController } from "../landuse-profiles/landuse-profiles.controller.js";
 import { AdminUploadsController } from "../admin/uploads/admin-uploads.controller.js";
 import { AdminPrecomputeController } from "../admin/precompute/admin-precompute.controller.js";
