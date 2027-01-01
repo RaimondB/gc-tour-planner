@@ -6,7 +6,7 @@ import { AuthModule } from "../auth/auth.module.js";
 import { CachesModule } from "../caches/caches.module.js";
 import { DatabaseModule } from "../database/database.module.js";
 import { GarminModule } from "../garmin/garmin.module.js";
-import { ToursModule } from "../tours/tours.module.js";
+import { SavedToursModule } from "../saved-tours/saved-tours.module.js";
 import { courseServiceProvider } from "./course-service.client.js";
 import { DeviceApiController } from "./device-api.controller.js";
 import { DeviceAuthGuard } from "./device-auth.guard.js";
@@ -21,7 +21,7 @@ import { DevicesRepository } from "./devices.repository.js";
   imports: [
     DatabaseModule,
     AuthModule,
-    ToursModule,
+    SavedToursModule,
     GarminModule,
     CachesModule,
   ],

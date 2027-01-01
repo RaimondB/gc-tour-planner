@@ -19,7 +19,12 @@ import { OsmController } from "../osm/osm.controller.js";
 import { ParkingFacilitiesController } from "../osm/parking-facilities.controller.js";
 import { RoutingController } from "../routing/routing.controller.js";
 import { ToursController } from "../tours/tours.controller.js";
-import { SharedTourController } from "../tours/shared-tour.controller.js";
+import { SavedToursController } from "../saved-tours/saved-tours.controller.js";
+import { SharedTourController } from "../saved-tours/shared-tour.controller.js";
+import { WalksController } from "../walks/walks.controller.js";
+import { RouteProfilesController } from "../route-profiles/route-profiles.controller.js";
+import { AdventureLabsController } from "../adventure-labs/adventure-labs.controller.js";
+import { AdminAdventureLabsController } from "../admin/adventure-labs/admin-adventure-labs.controller.js";
 import { LanduseProfilesController } from "../landuse-profiles/landuse-profiles.controller.js";
 import { AdminUploadsController } from "../admin/uploads/admin-uploads.controller.js";
 import { AdminPrecomputeController } from "../admin/precompute/admin-precompute.controller.js";
@@ -47,7 +52,12 @@ const CONTROLLERS: Ctor[] = [
   ParkingFacilitiesController,
   RoutingController,
   ToursController,
+  SavedToursController,
   SharedTourController,
+  WalksController,
+  RouteProfilesController,
+  AdventureLabsController,
+  AdminAdventureLabsController,
   LanduseProfilesController,
   AdminUploadsController,
   AdminPrecomputeController,

@@ -7,7 +7,7 @@ import { CachesRepository } from "../caches/caches.repository.js";
 import {
   SavedToursRepository,
   type TourSummaryRow,
-} from "../tours/saved-tours.repository.js";
+} from "../saved-tours/saved-tours.repository.js";
 import { cacheGpx, type DeviceGpxCache } from "./cache-gpx.js";
 import {
   buildCourse,

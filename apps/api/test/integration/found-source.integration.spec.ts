@@ -12,8 +12,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { UsersRepository } from "../../src/auth/users.repository.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { GpxRepository } from "../../src/gpx/gpx.repository.js";
-import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
-import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import { SavedToursRepository } from "../../src/saved-tours/saved-tours.repository.js";
+import { SavedToursService } from "../../src/saved-tours/saved-tours.service.js";
 import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,

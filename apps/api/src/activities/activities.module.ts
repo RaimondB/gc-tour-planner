@@ -7,7 +7,7 @@ import { FileReadingModule } from "../file-reading/file-reading.module.js";
 import { FreshnessModule } from "../freshness/freshness.module.js";
 import { OsmModule } from "../osm/osm.module.js";
 import { PrivacyModule } from "../privacy/privacy.module.js";
-import { ToursModule } from "../tours/tours.module.js";
+import { SavedToursModule } from "../saved-tours/saved-tours.module.js";
 import { ActivitiesController } from "./activities.controller.js";
 import { ActivitiesRepository } from "./activities.repository.js";
 import { ActivitiesService } from "./activities.service.js";
@@ -18,7 +18,7 @@ import { ActivitiesService } from "./activities.service.js";
     DatabaseModule,
     FileReadingModule,
     FreshnessModule,
-    ToursModule,
+    SavedToursModule,
     OsmModule,
     PrivacyModule,
   ],

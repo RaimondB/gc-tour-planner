@@ -29,8 +29,8 @@ import {
   ConsentPurgeRegistry,
   PrivacyService,
 } from "../../src/privacy/privacy.service.js";
-import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
-import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import { SavedToursRepository } from "../../src/saved-tours/saved-tours.repository.js";
+import { SavedToursService } from "../../src/saved-tours/saved-tours.service.js";
 import {
   type PostgresFixture,
   startPostgres,

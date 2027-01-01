@@ -6,6 +6,7 @@ import { CachesModule } from "../caches/caches.module.js";
 import { DatabaseModule } from "../database/database.module.js";
 import { LanduseProfilesModule } from "../landuse-profiles/landuse-profiles.module.js";
 import { RoutingModule } from "../routing/routing.module.js";
+import { SavedToursModule } from "../saved-tours/saved-tours.module.js";
 import { ToursModule } from "../tours/tours.module.js";
 import { WalksController } from "./walks.controller.js";
 import { WalksService } from "./walks.service.js";
@@ -17,6 +18,7 @@ import { WalksService } from "./walks.service.js";
     CachesModule,
     LanduseProfilesModule,
     RoutingModule,
+    SavedToursModule,
     ToursModule,
   ],
   controllers: [WalksController],

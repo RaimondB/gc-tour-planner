@@ -16,7 +16,7 @@ import {
   ConsentPurgeRegistry,
   PrivacyService,
 } from "../privacy/privacy.service.js";
-import { SavedToursRepository } from "../tours/saved-tours.repository.js";
+import { SavedToursRepository } from "../saved-tours/saved-tours.repository.js";
 import {
   type ActivityRow,
   ActivitiesRepository,

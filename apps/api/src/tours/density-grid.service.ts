@@ -7,7 +7,7 @@ import type { z } from "zod";
 import { UNITS, getHexagonAreaAvg } from "h3-js";
 import { CachesRepository } from "../caches/caches.repository.js";
 import { buildDensityGrid, densityFetchBbox } from "./density-grid.js";
-import { SavedToursRepository } from "./saved-tours.repository.js";
+import { SavedToursRepository } from "../saved-tours/saved-tours.repository.js";
 import { collapseAdventures } from "./strategies/greedy/collapse-adventures.js";
 
 /** Refuse a view that would hold more hexagons than this at the asked resolution. */

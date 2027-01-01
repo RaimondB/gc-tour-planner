@@ -18,7 +18,7 @@ import type {
 } from "../../src/routing/osrm.client.js";
 import { RoutingRepository } from "../../src/routing/routing.repository.js";
 import { RoutingService } from "../../src/routing/routing.service.js";
-import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
+import { SavedToursRepository } from "../../src/saved-tours/saved-tours.repository.js";
 import { WalksService } from "../../src/walks/walks.service.js";
 import {
   fakeComputePool,

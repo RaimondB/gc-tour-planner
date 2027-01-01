@@ -10,7 +10,7 @@ import { CacheLanduseRepository } from "../caches/cache-landuse.repository.js";
 import { LanduseProfilesRepository } from "../landuse-profiles/landuse-profiles.repository.js";
 import { RoutingService } from "../routing/routing.service.js";
 import { OSRM_CLIENT, type OsrmClient } from "../routing/osrm.client.js";
-import { SavedToursRepository } from "../tours/saved-tours.repository.js";
+import { SavedToursRepository } from "../saved-tours/saved-tours.repository.js";
 import {
   COMPUTE_POOL,
   type ComputePool,

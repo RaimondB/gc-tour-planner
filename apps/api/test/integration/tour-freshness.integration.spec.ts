@@ -12,8 +12,8 @@ import { UsersRepository } from "../../src/auth/users.repository.js";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { FreshnessRepository } from "../../src/freshness/freshness.repository.js";
 import type { GpxService } from "../../src/gpx/gpx.service.js";
-import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
-import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import { SavedToursRepository } from "../../src/saved-tours/saved-tours.repository.js";
+import { SavedToursService } from "../../src/saved-tours/saved-tours.service.js";
 import { makeGpxService, makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,

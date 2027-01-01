@@ -11,8 +11,8 @@ import { sql } from "kysely";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { CachesRepository } from "../../src/caches/caches.repository.js";
 import { DensityGridService } from "../../src/tours/density-grid.service.js";
-import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
-import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import { SavedToursRepository } from "../../src/saved-tours/saved-tours.repository.js";
+import { SavedToursService } from "../../src/saved-tours/saved-tours.service.js";
 import {
   type PostgresFixture,
   startPostgres,

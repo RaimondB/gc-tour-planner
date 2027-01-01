@@ -4,7 +4,7 @@
 import { Devices, type Tours } from "@gctp/shared";
 import { describe, expect, it } from "vitest";
 import type { CachesRepository } from "../caches/caches.repository.js";
-import type { SavedToursRepository } from "../tours/saved-tours.repository.js";
+import type { SavedToursRepository } from "../saved-tours/saved-tours.repository.js";
 import {
   haversine,
   type CourseRequest,

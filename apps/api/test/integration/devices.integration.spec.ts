@@ -32,8 +32,8 @@ import {
 } from "../../src/devices/device-pairing.service.js";
 import { DeviceToursService } from "../../src/devices/device-tours.service.js";
 import { DevicesRepository } from "../../src/devices/devices.repository.js";
-import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
-import { SavedToursService } from "../../src/tours/saved-tours.service.js";
+import { SavedToursRepository } from "../../src/saved-tours/saved-tours.repository.js";
+import { SavedToursService } from "../../src/saved-tours/saved-tours.service.js";
 import { makeUser } from "./integration-helpers.js";
 import {
   type PostgresFixture,
