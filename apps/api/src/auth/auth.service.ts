@@ -55,24 +55,39 @@ export class AuthService {
     };
   }
 
-  private async establish(user: AuthUser): Promise<EstablishedSession> {
+  /**
+   * A session for `row`'s account; every sign-in gets its session here. Null,
+   * and no session, unless the account exists and is `asProven`.
+   */
+  private async establish(
+    row: UserRow,
+    asProven: (now: UserRow) => boolean,
+  ): Promise<EstablishedSession | null> {
+    const user = this.toAuthUser(row);
     const { sessionId, csrf } = await this.sessions.create(user);
-    return { user, sessionId, csrf };
+    let now: UserRow | undefined;
+    try {
+      now = await this.users.findById(row.id);
+    } catch (err) {
+      // The first error is the one to report, also when this fails too.
+      await this.sessions.destroy(sessionId).catch(() => undefined);
+      throw err;
+    }
+    if (now && asProven(now)) return { user, sessionId, csrf };
+    await this.sessions.destroy(sessionId);
+    return null;
   }
 
-  /**
-   * A session for someone who proved `row`'s password. Null when that password
-   * was replaced or removed meanwhile: a first Google sign-in (FR-P5b) ends the
-   * sessions there are, so one created just after it is ended here.
-   */
-  private async establishByPassword(
+  /** For someone who proved `row`'s password: it must still be the password. */
+  private establishByPassword(
     row: UserRow,
   ): Promise<EstablishedSession | null> {
-    const established = await this.establish(this.toAuthUser(row));
-    const now = await this.users.findById(row.id);
-    if (now?.passwordHash === row.passwordHash) return established;
-    await this.sessions.destroy(established.sessionId);
-    return null;
+    return this.establish(row, (now) => now.passwordHash === row.passwordHash);
+  }
+
+  /** For someone who proved `row`'s address with Google, whatever the password. */
+  private establishByGoogle(row: UserRow): Promise<EstablishedSession | null> {
+    return this.establish(row, () => true);
   }
 
   /** Self-service registration (FR-P5). Duplicate email → 409. */
@@ -208,7 +223,10 @@ export class AuthService {
       (await this.createFromGoogle(profile));
     if (!row) throw new UnauthorizedException("Could not establish account");
     if (!row.emailConfirmed) await this.resetSignInMethods(row.id);
-    const established = await this.establish(this.toAuthUser(row));
+    const established = await this.establishByGoogle(row);
+    if (!established) {
+      throw new UnauthorizedException("Could not establish account");
+    }
     // Only now: an earlier attempt may have reset and then failed to sign in.
     return { ...established, tellReset: await this.notices.take(row.id) };
   }
