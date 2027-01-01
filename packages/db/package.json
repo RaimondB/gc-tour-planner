@@ -29,15 +29,15 @@
     "clean": "rm -rf dist .turbo"
   },
   "dependencies": {
-    "kysely": "0.29.2",
-    "pg": "8.13.1"
+    "kysely": "0.29.10",
+    "pg": "8.23.1"
   },
   "devDependencies": {
     "@gctp/config": "workspace:*",
-    "@types/node": "22.19.20",
-    "@types/pg": "8.11.10",
+    "@types/node": "22.20.8",
+    "@types/pg": "8.23.1",
     "eslint": "9.39.4",
-    "node-pg-migrate": "7.6.1",
+    "node-pg-migrate": "7.9.1",
     "typescript": "6.0.3"
   }
 }
