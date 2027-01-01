@@ -70,12 +70,15 @@ async function probe(ctrl: AbortController): Promise<Connectivity> {
  * until that check is done. While the app is hidden nothing is checked.
  *
  * `onBack` runs at the first good check after a failed one, also when the
- * status was never "offline".
+ * status was never "offline". `noAnswer` tells that a request of the user got
+ * no answer, which no check may have noticed: the next one follows as after a
+ * failed check, and `onBack` runs when it is good.
  */
 export function useConnectivity(onBack: () => void): {
   status: Connectivity;
   online: boolean;
   recheck: () => void;
+  noAnswer: () => void;
 } {
   const [status, setStatus] = useState<Connectivity>(() =>
     navigator.onLine ? "online" : "offline",
@@ -84,6 +87,8 @@ export function useConnectivity(onBack: () => void): {
   onBackRef.current = onBack;
   const recheckRef = useRef<() => void>(() => {});
   const recheck = useCallback(() => recheckRef.current(), []);
+  const noAnswerRef = useRef<() => void>(() => {});
+  const noAnswer = useCallback(() => noAnswerRef.current(), []);
 
   useEffect(() => {
     let running: AbortController | null = null;
@@ -134,6 +139,13 @@ export function useConnectivity(onBack: () => void): {
       void check();
     };
     recheckRef.current = hint;
+    noAnswerRef.current = () => {
+      missed = true;
+      // Counting already, or hidden: the next check comes by itself.
+      if (failures > 0 || document.visibilityState !== "visible") return;
+      stop();
+      timer = setTimeout(check, RETRY_MS);
+    };
 
     startAgain();
     window.addEventListener("online", startAgain);
@@ -147,5 +159,5 @@ export function useConnectivity(onBack: () => void): {
     };
   }, []);
 
-  return { status, online: status === "online", recheck };
+  return { status, online: status === "online", recheck, noAnswer };
 }

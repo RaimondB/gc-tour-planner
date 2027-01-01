@@ -16,6 +16,7 @@ import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { AuthUser, LoginInput, RegisterInput } from "@gctp/shared/auth";
 import * as api from "../../lib/api.js";
+import { withAnswerLimit } from "../../lib/answer-limit.js";
 import {
   accountEpoch,
   addDeletedNote,
@@ -381,10 +382,12 @@ export function AuthProvider({
     [settle],
   );
 
-  const logout = useCallback(async () => {
+  const logout = useCallback(() => {
+    // Asked again meanwhile, such as from a page opened again: one request.
+    if (signingOut.current) return signingOut.current;
     const signOut = async () => {
       try {
-        await api.logout();
+        await withAnswerLimit(api.logout);
       } catch (err) {
         // Another tab noticed the end of the session before the answer came.
         await queue.current;
@@ -392,12 +395,10 @@ export function AuthProvider({
       }
       await settle(null);
     };
-    signingOut.current = signOut();
-    try {
-      await signingOut.current;
-    } finally {
+    signingOut.current = signOut().finally(() => {
       signingOut.current = null;
-    }
+    });
+    return signingOut.current;
   }, [settle]);
 
   const sessionEnded = useCallback(async () => {

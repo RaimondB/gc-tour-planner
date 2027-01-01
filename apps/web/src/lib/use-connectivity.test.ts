@@ -289,6 +289,30 @@ describe("useConnectivity", () => {
     expect(onBack).toHaveBeenCalledTimes(1);
   });
 
+  it("a request without an answer counts as a drop, though no check saw it", async () => {
+    const { result, seen } = await open();
+    result.current.noAnswer();
+    await pass(4_900);
+    expect(onBack).not.toHaveBeenCalled();
+    await pass(100);
+    expect(checks).toHaveLength(2);
+    expect(onBack).toHaveBeenCalledTimes(1);
+    await pass(60_000);
+    expect(onBack).toHaveBeenCalledTimes(1);
+    expect(seen).toEqual(["online"]);
+  });
+
+  it("requests without an answer don't put off the checks that count", async () => {
+    const { result } = await open();
+    network = "fails";
+    await fire(window, "offline");
+    for (let i = 0; i < 5; i++) {
+      result.current.noAnswer();
+      await pass(2_000);
+    }
+    expect(result.current.status).toBe("offline");
+  });
+
   it("stops when the app closes", async () => {
     network = "hangs";
     const { unmount } = await open();

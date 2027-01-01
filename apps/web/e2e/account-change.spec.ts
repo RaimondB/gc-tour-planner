@@ -481,6 +481,66 @@ test("the same person keeps the settings, and offline the session and tours", as
   );
 });
 
+const NO_CONNECTION = "Sign-out failed. It needs a connection.";
+
+test("signing out without a connection says so and changes nothing (FR-P6)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await useAs(page, ANNA);
+  const message = page.getByRole("alert").filter({ hasText: NO_CONNECTION });
+  const tour = page.getByRole("heading", { name: "Planned loop" });
+
+  server.offline = true;
+  await signOut(page);
+  await expect(message).toBeVisible();
+  await expect(tour).toBeVisible();
+  await signOut(page);
+  await expect(message).toHaveCount(1);
+  expect(await offlineTours(page)).toEqual([offlineId(ANNA)]);
+
+  // Back so soon that the app may not have noticed the drop itself.
+  server.offline = false;
+  await expect(message).toBeHidden({ timeout: 15_000 });
+
+  server.offline = true;
+  await signOut(page);
+  await expect(message).toBeVisible();
+  await page.reload();
+  await expect(tour).toBeVisible({ timeout: 15_000 });
+  await expect(message).toBeHidden();
+
+  server.offline = false;
+  await signOut(page);
+  await expect(page).toHaveURL(/\/welcome$/);
+  expect(await offlineTours(page)).toEqual([]);
+});
+
+test("on a phone, a sign-out without an answer shows that it is busy, then gives up (FR-P6)", async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  await useAs(page, ANNA);
+  await page.setViewportSize({ width: 360, height: 740 });
+  const tapSignOut = async () => {
+    await page.getByRole("button", { name: "Menu", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Sign out" }).click();
+  };
+
+  server.signOutHangs = true;
+  await tapSignOut();
+  await expect(page.getByText("Signing out…")).toBeVisible();
+  const message = page.getByRole("alert").filter({ hasText: NO_CONNECTION });
+  await expect(message).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText("Signing out…")).toBeHidden();
+  await message.getByRole("button", { name: "Dismiss" }).click();
+  await expect(message).toBeHidden();
+
+  server.signOutHangs = false;
+  await tapSignOut();
+  await expect(page).toHaveURL(/\/welcome$/);
+});
+
 /** A find of an ended walk that the server doesn't have yet. */
 async function storeUnsentFind(page: Page, a: FakeAccount): Promise<void> {
   await page.evaluate(

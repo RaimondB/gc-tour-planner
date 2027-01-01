@@ -80,8 +80,9 @@ See [design/frontend.md](../design/frontend.md) and
     such a signal. Any answer, also an error of the server, ends the count. Only
     an app that starts while the device reports no network is offline at once.
   - **When it checks.** Every 20 seconds; every 5 seconds after a failed check
-    and while offline; and at once when the browser reports a change or the
-    map's background fails to load. Coming back to the app starts the count again,
+    and while offline; 5 seconds after a sign-out that got no answer (FR-P6);
+    and at once when the browser reports a change or the map's background fails
+    to load. Coming back to the app starts the count again,
     and what it said before stays until that check is done. Nothing is checked
     while the app is hidden.
   - **During the count** the buttons stay on. When the device reports no network, a

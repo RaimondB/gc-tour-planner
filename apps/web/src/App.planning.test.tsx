@@ -116,6 +116,7 @@ vi.mock("./features/shell/ConnectivityProvider.js", () => ({
   useOnline: () => online,
   useTimesBack: () => 0,
   useRecheckConnectivity: () => () => {},
+  useReportNoAnswer: () => () => {},
 }));
 vi.mock("./features/auth/AuthProvider.js", () => ({
   useAuth: () => ({
