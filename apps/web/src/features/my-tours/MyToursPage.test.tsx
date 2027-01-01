@@ -343,6 +343,29 @@ describe("MyToursPage", () => {
       expect(choice.textContent).toBe("Offline map (0)");
     });
 
+    it("the second tap of a double tap on Remove does nothing to the tour that moved there", async () => {
+      withMap = new Set(["tour-A", "tour-C"]);
+      listTours.mockResolvedValue(tours);
+      const { again } = renderPage();
+      fireEvent.click(
+        await screen.findByRole("button", { name: "Offline map (2)" }),
+      );
+      const now = vi.spyOn(performance, "now").mockReturnValue(10_000);
+      remove("A");
+      again();
+      const tap = (button: HTMLElement) =>
+        fireEvent.click(button, { detail: 1 });
+      now.mockReturnValue(10_400);
+      tap(openButton("C"));
+      tap(screen.getByRole("button", { name: "Remove offline map of C" }));
+      expect(openTour).not.toHaveBeenCalled();
+      expect(removeMap).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(10_600);
+      tap(openButton("C"));
+      expect(openTour).toHaveBeenCalledWith("tour-C");
+      now.mockRestore();
+    });
+
     it("offline the button goes, so the focus moves to Open of that tour", async () => {
       mockOnline = false;
       vi.spyOn(window, "confirm").mockReturnValueOnce(true);

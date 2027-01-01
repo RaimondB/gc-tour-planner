@@ -9,6 +9,7 @@ import {
   useRef,
   useState,
   type JSX,
+  type MouseEvent,
 } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -290,11 +291,20 @@ export function MyToursPage(): JSX.Element {
 
   const rows = useRef<HTMLUListElement>(null);
   const shownChoice = useRef<HTMLButtonElement>(null);
+  const rowTakenAwayAt = useRef(-Infinity);
+  /** The second tap of a double tap on Remove lands on the row that moved up. */
+  const ignoreSecondTap = (e: MouseEvent) => {
+    const byKeyboard = e.detail === 0;
+    if (byKeyboard || performance.now() - rowTakenAwayAt.current > 500) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   /**
    * The map of this tour is being removed. The keyboard focus stays in the list
    * when that takes away the row, or offline its only map button.
    */
   const keepFocus = (tour: SavedTourSummary) => {
+    if (show === "map") rowTakenAwayAt.current = performance.now();
     if (show !== "map" && online) return;
     const all = rows.current?.children;
     const i = sortedTours.indexOf(tour);
@@ -480,7 +490,11 @@ export function MyToursPage(): JSX.Element {
                     : "Every tour is done."}
             </p>
           )}
-          <ul className="tours-list" ref={rows}>
+          <ul
+            className="tours-list"
+            ref={rows}
+            onClickCapture={ignoreSecondTap}
+          >
             {sortedTours.map((tour) => (
               <TourRow
                 key={tour.id}

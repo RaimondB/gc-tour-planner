@@ -82,7 +82,7 @@ export const HIGHLIGHTS: readonly Highlight[] = [
     title: "No signal? Keep walking",
     text: "Save a tour’s map before you go. Mark caches as found on the way.",
     picture: "offline",
-    alt: "A tour on its saved map without a connection; found caches are faded.",
+    alt: "A tour on its offline map without a connection; found caches are faded.",
   },
 ];
 
