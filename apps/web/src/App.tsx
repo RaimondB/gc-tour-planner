@@ -213,6 +213,7 @@ import { haversineMeters } from "@gctp/shared/geo";
 import { analyticsEnabled } from "./lib/cloudflare-analytics.js";
 import { Logo } from "./features/shell/Logo.js";
 import { OfflineBadge, OfflineBanner } from "./features/shell/OfflineBadge.js";
+import { HeaderMessage } from "./features/shell/HeaderMessage.js";
 import { JourneyRail } from "./features/shell/JourneyRail.js";
 import { CommandPanel } from "./features/shell/CommandPanel.js";
 import { AboutDialog } from "./features/shell/AboutDialog.js";
@@ -220,6 +221,7 @@ import { usePwaInstall } from "./features/shell/PwaInstallProvider.js";
 import { AdminToolsPanel } from "./features/admin/AdminToolsPanel.js";
 import { JOURNEY_LABELS, type JourneyStep } from "./features/shell/journey.js";
 import { useAuth } from "./features/auth/AuthProvider.js";
+import { useSignOut } from "./features/auth/use-sign-out.js";
 
 /** Shared tooltip for online-only controls disabled while offline. */
 const OFFLINE_REASON = "Unavailable offline — reconnect to continue.";
@@ -228,14 +230,19 @@ const OFFLINE_REASON = "Unavailable offline — reconnect to continue.";
 const SHEET_SETTLE_MS = 150;
 
 export default function App(): JSX.Element {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+  const {
+    signOut,
+    busy: signingOut,
+    error: signOutError,
+    dismissError: dismissSignOutError,
+  } = useSignOut();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const onLogout = useCallback(async () => {
-    await logout();
     // An explicit sign-out lands on the public welcome page, not the login form.
-    void navigate({ to: "/welcome" });
-  }, [logout, navigate]);
+    if (await signOut()) void navigate({ to: "/welcome" });
+  }, [signOut, navigate]);
   // Planner settings = the chosen route profile + remembered quick tweaks
   // (ADR-0046); `params` / `planSettings` are derived from them.
   const plannerSettings = usePlannerSettings();
@@ -2610,17 +2617,11 @@ export default function App(): JSX.Element {
         <OfflineBanner />
 
         {openError && (
-          <div className="open-tour-error" role="alert">
-            <span>{openError}</span>
-            <button
-              type="button"
-              className="open-tour-error__dismiss"
-              onClick={dismissOpenError}
-              aria-label="Dismiss"
-            >
-              ✕
-            </button>
-          </div>
+          <HeaderMessage text={openError} onDismiss={dismissOpenError} />
+        )}
+        {signingOut && <HeaderMessage text="Signing out…" />}
+        {signOutError && (
+          <HeaderMessage text={signOutError} onDismiss={dismissSignOutError} />
         )}
       </div>
 

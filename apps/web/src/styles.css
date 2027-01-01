@@ -162,21 +162,34 @@ body,
   font-size: 0.8rem;
 }
 
-/* Surface shown when opening a saved tour fails (typically offline). */
-.open-tour-error {
+/* The bar under the header (HeaderMessage). */
+.header-message {
+  box-sizing: border-box;
+  /* As tall with the ✕ as without it, so the map doesn't jump. */
+  min-height: calc(var(--tap-min) + 1px);
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
   padding: 0.6rem 1rem;
-  background: #fef2f2;
-  border-bottom: 1px solid #fecaca;
-  color: #991b1b;
+  background: #f3f4f6;
+  border-bottom: 1px solid #d1d5db;
+  color: #1f2937;
   font-size: 0.875rem;
 }
 
-.open-tour-error__dismiss {
+.header-message--error {
+  background: #fef2f2;
+  border-bottom-color: #fecaca;
+  color: #991b1b;
+}
+
+.header-message__dismiss {
   flex-shrink: 0;
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  /* Tall enough to tap, without making the bar taller. */
+  margin: -0.6rem -0.75rem -0.6rem 0;
   background: none;
   border: none;
   color: inherit;

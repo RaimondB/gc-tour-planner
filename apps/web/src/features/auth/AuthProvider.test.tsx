@@ -200,6 +200,58 @@ describe("AuthProvider account changes", () => {
     expect(fake.stores.has("saved-tours")).toBe(true);
   });
 
+  it("a sign-out whose answer got lost works at the next try", async () => {
+    session = ANNA;
+    open();
+    await shows("authenticated User 1");
+    const others = globalThis.fetch;
+    let ended = false;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url !== "/api/auth/logout") return others(url, init);
+      if (ended)
+        return Response.json({ message: "no session" }, { status: 401 });
+      ended = true;
+      throw new TypeError("Failed to fetch");
+    });
+
+    await act(() => expect(auth.logout()).rejects.toThrow());
+    await shows("authenticated User 1");
+    await act(() => auth.logout());
+    await shows("unauthenticated");
+    expect(auth.sessionOver).toBeNull();
+  });
+
+  it("a second sign-out during the first asks the server once", async () => {
+    session = ANNA;
+    open();
+    await shows("authenticated User 1");
+    const others = globalThis.fetch;
+    let requests = 0;
+    let lose!: () => void;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url !== "/api/auth/logout") return others(url, init);
+      requests += 1;
+      await new Promise((_, reject) => {
+        lose = () => reject(new TypeError("Failed to fetch"));
+      });
+    });
+
+    await act(async () => {
+      const both = Promise.allSettled([auth.logout(), auth.logout()]);
+      lose();
+      expect((await both).map((r) => r.status)).toEqual([
+        "rejected",
+        "rejected",
+      ]);
+    });
+    expect(requests).toBe(1);
+
+    // The next one is a new try.
+    vi.stubGlobal("fetch", others);
+    await act(() => auth.logout());
+    await shows("unauthenticated");
+  });
+
   it("opens each account with its own settings: one, another, the first", async () => {
     session = ANNA;
     open();
