@@ -29,6 +29,7 @@ interface ConnectivityContextValue {
   online: boolean;
   timesBack: number;
   recheck: () => void;
+  noAnswer: () => void;
 }
 
 const ConnectivityContext = createContext<ConnectivityContextValue | null>(
@@ -42,13 +43,13 @@ export function ConnectivityProvider({
 }): JSX.Element {
   const queryClient = useQueryClient();
   const [timesBack, setTimesBack] = useState(0);
-  const { status, online, recheck } = useConnectivity(() => {
+  const { status, online, recheck, noAnswer } = useConnectivity(() => {
     setTimesBack((n) => n + 1);
     void reloadFailed(queryClient);
   });
   const value = useMemo<ConnectivityContextValue>(
-    () => ({ status, online, timesBack, recheck }),
-    [status, online, timesBack, recheck],
+    () => ({ status, online, timesBack, recheck, noAnswer }),
+    [status, online, timesBack, recheck, noAnswer],
   );
   return (
     <ConnectivityContext.Provider value={value}>
@@ -89,6 +90,14 @@ export function useTimesBack(): number {
  */
 export function useConnectivityStatus(): Connectivity {
   return useConnectivityContext().status;
+}
+
+/**
+ * Tell that a request of the user got no answer, so that `useTimesBack` goes up
+ * after it too, also when no check noticed the drop.
+ */
+export function useReportNoAnswer(): () => void {
+  return useConnectivityContext().noAnswer;
 }
 
 /** Force an immediate connectivity re-check (e.g. when basemap tiles fail). */

@@ -117,6 +117,8 @@ export class FakeServer {
   delayMs = 0;
   /** No answer at all, like a phone without a connection. */
   offline = false;
+  /** Sign-out requests stay without an answer, like a signal that just died. */
+  signOutHangs = false;
   /** Finds received, with the account that was signed in. */
   finds: { account: string | null; cacheId: number }[] = [];
 
@@ -133,6 +135,7 @@ export class FakeServer {
 
     if (path === "/privacy/status")
       return json({ policyVersion: "test", seenVersion: "test", consents: [] });
+    if (path === "/auth/logout" && this.signOutHangs) return;
     if (path === "/auth/logout" || path === "/privacy/delete-account") {
       this.session = null;
       return void route.fulfill({ status: 204, body: "" });

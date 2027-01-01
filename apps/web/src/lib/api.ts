@@ -835,9 +835,9 @@ export async function login(input: LoginInput): Promise<AuthUser> {
  * Logout; clears the cookies and deletes the Valkey session server-side. A 401
  * means that the session was over already, which is as good.
  */
-export async function logout(): Promise<void> {
+export async function logout(signal?: AbortSignal): Promise<void> {
   try {
-    await request<void>("/auth/logout", { method: "POST" });
+    await request<void>("/auth/logout", { method: "POST", signal });
   } catch (err) {
     if (!(err instanceof ApiError && err.status === 401)) throw err;
   }
