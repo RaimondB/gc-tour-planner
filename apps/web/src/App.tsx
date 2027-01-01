@@ -20,17 +20,12 @@ import {
   tourNeedsUpdate,
   type ClusterCandidate,
   type PlanResult,
-  type SavedTourDetail,
-  type SavedTourSummary,
 } from "@gctp/shared/tours";
 import {
-  ApiError,
   augmentClusterLabs,
   listCaches,
   listCachesByIds,
-  saveTour,
   serverUnavailable,
-  updateTour,
 } from "./lib/api.js";
 import { planToGpxRoute, planToGpxTrack } from "./lib/gpx-export.js";
 import {
@@ -42,7 +37,12 @@ import {
   TourCacheNotice,
   TourFindStatus,
 } from "./features/tours/TourCacheNotice.js";
-import { storeTourImage } from "./features/tours/tour-image.js";
+import {
+  SaveFailedMessage,
+  SaveTourButtons,
+} from "./features/save-tour/SaveTourButtons.js";
+import { useMissingImage } from "./features/save-tour/use-missing-image.js";
+import { useSaveTour } from "./features/save-tour/use-save-tour.js";
 import { SavedMapControl } from "./features/saved-map/SavedMapControl.js";
 import { SavedMapLayer } from "./features/saved-map/SavedMapLayer.js";
 import { unavailableById } from "./features/tours/unavailable-caches.js";
@@ -64,7 +64,7 @@ import {
 } from "./features/planning/drawn-area.js";
 import { downloadGpx } from "./lib/gpx-download.js";
 import { CACHES_KEY, cachesChanged } from "./lib/refresh.js";
-import { suggestTourName, tourFilename } from "./lib/tour-filename.js";
+import { tourFilename } from "./lib/tour-filename.js";
 import { formatMinutes, walkingMinutes } from "./lib/duration.js";
 import {
   useOnline,
@@ -201,7 +201,6 @@ import {
   Menu,
   Navigation,
   Route,
-  Save,
   Wrench,
   Footprints,
   Lasso,
@@ -212,6 +211,7 @@ import { fetchAdventureLabCoverage } from "./lib/api.js";
 import { haversineMeters } from "@gctp/shared/geo";
 import { analyticsEnabled } from "./lib/cloudflare-analytics.js";
 import { Logo } from "./features/shell/Logo.js";
+import { OFFLINE_REASON } from "./features/shell/offline-reason.js";
 import { OfflineBadge, OfflineBanner } from "./features/shell/OfflineBadge.js";
 import { HeaderMessage } from "./features/shell/HeaderMessage.js";
 import { JourneyRail } from "./features/shell/JourneyRail.js";
@@ -222,9 +222,6 @@ import { AdminToolsPanel } from "./features/admin/AdminToolsPanel.js";
 import { JOURNEY_LABELS, type JourneyStep } from "./features/shell/journey.js";
 import { useAuth } from "./features/auth/AuthProvider.js";
 import { useSignOut } from "./features/auth/use-sign-out.js";
-
-/** Shared tooltip for online-only controls disabled while offline. */
-const OFFLINE_REASON = "Unavailable offline — reconnect to continue.";
 
 /** How long a phone's bottom sheet gets to settle before a step change frames the map. */
 const SHEET_SETTLE_MS = 150;
@@ -287,11 +284,6 @@ export default function App(): JSX.Element {
     plan,
     planning,
     planError,
-    saving,
-    setSaving,
-    saveFailed,
-    setFailedSave,
-    savedAsNew,
     openTour,
     timesOpened,
     opening,
@@ -327,7 +319,6 @@ export default function App(): JSX.Element {
     detail: openedDetail,
     planResult: openedPlan,
     tourCaches,
-    markPreviewCaptured,
   } = useTourSession();
   // Never both: an opened tour hides the unsaved plan.
   const planResult = unsavedPlan ?? openedPlan;
@@ -546,163 +537,22 @@ export default function App(): JSX.Element {
     },
   });
 
-  // ── Save tour (M6-γ FR-P1, M6 FR-P2.4) ───────────────────────────────
-  // A single awaited sequence shared by create / overwrite / copy so the save
-  // is deterministic: the tour is persisted, its preview captured + uploaded,
-  // and the My Tours cache reconciled — all BEFORE we navigate. No fire-and-
-  // forget preview race, and the list row + thumbnail are present on arrival.
-  const [justSaved, setJustSaved] = useState(false);
-  useEffect(() => {
-    if (!justSaved) return;
-    const t = window.setTimeout(() => setJustSaved(false), 2500);
-    return () => window.clearTimeout(t);
-  }, [justSaved]);
-
-  const summaryOf = (
-    detail: SavedTourDetail,
-    hasPreview: boolean,
-  ): SavedTourSummary => ({
-    id: detail.id,
-    name: detail.name,
-    totalMeters: detail.totalMeters,
-    totalSeconds: detail.totalSeconds,
-    cacheCount: detail.cacheCount,
-    isShared: detail.isShared,
-    hasPreview,
-    startPoint: detail.startPoint,
-    origin: detail.origin,
-    walkCount: detail.walkCount,
-    walkedDays: detail.walkedDays,
-    lastWalkedAt: detail.lastWalkedAt,
-    unavailableCaches: detail.unavailableCaches,
-    foundCount: detail.foundCount,
-    stillToFind: detail.stillToFind,
-    createdAt: detail.createdAt,
-  });
-
-  /** The saved tour's id, or null when it wasn't saved. */
-  const persistTour = useCallback(
-    async (
-      target: { id: string; name: string } | null,
-      name: string,
-    ): Promise<string | null> => {
-      if (!planResult) return null;
-      // Bake the user's per-leg edits (alt/via picks) into what gets stored so a
-      // reopened tour re-renders them (FR-P2.4 / FR-E2..E5).
-      const plan = applyLegEdits(planResult, legPicks);
-      setJustSaved(false);
-      setFailedSave(null);
-      setSaving("saving");
-      try {
-        const detail = target
-          ? await updateTour(target.id, { name, plan })
-          : await saveTour({ name, plan });
-
-        // Capture + upload the preview while the map is still mounted (FR-W4).
-        // Best-effort: a failed/blocked capture must not fail the save.
-        setSaving("preview");
-        const map = mapRef.current;
-        const hasPreview =
-          (map !== null &&
-            (await storeTourImage(map, detail, () => shownRouteRef.current))) ||
-          detail.hasPreview;
-
-        // Make My Tours deterministic: optimistically upsert the summary +
-        // cache the detail, then await the reconcile so the list is correct the
-        // instant the user lands on it (no missing-row flicker, no late thumb).
-        const summary = summaryOf(detail, hasPreview);
-        queryClient.setQueryData<SavedTourSummary[]>(["tours"], (old) => [
-          summary,
-          ...(old ?? []).filter((t) => t.id !== detail.id),
-        ]);
-        queryClient.setQueryData(["tour", detail.id], {
-          ...detail,
-          hasPreview,
-        });
-        await queryClient.invalidateQueries({ queryKey: ["tours"] });
-        // Refresh the planner-map footprints layer with the new/edited loop.
-        await queryClient.invalidateQueries({ queryKey: ["tour-footprints"] });
-        if (target) {
-          await queryClient.invalidateQueries({
-            queryKey: ["tour", target.id],
-          });
-        }
-        // The stored plan carries the baked edits, so the new signature's edit
-        // keys are redundant — drop them so a reopen renders cleanly.
-        prunePlanEditKeys(planSignature(plan));
-        return detail.id;
-      } catch (err) {
-        const gone =
-          target !== null && err instanceof ApiError && err.status === 404;
-        setFailedSave({ plan: planResult, reason: gone ? "gone" : "other" });
-        return null;
-      } finally {
-        setSaving(null);
-      }
-    },
-    [planResult, legPicks, queryClient, setSaving, setFailedSave],
-  );
-
-  // Save as a brand-new tour (POST) — first save, or an explicit copy.
-  const onSaveNew = useCallback(async () => {
-    if (!planResult || saving || !online) return;
-    // Pre-fill an editable suggestion: "<name> (copy)" for a copy, else a
-    // recognisable place·distance·caches default the user can accept or tweak.
-    const suggested = editingTour
-      ? `${editingTour.name} (copy)`
-      : suggestTourName(planResult);
-    const name = window.prompt("Name this tour", suggested)?.trim();
-    if (!name) return;
-    const id = await persistTour(null, name);
-    if (id === null) return;
-    savedAsNew(planResult, id);
-    void navigate({ to: "/tours" });
-  }, [
+  // ── Saving a tour, and its small image ───────────────────────────────
+  // Here and not with the buttons, which go away with the Tour step.
+  const readMap = useCallback(() => mapRef.current, []);
+  const readShownRoute = useCallback(() => shownRouteRef.current, []);
+  const tourSaving = useSaveTour({
     planResult,
-    saving,
-    online,
-    editingTour,
-    persistTour,
-    savedAsNew,
-    navigate,
-  ]);
-
-  // Overwrite the tour being edited (PUT), keeping its name. Stays on the tour
-  // view with a transient "Saved ✓" — the user is mid-edit, not done browsing.
-  const onSaveChanges = useCallback(async () => {
-    if (!planResult || saving || !online || !editingTour) return;
-    if ((await persistTour(editingTour, editingTour.name)) !== null)
-      setJustSaved(true);
-  }, [planResult, saving, online, editingTour, persistTour]);
+    legPicks,
+    readMap,
+    readShownRoute,
+  });
 
   // ── Opened saved tour (M6-γ, FR-P2.2 / FR-W3) ────────────────────────
   // Opening, resuming, switching and the offline-durable data all live in
   // `TourSessionProvider`; what opening does to the unsaved tour and the step
   // is in `PlanningSessionProvider`.
-
-  // Backfill a missing snapshot for a freshly opened tour (saved before FR-W4 or
-  // whose capture failed). Online only — offline has no fresh tiles. Once per
-  // opening; updates the session's cached `hasPreview`.
-  const withoutPreview =
-    openedDetail && !openedDetail.hasPreview && online ? openedDetail : null;
-  const withoutPreviewId = withoutPreview?.id;
-  const withoutPreviewPlan = withoutPreview?.plan;
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!withoutPreviewId || !withoutPreviewPlan || !map) return;
-    let current = true;
-    void storeTourImage(
-      map,
-      { id: withoutPreviewId, plan: withoutPreviewPlan },
-      () => (current ? shownRouteRef.current : null),
-      { awaitNextIdle: true },
-    ).then((stored) => {
-      if (stored) markPreviewCaptured(withoutPreviewId);
-    });
-    return () => {
-      current = false;
-    };
-  }, [withoutPreviewId, withoutPreviewPlan, markPreviewCaptured]);
+  useMissingImage(readMap, readShownRoute);
 
   // A fresh search (center/radius change) is a new exploration → leave the
   // opened tour. Compared by VALUE against the last search seen, starting from
@@ -2137,71 +1987,9 @@ export default function App(): JSX.Element {
             />
           )}
 
-          {saveFailed && (
-            <p className="error" role="alert">
-              {saveFailed === "gone"
-                ? "This tour no longer exists. Save it as a copy."
-                : "Not saved. Check your connection and try again."}
-            </p>
-          )}
+          <SaveFailedMessage />
           <div className="gpx-quick">
-            {editingTour ? (
-              <>
-                <button
-                  type="button"
-                  className="primary"
-                  onClick={onSaveChanges}
-                  disabled={!!saving || !online}
-                  title={
-                    !online
-                      ? OFFLINE_REASON
-                      : `Overwrite “${editingTour.name}” with your edits.`
-                  }
-                >
-                  {saving === "saving" ? (
-                    "Saving…"
-                  ) : saving === "preview" ? (
-                    "Capturing preview…"
-                  ) : justSaved ? (
-                    "Saved ✓"
-                  ) : (
-                    <>
-                      <Save size={16} aria-hidden="true" /> Save changes
-                    </>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  onClick={onSaveNew}
-                  disabled={!!saving || !online}
-                  title="Save these edits as a separate new tour, keeping the original."
-                >
-                  Save as a copy
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="primary"
-                onClick={onSaveNew}
-                disabled={!!saving || !online}
-                title={
-                  !online
-                    ? OFFLINE_REASON
-                    : "Save this tour to My Tours so you can re-open it later."
-                }
-              >
-                {saving === "saving" ? (
-                  "Saving…"
-                ) : saving === "preview" ? (
-                  "Capturing preview…"
-                ) : (
-                  <>
-                    <Save size={16} aria-hidden="true" /> Save tour
-                  </>
-                )}
-              </button>
-            )}
+            <SaveTourButtons {...tourSaving} />
             <button
               type="button"
               onClick={() => saveGpx("track")}

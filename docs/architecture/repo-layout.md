@@ -17,7 +17,7 @@
 │       ├── src/
 │       │   ├── features/      # one folder per module
 │       │   │   ├── account/, my-tours/, shared-tour/, landing/, privacy/   # pages
-│       │   │   ├── search/, planning/, tours/, map/, location/   # find, plan, show
+│       │   │   ├── search/, planning/, save-tour/, tours/, map/, location/   # find, plan, save, show
 │       │   │   ├── caches/        # a cache's attributes, as icons and chips
 │       │   │   ├── walk/, activities/, devices/   # walk it, look back, on a device
 │       │   │   ├── upload/, data/ # import caches, how old the data is
