@@ -45,6 +45,13 @@ import { DeviceToursService } from "../../src/devices/device-tours.service.js";
 import { DevicesController } from "../../src/devices/devices.controller.js";
 import { DevicesRepository } from "../../src/devices/devices.repository.js";
 import { GarminService } from "../../src/garmin/garmin.service.js";
+import type { GpxStorageService } from "../../src/gpx/gpx-storage.service.js";
+import type { PrivacyConfig } from "../../src/privacy/privacy.config.js";
+import { PrivacyRepository } from "../../src/privacy/privacy.repository.js";
+import {
+  ConsentPurgeRegistry,
+  PrivacyService,
+} from "../../src/privacy/privacy.service.js";
 import { SavedToursRepository } from "../../src/tours/saved-tours.repository.js";
 import { SavedToursService } from "../../src/tours/saved-tours.service.js";
 import {
@@ -579,6 +586,70 @@ describe("first Google sign-in (PostGIS + Valkey via Testcontainers)", () => {
     expect(late.status).toBe(409);
     expect(late.body.message).toBe("Email already registered");
     expect(await sessionCount((await user(email)).id)).toBe(1);
+  });
+
+  function withoutAccount(): Promise<string> {
+    const privacy = new PrivacyService(
+      new PrivacyRepository(pg.db),
+      new ConsentPurgeRegistry(),
+      app.get(UsersRepository),
+      app.get(PasswordService),
+      sessions,
+      app.get(ResetNoticeService),
+      {} as GpxStorageService, // the account has no uploads
+      { backupRetentionDays: 90 } as PrivacyConfig,
+    );
+    const create = sessions.create.bind(sessions);
+    return new Promise((resolve) => {
+      vi.spyOn(sessions, "create").mockImplementationOnce(async (u) => {
+        const deleted = privacy
+          .deleteAccount(u.id, { email: u.email, password: PASSWORD })
+          .then(() => u.id);
+        resolve(deleted); // a failure reaches the test too
+        await deleted;
+        return create(u);
+      });
+    });
+  }
+
+  it("a password login needs an account that exists", async () => {
+    const email = newEmail();
+    await register(email);
+    const deleted = withoutAccount();
+
+    const late = await passwordLogin(email);
+
+    expect(await sessionCount(await deleted)).toBe(0);
+    expect(late.status).toBe(401);
+    expect(late.body.message).toBe("Invalid credentials");
+  });
+
+  it("a registration needs an account that exists", async () => {
+    const email = newEmail();
+    const deleted = withoutAccount();
+
+    const late = await registerRequest(email);
+
+    expect(await sessionCount(await deleted)).toBe(0);
+    expect(late.status).toBe(409);
+    await register(email); // the address is free again
+  });
+
+  it("a Google sign-in needs an account that exists", async () => {
+    const email = newEmail();
+    const before = loginFrom(await google(email).expect(302));
+    const deleted = withoutAccount();
+
+    const late = await google(email);
+
+    const id = await deleted;
+    expect(await sessionCount(id)).toBe(0);
+    expectNotCompleted(late);
+    expect(await signedIn(before)).toBe(false);
+    // The next one starts a new account.
+    const next = loginFrom(await google(email).expect(302));
+    expect(await signedIn(next)).toBe(true);
+    expect((await user(email)).id).not.toBe(id);
   });
 
   it("a password change running at the same moment doesn't survive", async () => {

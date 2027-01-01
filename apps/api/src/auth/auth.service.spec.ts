@@ -275,6 +275,10 @@ describe("AuthService", () => {
       name: "Jane G",
     };
 
+    beforeEach(() => {
+      users.findById.mockResolvedValue({ ...USER, emailConfirmed: true });
+    });
+
     it("signs in to a confirmed account and resets nothing", async () => {
       users.findByEmail.mockResolvedValue({ ...USER, emailConfirmed: true });
       const result = await service.oauthLogin(verified);
@@ -339,6 +343,45 @@ describe("AuthService", () => {
       );
       expect(sessions.create).not.toHaveBeenCalled();
       expect(notices.forget).toHaveBeenCalledWith("u1");
+    });
+
+    it.each([
+      ["", () => Promise.resolve()],
+      [
+        ", also when the session can't be removed",
+        () => Promise.reject(new Error("valkey went away")),
+      ],
+    ])(
+      "gives no session and reports the error when the account can't be read%s",
+      async (_, destroy) => {
+        users.findByEmail.mockResolvedValue({ ...USER, emailConfirmed: true });
+        users.findById.mockRejectedValue(new Error("database went away"));
+        sessions.destroy.mockImplementation(destroy);
+        await expect(service.oauthLogin(verified)).rejects.toThrow(
+          "database went away",
+        );
+        expect(sessions.destroy).toHaveBeenCalledWith("sid");
+      },
+    );
+
+    it("signs in only to an account that exists", async () => {
+      users.findByEmail.mockResolvedValue({ ...USER, emailConfirmed: true });
+      users.findById.mockResolvedValue(undefined);
+      await expect(service.oauthLogin(verified)).rejects.toBeInstanceOf(
+        UnauthorizedException,
+      );
+      expect(sessions.destroy).toHaveBeenCalledWith("sid");
+    });
+
+    it("keeps the new session when the password changed meanwhile", async () => {
+      users.findByEmail.mockResolvedValue({ ...USER, emailConfirmed: true });
+      users.findById.mockResolvedValue({
+        ...USER,
+        passwordHash: "$argon2id$new",
+        emailConfirmed: true,
+      });
+      expect((await service.oauthLogin(verified)).sessionId).toBe("sid");
+      expect(sessions.destroy).not.toHaveBeenCalled();
     });
 
     it("creates an OAuth-only user when none exists", async () => {
