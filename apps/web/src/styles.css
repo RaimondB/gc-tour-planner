@@ -3172,6 +3172,35 @@ p.error,
   font-size: 0.85rem;
   color: #0e7490;
 }
+/* The tour's offline map: a quiet line, its button large enough to tap. */
+.tours-list__map {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-3);
+  min-height: var(--tap-min);
+  font-size: 0.85rem;
+  color: var(--color-text);
+}
+.tours-list__map svg {
+  margin-right: 0.3rem;
+  vertical-align: -2px;
+}
+.tours-list__map > [role="status"]:empty {
+  display: none;
+}
+.tours-list__map-action {
+  min-width: var(--tap-min);
+  min-height: var(--tap-min);
+  padding: 0;
+  border: none;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  text-decoration: underline;
+  cursor: pointer;
+}
 .tours-list__actions {
   display: flex;
   align-items: center;
@@ -4074,6 +4103,7 @@ button.danger:hover:not(:disabled) {
 /* ── My Tours: proximity sort + distance badge ───────────────────────────── */
 .tours-sort {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.4rem;
   margin: 0 0 0.75rem;
@@ -4091,6 +4121,7 @@ button.danger:hover:not(:disabled) {
   border-radius: 999px;
   background: #ffffff;
   font-size: 0.85rem;
+  white-space: nowrap;
   cursor: pointer;
 }
 .tours-sort__btn--on {

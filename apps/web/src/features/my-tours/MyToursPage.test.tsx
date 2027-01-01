@@ -74,6 +74,14 @@ vi.mock("../location/LocationProvider.js", () => ({
   useLocation: () => mockLocation,
 }));
 
+// The tours with a map on this device; the saving has its own tests.
+let withMap: Set<string> | undefined;
+const removeMap = vi.fn();
+vi.mock("../saved-map/SavedMapProvider.js", () => ({
+  useToursWithMap: () => withMap,
+  useMapSaving: () => ({ state: undefined, remove: removeMap }),
+}));
+
 const TOUR = {
   id: "11111111-1111-1111-1111-111111111111",
   name: "Forest loop",
@@ -123,6 +131,7 @@ function renderPage() {
 }
 
 beforeEach(() => {
+  withMap = new Set();
   listTours.mockResolvedValue([TOUR]);
   fetchWalkOutings.mockResolvedValue([]);
   getTour.mockResolvedValue({ id: TOUR.id });
@@ -269,6 +278,75 @@ describe("MyToursPage", () => {
     expect(screen.queryByText("Forest loop")).toBeNull();
   });
 
+  describe("tours with an offline map", () => {
+    const tours = ["A", "B", "C"].map((name) => ({
+      ...TOUR,
+      id: `tour-${name}`,
+      name,
+    }));
+    const names = () =>
+      [...document.querySelectorAll(".tours-list__name")].map(
+        (n) => n.textContent,
+      );
+    const remove = (name: string) => {
+      const button = screen.getByRole("button", {
+        name: `Remove offline map of ${name}`,
+      });
+      button.focus();
+      fireEvent.click(button);
+      withMap = new Set([...withMap!].filter((id) => id !== `tour-${name}`));
+    };
+    const openButton = (name: string) =>
+      within(screen.getByText(name).closest("li")!).getByRole("button", {
+        name: "Open",
+      });
+
+    it("Show has the choice once a tour in the list has a map", async () => {
+      // Another account's tour, or one that is gone, doesn't count.
+      withMap = new Set(["elsewhere"]);
+      listTours.mockResolvedValue(tours);
+      const { again } = renderPage();
+      await screen.findByText("A");
+      expect(screen.queryByRole("button", { name: /^Offline map/ })).toBeNull();
+      withMap = new Set(["elsewhere", "tour-A", "tour-C"]);
+      again();
+      fireEvent.click(screen.getByRole("button", { name: "Offline map (2)" }));
+      expect(names()).toEqual(["A", "C"]);
+    });
+
+    it("removing one takes its row away, and the focus stays in the list", async () => {
+      withMap = new Set(["tour-A", "tour-C"]);
+      listTours.mockResolvedValue(tours);
+      const { again } = renderPage();
+      const choice = await screen.findByRole("button", {
+        name: "Offline map (2)",
+      });
+      fireEvent.click(choice);
+      remove("A");
+      again();
+      expect(names()).toEqual(["C"]);
+      expect(document.activeElement).toBe(openButton("C"));
+      remove("C");
+      again();
+      expect(screen.getByText("No tour has an offline map.")).toBeTruthy();
+      expect(document.activeElement).toBe(choice);
+      expect(choice.textContent).toBe("Offline map (0)");
+    });
+
+    it("offline the button goes, so the focus moves to Open of that tour", async () => {
+      mockOnline = false;
+      vi.spyOn(window, "confirm").mockReturnValueOnce(true);
+      withMap = new Set(["tour-B"]);
+      listTours.mockResolvedValue(tours);
+      const { again } = renderPage();
+      await screen.findByText("B");
+      remove("B");
+      again();
+      expect(names()).toEqual(["A", "B", "C"]);
+      expect(document.activeElement).toBe(openButton("B"));
+    });
+  });
+
   it("starts from the filter in the URL", async () => {
     mockSearch = { walked: "yes" };
     listTours.mockResolvedValue([{ ...TOUR, walkCount: 0 }]);
@@ -316,17 +394,11 @@ describe("MyToursPage", () => {
     afterEach(() => vi.restoreAllMocks());
 
     it.each([
-      ["Delete Forest loop", "Couldn’t delete this tour. Try again."],
-      ["Rename Forest loop", "Couldn’t rename this tour. Try again."],
-      ["Share Forest loop", "Couldn’t share this tour. Try again."],
-      [
-        "Copy share link for Shared loop",
-        "Couldn’t share this tour. Try again.",
-      ],
-      [
-        "Stop sharing Shared loop",
-        "Couldn’t stop sharing this tour. Try again.",
-      ],
+      ["Delete Forest loop", "Delete failed. Retry."],
+      ["Rename Forest loop", "Rename failed. Retry."],
+      ["Share Forest loop", "Share failed. Retry."],
+      ["Copy share link for Shared loop", "Share failed. Retry."],
+      ["Stop sharing Shared loop", "Stop sharing failed. Retry."],
     ])("%s", async (button, message) => {
       change.mockRejectedValue(new TypeError("no connection"));
       renderPage();
@@ -356,9 +428,9 @@ describe("MyToursPage", () => {
       ["Share Forest loop", "missing_cache", MISSING],
       ["Copy share link for Shared loop", "missing_cache", MISSING],
       // A refusal this version doesn't know.
-      ["Share Forest loop", "else", "Couldn’t share this tour. Try again."],
+      ["Share Forest loop", "else", "Share failed. Retry."],
     ])(
-      "%s, refused with %s: says why, without Try again",
+      "%s, refused with %s: says why, without Retry",
       async (button, code, message) => {
         change.mockRejectedValue(
           new ApiError(409, "/tours/x/share", JSON.stringify({ code })),
@@ -416,7 +488,9 @@ describe("MyToursPage", () => {
         expect(screen.queryByRole("alert")).toBeNull();
         await act(() => vi.advanceTimersByTimeAsync(2_000));
         expect(limit!.aborted).toBe(true);
-        expect(screen.getByRole("alert").textContent).toMatch(/^Couldn’t/);
+        expect(screen.getByRole("alert").textContent).toMatch(
+          /failed\. Retry\.$/,
+        );
       } finally {
         vi.useRealTimers();
       }
@@ -484,17 +558,17 @@ describe("MyToursPage", () => {
       });
       fireEvent.click(rename);
       await cardOf("Forest loop").findByRole("alert");
-      expect(screen.queryByText(/Couldn’t load your tours/)).toBeNull();
+      expect(screen.queryByText(/Loading your tours failed/)).toBeNull();
       // The next try starts: its message is gone, the list is still old.
       change.mockReturnValue(new Promise(() => {}));
       fireEvent.click(rename);
       expect(
-        await screen.findByText("Couldn’t load your tours. Try again."),
+        await screen.findByText("Loading your tours failed. Retry."),
       ).toBeTruthy();
       expect(screen.getByText("Forest loop")).toBeTruthy();
     });
 
-    it("offline it doesn't say to try again: the buttons are off", async () => {
+    it("offline it doesn't say Retry: the buttons are off", async () => {
       change.mockRejectedValue(new TypeError("no connection"));
       const { again } = renderPage();
       fireEvent.click(
@@ -503,9 +577,7 @@ describe("MyToursPage", () => {
       await screen.findByRole("alert");
       mockOnline = false;
       again();
-      expect(screen.getByRole("alert").textContent).toBe(
-        "Couldn’t share this tour.",
-      );
+      expect(screen.getByRole("alert").textContent).toBe("Share failed.");
     });
 
     it.each(["Delete Forest loop", "Share Forest loop"])(

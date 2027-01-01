@@ -632,8 +632,11 @@ export async function listTourFootprints(): Promise<SavedTourFootprint[]> {
 }
 
 /** Open one saved tour in full detail so it re-renders without replanning (FR-P2.2). */
-export async function getTour(id: string): Promise<SavedTourDetail> {
-  const raw = await request<unknown>(`/tours/${id}`);
+export async function getTour(
+  id: string,
+  signal?: AbortSignal,
+): Promise<SavedTourDetail> {
+  const raw = await request<unknown>(`/tours/${id}`, { signal });
   return SavedTourDetail.parse(raw);
 }
 

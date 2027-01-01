@@ -52,6 +52,9 @@ import { useLocation } from "../location/LocationProvider.js";
 import { usePlanningSession } from "../planning/PlanningSessionProvider.js";
 import { ImportWalkDialog } from "../activities/ImportWalkDialog.js";
 import { outingLine } from "../activities/walk-format.js";
+import { OFFLINE_MAP } from "../saved-map/map-texts.js";
+import { useToursWithMap } from "../saved-map/SavedMapProvider.js";
+import { TourMapLine } from "../saved-map/TourMapLine.js";
 import {
   deadCachesLabel,
   disabledCachesLabel,
@@ -115,7 +118,7 @@ export interface ToursSearch {
   walked?: "yes" | "no";
   update?: 1;
 }
-type WalkedFilter = "all" | "yes" | "no" | "update";
+type WalkedFilter = "all" | "yes" | "no" | "update" | "map";
 
 export function MyToursPage(): JSX.Element {
   const navigate = useNavigate();
@@ -134,11 +137,11 @@ export function MyToursPage(): JSX.Element {
     void navigate({
       to: "/tours",
       search:
-        next === "all"
-          ? {}
-          : next === "update"
-            ? { update: 1 }
-            : { walked: next },
+        next === "update"
+          ? { update: 1 }
+          : next === "yes" || next === "no"
+            ? { walked: next }
+            : {},
       replace: true,
     });
   };
@@ -157,6 +160,7 @@ export function MyToursPage(): JSX.Element {
   const distanceTo = (t: SavedTourSummary): number | null =>
     here ? haversineMeters(here, t.startPoint.coordinates) : null;
 
+  const withMap = useToursWithMap();
   // The server returns newest-first; "nearest" re-sorts by distance client-side.
   const sortedTours = useMemo(() => {
     const list = (toursQuery.data ?? []).filter((t) =>
@@ -164,7 +168,9 @@ export function MyToursPage(): JSX.Element {
         ? true
         : walked === "update"
           ? tourNeedsUpdate(t)
-          : (walked === "yes") === tourDone(t),
+          : walked === "map"
+            ? withMap?.has(t.id)
+            : (walked === "yes") === tourDone(t),
     );
     if (sortMode !== "nearest" || !here) return list;
     return [...list].sort(
@@ -172,11 +178,14 @@ export function MyToursPage(): JSX.Element {
         haversineMeters(here, a.startPoint.coordinates) -
         haversineMeters(here, b.startPoint.coordinates),
     );
-  }, [toursQuery.data, sortMode, here, walked]);
+  }, [toursQuery.data, sortMode, here, walked, withMap]);
   // Done = walked, or every cache found (ADR-0057).
   const walkedCount = (toursQuery.data ?? []).filter(tourDone).length;
   const needsUpdateCount = (toursQuery.data ?? []).filter(
     tourNeedsUpdate,
+  ).length;
+  const withMapCount = (toursQuery.data ?? []).filter((t) =>
+    withMap?.has(t.id),
   ).length;
   // How each walked tour's latest outing went (found / not found / skipped).
   const outingsQuery = useQuery({
@@ -241,7 +250,7 @@ export function MyToursPage(): JSX.Element {
     onError: (_, { id, name }) =>
       setFailed({
         id,
-        text: "Couldn’t rename this tour.",
+        text: "Rename failed.",
         isDone: (tour) => tour.name === name,
       }),
     onSuccess: (renamed) => tourRenamed(renamed.id, renamed.name),
@@ -251,7 +260,7 @@ export function MyToursPage(): JSX.Element {
     mutationFn: (id: string) =>
       withAnswerLimit((signal) => deleteTour(id, signal)),
     onMutate: clearFailed,
-    onError: (_, id) => setFailed({ id, text: "Couldn’t delete this tour." }),
+    onError: (_, id) => setFailed({ id, text: "Delete failed." }),
     onSuccess: (_, id) => tourDeleted(id),
   });
 
@@ -267,7 +276,7 @@ export function MyToursPage(): JSX.Element {
       setFailed(
         refusal
           ? { id, text: refusal, final: true }
-          : { id, text: "Couldn’t share this tour." },
+          : { id, text: "Share failed." },
       );
     },
     onSuccess: async (res, { id }) => {
@@ -283,14 +292,14 @@ export function MyToursPage(): JSX.Element {
     onError: (_, id) =>
       setFailed({
         id,
-        text: "Couldn’t stop sharing this tour.",
+        text: "Stop sharing failed.",
         isDone: (tour) => !tour.isShared,
       }),
     onSuccess: (_, id) => tourEdited(qc, id, { isShared: false }),
   });
 
   // While one is sent its buttons are only `aria-disabled`: a button that is
-  // really off loses the keyboard focus, just when "Try again" may follow.
+  // really off loses the keyboard focus, just when "Retry" may follow.
   const onShare = (tour: SavedTourSummary) => {
     if (!shareMutation.isPending) shareMutation.mutate(tour);
   };
@@ -304,6 +313,21 @@ export function MyToursPage(): JSX.Element {
     ) {
       unshareMutation.mutate(tour.id);
     }
+  };
+
+  const rows = useRef<HTMLUListElement>(null);
+  const shownChoice = useRef<HTMLButtonElement>(null);
+  /**
+   * The map of the tour in this row is being removed. The keyboard focus stays in
+   * the list when that takes away the row, or offline its only map button.
+   */
+  const keepFocus = (i: number) => {
+    if (walked !== "map" && online) return;
+    const all = rows.current?.children;
+    const row = walked === "map" ? (all?.[i + 1] ?? all?.[i - 1]) : all?.[i];
+    const target =
+      row?.querySelector<HTMLElement>(".primary") ?? shownChoice.current;
+    target?.focus({ preventScroll: true });
   };
 
   const onOpen = (tour: SavedTourSummary) => {
@@ -370,7 +394,7 @@ export function MyToursPage(): JSX.Element {
       {/* One message at a time: a failed change loads the list again too. */}
       {toursQuery.isError && !sortedTours.some(hasFailed) && (
         <p className="auth-error" role="alert">
-          Couldn’t load your tours. Try again.
+          Loading your tours failed. Retry.
         </p>
       )}
 
@@ -424,10 +448,14 @@ export function MyToursPage(): JSX.Element {
                 ...(needsUpdateCount > 0 || walked === "update"
                   ? ([["update", "Needs update", needsUpdateCount]] as const)
                   : []),
+                ...(withMapCount > 0 || walked === "map"
+                  ? ([["map", OFFLINE_MAP, withMapCount]] as const)
+                  : []),
               ] as const
             ).map(([value, label, n]) => (
               <button
                 key={value}
+                ref={walked === value ? shownChoice : undefined}
                 type="button"
                 aria-pressed={walked === value}
                 className={`tours-sort__btn${walked === value ? " tours-sort__btn--on" : ""}`}
@@ -443,11 +471,13 @@ export function MyToursPage(): JSX.Element {
                 ? "None of your tours is done yet."
                 : walked === "update"
                   ? "All caches in your tours are still there."
-                  : "Every tour is done."}
+                  : walked === "map"
+                    ? "No tour has an offline map."
+                    : "Every tour is done."}
             </p>
           )}
-          <ul className="tours-list">
-            {sortedTours.map((tour) => (
+          <ul className="tours-list" ref={rows}>
+            {sortedTours.map((tour, i) => (
               <li key={tour.id} className="tours-list__item">
                 {tour.hasPreview ? (
                   <img
@@ -504,10 +534,16 @@ export function MyToursPage(): JSX.Element {
                       Last walk: {outingLine(outingOf.get(tour.id)!)}
                     </span>
                   )}
+                  <TourMapLine
+                    tourId={tour.id}
+                    name={tour.name}
+                    meters={tour.totalMeters}
+                    onRemove={() => keepFocus(i)}
+                  />
                   {hasFailed(tour) && (
                     <p className="auth-error" role="alert">
                       {failed?.text}
-                      {online && !failed?.final && " Try again."}
+                      {online && !failed?.final && " Retry."}
                     </p>
                   )}
                 </div>

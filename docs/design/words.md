@@ -14,6 +14,7 @@ The website and the device app use one word for one thing. New and changed texts
 | Delete | Gone for good, such as a tour or an account | Remove |
 | Pair, Unpair | Link a device to your account, or end that | Connect or revoke, for pairing a device |
 | Offline | There is no connection now | No internet, disconnected |
+| Offline map | The map of a tour, saved on this device | Saved map, downloaded map |
 | Needs a connection | Why something can’t be done offline | Unavailable |
 | … failed | The named action didn’t work: “Download failed”, “Sync failed”, “Delete failed” | Couldn’t, error, something went wrong; can’t, for a failed action (for a refusal it is right: “This tour can’t be shared”) |
 | Retry | Do it once more after it failed: “Retry”, “Tap to retry” | Try again, please try again |

@@ -165,6 +165,18 @@ export function tourEdited(
     );
 }
 
+/**
+ * The server's copy of a tour came in for something else, such as saving its
+ * map. Where the tour is loaded it shows this one too; the same copy changes
+ * nothing.
+ */
+export function tourLoaded(qc: QueryClient, tour: SavedTourDetail): void {
+  qc.setQueryData<SavedTourDetail>(
+    tourKey(tour.id),
+    (loaded) => loaded && tour,
+  );
+}
+
 /** A tour is gone, and its walks with it. */
 export function tourRemoved(qc: QueryClient, tourId: string): void {
   qc.removeQueries({ queryKey: tourKey(tourId) });

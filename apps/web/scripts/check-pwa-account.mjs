@@ -562,7 +562,7 @@ for (const size of ["desktop", "phone"]) {
       return count.result;
     });
   await page.getByRole("button", { name: "Save map offline" }).click();
-  await page.getByText(/^Map saved ·/).waitFor();
+  await page.getByText(/^Offline map ·/).waitFor();
   await shoot(page, `${size}-map-saved`);
   const cdp = await context.newCDPSession(page);
   await cdp.send("Network.clearBrowserCache");
@@ -581,7 +581,7 @@ for (const size of ["desktop", "phone"]) {
     if (r.url().startsWith(`${BASE}/map-symbols/`)) symbols += 1;
   });
   await again.goto(BASE);
-  await again.getByText("Saved map, less detail").waitFor();
+  await again.getByText("Offline map, less detail").waitFor();
   let water = 0;
   for (let i = 0; i < 100 && water < 0.7; i++) {
     await wait(100);
@@ -596,7 +596,7 @@ for (const size of ["desktop", "phone"]) {
 
   down = false;
   await context.setOffline(false);
-  await again.getByText(/^Map saved ·/).waitFor();
+  await again.getByText(/^Offline map ·/).waitFor();
   check(`${size}, online again: the usual map`, (await partWater(again)) === 0);
   await signOut(again, size);
   await wait(500);

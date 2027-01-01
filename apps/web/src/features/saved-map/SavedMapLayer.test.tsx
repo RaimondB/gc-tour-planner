@@ -21,7 +21,7 @@ vi.mock("../shell/ConnectivityProvider.js", () => ({
   useOnline: () => connection.online,
 }));
 vi.mock("./SavedMapProvider.js", () => ({
-  useSavedMap: () => ({ info: saved.info }),
+  useSavedMap: () => saved.info,
 }));
 vi.mock("../../lib/saved-map-store.js", () => ({
   readMapTiles: () => Promise.resolve(saved.tiles),

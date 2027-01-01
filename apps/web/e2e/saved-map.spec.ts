@@ -116,13 +116,13 @@ for (const [size, use] of [
       const stops = await openTour(page);
 
       await button(page, "Save map offline").click();
-      await expect(row(page)).toContainText(/Map saved · \d+ MB · /);
+      await expect(row(page)).toContainText(/Offline map · \d+ MB · /);
       await expect(row(page)).toBeInViewport({ ratio: 1 });
       expect(await partWater(page)).toBe(0);
 
       const before = await view(page);
       await goOffline(page);
-      await expect(row(page)).toContainText("Saved map, less detail");
+      await expect(row(page)).toContainText("Offline map, less detail");
       await expect(button(page, "Refresh")).toHaveCount(0);
       await expect.poll(() => partWater(page)).toBeGreaterThan(0.7);
       await expectTourDrawn(page, stops, 10_000);
@@ -147,7 +147,7 @@ for (const [size, use] of [
       await expectTourDrawn(page, stops, 10_000);
 
       await goOnline(page);
-      await expect(row(page)).toContainText("Map saved");
+      await expect(row(page)).toContainText("Offline map ·");
       await expect.poll(() => partWater(page)).toBe(0);
       await expectTourDrawn(page, stops, 10_000);
     });
@@ -161,7 +161,7 @@ test("not saved: offline the map stays as it is, and says so", async ({
   await serveMap(page.context());
   const stops = await openTour(page);
   await goOffline(page);
-  await expect(row(page)).toHaveText("This tour’s map isn’t saved.");
+  await expect(row(page)).toHaveText("This tour has no offline map.");
   await expect(row(page).getByRole("button")).toHaveCount(0);
   await expectTourDrawn(page, stops, 10_000);
   expect(await partWater(page)).toBe(0);
@@ -188,24 +188,24 @@ test("a weak signal: cancel while it hangs, an error, trying again, and a failed
 
   answer = (r) => r.abort();
   await button(page, "Save map offline").click();
-  await expect(row(page)).toContainText("Map not saved.");
+  await expect(row(page)).toContainText("Saving failed.");
   expect(await entries(page)).toBe(0);
 
   answer = sendTile;
-  await button(page, "Try again").click();
-  await expect(row(page)).toContainText("Map saved");
+  await button(page, "Retry").click();
+  await expect(row(page)).toContainText("Offline map ·");
   expect(await entries(page)).toBe(2);
 
   answer = (r) => r.abort();
   await button(page, "Refresh").click();
   await expect(row(page)).toContainText(
-    "Map not refreshed. The old one is still saved.",
+    "Refresh failed. The old map is still saved.",
   );
   expect(await entries(page)).toBe(2);
 
   answer = sendTile;
-  await button(page, "Try again").click();
-  await expect(row(page)).toContainText("Map saved");
+  await button(page, "Retry").click();
+  await expect(row(page)).toContainText("Offline map ·");
   expect(await entries(page)).toBe(2);
 
   await button(page, "Remove").click();
@@ -220,7 +220,7 @@ test("graphics that come back after the connection bring the usual map", async (
   await serveMap(page.context());
   const stops = await openTour(page);
   await button(page, "Save map offline").click();
-  await expect(row(page)).toContainText("Map saved");
+  await expect(row(page)).toContainText("Offline map ·");
   await goOffline(page);
   await expect.poll(() => partWater(page)).toBeGreaterThan(0.7);
 
@@ -246,7 +246,7 @@ test("graphics that come back after the connection bring the usual map", async (
     null,
   );
   await goOnline(page);
-  await expect(row(page)).toContainText("Map saved");
+  await expect(row(page)).toContainText("Offline map ·");
   await page.evaluate(() => (window as any).restoreGraphics());
 
   await expectTourDrawn(page, stops, 10_000);
@@ -276,7 +276,7 @@ test("a map that can't be stored whole isn't stored at all", async ({
     };
   });
   await button(page, "Save map offline").click();
-  await expect(row(page)).toContainText("Map not saved.");
+  await expect(row(page)).toContainText("Saving failed.");
   expect(await entries(page)).toBe(0);
 });
 
@@ -285,7 +285,7 @@ test("deleting the tour takes its map off the device", async ({ page }) => {
   await serveMap(page.context());
   await openTour(page);
   await button(page, "Save map offline").click();
-  await expect(row(page)).toContainText("Map saved");
+  await expect(row(page)).toContainText("Offline map ·");
   expect(await entries(page)).toBe(2);
 
   await page.goto("/tours");

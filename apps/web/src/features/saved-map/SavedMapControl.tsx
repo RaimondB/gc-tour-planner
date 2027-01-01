@@ -3,9 +3,19 @@
 
 import { useRef, type JSX } from "react";
 import { Download } from "lucide-react";
+import type { PlanResult } from "@gctp/shared/tours";
 import { useOnline } from "../shell/ConnectivityProvider.js";
 import { covers, tourArea, type MappedPlan } from "./map-area.js";
-import { useSavedMap } from "./SavedMapProvider.js";
+import {
+  busyText,
+  DEVICE_FULL,
+  mayRemove,
+  OFFLINE_MAP,
+  SAVE_MAP,
+  SAVING_FAILED,
+  TOO_LARGE,
+} from "./map-texts.js";
+import { useMapSaving, useSavedMap } from "./SavedMapProvider.js";
 
 const size = (bytes: number): string =>
   `${Math.max(1, Math.round(bytes / 1_000_000))} MB`;
@@ -18,63 +28,57 @@ export function SavedMapControl({
   plan,
 }: {
   tourId: string;
-  plan: MappedPlan;
+  plan: MappedPlan & Pick<PlanResult, "totals">;
 }): JSX.Element | null {
   const online = useOnline();
-  const { info, state, save, cancel, remove } = useSavedMap(tourId);
+  const info = useSavedMap(tourId);
+  const { state, save, cancel, remove } = useMapSaving(tourId);
   const main = useRef<HTMLButtonElement>(null);
   const message = useRef<HTMLSpanElement>(null);
   // Not known yet: a button that turns into something else gets tapped.
   if (info === undefined) return null;
 
-  const saving = state?.status === "saving";
-  const start = () => save(plan);
+  const busy = busyText(state);
   /** What it says, and the one thing to do about it. */
   const [text, action, onAction] = ((): [
     string,
-    ("Cancel" | "Try again" | "Refresh" | "Save")?,
+    ("Cancel" | "Retry" | "Refresh" | "Save")?,
     (() => void)?,
   ] => {
-    if (saving) return [`Saving map… ${state.percent}%`, "Cancel", cancel];
+    if (busy) return [busy, "Cancel", cancel];
     if (!online)
-      return [info ? "Saved map, less detail" : "This tour’s map isn’t saved."];
-    // Until the tour gets smaller: then it is worth another try.
-    if (state?.problem === "too-large" && covers(tourArea(plan), state.tour))
-      return ["This tour is too large to save its map."];
-    switch (state?.problem) {
-      case "failed":
-        return [
-          info
-            ? "Map not refreshed. The old one is still saved."
-            : "Map not saved.",
-          "Try again",
-          start,
-        ];
-      case "full":
-        return [
-          "Not enough space on this device.",
-          info ? "Refresh" : "Save",
-          start,
-        ];
-    }
-    if (!info) return ["", "Save", start];
+      return [
+        info ? `${OFFLINE_MAP}, less detail` : "This tour has no offline map.",
+      ];
+    if (state?.status === "problem")
+      switch (state.problem) {
+        case "too-large":
+          // Until the tour gets shorter: then it is worth another try.
+          if (plan.totals.meters >= state.meters) return [TOO_LARGE];
+          break;
+        case "failed":
+          return [
+            info
+              ? "Refresh failed. The old map is still saved."
+              : SAVING_FAILED,
+            "Retry",
+            save,
+          ];
+        case "full":
+          return [DEVICE_FULL, "Retry", save];
+      }
+    if (!info) return ["", "Save", save];
     return [
       covers(info.area, tourArea(plan))
-        ? `Map saved · ${size(info.bytes)} · ${day(info.savedAt)}`
+        ? `${OFFLINE_MAP} · ${size(info.bytes)} · ${day(info.savedAt)}`
         : "The map doesn’t cover the whole tour.",
       "Refresh",
-      start,
+      save,
     ];
   })();
 
   const onRemove = () => {
-    if (
-      !online &&
-      !window.confirm(
-        "Remove this map? You need a connection to save it again.",
-      )
-    )
-      return;
+    if (!mayRemove(online)) return;
     // This button goes away; the keyboard stays here. Offline it is the only one.
     (main.current ?? message.current)?.focus();
     void remove();
@@ -87,7 +91,7 @@ export function SavedMapControl({
         ref={message}
         tabIndex={-1}
         role="status"
-        aria-live={saving ? "off" : "polite"}
+        aria-live={busy ? "off" : "polite"}
       >
         {text}
       </span>
@@ -101,14 +105,14 @@ export function SavedMapControl({
         >
           {action === "Save" ? (
             <>
-              <Download size={16} aria-hidden="true" /> Save map offline
+              <Download size={16} aria-hidden="true" /> {SAVE_MAP}
             </>
           ) : (
             action
           )}
         </button>
       )}
-      {info && !saving && (
+      {info && !busy && (
         <button type="button" className="saved-map__action" onClick={onRemove}>
           Remove
         </button>

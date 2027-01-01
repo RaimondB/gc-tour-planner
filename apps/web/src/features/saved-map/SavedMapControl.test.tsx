@@ -11,6 +11,9 @@ import {
   render,
   screen,
 } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { BoundingBox } from "@gctp/shared/geo";
+import type { PlanResult } from "@gctp/shared/tours";
 import { startAccountEpoch } from "../../lib/account-epoch.js";
 import { setCurrentAccount } from "../../lib/account-storage.js";
 import { ApiError } from "../../lib/api.js";
@@ -24,7 +27,8 @@ import {
   storeMap,
   type SavedMapInfo,
 } from "../../lib/saved-map-store.js";
-import type { MappedPlan } from "./map-area.js";
+import { tourKey } from "../../lib/refresh.js";
+import { readCachedTourDetail } from "../../lib/tour-cache.js";
 import { MapTooLargeError } from "./download-map.js";
 import { SavedMapControl } from "./SavedMapControl.js";
 import { SavedMapProvider } from "./SavedMapProvider.js";
@@ -40,6 +44,7 @@ const put = (account: string, tour: string, day = "24") =>
 /** The download that runs: the test decides how it goes. */
 const download = vi.hoisted(() => ({
   runs: [] as {
+    area: BoundingBox;
     signal: AbortSignal;
     progress: (part: number) => void;
     done: () => void;
@@ -48,7 +53,7 @@ const download = vi.hoisted(() => ({
 }));
 const server = vi.hoisted(() => ({
   listed: [] as string[],
-  getTour: (_id: string): Promise<unknown> => Promise.resolve({}),
+  getTour: (_id: string): Promise<unknown> => Promise.resolve(null),
 }));
 const connection = vi.hoisted(() => ({ online: true }));
 
@@ -63,13 +68,14 @@ vi.mock("../../lib/api.js", async (original) => ({
 vi.mock("./download-map.js", async (original) => ({
   ...(await original<object>()),
   downloadMap: (
-    _area: unknown,
+    area: BoundingBox,
     signal: AbortSignal,
     progress: (part: number) => void,
   ) =>
     new Promise((resolve, reject) => {
       signal.addEventListener("abort", () => reject(new Error("stopped")));
       download.runs.push({
+        area,
         signal,
         progress,
         done: () => resolve({ tiles: new Map(), bytes: 6_200_000 }),
@@ -88,17 +94,23 @@ const planTo = (lng: number) =>
     },
     parking: { point: { coordinates: [5.3, 52.2] } },
     caches: [],
-  }) as unknown as MappedPlan;
+    totals: { meters: Math.round((lng - 5.3) * 68_000) },
+  }) as unknown as PlanResult;
+/** The server has every tour, and this is how far each one goes. */
+const tourTo = (id: string, lng = 5.31) => ({ id, plan: planTo(lng) });
 const saved = (day: string): SavedMapInfo => ({
   savedAt: `2026-12-${day}T10:00:00Z`,
   bytes: 6_200_000,
   area: { minLng: 5.28, minLat: 52.19, maxLng: 5.33, maxLat: 52.22 },
 });
 
+let qc: QueryClient;
 const app = (tourId = "a", plan = planTo(5.31), page = true) => (
-  <SavedMapProvider>
-    {page && <SavedMapControl tourId={tourId} plan={plan} />}
-  </SavedMapProvider>
+  <QueryClientProvider client={qc}>
+    <SavedMapProvider>
+      {page && <SavedMapControl tourId={tourId} plan={plan} />}
+    </SavedMapProvider>
+  </QueryClientProvider>
 );
 /** Let everything that waits happen. */
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve)));
@@ -134,7 +146,8 @@ beforeEach(async () => {
   await deleteAllMaps();
   download.runs = [];
   server.listed = ["a", "b"];
-  server.getTour = () => Promise.resolve({});
+  server.getTour = (id) => Promise.resolve(tourTo(id));
+  qc = new QueryClient();
   connection.online = true;
   setCurrentAccount("ann");
 });
@@ -153,7 +166,7 @@ describe("saving a tour's map (FR-W9)", () => {
     await then((run) => run.progress(0.404));
     expect(text()).toBe("Saving map… 40%Cancel");
     await then((run) => run.done());
-    expect(text()).toMatch(/^Map saved · 6 MB · .*RefreshRemove$/);
+    expect(text()).toMatch(/^Offline map · 6 MB · .*RefreshRemove$/);
     expect(maps()).toEqual(["ann/a"]);
   });
 
@@ -180,13 +193,44 @@ describe("saving a tour's map (FR-W9)", () => {
     await open();
     await tap("Save map offline");
     await then((run) => run.fail(new Error("no connection")));
-    expect(text()).toBe("Map not saved.Try again");
+    expect(text()).toBe("Saving failed.Retry");
     // Another tile was already in, and only now counts.
     await then((run) => run.progress(0.33));
-    expect(text()).toBe("Map not saved.Try again");
-    await tap("Try again");
+    expect(text()).toBe("Saving failed.Retry");
+    await tap("Retry");
     await then((run) => run.done());
-    expect(text()).toContain("Map saved");
+    expect(text()).toContain("Offline map ·");
+  });
+
+  it("saves the map of the tour as the server has it now, and the tour too", async () => {
+    // Changed on another device: this page still shows the shorter one.
+    server.getTour = (id) => Promise.resolve(tourTo(id, 5.5));
+    qc.setQueryData(tourKey("a"), tourTo("a"));
+    await open();
+    await tap("Save map offline");
+    expect(download.runs[0]!.area.maxLng).toBeGreaterThan(5.5);
+    expect(qc.getQueryData(tourKey("a"))).toEqual(tourTo("a", 5.5));
+    expect(await readCachedTourDetail("a")).toEqual(tourTo("a", 5.5));
+  });
+
+  it("fails when the server doesn't give the tour", async () => {
+    server.getTour = () => Promise.reject(new Error("no connection"));
+    await open();
+    await tap("Save map offline");
+    expect(text()).toBe("Saving failed.Retry");
+    expect(download.runs).toHaveLength(0);
+  });
+
+  it("cancelled before the server gave the tour, nothing is downloaded", async () => {
+    let answer!: (tour: unknown) => void;
+    server.getTour = () => new Promise((resolve) => (answer = resolve));
+    await open();
+    await tap("Save map offline");
+    await tap("Cancel");
+    answer(tourTo("a"));
+    await settle();
+    expect(download.runs).toHaveLength(0);
+    expect(text()?.trim()).toBe("Save map offline");
   });
 
   it("a refresh that fails leaves the old map", async () => {
@@ -195,7 +239,7 @@ describe("saving a tour's map (FR-W9)", () => {
     await tap("Refresh");
     await then((run) => run.fail(new Error("no connection")));
     expect(text()).toBe(
-      "Map not refreshed. The old one is still saved.Try againRemove",
+      "Refresh failed. The old map is still saved.RetryRemove",
     );
     expect(await readMapInfo("a")).toEqual(saved("24"));
   });
@@ -206,7 +250,7 @@ describe("saving a tour's map (FR-W9)", () => {
     await tap("Save map offline");
     await then((run) => run.done());
     expect(text()).toContain("Not enough space on this device.");
-    expect(buttons()).toEqual(["Save map offline"]);
+    expect(buttons()).toEqual(["Retry"]);
     await show("b");
     await tap("Save map offline");
     await then((run) => run.fail(new MapTooLargeError()));
@@ -215,6 +259,7 @@ describe("saving a tour's map (FR-W9)", () => {
   });
 
   it("a tour that was too large can be saved once it is shorter", async () => {
+    server.getTour = (id) => Promise.resolve(tourTo(id, 5.9));
     const { show } = await open("a", planTo(5.9));
     await tap("Save map offline");
     await then((run) => run.fail(new MapTooLargeError()));
@@ -222,9 +267,10 @@ describe("saving a tour's map (FR-W9)", () => {
     expect(buttons()).toEqual([]);
     await show("a", planTo(5.31));
     expect(text()?.trim()).toBe("Save map offline");
+    server.getTour = (id) => Promise.resolve(tourTo(id));
     await tap("Save map offline");
     await then((run) => run.done());
-    expect(text()).toContain("Map saved");
+    expect(text()).toContain("Offline map ·");
   });
 
   it("says when the route now goes outside the saved area", async () => {
@@ -239,6 +285,7 @@ describe("saving a tour's map (FR-W9)", () => {
     await show("b");
     expect(text()?.trim()).toBe("Save map offline");
     await tap("Save map offline");
+    expect(text()).toBe("Waiting to save…Cancel");
     expect(download.runs).toHaveLength(1);
     await show("a", undefined, false);
     await then((run) => run.done());
@@ -246,17 +293,17 @@ describe("saving a tour's map (FR-W9)", () => {
     expect(download.runs).toHaveLength(2);
     await then((run) => run.done());
     await show("b");
-    expect(text()).toContain("Map saved");
+    expect(text()).toContain("Offline map ·");
   });
 
   it("offline there is nothing to save or refresh", async () => {
     connection.online = false;
     const { show } = await open();
-    expect(text()).toBe("This tour’s map isn’t saved.");
+    expect(text()).toBe("This tour has no offline map.");
     expect(buttons()).toEqual([]);
     await put("ann", "b");
     await show("b");
-    expect(text()).toBe("Saved map, less detailRemove");
+    expect(text()).toBe("Offline map, less detailRemove");
   });
 
   it("offline, removing asks first", async () => {
@@ -266,12 +313,12 @@ describe("saving a tour's map (FR-W9)", () => {
     const ask = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     await tap("Remove");
     expect(ask).toHaveBeenCalledWith(
-      "Remove this map? You need a connection to save it again.",
+      "Remove this offline map? Saving it again needs a connection.",
     );
     expect(maps()).toEqual(["ann/a"]);
     ask.mockReturnValueOnce(true);
     await tap("Remove");
-    expect(text()).toBe("This tour’s map isn’t saved.");
+    expect(text()).toBe("This tour has no offline map.");
     // No button is left; the keyboard goes on from the text.
     expect(document.activeElement).toBe(screen.getByRole("status"));
   });
@@ -281,7 +328,7 @@ describe("saving a tour's map (FR-W9)", () => {
     await put("ann", "a");
     connection.online = false;
     await show();
-    expect(text()).toContain("Saved map, less detail");
+    expect(text()).toContain("Offline map, less detail");
   });
 
   it("while another tab saves a map, it waits, and can be cancelled", async () => {
@@ -309,13 +356,14 @@ describe("saving a tour's map (FR-W9)", () => {
     );
     const { show } = await open();
     await tap("Save map offline");
-    expect(text()).toBe("Saving map… 0%Cancel");
+    expect(text()).toBe("Waiting to save…Cancel");
     expect(download.runs).toHaveLength(0);
     otherTabDone();
     await settle();
+    expect(text()).toBe("Saving map… 0%Cancel");
     expect(download.runs).toHaveLength(1);
     await then((run) => run.done());
-    expect(text()).toContain("Map saved");
+    expect(text()).toContain("Offline map ·");
 
     last = new Promise(() => {}); // another tab again, for a long time
     await show("b");
