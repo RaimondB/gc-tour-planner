@@ -51,17 +51,20 @@ import { planSignature } from "./lib/persistent-state.js";
 // ── Pages ──────────────────────────────────────────────────────────────
 type Page = "/" | "/tours" | "/account";
 let page: Page = "/";
+/** What is behind the "?" of the address. */
+let search: object = {};
 const pageListeners = new Set<() => void>();
-function goTo(next: Page): void {
+function goTo(next: Page, nextSearch: object = {}): void {
   page = next;
+  search = nextSearch;
   for (const l of pageListeners) l();
 }
 vi.mock("@tanstack/react-router", () => ({
   useNavigate:
     () =>
-    ({ to }: { to: Page }) =>
-      goTo(to),
-  useSearch: () => ({}),
+    ({ to, search }: { to: Page; search?: object }) =>
+      goTo(to, search),
+  useSearch: () => search,
   Link: ({ to, children }: { to: Page; children: ReactNode }) => (
     <button type="button" onClick={() => goTo(to)}>
       {children}
@@ -400,6 +403,7 @@ beforeEach(() => {
   setCurrentAccount(null);
   setCurrentAccount("anna");
   page = "/";
+  search = {};
   online = true;
   listed = CACHES;
   tours = new Map([
@@ -714,6 +718,26 @@ describe("an unsaved tour and the saved tours", () => {
     // The clusters are still there for another tour.
     await toClusters();
     expect(cards()).toHaveLength(2);
+  });
+
+  it("a new tour is in sight after saving, whatever My Tours showed last (FR-P2.7)", async () => {
+    tours.set(C, {
+      ...tour(C, "Walked", plan(2, [5])),
+      walkCount: 1,
+    } as SavedTourDetail);
+    startAt("clusters");
+    renderApp();
+    await visit("/tours");
+    await screen.findByText("Tour A");
+    await click(/^Done/);
+    expect(screen.queryByText("Tour A")).toBeNull();
+    await visit("/");
+    await findClusters();
+    await planSecond(4);
+    vi.stubGlobal("prompt", () => "My loop");
+    await click(/Save tour/);
+    await screen.findByText("My loop");
+    expect(button(/^All/).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("keeps the new name of a tour that was renamed while it was loading", async () => {

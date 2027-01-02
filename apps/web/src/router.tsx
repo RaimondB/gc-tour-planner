@@ -17,10 +17,8 @@ import { LoginPage, type LoginSearch } from "./features/auth/LoginPage.js";
 import { RegisterPage } from "./features/auth/RegisterPage.js";
 import { LandingPage } from "./features/landing/LandingPage.js";
 import { WithdrawRegionRequestPage } from "./features/landing/WithdrawRegionRequestPage.js";
-import {
-  MyToursPage,
-  type ToursSearch,
-} from "./features/my-tours/MyToursPage.js";
+import { toursSearch } from "./features/my-tours/list-choice.js";
+import { MyToursPage } from "./features/my-tours/MyToursPage.js";
 import { SharedTourPage } from "./features/shared-tour/SharedTourPage.js";
 import { PrivacyNotice } from "./features/privacy/PrivacyNotice.js";
 import { PrivacyPage } from "./features/privacy/PrivacyPage.js";
@@ -114,14 +112,7 @@ const registerRoute = createRoute({
 const toursRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/tours",
-  // `?walked=yes|no` filters the list (walked / not walked); `?update=1`
-  // shows the tours that need an update (ADR-0056); absent = all.
-  validateSearch: (search: Record<string, unknown>): ToursSearch => ({
-    ...(search.walked === "yes" || search.walked === "no"
-      ? { walked: search.walked }
-      : {}),
-    ...(search.update === 1 || search.update === "1" ? { update: 1 } : {}),
-  }),
+  validateSearch: toursSearch,
   beforeLoad: signedInOnly("/login"),
   component: MyToursPage,
 });

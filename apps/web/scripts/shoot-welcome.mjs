@@ -398,7 +398,7 @@ async function noSignal(page) {
   await page.getByRole("button", { name: "Open", exact: true }).click();
   const row = page.locator(".saved-map");
   await row.getByRole("button", { name: "Save map offline" }).click();
-  await expect(row).toContainText("Map saved", { timeout: 60_000 });
+  await expect(row).toContainText("Offline map ·", { timeout: 60_000 });
 
   await page.context().route("**/api/**", (r) => r.abort());
   await page.evaluate(() => void window.dispatchEvent(new Event("online")));

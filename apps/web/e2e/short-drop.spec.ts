@@ -126,7 +126,7 @@ for (const [size, use] of [
       page.once("dialog", (d) => void d.accept());
       await remove.click();
       const message = tour.getByRole("alert");
-      await expect(message).toHaveText("Couldn’t delete this tour. Try again.");
+      await expect(message).toHaveText("Delete failed. Retry.");
       await expect(message).toBeInViewport({ ratio: 1 });
       await expect(remove).toBeEnabled();
       await auditScreen(page, "my-tours-delete-failed");
@@ -152,10 +152,9 @@ test("a delete without an answer is given up with a message, and doesn't go out 
   );
   page.once("dialog", (d) => void d.accept());
   await deleteButton(tour).press("Enter");
-  await expect(tour.getByRole("alert")).toHaveText(
-    "Couldn’t delete this tour. Try again.",
-    { timeout: 20_000 },
-  );
+  await expect(tour.getByRole("alert")).toHaveText("Delete failed. Retry.", {
+    timeout: 20_000,
+  });
   await expect(deleteButton(tour)).toBeFocused();
   await held!.continue().catch(() => {});
   await page.reload();

@@ -9,9 +9,11 @@ import {
   loadThroughRefreshes,
   reloadFailed,
   tourEdited,
+  tourLoaded,
   tourRemoved,
   toursChanged,
 } from "./refresh.js";
+import type { SavedTourDetail } from "@gctp/shared/tours";
 
 /** What a change loads again. */
 function refreshedBy(change: (qc: QueryClient) => unknown) {
@@ -68,6 +70,19 @@ describe("reloadFailed", () => {
       expect(other).toHaveBeenCalledTimes(1);
     for (const stop of stops) stop();
   });
+});
+
+it("tourLoaded: a loaded tour shows the new copy, another one isn't added", () => {
+  const qc = new QueryClient();
+  const copy = (id: string, name: string) => ({ id, name }) as SavedTourDetail;
+  const before = copy("a", "Heath");
+  qc.setQueryData(["tour", "a"], before);
+  tourLoaded(qc, copy("a", "Heath"));
+  expect(qc.getQueryData(["tour", "a"])).toBe(before);
+  tourLoaded(qc, copy("a", "Forest"));
+  expect(qc.getQueryData(["tour", "a"])).toEqual(copy("a", "Forest"));
+  tourLoaded(qc, copy("b", "Dunes"));
+  expect(qc.getQueryCache().getAll()).toHaveLength(1);
 });
 
 // The complete list, written out: each once, and nothing else.

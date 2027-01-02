@@ -67,7 +67,7 @@ function show(map: maplibregl.Map, { area }: SavedMapInfo): void {
 export function SavedMapLayer({ tourId }: { tourId: string }): null {
   const { map, ready } = useMap();
   const online = useOnline();
-  const { info } = useSavedMap(tourId);
+  const info = useSavedMap(tourId);
 
   useEffect(() => {
     if (!ready || online || !info) return;
