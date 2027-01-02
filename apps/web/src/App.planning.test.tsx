@@ -840,6 +840,59 @@ describe("an unsaved tour and the saved tours", () => {
     expect(shownKm()).toBe("5.0 km");
   });
 
+  it("saves nothing when the name is cancelled", async () => {
+    startAt("clusters");
+    renderApp();
+    await findClusters();
+    await planSecond(4);
+    const prompt = vi.fn(() => null);
+    vi.stubGlobal("prompt", prompt);
+    await click(/Save tour/);
+    expect(prompt).toHaveBeenCalledTimes(1);
+    expect(saveTour).not.toHaveBeenCalled();
+    expect(page).toBe("/");
+    expect(button(/Save tour/).disabled).toBe(false);
+  });
+
+  it("can't be saved while offline", async () => {
+    startAt("clusters");
+    renderApp();
+    await findClusters();
+    await planSecond(4);
+    const offline = (name: RegExp) => {
+      expect(button(name).disabled).toBe(true);
+      return button(name).title;
+    };
+    const REASON = "Unavailable offline — reconnect to continue.";
+    await visit("/account");
+    online = false;
+    await visit("/");
+    expect(offline(/Save tour/)).toBe(REASON);
+
+    await tapTour(A);
+    await sees("3.0 km");
+    expect(offline(/Save changes/)).toBe(REASON);
+    offline(/Save as a copy/);
+  });
+
+  it("says for a moment that the changes are saved", async () => {
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    vi.useFakeTimers({
+      toFake: ["setTimeout", "clearTimeout"],
+      shouldAdvanceTime: true,
+    });
+    try {
+      await click(/Save changes/);
+      await waitFor(() => button("Saved ✓"));
+      await act(() => vi.advanceTimersByTimeAsync(3000));
+      expect(button("Save changes").disabled).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe("when saving fails", () => {
     const MESSAGE = "Not saved. Check your connection and try again.";
     const alert = () => screen.queryByRole("alert")?.textContent ?? null;
@@ -1346,7 +1399,7 @@ describe("the small image of a saved tour (FR-W4)", () => {
     await sees("3.0 km");
     await replanTo(2);
     await click(/Save changes/);
-    await waitFor(() => expect(button(/Saved/)).toBeTruthy());
+    await waitFor(() => button("Saved ✓"));
     expect(saveTourPreview).not.toHaveBeenCalled();
     await visit("/tours");
     await screen.findByText("Tour A");
@@ -1385,7 +1438,7 @@ describe("the small image of a saved tour (FR-W4)", () => {
     it("has its image in My Tours on arrival", async () => {
       captureMapSnapshot.mockResolvedValue(IMAGE);
       await click(/Save changes/);
-      await waitFor(() => expect(button(/Saved/)).toBeTruthy());
+      await waitFor(() => button("Saved ✓"));
       expect(saveTourPreview.mock.calls).toEqual([[A, IMAGE]]);
       await visit("/tours");
       await screen.findByText("Tour A");
@@ -1456,6 +1509,23 @@ describe("the small image of a saved tour (FR-W4)", () => {
     expect(updateTour.mock.calls[0]![1].plan.polyline).toEqual(
       route(52.01).geometry,
     );
+  });
+
+  it("is still stored when the user goes to another step meanwhile", async () => {
+    withoutImage(A);
+    const image = answerLater<Blob | null>();
+    captureMapSnapshot.mockReturnValueOnce(image.promise);
+    renderApp();
+    await tapTour(A);
+    await sees("3.0 km");
+    await waitFor(() => expect(captureMapSnapshot).toHaveBeenCalled());
+    await toClusters();
+    expect(shownKm()).toBeNull(); // the save buttons are gone
+    await act(async () => image.resolve(IMAGE));
+    await waitFor(() =>
+      expect(saveTourPreview.mock.calls).toEqual([[A, IMAGE]]),
+    );
+    expect(captureMapSnapshot).toHaveBeenCalledTimes(1);
   });
 
   it("isn't made of a route that replaced the saved one on the map meanwhile", async () => {

@@ -46,7 +46,8 @@ const canJump = new WeakSet<BrowserContext>();
 /**
  * From here on the page and its other tabs have a clock that can jump. What the
  * page was already waiting for stays on the real clock, so the app's next check
- * of every 20 s can still come once by itself.
+ * of every 20 s can still come once by itself. `performance.now()` can go back
+ * here: after removing an offline map, taps in My Tours may do nothing for long.
  */
 export async function goOffline(page: Page): Promise<void> {
   const context = page.context();
